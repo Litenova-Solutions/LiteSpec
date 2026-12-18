@@ -15,8 +15,12 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>src/lib/screens/{screen}/</c>. Each controller binds <c>@tanstack/svelte-form</c>
 ///     to the HeyAPI Zod body schema (configurable via <c>zodExportPattern</c>), wires
 ///     <c>createMutation</c> from <c>./commands.generated.ts</c>, maps RFC 7807 field
-///     problems, exposes reactive refusal state and <c>leadsToHref()</c>, and carries
-///     <c>use-case/&lt;id&gt;#form</c> marks for <c>fe-reader</c> attribution.
+///     problems, exposes reactive refusal state and <c>leadsToHref()</c>, reads route
+///     parameters through a reactive <c>() =&gt; pathParams</c> accessor so a changed route
+///     is never frozen at mount, emits typed localized refusal-copy lookups and
+///     <c>ConfirmActionController</c> / <c>FormDialogController</c> helpers for modal and
+///     dialog mutations, and carries <c>use-case/&lt;id&gt;#form</c> marks for <c>fe-reader</c>
+///     attribution.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenFormsRenderer
@@ -214,6 +218,10 @@ static class ScreenFormsRenderer
         {
             lines.Add("");
             AddFormFactory(lines, spec, isSettings, hasLeadsToParams);
+            lines.Add("");
+            AddConfirmActionFactory(lines, spec);
+            lines.Add("");
+            AddFormDialogFactory(lines, spec, isSettings);
         }
 
         return string.Join('\n', lines) + "\n";
@@ -866,9 +874,18 @@ static class ScreenFormsRenderer
 
         lines.Add($"export type {spec.Pascal}RefusalCode = Parameters<typeof refusalCopyFor{spec.Pascal}>[0];");
         lines.Add("");
+        lines.Add($"export function localizedRefusalCopyFor{spec.Pascal}(code: {spec.Pascal}RefusalCode, overrides?: Partial<Record<{spec.Pascal}RefusalCode, string>>): string {{");
+        lines.Add("  const localized = overrides?.[code];");
+        lines.Add($"  return localized !== undefined && localized.length > 0 ? localized : refusalCopyFor{spec.Pascal}(code);");
+        lines.Add("}");
+        lines.Add($"export function refusalCopyResolver{spec.Pascal}(overrides?: Partial<Record<{spec.Pascal}RefusalCode, string>>): (code: {spec.Pascal}RefusalCode) => string {{");
+        lines.Add($"  return (code) => localizedRefusalCopyFor{spec.Pascal}(code, overrides);");
+        lines.Add("}");
+        lines.Add("");
         lines.Add($"export interface Create{spec.Pascal}FormOptions {{");
         lines.Add($"  initial?: Partial<{spec.Pascal}FormValues>;");
-        lines.Add("  pathParams?: Partial<Record<string, string | number>>;");
+        lines.Add("  pathParams?: () => Partial<Record<string, string | number>> | undefined;");
+        lines.Add($"  refusalCopyOverrides?: Partial<Record<{spec.Pascal}RefusalCode, string>>;");
 
         if (spec.HasBody)
         {
@@ -902,31 +919,43 @@ static class ScreenFormsRenderer
         }
 
         lines.Add("  const refusalCopy = $derived(");
-        lines.Add($"    refusalCode !== null ? refusalCopyFor{spec.Pascal}(refusalCode) : null,");
+        lines.Add($"    refusalCode !== null ? localizedRefusalCopyFor{spec.Pascal}(refusalCode, options?.refusalCopyOverrides) : null,");
         lines.Add("  );");
         lines.Add("");
         lines.Add($"  const mutation = createMutation(() => {spec.Camel}MutationOptions(queryClient));");
         lines.Add("");
-        lines.Add("  const routeSeed: Record<string, unknown> = {};");
-        lines.Add("  const resolvedPath: Record<string, string | number> = {};");
-        lines.Add("  if (options?.pathParams) {");
-        lines.Add("    for (const [key, value] of Object.entries(options.pathParams)) {");
+        lines.Add("  function readPathParams(): Record<string, string | number> {");
+        lines.Add("    const supplied = options?.pathParams?.() ?? {};");
+        lines.Add("    const resolved: Record<string, string | number> = {};");
+        lines.Add("    for (const [key, value] of Object.entries(supplied)) {");
         lines.Add("      if (value !== undefined) {");
-        lines.Add("        resolvedPath[key] = value;");
+        lines.Add("        resolved[key] = value;");
         lines.Add("      }");
         lines.Add("    }");
-        lines.Add("  }");
 
         foreach (var field in routeFields)
         {
             var fromRoute = field.FromRoute!;
-            var escapedField = SyncNaming.EscapeLiteral(field.Name);
             var escapedRoute = SyncNaming.EscapeLiteral(fromRoute);
             var varName = "route_" + SanitizeTsParam(field.Name);
-            lines.Add($"  const {varName} = options?.pathParams?.[\"{escapedRoute}\"] ?? page.params[\"{escapedRoute}\"];");
-            lines.Add($"  if ({varName} !== undefined) {{");
-            lines.Add($"    routeSeed[\"{escapedField}\"] = {varName};");
-            lines.Add($"    resolvedPath[\"{escapedRoute}\"] ??= {varName};");
+            lines.Add($"    const {varName} = supplied[\"{escapedRoute}\"] ?? page.params[\"{escapedRoute}\"];");
+            lines.Add($"    if ({varName} !== undefined) {{");
+            lines.Add($"      resolved[\"{escapedRoute}\"] ??= {varName};");
+            lines.Add("    }");
+        }
+
+        lines.Add("    return resolved;");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  const routeSeed: Record<string, unknown> = {};");
+        lines.Add("  let resolvedPath = readPathParams();");
+
+        foreach (var field in routeFields)
+        {
+            var escapedField = SyncNaming.EscapeLiteral(field.Name);
+            var escapedRoute = SyncNaming.EscapeLiteral(field.FromRoute!);
+            lines.Add($"  if (resolvedPath[\"{escapedRoute}\"] !== undefined) {{");
+            lines.Add($"    routeSeed[\"{escapedField}\"] = resolvedPath[\"{escapedRoute}\"];");
             lines.Add("  }");
         }
 
@@ -960,11 +989,13 @@ static class ScreenFormsRenderer
         if (spec.HasBody)
         {
             lines.Add("        const parsed = schema.parse(value);");
+            lines.Add("        resolvedPath = readPathParams();");
             lines.Add("        const hasPath = Object.keys(resolvedPath).length > 0;");
             lines.Add("        const variables = hasPath ? { body: parsed, path: resolvedPath } : { body: parsed };");
         }
         else
         {
+            lines.Add("        resolvedPath = readPathParams();");
             lines.Add("        const hasPath = Object.keys(resolvedPath).length > 0;");
             lines.Add("        const variables = hasPath ? { path: resolvedPath } : {};");
         }
@@ -1015,6 +1046,7 @@ static class ScreenFormsRenderer
         lines.Add("    refusalCode = null;");
         lines.Add("    problem = null;");
         lines.Add("    fieldErrors = {};");
+        lines.Add("    resolvedPath = readPathParams();");
 
         if (!isSettings)
         {
@@ -1037,7 +1069,7 @@ static class ScreenFormsRenderer
             lines.Add("    if (form.state.values !== null && typeof form.state.values === \"object\") {");
             lines.Add("      sources.push(form.state.values as Record<string, unknown>);");
             lines.Add("    }");
-            lines.Add("    sources.push(resolvedPath);");
+            lines.Add("    sources.push(readPathParams());");
 
             if (hasParameterizedLeadsTo)
             {
@@ -1079,6 +1111,215 @@ static class ScreenFormsRenderer
         if (!isSettings)
         {
             lines.Add("    leadsToHref,");
+        }
+
+        lines.Add("  };");
+        lines.Add("}");
+    }
+
+    /// <summary>Adds the <c>{Pascal}ConfirmActionController</c> helper: open state, a confirm that sends the command with the current reactive path parameters, and localized refusal state for a modal confirmation.</summary>
+    /// <param name="lines">The TypeScript file lines so far.</param>
+    /// <param name="spec">The command descriptor.</param>
+    private static void AddConfirmActionFactory(List<string> lines, FormCommandSpec spec)
+    {
+        lines.Add($"export interface Create{spec.Pascal}ConfirmActionOptions {{");
+        lines.Add("  pathParams?: () => Partial<Record<string, string | number>> | undefined;");
+        lines.Add($"  refusalCopyOverrides?: Partial<Record<{spec.Pascal}RefusalCode, string>>;");
+        lines.Add("  closeOnSuccess?: boolean;");
+        lines.Add("  onSuccess?: (result: unknown) => void | Promise<void>;");
+        lines.Add($"  onRefusal?: (code: {spec.Pascal}RefusalCode, error: unknown) => void | Promise<void>;");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add($"export interface {spec.Pascal}ConfirmActionController {{");
+        lines.Add("  readonly open: boolean;");
+        lines.Add($"  readonly refusalCode: {spec.Pascal}RefusalCode | null;");
+        lines.Add("  readonly refusalCopy: string | null;");
+        lines.Add("  readonly problem: unknown;");
+        lines.Add("  readonly isPending: boolean;");
+        lines.Add("  request: () => void;");
+        lines.Add("  confirm: () => Promise<void>;");
+        lines.Add("  cancel: () => void;");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add($"export function create{spec.Pascal}ConfirmAction(");
+        lines.Add("  queryClient: QueryClient,");
+        lines.Add($"  options?: Create{spec.Pascal}ConfirmActionOptions,");
+        lines.Add(") {");
+        lines.Add("  let open = $state(false);");
+        lines.Add($"  let refusalCode = $state<{spec.Pascal}RefusalCode | null>(null);");
+        lines.Add("  let problem = $state<unknown>(null);");
+        lines.Add("  const refusalCopy = $derived(");
+        lines.Add($"    refusalCode !== null ? localizedRefusalCopyFor{spec.Pascal}(refusalCode, options?.refusalCopyOverrides) : null,");
+        lines.Add("  );");
+        lines.Add($"  const mutation = createMutation(() => {spec.Camel}MutationOptions(queryClient));");
+        lines.Add("");
+        lines.Add("  function request(): void {");
+        lines.Add("    refusalCode = null;");
+        lines.Add("    problem = null;");
+        lines.Add("    open = true;");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  function cancel(): void {");
+        lines.Add("    if (!mutation.isPending) {");
+        lines.Add("      open = false;");
+        lines.Add("    }");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  async function confirm(): Promise<void> {");
+        lines.Add("    refusalCode = null;");
+        lines.Add("    problem = null;");
+        lines.Add("    try {");
+        lines.Add("      const supplied = options?.pathParams?.() ?? {};");
+        lines.Add("      const resolvedPath: Record<string, string | number> = {};");
+        lines.Add("      for (const [key, value] of Object.entries(supplied)) {");
+        lines.Add("        if (value !== undefined) {");
+        lines.Add("          resolvedPath[key] = value;");
+        lines.Add("        }");
+        lines.Add("      }");
+        lines.Add("");
+        lines.Add("      const hasPath = Object.keys(resolvedPath).length > 0;");
+        lines.Add("      const variables = hasPath ? { path: resolvedPath } : {};");
+        lines.Add("      const result = await mutation.mutateAsync(");
+        lines.Add("        variables as unknown as Parameters<typeof mutation.mutateAsync>[0],");
+        lines.Add("      );");
+        lines.Add("      await options?.onSuccess?.(result);");
+        lines.Add("      if (options?.closeOnSuccess !== false) {");
+        lines.Add("        open = false;");
+        lines.Add("      }");
+        lines.Add("    } catch (error) {");
+        lines.Add("      problem = error;");
+        lines.Add($"      const code = (refusalCodeOf{spec.Pascal}(error) ?? null) as {spec.Pascal}RefusalCode | null;");
+        lines.Add("      refusalCode = code;");
+        lines.Add("      if (code !== null) {");
+        lines.Add("        await options?.onRefusal?.(code, error);");
+        lines.Add("      }");
+        lines.Add("    }");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  return {");
+        lines.Add("    mutation,");
+        lines.Add("    get open() {");
+        lines.Add("      return open;");
+        lines.Add("    },");
+        lines.Add("    get refusalCode() {");
+        lines.Add("      return refusalCode;");
+        lines.Add("    },");
+        lines.Add("    get refusalCopy() {");
+        lines.Add("      return refusalCopy;");
+        lines.Add("    },");
+        lines.Add("    get problem() {");
+        lines.Add("      return problem;");
+        lines.Add("    },");
+        lines.Add("    get isPending() {");
+        lines.Add("      return mutation.isPending;");
+        lines.Add("    },");
+        lines.Add("    request,");
+        lines.Add("    confirm,");
+        lines.Add("    cancel,");
+        lines.Add("  };");
+        lines.Add("}");
+    }
+
+    /// <summary>Adds the <c>{Pascal}FormDialogController</c> helper: a form controller wrapped with dialog open state that resets on open and closes on success unless the caller keeps it open.</summary>
+    /// <param name="lines">The TypeScript file lines so far.</param>
+    /// <param name="spec">The command descriptor.</param>
+    /// <param name="isSettings">True when the screen is a <c>settings</c> screen (omits <c>leadsToHref</c>).</param>
+    private static void AddFormDialogFactory(List<string> lines, FormCommandSpec spec, bool isSettings)
+    {
+        lines.Add($"export interface Create{spec.Pascal}FormDialogOptions extends Create{spec.Pascal}FormOptions {{");
+        lines.Add("  closeOnSuccess?: boolean;");
+        lines.Add("}");
+        lines.Add("");
+        lines.Add($"export interface {spec.Pascal}FormDialogController {{");
+        lines.Add("  readonly open: boolean;");
+        lines.Add($"  readonly refusalCode: {spec.Pascal}RefusalCode | null;");
+        lines.Add("  readonly refusalCopy: string | null;");
+        lines.Add("  readonly problem: unknown;");
+        lines.Add("  readonly fieldErrors: Record<string, string>;");
+        lines.Add("  readonly errors: Record<string, string>;");
+        lines.Add("  readonly isSubmitting: boolean;");
+        lines.Add("  readonly isDirty: boolean;");
+        lines.Add("  openDialog: () => void;");
+        lines.Add("  closeDialog: () => void;");
+        lines.Add($"  submit: (eventOrValues?: Event | Partial<{spec.Pascal}FormValues>) => Promise<void>;");
+        lines.Add("  reset: () => void;");
+
+        if (!isSettings)
+        {
+            lines.Add("  leadsToHref: (extraParams?: Record<string, unknown>) => string | undefined;");
+        }
+
+        lines.Add("}");
+        lines.Add("");
+        lines.Add($"export function create{spec.Pascal}FormDialog(");
+        lines.Add("  queryClient: QueryClient,");
+        lines.Add($"  options?: Create{spec.Pascal}FormDialogOptions,");
+        lines.Add(") {");
+        lines.Add("  let dialogOpen = $state(false);");
+        lines.Add($"  const controller = create{spec.Pascal}Form(queryClient, {{");
+        lines.Add("    ...options,");
+        lines.Add("    onSuccess: async (result: unknown) => {");
+        lines.Add("      await options?.onSuccess?.(result);");
+        lines.Add("      if (options?.closeOnSuccess !== false) {");
+        lines.Add("        dialogOpen = false;");
+        lines.Add("      }");
+        lines.Add("    },");
+        lines.Add("  });");
+        lines.Add("");
+        lines.Add("  function openDialog(): void {");
+        lines.Add("    controller.reset();");
+        lines.Add("    dialogOpen = true;");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  function closeDialog(): void {");
+        lines.Add("    if (!controller.isSubmitting) {");
+        lines.Add("      dialogOpen = false;");
+        lines.Add("    }");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add($"  async function submit(eventOrValues?: Event | Partial<{spec.Pascal}FormValues>): Promise<void> {{");
+        lines.Add("    await controller.submit(eventOrValues);");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  function reset(): void {");
+        lines.Add("    controller.reset();");
+        lines.Add("  }");
+        lines.Add("");
+        lines.Add("  return {");
+        lines.Add("    form: controller.form,");
+        lines.Add("    mutation: controller.mutation,");
+        lines.Add("    get open() {");
+        lines.Add("      return dialogOpen;");
+        lines.Add("    },");
+        lines.Add("    get refusalCode() {");
+        lines.Add("      return controller.refusalCode;");
+        lines.Add("    },");
+        lines.Add("    get refusalCopy() {");
+        lines.Add("      return controller.refusalCopy;");
+        lines.Add("    },");
+        lines.Add("    get problem() {");
+        lines.Add("      return controller.problem;");
+        lines.Add("    },");
+        lines.Add("    get fieldErrors() {");
+        lines.Add("      return controller.fieldErrors;");
+        lines.Add("    },");
+        lines.Add("    get errors() {");
+        lines.Add("      return controller.errors;");
+        lines.Add("    },");
+        lines.Add("    get isSubmitting() {");
+        lines.Add("      return controller.isSubmitting;");
+        lines.Add("    },");
+        lines.Add("    get isDirty() {");
+        lines.Add("      return controller.isDirty;");
+        lines.Add("    },");
+        lines.Add("    openDialog,");
+        lines.Add("    closeDialog,");
+        lines.Add("    submit,");
+        lines.Add("    reset,");
+
+        if (!isSettings)
+        {
+            lines.Add("    leadsToHref: controller.leadsToHref,");
         }
 
         lines.Add("  };");

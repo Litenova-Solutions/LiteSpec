@@ -1,3 +1,4 @@
+using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
@@ -106,6 +107,113 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
         Assert.Contains("internal sealed partial record ReimbursedLoan(", file.Content);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", file.Content);
+    }
+
+    /// <summary>A hand-written non-partial read model under the document file name suppresses the generated document and records the suppression on the audit sink.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenReadModelSuppressesTheGeneratedDocument()
+    {
+        using var temp = SuppressionModel(out var folder);
+        WriteHandReadModel(folder, "ReimbursedLoan.cs", "internal sealed record ReimbursedLoan(LoanId LoanId);");
+        var model = SuppressionFixtureModel(temp);
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        var suppressed = Assert.Single(audit, entry => entry.Status == "suppressed");
+        Assert.Equal("read-models", suppressed.Kind);
+        Assert.Equal("read-model/lending.reimbursed-loan", suppressed.RecordId);
+        Assert.Equal("file-name", suppressed.Trigger);
+        Assert.EndsWith(
+            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoan.cs").Replace('\\', '/'),
+            suppressed.SuppressorPath ?? "");
+    }
+
+    /// <summary>A hand-written non-partial read model in another file of the folder suppresses the generated document, and a bypassed build renders it anyway.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NonPartialReadModelInAnotherFileSuppressesAndBypassRenders()
+    {
+        using var temp = SuppressionModel(out var folder);
+        WriteHandReadModel(folder, "ShelfNotes.cs", "internal sealed record ReimbursedLoan(LoanId LoanId);");
+        var model = SuppressionFixtureModel(temp);
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+
+        var suppressed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(suppressed.Errors);
+        Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("non-partial-type", Assert.Single(audit, entry => entry.Status == "suppressed").Trigger);
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+
+        Assert.Single(bypassed.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written partial companion stands beside the generated document, which still renders.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialReadModelCompanionStillRendersTheGeneratedDocument()
+    {
+        using var temp = SuppressionModel(out var folder);
+        WriteHandReadModel(folder, "ReimbursedLoan.cs", "internal sealed partial record ReimbursedLoan { }");
+        var model = SuppressionFixtureModel(temp);
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(audit, entry => entry.Status == "suppressed");
+    }
+
+    /// <summary>Prepares the small fixture with the read-models sync target and returns its read-model folder.</summary>
+    /// <param name="folder">The folder the generated read-model document lands in.</param>
+    /// <returns>The prepared fixture.</returns>
+    static TempFolder SuppressionModel(out string folder)
+    {
+        var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: read-models
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "ReadModels", "ReimbursedLoans");
+
+        return temp;
+    }
+
+    /// <summary>Builds the model holding the one reimbursed-loan read model of the suppression fixture.</summary>
+    /// <param name="temp">The prepared fixture.</param>
+    /// <returns>The built model.</returns>
+    static ProjectModel SuppressionFixtureModel(TempFolder temp)
+    {
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+        return TestModel.Model(TestModel.Config(temp.Path), record);
+    }
+
+    /// <summary>Writes one hand-written read-model file into the target folder.</summary>
+    /// <param name="folder">The folder the generated document lands in.</param>
+    /// <param name="fileName">The hand-written file name.</param>
+    /// <param name="typeText">The type declaration text.</param>
+    static void WriteHandReadModel(string folder, string fileName, string typeText)
+    {
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, fileName),
+            "namespace Library.Lending.ReadModels.ReimbursedLoans;\n\n" + typeText + "\n");
     }
 
     /// <summary>A read model whose dialect requires a Version renders it as the last parameter; without the requirement no Version appears.</summary>

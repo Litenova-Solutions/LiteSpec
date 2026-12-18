@@ -41,6 +41,20 @@
 		label?: string | undefined;
 		onExport?: (() => void) | undefined;
 	}
+
+	export type ScreenColumnPriority = 'primary' | 'secondary' | 'optional';
+
+	export interface ScreenShellController {
+		form?: unknown;
+		fieldErrors?: Record<string, string> | undefined;
+		errors?: Record<string, string> | undefined;
+		refusal?: { field?: string; text: string } | undefined;
+		refusalCode?: string | null | undefined;
+		refusalCopy?: string | null | undefined;
+		problem?: unknown;
+		isSubmitting?: boolean | undefined;
+		submit?: (() => void | Promise<void>) | undefined;
+	}
 </script>
 
 <script lang="ts" generics="C extends ListContract = ListContract">
@@ -82,6 +96,8 @@
 		rowKey = undefined,
 		rowHref = undefined,
 		columns = undefined,
+		controllers = undefined,
+		columnPriorities = undefined,
 		paging = undefined,
 		sorting = undefined,
 		appliedFilters = {},
@@ -121,6 +137,8 @@
 		rowKey?: ((row: RowFor<C>, index: number) => string) | undefined;
 		rowHref?: ((row: RowFor<C>) => string | null | undefined) | undefined;
 		columns?: readonly DataTableColumn<RowFor<C>>[] | undefined;
+		controllers?: Record<string, ScreenShellController> | undefined;
+		columnPriorities?: Record<string, ScreenColumnPriority> | undefined;
 		paging?: ListPagingProps | undefined;
 		sorting?: ListSortingProps | undefined;
 		appliedFilters?: Record<string, string | null> | undefined;
@@ -175,12 +193,23 @@
 			? (Object.values(appliedFilters).some((value) => value !== null && value !== '') ? 'no-results' : 'first-use')
 			: effectiveState
 	);
-	const resolvedColumns = $derived(columns ?? contract.columns.map((column) => ({ id: column.name, header: labels.columns[column.name as C['columns'][number]['name']] ?? column.name, kind: column.kind })));
+	const resolvedColumns = $derived(columns ?? contract.columns.map((column) => ({ id: column.name, header: labels.columns[column.name as C['columns'][number]['name']] ?? column.name, kind: column.kind, priority: columnPriorities?.[column.name] ?? 'primary' })));
+	function columnPriorityClassOf(priority: DataTableColumn<RowFor<C>>['priority']): string {
+		if (priority === 'secondary') return 'hidden @md:block';
+		if (priority === 'optional') return 'hidden @3xl:block';
+		return '';
+	}
 	const resolvedCommands = $derived<readonly TemplateCommand[]>([
 		...commands,
 		...(typeof exportable === 'object' && exportable !== null && exportable.onExport
 			? [{ id: 'export', label: exportable.label ?? 'Export', onclick: exportable.onExport }]
 			: [])
+		...(controllers === undefined
+			? []
+			: Object.entries(controllers).flatMap(([commandId, ctrl]) =>
+				ctrl.submit !== undefined && !commands.some((command) => command.id === commandId)
+					? [{ id: commandId, label: commandId, onclick: () => ctrl.submit?.() }]
+					: [])),
 	]);
 	const hasFilters = $derived(Object.values(appliedFilters).some((value) => value !== null && value !== ''));
 	function resolveRowKey(row: RowFor<C>, index: number): string {
@@ -305,12 +334,12 @@
 		<div data-region="empty">{@render empty()}</div>
 	{/if}
 	{#if effectiveState === 'ready' && rows.length > 0 && (cells !== undefined || rowActions !== undefined)}
-		<div data-region="row-slots" class="flex flex-col gap-2">
+		<div data-region="row-slots" class="flex min-w-0 flex-col gap-2">
 			{#each rows as row, index (resolveRowKey(row, index))}
-				<div data-highlighted={isHighlighted(row) ? 'true' : undefined} class="flex flex-wrap items-center justify-between gap-2">
+				<div data-highlighted={isHighlighted(row) ? 'true' : undefined} class="flex min-w-0 flex-wrap items-center justify-between gap-2">
 					{#if cells !== undefined}
 						{#each resolvedColumns as col (col.id)}
-							{@render cells(row, col.id)}
+							<div class={cn('min-w-0', columnPriorityClassOf(col.priority))}>{@render cells(row, col.id)}</div>
 						{/each}
 					{/if}
 					{#if rowActions !== undefined}

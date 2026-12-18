@@ -619,6 +619,173 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("public new void Stage(WhatsAppConnection", waFile.Content);
     }
 
+
+    /// <summary>ClassPrefix null renders the Marten-prefixed class, an empty prefix renders the bare aggregate repository name, and a custom prefix renders as written.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ClassPrefixControlsTheRepositoryClassName()
+    {
+        var bare = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", ClassPrefix: ""),
+            "Library.Lending");
+
+        Assert.Contains("internal sealed partial class CopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", bare);
+        Assert.DoesNotContain("MartenCopyRepository", bare);
+
+        var custom = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: true, NotFoundException: "CopyNotFoundDomainException", ClassPrefix: "Custom"),
+            "Library.Lending");
+
+        Assert.Contains("internal sealed partial class CustomCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", custom);
+        Assert.Contains("public void Remove(Copy copy) => StageRemoval(copy);", custom);
+    }
+
+    /// <summary>Qualified BaseClass and CollectorInterface render their namespaces as usings and the simple names on the constructor and base list.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void QualifiedBaseClassAndCollectorRenderUsingsAndSimpleNames()
+    {
+        var text = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", BaseClass: "Library.Platform.Persistence.Marten.MartenDocumentRepository", CollectorInterface: "Library.Platform.Persistence.IChangedAggregateCollector"),
+            "Library.Lending");
+
+        Assert.Contains("using Library.Platform.Persistence.Marten;", text);
+        Assert.Contains("using Library.Platform.Persistence;", text);
+        Assert.Contains("internal sealed partial class MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains(": MartenDocumentRepository<Copy, CopyId>(session, collector), ICopyRepository", text);
+        Assert.DoesNotContain("Library.Platform.Persistence.Marten.MartenDocumentRepository<Copy, CopyId>", text);
+    }
+
+    /// <summary>LoadRequiredStyle factory-with-id loads through the factory overload naming the identity value, and the local base gains that overload only under that style.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FactoryWithIdLoadStyleRendersFactoryLoadAndBaseOverload()
+    {
+        var text = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", LoadRequiredStyle: "factory-with-id"),
+            "Library.Lending");
+
+        Assert.Contains("LoadRequiredAsync(id, () => new CopyNotFoundDomainException(id.Value), cancellationToken);", text);
+        Assert.DoesNotContain("LoadRequiredAsync<CopyNotFoundDomainException>", text);
+
+        var factoryBase = MartenRepositoriesRenderer.RenderBaseDotnet("Library.Lending", "factory-with-id");
+
+        Assert.Contains("protected async Task<T> LoadRequiredAsync(TId id, Func<Exception> exceptionFactory, CancellationToken cancellationToken)", factoryBase);
+        Assert.Contains("?? throw exceptionFactory();", factoryBase);
+
+        var genericBase = MartenRepositoriesRenderer.RenderBaseDotnet("Library.Lending");
+
+        Assert.DoesNotContain("Func<Exception> exceptionFactory", genericBase);
+    }
+
+    /// <summary>EmitStoreAll renders the batch staging method over the stage, a hand-written StoreAll suppresses only it, and the default renders no StoreAll.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EmitStoreAllRendersBatchStagingMethod()
+    {
+        var text = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", EmitStoreAll: true),
+            "Library.Lending");
+
+        Assert.Contains("using System.Collections.Generic;", text);
+        Assert.Contains("/// <summary>Stages new or changed copies for the pipeline commit.</summary>", text);
+        Assert.Contains("public void StoreAll(IEnumerable<Copy> copies)", text);
+        Assert.Contains("ArgumentNullException.ThrowIfNull(copies);", text);
+        Assert.Contains("foreach (var copy in copies)", text);
+        Assert.Contains("Stage(copy);", text);
+
+        var suppressedText = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", SuppressedMethods: ["StoreAll"], EmitStoreAll: true),
+            "Library.Lending");
+
+        Assert.DoesNotContain("StoreAll", suppressedText);
+        Assert.Contains("public void Store(Copy copy) => Stage(copy);", suppressedText);
+
+        var defaultText = MartenRepositoriesRenderer.RenderDotnet(
+            new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException"),
+            "Library.Lending");
+
+        Assert.DoesNotContain("StoreAll", defaultText);
+    }
+
+    /// <summary>EmitBaseTypes false with a platform base, collector, empty prefix, factory load and StoreAll renders only the bare repository over the platform types and no local base file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlatformBaseOptionsRenderWithoutLocalBaseFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path, """
+            baseClass: Library.Platform.Persistence.Marten.MartenDocumentRepository
+            collectorInterface: Library.Platform.Persistence.IChangedAggregateCollector
+            classPrefix: ""
+            emitBaseTypes: false
+            loadRequiredStyle: factory-with-id
+            emitStoreAll: true
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var plan = SyncPlan.Build(model);
+        var copy = Assert.Single(MartenFiles(model));
+
+        Assert.EndsWith(Path.Combine("Copies", "CopyRepository.generated.cs"), copy.AbsolutePath);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("MartenDocumentRepositoryBase.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Platform.Persistence.Marten;", copy.Content);
+        Assert.Contains("using Library.Platform.Persistence;", copy.Content);
+        Assert.Contains("internal sealed partial class CopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", copy.Content);
+        Assert.Contains(": MartenDocumentRepository<Copy, CopyId>(session, collector), ICopyRepository", copy.Content);
+        Assert.Contains("LoadRequiredAsync(id, () => new CopyNotFoundDomainException(id.Value), cancellationToken);", copy.Content);
+        Assert.Contains("public void StoreAll(IEnumerable<Copy> copies)", copy.Content);
+    }
+
+    /// <summary>An unknown required-load style reports a clean sync plan error and renders no repository file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UnknownLoadRequiredStyleProducesSyncPlanError()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path, "loadRequiredStyle: bogus");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Contains(plan.Errors, error => error.Contains("Unknown Marten required-load style 'bogus'", StringComparison.Ordinal));
+        Assert.Empty(MartenFiles(model));
+    }
+
+    /// <summary>A hand-written repository under another name suppresses the standard file and records a suppressed audit entry, while BypassSuppression renders the standard file beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BypassSuppressionRendersBesideHandWrittenRepositoryAndAuditRecordsSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+        model.Code.RepositoryImplementations.Add(new CodeRepositoryImplementation(
+            "ICopyRepository",
+            "CopyRepository",
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies", "CopyRepository.cs"),
+            1));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var suppressed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(MartenFiles(model));
+        Assert.Contains(audit, entry => entry.Kind == "marten-repositories"
+            && entry.RecordId == "aggregate/lending.copy"
+            && entry.Status == "suppressed");
+        Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.Ordinal));
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+
+        Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>The repository files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The Marten repository files the plan renders.</returns>
@@ -656,20 +823,31 @@ public sealed class MartenRepositoriesSyncTests
 
     /// <summary>Appends the marten-repositories sync target of the fixture module folders and ensures domain repository interfaces exist on disk.</summary>
     /// <param name="root">The prepared fixture folder.</param>
-    private static void AppendMartenTarget(string root)
+    /// <param name="extraTargetLines">Optional extra target declaration lines, one per line without indentation.</param>
+    private static void AppendMartenTarget(string root, string? extraTargetLines = null)
     {
         WriteDomainRepositoryInterface(root, "Lending", "Copy", "Copies");
         WriteDomainRepositoryInterface(root, "Lending", "Hold", "Holds");
         WriteDomainRepositoryInterface(root, "Lending", "Loan", "Loans");
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: marten-repositories
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
+        var text =
+            "sync:\n"
+            + "- kind: marten-repositories\n"
+            + "  stack: dotnet\n"
+            + "  path: apps/api/src/Modules/Library.{Module}\n"
+            + "  namespace: Library.{Module}\n";
+
+        if (!string.IsNullOrEmpty(extraTargetLines))
+        {
+            foreach (var line in extraTargetLines.Split('\n'))
+            {
+                if (line.Trim().Length > 0)
+                {
+                    text += "  " + line.Trim() + "\n";
+                }
+            }
+        }
+
+        File.AppendAllText(Path.Combine(root, ".litespec", "project.yaml"), text);
     }
 
     /// <summary>Writes a minimal aggregate class and repository interface pair into a module's Domain folder.</summary>

@@ -1,8 +1,11 @@
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -1136,6 +1139,356 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain(contractsToAppPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>The acting-account marker name resolves per kind from a prefix or a full name, and a message without the marker renders no acting-account interface.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ActingAccountMarkerNameResolvesPerKind()
+    {
+        Assert.Equal("IActingAccountCommand", UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("IActingAccount", "command"));
+        Assert.Equal("IActingAccountQuery", UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("IActingAccount", "query"));
+        Assert.Equal("IActingAccountCommand", UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("IActingAccountCommand", "command"));
+        Assert.Equal("IActingAccountQuery", UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("IActingAccountCommand", "query"));
+        Assert.Equal("IActingAccountCommand", UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("IActingAccountQuery", "command"));
+        Assert.Equal("IAccountHolderQuery", UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("IAccountHolder", "query"));
+        Assert.Null(UseCaseMessagesRenderer.ActingAccountInterfaceNameOf(null, "command"));
+        Assert.Null(UseCaseMessagesRenderer.ActingAccountInterfaceNameOf("  ", "query"));
+
+        UseCaseMessagesRenderer.MessageField[] fields =
+        [
+            new("actingAccountId", "The acting account.", "Guid"),
+            new("note", "Optional note.", "string?"),
+        ];
+        var marked = UseCaseMessagesRenderer.RenderMessageDotnet(
+            "use-case/lending.borrow-copy",
+            "Borrow copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyCommandResult",
+            fields,
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.{Module}",
+            actingAccountMarker: "IActingAccountCommand");
+        Assert.Contains("    Guid ActingAccountId,\n    string? Note) : ICommand<BorrowCopyCommandResult>, IActingAccountCommand;\n", marked);
+
+        var unmarked = UseCaseMessagesRenderer.RenderMessageDotnet(
+            "use-case/lending.borrow-copy",
+            "Borrow copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyCommandResult",
+            fields,
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.{Module}");
+        Assert.DoesNotContain("IActingAccount", unmarked);
+        Assert.Contains("    Guid ActingAccountId,\n    string? Note) : ICommand<BorrowCopyCommandResult>;\n", unmarked);
+    }
+
+    /// <summary>The plan marks only messages that declare the configured claim input: a command and a query with the claim implement their marker, and a command without it implements none.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanMarksOnlyMessagesDeclaringTheActingAccountClaimInput()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendActingAccountMessagesTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        DeleteHandWrittenListLoansQuery(temp.Path);
+        var command = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "actingAccountId", "meaning": "The acting account on whose behalf the copy is borrowed.", "type": "id", "identifies": "actor/reader", "required": true, "origin": "verified-claim"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var query = TestModel.Record(
+            "use-case",
+            "use-case/lending.list-loans",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "list-loans", "list-loans.yaml"),
+            """{"title": "List loans", "kind": "query", "inputs": [{"name": "actingAccountId", "meaning": "The acting account whose loans are listed.", "type": "id", "identifies": "actor/reader", "required": true, "origin": "verified-claim"}], "outputs": {"include": {}}}""");
+        var unmarkedCommand = TestModel.Record(
+            "use-case",
+            "use-case/lending.expire-loans",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "expire-loans", "expire-loans.yaml"),
+            """{"title": "Expire loans", "kind": "command", "inputs": [{"name": "asOf", "meaning": "The cutoff moment.", "type": "date-time", "required": true, "origin": "caller"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), command, query, unmarkedCommand);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var commandMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("ReaderId ActingAccountId", commandMessage.Content);
+        Assert.Contains("ICommand<BorrowCopyCommandResult>, IActingAccountCommand;", commandMessage.Content);
+        var queryMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQuery.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("IQuery<ListLoansQueryResult>, IActingAccountQuery;", queryMessage.Content);
+        var unmarkedMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireLoansCommand.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain("IActingAccount", unmarkedMessage.Content);
+    }
+
+    /// <summary>Marked command and query messages with their results compile against marker interfaces carrying the claim property, and the same sources fail to compile when the marker interface is absent.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MarkedMessagesCompileWithMarkerInterfacesAndFailWithoutThem()
+    {
+        UseCaseMessagesRenderer.MessageField[] fields =
+        [
+            new("actingAccountId", "The acting account.", "Guid"),
+            new("note", "Optional note.", "string?"),
+        ];
+        var command = UseCaseMessagesRenderer.RenderMessageDotnet(
+            "use-case/lending.borrow-copy",
+            "Borrow copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyCommandResult",
+            fields,
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.{Module}",
+            actingAccountMarker: "IActingAccountCommand");
+        var commandResult = UseCaseMessagesRenderer.RenderResultDotnet(
+            "use-case/lending.borrow-copy",
+            "The copy is lent.",
+            "BorrowCopyCommandResult",
+            [],
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.{Module}");
+        var query = UseCaseMessagesRenderer.RenderMessageDotnet(
+            "use-case/lending.list-loans",
+            "List loans",
+            "query",
+            "ListLoansQuery",
+            "ListLoansQueryResult",
+            fields,
+            "Library.Lending.Application.UseCases.Module.ListLoans.Inputs",
+            "Library.Lending.Application.UseCases.Module.ListLoans.Outputs",
+            "Library.{Module}",
+            actingAccountMarker: "IActingAccountQuery");
+        var queryResult = UseCaseMessagesRenderer.RenderResultDotnet(
+            "use-case/lending.list-loans",
+            "The listed loans.",
+            "ListLoansQueryResult",
+            [],
+            "Library.Lending.Application.UseCases.Module.ListLoans.Outputs",
+            "Library.{Module}");
+
+        AssertCompilesClean(MessagingStubs(withMarkers: true), command, commandResult, query, queryResult);
+
+        var withoutMarkers = CompileDiagnostics(MessagingStubs(withMarkers: false), command, commandResult, query, queryResult);
+        Assert.Contains(withoutMarkers, diagnostic => diagnostic.Contains("CS0246", StringComparison.Ordinal) && diagnostic.Contains("IActingAccount", StringComparison.Ordinal));
+    }
+
+    /// <summary>A cross-module command that declares outputs none renders an empty result with no aggregate identity fallback and keeps its dispatch factory, while a command that omits outputs under the same aggregate keeps the fallback.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanRendersOutputsNoneAsEmptyResultWithoutAggregateFallback()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendActingAccountMessagesTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var noneCommand = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "actingAccountId", "meaning": "The acting account on whose behalf the copy is borrowed.", "type": "id", "identifies": "actor/reader", "required": true, "origin": "verified-claim"}], "outputs": "none"}""");
+        var omittedCommand = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """{"title": "Extend loan", "kind": "command", "inputs": [{"name": "loanId", "meaning": "The loan to extend.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), noneCommand, omittedCommand);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith(
+            Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
+            message.AbsolutePath);
+        Assert.Contains("ICommand<BorrowCopyCommandResult>, IActingAccountCommand;", message.Content);
+        var dispatch = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public static class BorrowCopyCommandDispatch", dispatch.Content);
+        Assert.Contains("ForSystem(", dispatch.Content);
+        var noneResult = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed partial record BorrowCopyCommandResult;\n", noneResult.Content);
+        Assert.DoesNotContain("LoanId", noneResult.Content);
+        var omittedResult = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandResult.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial record ExtendLoanCommandResult(\n    LoanId LoanId);\n", omittedResult.Content);
+    }
+
+    /// <summary>The plan records a suppressed audit entry for a hand-written message, and suppression bypass renders the message through it with a generated audit entry instead.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanRecordsSuppressedAuditAndBypassRendersThroughHandWrittenMessage()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
+
+        var suppressedAudit = new List<SyncPlan.SyncAuditEntry>();
+        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: suppressedAudit));
+
+        Assert.Empty(suppressedPlan.Errors);
+        Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        var suppressed = Assert.Single(
+            suppressedAudit,
+            entry => entry.RecordId == "use-case/lending.borrow-copy"
+                && entry.TargetPath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("suppressed", suppressed.Status);
+        Assert.Equal("file-name", suppressed.Trigger);
+        Assert.Equal("use-case-messages", suppressed.Kind);
+        Assert.Equal("lending", suppressed.Module);
+        Assert.EndsWith("BorrowCopyCommand.cs", suppressed.SuppressorPath ?? "");
+
+        var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
+
+        Assert.Empty(bypassPlan.Errors);
+        Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        var generated = Assert.Single(
+            bypassAudit,
+            entry => entry.RecordId == "use-case/lending.borrow-copy"
+                && entry.TargetPath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("generated", generated.Status);
+        Assert.Null(generated.SuppressorPath);
+        Assert.DoesNotContain(bypassAudit, entry => entry.RecordId == "use-case/lending.borrow-copy" && entry.Status == "suppressed");
+    }
+
+    /// <summary>The messaging stubs one marked message compilation needs: the command and query contracts, the message contract attribute, the mediation settings, and optionally the acting-account marker interfaces in the enclosing application namespace.</summary>
+    /// <param name="withMarkers">Whether the acting-account marker interfaces are defined.</param>
+    /// <returns>The stub source composing the compilation.</returns>
+    private static string MessagingStubs(bool withMarkers)
+    {
+        var markers = withMarkers
+            ? """
+                namespace Library.Lending.Application.UseCases
+                {
+                    /// <summary>Marks a command carrying an acting account.</summary>
+                    public interface IActingAccountCommand
+                    {
+                        /// <summary>The acting account the command runs for.</summary>
+                        Guid ActingAccountId { get; }
+                    }
+
+                    /// <summary>Marks a query carrying an acting account.</summary>
+                    public interface IActingAccountQuery
+                    {
+                        /// <summary>The acting account the query runs for.</summary>
+                        Guid ActingAccountId { get; }
+                    }
+                }
+                """
+            : "";
+
+        return """
+            using System;
+            using System.Collections.Generic;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                /// <summary>A command carrying a result.</summary>
+                /// <typeparam name="TResult">The result type.</typeparam>
+                public interface ICommand<TResult>
+                {
+                }
+            }
+
+            namespace LiteBus.Queries.Abstractions
+            {
+                /// <summary>A query carrying a result.</summary>
+                /// <typeparam name="TResult">The result type.</typeparam>
+                public interface IQuery<TResult>
+                {
+                }
+            }
+
+            namespace LiteBus.Messaging.Abstractions
+            {
+                /// <summary>Names the stable contract of one message type.</summary>
+                [AttributeUsage(AttributeTargets.Class)]
+                public sealed class MessageContractAttribute : Attribute
+                {
+                    /// <summary>Initializes a new instance of the <see cref="MessageContractAttribute"/> class.</summary>
+                    /// <param name="name">The contract name.</param>
+                    /// <param name="version">The contract version.</param>
+                    public MessageContractAttribute(string name, int version)
+                    {
+                        Name = name;
+                        Version = version;
+                    }
+
+                    /// <summary>The contract name.</summary>
+                    public string Name { get; }
+
+                    /// <summary>The contract version.</summary>
+                    public int Version { get; }
+                }
+
+                /// <summary>The identity a command executes with.</summary>
+                public sealed record ExecutionIdentity
+                {
+                    /// <summary>The system identity.</summary>
+                    public static ExecutionIdentity System { get; } = new();
+
+                    /// <summary>The tenant the command executes in.</summary>
+                    public string TenantId { get; init; } = "";
+                }
+
+                /// <summary>The mediation settings one command dispatch carries.</summary>
+                public sealed class CommandMediationSettings
+                {
+                    /// <summary>The execution identity.</summary>
+                    public ExecutionIdentity Identity { get; set; } = new();
+
+                    /// <summary>The extra mediation items.</summary>
+                    public IDictionary<string, object> Items { get; set; } = new Dictionary<string, object>();
+                }
+            }
+            """ + markers;
+    }
+
+    /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>
+    /// <param name="sources">The C# sources to compile together.</param>
+    private static void AssertCompilesClean(params string[] sources)
+    {
+        var diagnostics = CompileDiagnostics(sources);
+
+        Assert.True(diagnostics.Count == 0, string.Join("\n", diagnostics));
+    }
+
+    /// <summary>Compiles the given sources against the trusted platform assemblies and returns the warning and error diagnostics.</summary>
+    /// <param name="sources">The C# sources to compile together.</param>
+    /// <returns>The diagnostic texts at warning severity or above.</returns>
+    private static List<string> CompileDiagnostics(params string[] sources)
+    {
+        var parseOptions = CSharpParseOptions.Default.WithDocumentationMode(DocumentationMode.Diagnose);
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, parseOptions, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "UseCaseMessagesProbe",
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        using var xmlStream = new MemoryStream();
+        var emit = compilation.Emit(stream, xmlDocumentationStream: xmlStream, cancellationToken: TestContext.Current.CancellationToken);
+
+        return emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+    }
+
     /// <summary>Deletes the hand-written BorrowCopy command the small fixture holds at the canonical Inputs folder, so the plan renders the generated message instead of suppressing it.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void DeleteHandWrittenBorrowCopyMessage(string root) =>
@@ -1166,6 +1519,23 @@ public sealed class UseCaseMessagesSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
+
+            """);
+
+    /// <summary>Appends the use-case-messages sync target configured with the acting-account marker prefix and claim input to the fixture project file.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    private static void AppendActingAccountMessagesTarget(string root) =>
+        File.AppendAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            """
+
+            sync:
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+              actingAccountInterface: IActingAccount
+              actingAccountClaimInput: actingAccountId
 
             """);
 

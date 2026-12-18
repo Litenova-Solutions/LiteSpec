@@ -2409,6 +2409,9 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       meaning:
         $ref: '#/$defs/nonEmptyString'
+      fields:
+        description: Optional payload fields carried by this aggregate state case.
+        $ref: '#/$defs/contractObjectFields'
   decisionOption:
     type: object
     additionalProperties: false
@@ -4057,7 +4060,11 @@ $defs:
         x-read-back-as: is advanced by
       basedOn:
         description: Optional statutory constraints this feature exists to satisfy directly.
-        $ref: '#/$defs/constraintIdArray'
+        type: array
+        minItems: 1
+        uniqueItems: true
+        items:
+          $ref: '#/$defs/constraintId'
         x-reads-as: is based on
         x-read-back-as: is a basis for
       successCriteria:

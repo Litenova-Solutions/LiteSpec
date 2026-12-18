@@ -52,7 +52,7 @@ describe("configs.recommended", () => {
     expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
   });
 
-  it("exports all twenty-two rules", () => {
+  it("exports all twenty-four rules", () => {
     expect(Object.keys(litespec.rules).sort()).toEqual([
       "block-chrome",
       "block-imports",
@@ -66,6 +66,7 @@ describe("configs.recommended", () => {
       "no-non-const-assertions",
       "no-raw-color",
       "no-raw-fetch",
+      "no-redundant-wrappers",
       "no-sm-container-in-blocks",
       "no-state-sync-effect",
       "no-style-element",
@@ -74,6 +75,7 @@ describe("configs.recommended", () => {
       "route-layout-vocabulary",
       "route-permission-gate",
       "route-template",
+      "single-screen-tree",
       "thin-route-script",
       "use-shared-form-creator",
     ]);

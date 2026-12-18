@@ -4,10 +4,16 @@ import {
   listCheckInsOptions,
   readCheckInOptions,
 } from "../../../../../../packages/api/src/generated/@tanstack/svelte-query.gen.ts";
-import { listCheckInsContract, listCheckInsKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
-import type { ListCheckInsRefusalCode } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
-import { readCheckInContract, readCheckInKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
-import type { ReadCheckInRefusalCode } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
+import {
+  listCheckInsContract,
+  listCheckInsKeys,
+  readCheckInContract,
+  readCheckInKeys,
+} from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
+import type {
+  ListCheckInsRefusalCode,
+  ReadCheckInRefusalCode,
+} from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
 
 export const homePermissions = [] as const;
 

@@ -355,6 +355,50 @@ static class DomainEventsRenderer
         return dot >= 0 ? tail[(dot + 1)..] : tail;
     }
 
+    /// <summary>Records one audit entry for a domain-events file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The domain event identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    internal static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    internal static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
+
     /// <summary>Reads one string member of a JSON object, or an empty string when it is missing or not a string.</summary>
     /// <param name="node">The JSON object to read.</param>
     /// <param name="name">The member name.</param>
@@ -400,9 +444,22 @@ static partial class SyncPlan
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Events";
             var typeName = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
 
-            if (File.Exists(Path.Combine(folder, $"{typeName}.cs"))
-                || FindDeclaredDomainEvent(model, moduleFolder, record.Id) is not null)
+            var handFile = Path.Combine(folder, $"{typeName}.cs");
+
+            if ((File.Exists(handFile)
+                    || FindDeclaredDomainEvent(model, moduleFolder, record.Id) is not null)
+                && !CurrentOptions.BypassSuppression)
             {
+                DomainEventsRenderer.RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Path.Combine(folder, $"{typeName}.generated.cs"),
+                    "suppressed",
+                    File.Exists(handFile) ? handFile : null,
+                    File.Exists(handFile) ? "file-name" : "interface-impl",
+                    $"Hand-written {typeName} suppresses the generated domain event.");
                 continue;
             }
 

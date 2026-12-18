@@ -1,8 +1,12 @@
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -28,7 +32,7 @@ public sealed class WebApiTransportSyncTests
         var again = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(4, plan.Files.Count);
+        Assert.Equal(5, plan.Files.Count);
         Assert.Equal(plan.Files.Select(file => file.AbsolutePath), again.Files.Select(file => file.AbsolutePath));
         Assert.Equal(plan.Files.Select(file => file.Content), again.Files.Select(file => file.Content));
 
@@ -114,7 +118,7 @@ public sealed class WebApiTransportSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(4, plan.Files.Count);
+        Assert.Equal(5, plan.Files.Count);
 
         var request = Assert.Single(
             plan.Files,
@@ -330,7 +334,7 @@ public sealed class WebApiTransportSyncTests
         var first = SyncPlan.Build(model);
 
         Assert.Empty(first.Errors);
-        Assert.Equal(4, first.Files.Count);
+        Assert.Equal(5, first.Files.Count);
         Assert.Contains(first.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryString.generated.cs", StringComparison.Ordinal));
 
         File.WriteAllText(
@@ -340,7 +344,7 @@ public sealed class WebApiTransportSyncTests
         var second = SyncPlan.Build(model);
 
         Assert.Empty(second.Errors);
-        Assert.Equal(3, second.Files.Count);
+        Assert.Equal(4, second.Files.Count);
         Assert.DoesNotContain(second.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryString.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansResponse.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
@@ -355,6 +359,9 @@ public sealed class WebApiTransportSyncTests
         File.WriteAllText(
             Path.Combine(webFolder, "ListLoansEndpoint.cs"),
             "internal sealed class ListLoansEndpoint : IEndpoint\n{\n}\n");
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingRefusalFields.cs"),
+            "internal static partial class LendingRefusalFields\n{\n}\n");
 
         var third = SyncPlan.Build(model);
 
@@ -646,6 +653,567 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("using Library.Lending.Contracts.Loans.BorrowCopy.Outputs;", endpoint.Content);
         Assert.DoesNotContain("Application.UseCases.Loans.BorrowCopy.Inputs", endpoint.Content);
         Assert.DoesNotContain("Application.UseCases.Loans.BorrowCopy.Outputs", endpoint.Content);
+    }
+
+    /// <summary>Configured request and response suffixes rename the transport models, their files, and the endpoint parameter and result types.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CustomRequestAndResponseSuffixesRenameModelsFilesAndEndpointTypes()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTargetWith(temp.Path, "requestSuffix: RequestModel", "responseSuffix: ResponseModel");
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RegisterCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            CopyAggregateRecord(temp.Path),
+            TestModel.Records(
+                "use-case",
+                "use-case/lending.register-copy",
+                CopyUseCaseFile(temp.Path, "register-copy"),
+                """{"title": "Register Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies"}, "access": {"grant": "permission/manage-copies", "tenant": "own"}, "inputs": [{"name": "shelf", "meaning": "The home shelf where the copy belongs.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "copyId", "meaning": "The registered copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}], "results": [{"outcome": "refusal", "meaning": "The copy is already registered.", "refusal": "refusal/lending.copy-already-registered"}]}""")[0]);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(5, plan.Files.Count);
+
+        var request = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RegisterCopyRequestModel.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial record RegisterCopyRequestModel(", request.Content);
+        Assert.Contains("    string Shelf);", request.Content);
+
+        var response = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RegisterCopyResponseModel.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed partial record RegisterCopyResponseModel(", response.Content);
+        Assert.Contains("    CopyId CopyId);", response.Content);
+
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RegisterCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("RegisterCopyRequestModel request", endpoint.Content);
+        Assert.Contains("Task<Results<Created<RegisterCopyResponseModel>, ProblemHttpResult>>", endpoint.Content);
+        Assert.Contains("new RegisterCopyResponseModel(result.CopyId)", endpoint.Content);
+        Assert.DoesNotContain("RegisterCopyRequest request", endpoint.Content);
+        Assert.DoesNotContain("new RegisterCopyResponse(result.CopyId)", endpoint.Content);
+        Assert.DoesNotContain("RequestModel", Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RegisterCopyEndpointContract.generated.cs", StringComparison.Ordinal)).Content);
+    }
+
+    /// <summary>From-method session conversion builds the typed identifier from the session property; direct conversion keeps the session property.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FromMethodSessionConversionBuildsTypedIdentifierFromSessionProperty()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTargetWith(temp.Path, "sessionIdConversion: from-method");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            BorrowCopySessionRecord(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("new BorrowCopyCommand(copyId, request.Note, ReaderId.From(session.ReaderId))", endpoint.Content);
+        Assert.DoesNotContain("VerifiedSession? session", endpoint.Content);
+
+        using var directRoot = ModelFixture.Prepare("small");
+        AppendWebApiTarget(directRoot.Path);
+        DeleteHandWrittenEndpoint(directRoot.Path, "Loans", "BorrowCopy");
+        var directPlan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(directRoot.Path),
+            LoanAggregateRecord(directRoot.Path),
+            BorrowCopySessionRecord(directRoot.Path)));
+        var directEndpoint = Assert.Single(directPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("new BorrowCopyCommand(copyId, request.Note, session.ReaderId)", directEndpoint.Content);
+        Assert.DoesNotContain(".From(session.", directEndpoint.Content);
+    }
+
+    /// <summary>A nullable session emits a nullable session parameter, a 401 guard as the first handler statement, and the unauthorized result in the return union.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NullableSessionEmitsNullableParameterGuardAndUnauthorizedResult()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTargetWith(temp.Path, "nullableSession: true");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            BorrowCopySessionRecord(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("VerifiedSession? session", endpoint.Content);
+        Assert.Contains("        if (session is null) return TypedResults.Unauthorized();", endpoint.Content);
+        Assert.Contains("Task<Results<Ok<BorrowCopyResponse>, UnauthorizedHttpResult>> HandleAsync(", endpoint.Content);
+        Assert.Contains("        var message = new BorrowCopyCommand(copyId, request.Note, session.ReaderId);", endpoint.Content);
+    }
+
+    /// <summary>The ok-only return style omits the problem result union member and every ProducesProblem declaration; the default style keeps both.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OkOnlyReturnStyleOmitsProblemResultAndProducesProblem()
+    {
+        static Record OkOnlyListLoans(string root) =>
+            TestModel.Records(
+                "use-case",
+                "use-case/lending.list-loans",
+                LoanUseCaseFile(root, "list-loans"),
+                """{"title": "List Loans", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans"}, "inputs": [{"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The listed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}, "results": [{"outcome": "refusal", "meaning": "The loan is not active.", "refusal": "refusal/lending.loan-not-active"}]}""")[0];
+
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTargetWith(temp.Path, "returnStyle: ok-only");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), OkOnlyListLoans(temp.Path));
+        model.RefusalSets.Add(new RefusalEntry("lending", "lending.loan-not-active", "The loan is not active.", "refusals.yaml", "loans") { Status = 404 });
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain("ProblemHttpResult", endpoint.Content);
+        Assert.DoesNotContain(".ProducesProblem(", endpoint.Content);
+        Assert.Contains("Task<Ok<ListLoansResponse>> HandleAsync(", endpoint.Content);
+        Assert.Contains("new LiteSpecRefusal(\"lending.loan-not-active\"", endpoint.Content);
+
+        using var defaultRoot = ModelFixture.Prepare("small");
+        AppendWebApiTarget(defaultRoot.Path);
+        DeleteHandWrittenEndpoint(defaultRoot.Path, "Loans", "ListLoans");
+        var defaultModel = TestModel.Model(
+            TestModel.Config(defaultRoot.Path),
+            LoanAggregateRecord(defaultRoot.Path),
+            OkOnlyListLoans(defaultRoot.Path));
+        defaultModel.RefusalSets.Add(new RefusalEntry("lending", "lending.loan-not-active", "The loan is not active.", "refusals.yaml", "loans") { Status = 404 });
+        var defaultPlan = SyncPlan.Build(defaultModel);
+        var defaultEndpoint = Assert.Single(defaultPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(".ProducesProblem(StatusCodes.Status", defaultEndpoint.Content);
+        Assert.Contains("Task<Results<Ok<ListLoansResponse>, ProblemHttpResult>> HandleAsync(", defaultEndpoint.Content);
+    }
+
+    /// <summary>The generated endpoint declares and calls both partial void hooks, with no declaration-only partial Task hook anywhere.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EndpointDeclaresAndCallsPartialVoidHooks()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var record = BorrowCopySessionRecord(temp.Path);
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record,
+            "BorrowCopy",
+            "Library.Lending.WebApi.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Requests",
+            "Library.Lending.WebApi.Loans.BorrowCopy.Responses",
+            "Library.{Module}");
+
+        Assert.Contains("        OnBeforeSend(message);", endpoint);
+        Assert.Contains("        OnAfterResult(result);", endpoint);
+        Assert.Contains("    static partial void OnBeforeSend(BorrowCopyCommand message);", endpoint);
+        Assert.Contains("    static partial void OnAfterResult(BorrowCopyCommandResult result);", endpoint);
+        Assert.DoesNotContain("partial Task", endpoint, StringComparison.Ordinal);
+        Assert.DoesNotContain("partial async", endpoint, StringComparison.Ordinal);
+
+        var tree = CSharpSyntaxTree.ParseText(endpoint, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.DoesNotContain(tree.GetDiagnostics(TestContext.Current.CancellationToken), diagnostic => diagnostic.Severity == DiagnosticSeverity.Error);
+
+        var root = tree.GetRoot(TestContext.Current.CancellationToken);
+        foreach (var hookName in new[] { "OnBeforeSend", "OnAfterResult" })
+        {
+            var hook = Assert.Single(
+                root.DescendantNodes().OfType<MethodDeclarationSyntax>(),
+                method => method.Identifier.ValueText == hookName);
+            Assert.Contains(SyntaxKind.PartialKeyword, hook.Modifiers.Select(modifier => modifier.Kind()));
+            Assert.Null(hook.Body);
+            Assert.Null(hook.ExpressionBody);
+            Assert.Equal("void", hook.ReturnType.ToString());
+        }
+    }
+
+    /// <summary>The refusal-fields file maps each declared refusal code to the request fields of its declaring operations; a module with no refusals emits none.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RefusalFieldsMapCodesToRequestFieldsAndStayAbsentWithoutRefusals()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var refusalFields = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(
+            Path.Combine("Library.Lending", "LendingRefusalFields.generated.cs"),
+            StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending;", refusalFields.Content);
+        Assert.Contains("internal static partial class LendingRefusalFields", refusalFields.Content);
+        Assert.Contains("    public static class NotFound", refusalFields.Content);
+        Assert.Contains("        public const string Code = \"lending.not-found\";", refusalFields.Content);
+        Assert.Contains("        public static readonly string[] Fields = [\"Status\"];", refusalFields.Content);
+
+        using var bareRoot = ModelFixture.Prepare("small");
+        AppendWebApiTarget(bareRoot.Path);
+        DeleteHandWrittenEndpoint(bareRoot.Path, "Copies", "RetireCopy");
+        var barePlan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(bareRoot.Path),
+            CopyAggregateRecord(bareRoot.Path),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.retire-copy",
+                CopyUseCaseFile(bareRoot.Path, "retire-copy"),
+                """{"title": "Retire Copy", "kind": "command", "http": {"method": "DELETE", "route": "/api/lending/copies"}, "inputs": [{"name": "copyId", "meaning": "The copy to retire.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": []}""")));
+        Assert.Empty(barePlan.Errors);
+        Assert.DoesNotContain(barePlan.Files, file => file.AbsolutePath.Contains("RefusalFields", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written request suppresses its generated file and records a suppressed audit entry; a bypass build emits the file anyway.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BypassSuppressionEmitsDespiteHandWrittenRequestAndAuditRecordsSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTarget(temp.Path);
+        DeleteHandWrittenEndpoint(temp.Path, "Copies", "RegisterCopy");
+        var requestsFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Copies", "RegisterCopy", "Requests");
+        Directory.CreateDirectory(requestsFolder);
+        File.WriteAllText(
+            Path.Combine(requestsFolder, "RegisterCopyRequest.cs"),
+            "internal sealed partial record RegisterCopyRequest(string Shelf);\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            CopyAggregateRecord(temp.Path),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.register-copy",
+                CopyUseCaseFile(temp.Path, "register-copy"),
+                """{"title": "Register Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies"}, "inputs": [{"name": "shelf", "meaning": "The home shelf where the copy belongs.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "copyId", "meaning": "The registered copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}]}"""));
+
+        var suppressed = SyncPlan.Build(model);
+        Assert.Empty(suppressed.Errors);
+        Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("RegisterCopyRequest.generated.cs", StringComparison.Ordinal));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var audited = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        Assert.Empty(audited.Errors);
+        Assert.Contains(audit, entry => entry.Status == "suppressed"
+            && entry.RecordId == "use-case/lending.register-copy"
+            && entry.Trigger == "file-name"
+            && entry.SuppressorPath is not null
+            && entry.SuppressorPath.EndsWith("RegisterCopyRequest.cs", StringComparison.Ordinal));
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Empty(bypassed.Errors);
+        Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("RegisterCopyRequest.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>The generated endpoint with from-method conversion and a nullable session compiles clean with its partial companions, and fails to compile when the session property keeps the raw type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GeneratedEndpointCompilesCleanWithSessionConversionHooksAndCompanion()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendWebApiTargetWith(temp.Path, "sessionIdConversion: from-method", "nullableSession: true");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            BorrowCopySessionRecord(temp.Path));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var request = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyRequest.generated.cs", StringComparison.Ordinal)).Content;
+        var response = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyResponse.generated.cs", StringComparison.Ordinal)).Content;
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal)).Content;
+        var inputsNamespace = UsingNamespaceOf(endpoint, ".Inputs;");
+        var outputsNamespace = UsingNamespaceOf(endpoint, ".Outputs;");
+        var stubs = EndpointStubs(inputsNamespace, outputsNamespace);
+        var companion = $$"""
+            using System;
+            using {{inputsNamespace}};
+            using {{outputsNamespace}};
+
+            namespace Library.Lending.WebApi.Loans.BorrowCopy;
+
+            internal sealed partial class BorrowCopyEndpoint
+            {
+                static partial void OnBeforeSend(BorrowCopyCommand message)
+                {
+                    ArgumentNullException.ThrowIfNull(message);
+                }
+
+                static partial void OnAfterResult(BorrowCopyCommandResult result)
+                {
+                    ArgumentNullException.ThrowIfNull(result);
+                }
+            }
+
+            """;
+
+        AssertCompilesCleanWebApi(request, response, endpoint, stubs);
+        AssertCompilesCleanWebApi(request, response, endpoint, stubs, companion);
+
+        var broken = endpoint.Replace("ReaderId.From(session.ReaderId)", "session.ReaderId", StringComparison.Ordinal);
+        Assert.False(CompilesCleanWebApi(request, response, broken, stubs));
+    }
+
+    /// <summary>The borrow-copy command whose reader identity comes from the verified session.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <returns>The use case record.</returns>
+    private static Record BorrowCopySessionRecord(string root) =>
+        TestModel.Record(
+            "use-case",
+            "use-case/lending.borrow-copy",
+            LoanUseCaseFile(root, "borrow-copy"),
+            """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans"}, "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "note", "meaning": "A note on the borrowing.", "type": "text", "required": false, "origin": "caller"}, {"name": "readerId", "meaning": "The signed-in reader borrowing the copy.", "type": "id", "identifies": "actor/reader", "required": false, "origin": "verified-claim", "verifiedBy": "entry-point/library-app"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+
+    /// <summary>Appends the webapi-transport sync target with extra option lines to the fixture project file.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <param name="optionLines">The extra YAML option lines, each already indented for a sync target entry.</param>
+    private static void AppendWebApiTargetWith(string root, params string[] optionLines)
+    {
+        var options = string.Join("\n", optionLines.Select(line => "  " + line));
+        File.AppendAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            "\n\nsync:\n- kind: webapi-transport\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n" + options + "\n\n");
+    }
+
+    /// <summary>Reads the using namespace of a generated file whose name ends with the given suffix.</summary>
+    /// <param name="content">The generated file text.</param>
+    /// <param name="suffix">The using suffix to find, such as <c>.Inputs;</c>.</param>
+    /// <returns>The using namespace text.</returns>
+    private static string UsingNamespaceOf(string content, string suffix)
+    {
+        foreach (var line in content.Split('\n'))
+        {
+            var trimmed = line.Trim();
+
+            if (trimmed.StartsWith("using ", StringComparison.Ordinal)
+                && trimmed.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return trimmed["using ".Length..^1];
+            }
+        }
+
+        throw new InvalidOperationException($"No using ending with '{suffix}' in generated content.");
+    }
+
+    /// <summary>Builds the stub sources the generated BorrowCopy endpoint compiles against: routing, typed results, the mediator, the session, the endpoint contract, and the message and result records.</summary>
+    /// <param name="inputsNamespace">The inputs namespace the generated endpoint imports.</param>
+    /// <param name="outputsNamespace">The outputs namespace the generated endpoint imports.</param>
+    /// <returns>The stub source text.</returns>
+    private static string EndpointStubs(string inputsNamespace, string outputsNamespace) =>
+        $$"""
+        using System;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Library.Lending.Domain.Copies.Identifiers;
+        using Library.Lending.Domain.Loans.Identifiers;
+        using Library.Lending.Domain.Readers.Identifiers;
+
+        namespace Microsoft.AspNetCore.Routing
+        {
+            public interface IEndpointRouteBuilder
+            {
+            }
+        }
+
+        namespace Microsoft.AspNetCore.Builder
+        {
+            public sealed class RouteHandlerBuilder
+            {
+                public RouteHandlerBuilder WithName(string name) => this;
+
+                public RouteHandlerBuilder WithSummary(string summary) => this;
+
+                public RouteHandlerBuilder WithDescription(string description) => this;
+
+                public RouteHandlerBuilder ProducesProblem(int statusCode) => this;
+
+                public RouteHandlerBuilder RequireAuthorization(string policy) => this;
+
+                public RouteHandlerBuilder WithMetadata(params object[] metadata) => this;
+            }
+
+            public static class EndpointRouteBuilderExtensions
+            {
+                public static RouteHandlerBuilder MapPost(this Microsoft.AspNetCore.Routing.IEndpointRouteBuilder group, string pattern, Delegate handler) => new RouteHandlerBuilder();
+            }
+        }
+
+        namespace Microsoft.AspNetCore.Http
+        {
+            public static class StatusCodes
+            {
+                public const int Status404NotFound = 404;
+            }
+
+            public static class TypedResults
+            {
+                public static Microsoft.AspNetCore.Http.HttpResults.Ok<T> Ok<T>(T value) => new Microsoft.AspNetCore.Http.HttpResults.Ok<T>(value);
+
+                public static Microsoft.AspNetCore.Http.HttpResults.Created<T> Created<T>(string uri, T value) => new Microsoft.AspNetCore.Http.HttpResults.Created<T>(uri, value);
+
+                public static Microsoft.AspNetCore.Http.HttpResults.NoContent NoContent() => new Microsoft.AspNetCore.Http.HttpResults.NoContent();
+
+                public static Microsoft.AspNetCore.Http.HttpResults.UnauthorizedHttpResult Unauthorized() => new Microsoft.AspNetCore.Http.HttpResults.UnauthorizedHttpResult();
+            }
+        }
+
+        namespace Microsoft.AspNetCore.Http.HttpResults
+        {
+            public sealed class Ok<T>
+            {
+                public Ok(T value)
+                {
+                }
+            }
+
+            public sealed class Created<T>
+            {
+                public Created(string uri, T value)
+                {
+                }
+            }
+
+            public sealed class NoContent
+            {
+            }
+
+            public sealed class ProblemHttpResult
+            {
+            }
+
+            public sealed class UnauthorizedHttpResult
+            {
+            }
+
+            public sealed class Results<TFirst, TSecond>
+            {
+                public static implicit operator Results<TFirst, TSecond>(TFirst value) => new Results<TFirst, TSecond>();
+
+                public static implicit operator Results<TFirst, TSecond>(TSecond value) => new Results<TFirst, TSecond>();
+            }
+
+            public sealed class Results<TFirst, TSecond, TThird>
+            {
+                public static implicit operator Results<TFirst, TSecond, TThird>(TFirst value) => new Results<TFirst, TSecond, TThird>();
+
+                public static implicit operator Results<TFirst, TSecond, TThird>(TSecond value) => new Results<TFirst, TSecond, TThird>();
+
+                public static implicit operator Results<TFirst, TSecond, TThird>(TThird value) => new Results<TFirst, TSecond, TThird>();
+            }
+        }
+
+        namespace Library.Platform.Http
+        {
+            public sealed record VerifiedSession(Guid ReaderId);
+
+            public sealed record LiteSpecRefusal(string Code, int Status, string Category);
+
+            public sealed record LiteSpecEndpointMetadata(string Id, string Kind, string[] Permissions, LiteSpecRefusal[] Refusals, string[] Invalidates);
+        }
+
+        namespace Library.Platform.Http.Endpoints
+        {
+            public interface IEndpoint
+            {
+                void Map(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder group);
+            }
+        }
+
+        namespace Library.Lending.Domain.Copies.Identifiers
+        {
+            public sealed record CopyId(Guid Value)
+            {
+                public static CopyId From(Guid value) => new CopyId(value);
+
+                public static CopyId New() => new CopyId(Guid.NewGuid());
+            }
+        }
+
+        namespace Library.Lending.Domain.Loans.Identifiers
+        {
+            public sealed record LoanId(Guid Value)
+            {
+                public static LoanId From(Guid value) => new LoanId(value);
+
+                public static LoanId New() => new LoanId(Guid.NewGuid());
+            }
+        }
+
+        namespace Library.Lending.Domain.Readers.Identifiers
+        {
+            public sealed record ReaderId(Guid Value)
+            {
+                public static ReaderId From(Guid value) => new ReaderId(value);
+
+                public static ReaderId New() => new ReaderId(Guid.NewGuid());
+            }
+        }
+
+        namespace {{inputsNamespace}}
+        {
+            public sealed record BorrowCopyCommand(CopyId CopyId, string? Note, ReaderId? ReaderId);
+        }
+
+        namespace {{outputsNamespace}}
+        {
+            public sealed record BorrowCopyCommandResult(LoanId LoanId);
+        }
+
+        namespace LiteBus.Commands.Abstractions
+        {
+            public interface ICommandMediator
+            {
+                Task<{{outputsNamespace}}.BorrowCopyCommandResult> SendAsync({{inputsNamespace}}.BorrowCopyCommand message, CancellationToken cancellationToken);
+            }
+        }
+        """;
+
+    /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>
+    /// <param name="sources">The C# sources to compile together.</param>
+    private static void AssertCompilesCleanWebApi(params string[] sources) =>
+        Assert.True(CompilesCleanWebApi(sources), "Expected generated endpoint sources to compile clean.");
+
+    /// <summary>Compiles the given sources against the trusted platform assemblies and reports whether compilation is clean.</summary>
+    /// <param name="sources">The C# sources to compile together.</param>
+    /// <returns>True when compilation succeeds with no warnings or errors.</returns>
+    private static bool CompilesCleanWebApi(params string[] sources)
+    {
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "WebApiTransportProbe",
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+
+        return emit.Success
+            && !emit.Diagnostics.Any(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning);
     }
 
     /// <summary>Deletes the hand-written endpoint file the small fixture holds for one use case, so the plan renders the generated endpoint instead of suppressing it.</summary>

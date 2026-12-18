@@ -42,6 +42,10 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("  limit?: number;", queries);
         Assert.Contains("export function listCheckInsQueryOptions(\n  options?: Parameters<typeof listCheckInsOptions>[0],\n  auth?: { fetch?: typeof fetch },\n) {", queries);
         Assert.Contains("  return listCheckInsOptions(\n    (options || auth?.fetch\n      ? { ...options, ...(auth?.fetch ? { fetch: auth.fetch } : {}) }\n      : undefined) as Parameters<typeof listCheckInsOptions>[0],\n  );", queries);
+        Assert.Contains("import {\n  listCheckInsContract,\n  listCheckInsKeys,\n  readCheckInContract,\n  readCheckInKeys,\n} from \"", queries);
+        Assert.Contains("import type {\n  ListCheckInsRefusalCode,\n  ReadCheckInRefusalCode,\n} from \"", queries);
+        Assert.DoesNotContain("import { listCheckInsContract, listCheckInsKeys } from", queries, StringComparison.Ordinal);
+        Assert.DoesNotContain("lib/modules/", queries, StringComparison.Ordinal);
         Assert.Contains("export { listCheckInsContract, listCheckInsKeys };", queries);
         Assert.Contains("export type { ListCheckInsRefusalCode };", queries);
         Assert.Contains("export interface ReadCheckInParams {", queries);
@@ -56,6 +60,8 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("import type { QueryClient } from \"@tanstack/svelte-query\";", commands);
         Assert.Contains("@tanstack/svelte-query.gen.ts", commands);
         Assert.DoesNotContain("sdk.gen.ts", commands);
+        Assert.Contains("import {\n  listCheckInsKeys,\n  readCheckInKeys,\n} from \"", commands);
+        Assert.DoesNotContain("lib/modules/", commands, StringComparison.Ordinal);
         Assert.Contains("  recordCheckInMutation,", commands);
         Assert.Contains("export const litespec = { implements: [\"use-case/health.record-check-in#mutation\"] } as const;", commands);
         Assert.Contains("export function recordCheckInMutationOptions(queryClient: QueryClient) {", commands);
@@ -69,6 +75,8 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("      const exhaustive: never = code;", commands);
 
         var prefetch = FileText(files, "/screens/check-ins/prefetch.generated.ts");
+        Assert.Contains("import {\n  listCheckInsQueryOptions,\n  readCheckInQueryOptions,\n} from \"./queries.generated.ts\";", prefetch);
+        Assert.DoesNotContain("lib/modules/", prefetch, StringComparison.Ordinal);
         Assert.Contains("export async function prefetchCheckIns(queryClient: QueryClient, params: Record<string, unknown> = {}, auth?: { fetch?: typeof fetch }): Promise<void> {", prefetch);
         Assert.Contains("  await queryClient.prefetchQuery(listCheckInsQueryOptions(params as unknown as Parameters<typeof listCheckInsQueryOptions>[0], auth)).catch(() => undefined);", prefetch);
         Assert.Contains("  await queryClient.prefetchQuery(readCheckInQueryOptions(params as unknown as Parameters<typeof readCheckInQueryOptions>[0], auth)).catch(() => undefined);", prefetch);
@@ -81,6 +89,8 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains("const status = statusRaw === \"draft\" || statusRaw === \"issued\" || statusRaw === \"paid\" ? statusRaw : \"draft\";", loader);
         Assert.Contains("const limit = Number.parseInt(url.searchParams.get(\"limit\") ?? \"25\", 10);", loader);
         Assert.Contains("await queryClient.prefetchQuery(listCheckInsQueryOptions({ query: { status, limit } } as unknown as Parameters<typeof listCheckInsQueryOptions>[0], { fetch })).catch(() => undefined);", loader);
+        Assert.Contains("import {\n  listCheckInsQueryOptions,\n} from \"", loader);
+        Assert.DoesNotContain("lib/modules/", loader, StringComparison.Ordinal);
         Assert.DoesNotContain("readCheckInQueryOptions", loader);
         Assert.Contains("return { status, limit };", loader);
         Assert.DoesNotContain("error(404)", loader);
@@ -705,11 +715,37 @@ public sealed class ScreenDataSlicesSyncTests
 
         Assert.Empty(errors);
         var commands = FileText(files, "/screens/check-ins/commands.generated.ts");
-        Assert.Contains("import { listCheckInsKeys } from \"", commands);
+        Assert.Contains("import {\n  listCheckInsKeys,\n} from \"", commands);
         Assert.Contains("use-case-hooks.generated.ts\";", commands);
         Assert.DoesNotContain("internalSummaryKeys", commands);
         Assert.Contains("await queryClient.invalidateQueries({ queryKey: listCheckInsKeys.all });", commands);
         Assert.Contains("export function pingCheckInsMutationOptions(_queryClient: QueryClient) {", commands);
+    }
+
+    /// <summary>Two screens mapping to one route path record a sync error and emit no route loader for that path, while each screen slice still emits, so no loader overwrites another.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MultiRouteScreensDoNotOverwriteRouteLoader()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var altScreen = Screen(
+            "screen/health.check-ins-alt",
+            """
+            {"title": "Check-ins Alt", "route": "/check-ins", "archetype": "list",
+             "offers": ["use-case/health.list-check-ins"]}
+            """);
+
+        var (files, errors) = Collect(Model(temp.Path, ListQuery(), ListScreen(), altScreen));
+
+        Assert.Contains(errors, error =>
+            error.Contains("screen/health.check-ins", StringComparison.Ordinal)
+            && error.Contains("screen/health.check-ins-alt", StringComparison.Ordinal)
+            && error.Contains("will not overwrite '+page.ts'", StringComparison.Ordinal));
+        Assert.DoesNotContain(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("/routes/check-ins/+page.ts", StringComparison.Ordinal));
+        Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("/screens/check-ins/queries.generated.ts", StringComparison.Ordinal));
+        Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("/screens/check-ins-alt/queries.generated.ts", StringComparison.Ordinal));
     }
 
     /// <summary>Collects the slice files of the model through the collect hook.</summary>

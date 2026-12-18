@@ -118,8 +118,8 @@ sync:
   namespace: __NAMESPACE__.Domain.Tests.Support
 - kind: scenario-tests
   stack: dotnet
-  path: apps/api/tests/__NAMESPACE__.Domain.Tests/Generated
-  namespace: __NAMESPACE__.Domain.Tests.Generated
+  path: apps/api/tests/__NAMESPACE__.Domain.Tests/{Module}/Generated
+  namespace: __NAMESPACE__.Domain.Tests.{Module}.Generated
 - kind: persistence-registry
   stack: dotnet
   path: apps/api/src/Modules/__NAMESPACE__.{Module}

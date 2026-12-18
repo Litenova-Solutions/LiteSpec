@@ -282,6 +282,65 @@ public sealed class InitBootstrapTests
                 ("calculation-examples", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("aggregate-transitions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("scenario-harness", "dotnet", "apps/api/tests/__NAMESPACE__.Domain.Tests/Support", "__NAMESPACE__.Domain.Tests.Support"),
+                ("scenario-tests", "dotnet", "apps/api/tests/__NAMESPACE__.Domain.Tests/{Module}/Generated", "__NAMESPACE__.Domain.Tests.{Module}.Generated"),
+                ("read-models", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("contract-events", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("rule-tables", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("validators", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("settings-accessors", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("aggregate-transition-guards", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("mcp-tools", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("scope-lookups", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("read-model-projectors", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("cross-module-readers", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("outbox-wiring", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("reaction-dispatch", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("telemetry-wiring", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("browser-scenario-harness", "svelte", "apps/web/tests/generated", null),
+                ("command-handlers", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("query-handlers", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("external-systems", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("notifications", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", null),
+                ("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", null),
+                ("screen-shells", "svelte", "apps/web/src/lib/components/blocks", null),
+            ],
+            sync.Select(target => (target.Kind, target.Stack, target.Path, target.Namespace)).ToArray());
+    }
+
+    /// <summary>The shipped dotnet-svelte-efcore bootstrap overlay declares every activated sync target with its tokens unfilled.</summary>
+    /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
+    [Fact(DisplayName = "the shipped efcore bootstrap overlay declares the activated sync targets")]
+    public void ShippedEfCoreBootstrapOverlayDeclaresTheActivatedSyncTargets()
+    {
+        var overlay = RecordText.Read(Path.Combine(
+            TestCli.Repository, "templates", "bootstrap", "dotnet-svelte-efcore", ".litespec", "project.bootstrap.yaml"))!.AsObject();
+        var sync = SyncTargetsOf(overlay);
+        Assert.Equal(
+            [
+                ("refusal-codes", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("permissions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("event-decisions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("closed-sets", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("module-wiring", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("cast", "dotnet", "deploy/__NAMESPACE__.AppHost/Development", "__NAMESPACE__.AppHost.Development"),
+                ("cast", "dotnet", "apps/api/src/__NAMESPACE__.Platform/Http", "__NAMESPACE__.Platform.Http"),
+                ("cast", "svelte", "apps/web/src/lib/app/dev", null),
+                ("typed-ids", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("aggregate-states", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("domain-events", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("domain-exceptions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("efcore-repositories", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("efcore-configurations", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("pipeline-definitions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("use-case-messages", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("webapi-transport", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("svelte-use-case-hooks", "svelte", "apps/web/src/lib/litespec", null),
+                ("calculation-examples", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("aggregate-transitions", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
+                ("scenario-harness", "dotnet", "apps/api/tests/__NAMESPACE__.Domain.Tests/Support", "__NAMESPACE__.Domain.Tests.Support"),
+                ("scenario-tests", "dotnet", "apps/api/tests/__NAMESPACE__.Domain.Tests/{Module}/Generated", "__NAMESPACE__.Domain.Tests.{Module}.Generated"),
+                ("persistence-registry", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("read-models", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("contract-events", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),
                 ("rule-tables", "dotnet", "apps/api/src/Modules/__NAMESPACE__.{Module}", "__NAMESPACE__.{Module}"),

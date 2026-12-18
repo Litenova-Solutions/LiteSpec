@@ -828,6 +828,215 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Empty(EfCoreFiles(model));
     }
 
+
+    /// <summary>ClassPrefix null renders the EfCore-prefixed class, an empty prefix renders the bare aggregate repository name, and a custom prefix renders as written.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ClassPrefixControlsTheRepositoryClassName()
+    {
+        var bare = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LendingDbContext", DbContextNamespace: "Library.Lending.Infrastructure.Persistence", ClassPrefix: ""),
+            "Library.Lending");
+
+        Assert.Contains("internal sealed partial class CopyRepository(LendingDbContext dbContext) : ICopyRepository", bare);
+        Assert.DoesNotContain("EfCoreCopyRepository", bare);
+
+        var custom = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: true, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LendingDbContext", DbContextNamespace: "Library.Lending.Infrastructure.Persistence", ClassPrefix: "Custom"),
+            "Library.Lending");
+
+        Assert.Contains("internal sealed partial class CustomCopyRepository(LendingDbContext dbContext) : ICopyRepository", custom);
+        Assert.Contains("public void Remove(Copy copy)", custom);
+        Assert.Contains("public void Store(Copy copy)", custom);
+    }
+
+    /// <summary>Typed-id tenant style renders one tenant-scoped overload per configured tenant type, unwrapping each typed identifier for the platform helpers, and types the erase parameter from the first tenant type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TypedIdTenantStyleRendersTypedOverloads()
+    {
+        var text = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: true, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context", Dialect: EfCoreDialect.HybridSqlite, TenantParamStyle: "typed-id", TenantParamTypes: ["Library.Kernel.Values.WorkspaceId", "Library.Kernel.Values.BusinessId"]),
+            "Library.Lending");
+
+        Assert.Contains("using Library.Kernel.Values;", text);
+        Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", text);
+        Assert.Contains("public async Task<Copy> GetByIdAsync(BusinessId businessId, CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(businessId.Value, id, cancellationToken)", text);
+        Assert.Contains("public async Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("public async Task<Copy?> FindByIdAsync(BusinessId businessId, CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("public async Task<int> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("dbContext.EraseWorkspaceAsync<Copy>(workspaceId.Value, cancellationToken)", text);
+        Assert.DoesNotContain("Guid tenantId", text);
+        Assert.DoesNotContain("(Guid workspaceId", text);
+    }
+
+    /// <summary>Guid tenant style keeps the Guid tenant overloads and the Guid workspace erase parameter.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GuidTenantStyleKeepsGuidOverloads()
+    {
+        var text = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: true, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context", Dialect: EfCoreDialect.HybridSqlite, TenantParamStyle: "guid", TenantParamTypes: ["Library.Kernel.Values.WorkspaceId"]),
+            "Library.Lending");
+
+        Assert.Contains("public async Task<Copy> GetByIdAsync(Guid tenantId, CopyId id, CancellationToken cancellationToken = default)", text);
+        Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", text);
+        Assert.DoesNotContain("WorkspaceId", text);
+    }
+
+    /// <summary>EraseReturnType tuple renders the tuple erase signature forwarding the platform tuple, while the default int shape renders the count.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EraseReturnTypeTupleRendersTupleSignature()
+    {
+        var tuple = EfCoreRepositoriesRenderer.RenderDotnet(
+            new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context", Dialect: EfCoreDialect.HybridSqlite, EraseReturnType: "tuple"),
+            "Library.Lending");
+
+        Assert.Contains("public async Task<(int RemovedCount, int RemovedOutboxCount)> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", tuple);
+        Assert.Contains("return await dbContext.EraseWorkspaceAsync<Copy>(workspaceId, cancellationToken).ConfigureAwait(false);", tuple);
+        Assert.Contains("/// <returns>The counts of removed aggregates and removed outbox rows.</returns>", tuple);
+        Assert.DoesNotContain("public async Task<int> EraseWorkspaceAsync", tuple);
+    }
+
+    /// <summary>An empty class prefix, typed-id tenant style and tuple erase from the project declaration render the bare repository file matching the interface tenant overloads.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EmptyPrefixTypedIdAndTupleOptionsRenderFromTheTarget()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendEfCoreTarget(temp.Path, persistenceDialect: "hybrid-sqlite", classPrefix: "", tenantParamStyle: "typed-id", eraseReturnType: "tuple");
+        DeclareEfCore(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Kernel.Values;
+
+            namespace Library.Lending.Domain.Copies;
+
+            internal interface ICopyRepository
+            {
+                Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+
+                Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+
+                Task<(int, int)> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default);
+            }
+            """);
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model));
+
+        Assert.EndsWith(Path.Combine("Copies", "CopyRepository.generated.cs"), copy.AbsolutePath);
+        Assert.Contains("internal sealed partial class CopyRepository(LendingDbContext dbContext) : ICopyRepository", copy.Content);
+        Assert.Contains("using Library.Kernel.Values;", copy.Content);
+        Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", copy.Content);
+        Assert.Contains("public async Task<(int RemovedCount, int RemovedOutboxCount)> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.DoesNotContain("Guid tenantId", copy.Content);
+    }
+
+    /// <summary>An unknown tenant parameter style reports a clean sync plan error and renders no repository file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UnknownTenantParamStyleProducesSyncPlanError()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendEfCoreTarget(temp.Path, tenantParamStyle: "bogus");
+        DeclareEfCore(temp.Path);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Contains(plan.Errors, error => error.Contains("Unknown EF Core tenant parameter style 'bogus'", StringComparison.Ordinal));
+        Assert.Empty(EfCoreFiles(model));
+    }
+
+    /// <summary>A non-partial hand-written repository suppresses the standard file and records a suppressed audit entry, while BypassSuppression renders the standard file beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BypassSuppressionRendersBesideNonPartialNamesakeAndAuditRecordsSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendEfCoreTarget(temp.Path);
+        DeclareEfCore(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "EfCoreCopyRepository.cs"),
+            "internal sealed class EfCoreCopyRepository\n{\n}\n");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var suppressed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(EfCoreFiles(model));
+        Assert.Contains(audit, entry => entry.Kind == "efcore-repositories"
+            && entry.RecordId == "aggregate/lending.copy"
+            && entry.Status == "suppressed"
+            && entry.Trigger == "non-partial-type");
+        Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("EfCoreCopyRepository.generated.cs", StringComparison.Ordinal));
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+
+        Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("EfCoreCopyRepository.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written partial declaring only the typed tenant FindByIdAsync overload suppresses only that overload while keeping the typed tenant load and the plain reads.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandPartialTypedTenantFindByIdSuppressesOnlyThatOverload()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendEfCoreTarget(temp.Path, persistenceDialect: "hybrid-sqlite", tenantParamStyle: "typed-id");
+        DeclareEfCore(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Kernel.Values;
+
+            namespace Library.Lending.Domain.Copies;
+
+            internal interface ICopyRepository
+            {
+                Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+
+                Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default);
+            }
+            """);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "EfCoreCopyRepository.cs"),
+            "internal sealed partial class EfCoreCopyRepository\n{\n    public Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default) => Task.FromResult<Copy?>(null);\n}\n");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var copy = Assert.Single(EfCoreFiles(model));
+
+        Assert.DoesNotContain("public async Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id", copy.Content);
+        Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+        Assert.Contains("public async Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken = default)", copy.Content);
+    }
+
     /// <summary>The repository files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The EF Core repository files the plan renders.</returns>
@@ -867,7 +1076,10 @@ public sealed class EfCoreRepositoriesSyncTests
     /// <param name="root">The prepared fixture folder.</param>
     /// <param name="dbContext">The qualified DbContext type name the target declares, or null for the module default.</param>
     /// <param name="persistenceDialect">The persistence dialect the target declares, or null for the relational default.</param>
-    private static void AppendEfCoreTarget(string root, string? dbContext = null, string? persistenceDialect = null)
+    /// <param name="classPrefix">The class prefix the target declares, or null for the EfCore default.</param>
+    /// <param name="tenantParamStyle">The tenant parameter style the target declares, or null for the guid default.</param>
+    /// <param name="eraseReturnType">The erase return type the target declares, or null for the int default.</param>
+    private static void AppendEfCoreTarget(string root, string? dbContext = null, string? persistenceDialect = null, string? classPrefix = null, string? tenantParamStyle = null, string? eraseReturnType = null)
     {
         var text =
             "sync:\n"
@@ -884,6 +1096,21 @@ public sealed class EfCoreRepositoriesSyncTests
         if (persistenceDialect is not null)
         {
             text += "  persistenceDialect: " + persistenceDialect + "\n";
+        }
+
+        if (classPrefix is not null)
+        {
+            text += "  classPrefix: \"" + classPrefix + "\"\n";
+        }
+
+        if (tenantParamStyle is not null)
+        {
+            text += "  tenantParamStyle: " + tenantParamStyle + "\n";
+        }
+
+        if (eraseReturnType is not null)
+        {
+            text += "  eraseReturnType: " + eraseReturnType + "\n";
         }
 
         File.AppendAllText(Path.Combine(root, ".litespec", "project.yaml"), text);

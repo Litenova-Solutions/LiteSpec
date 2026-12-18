@@ -241,6 +241,77 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain("AssertionScope", text);
     }
 
+    /// <summary>The render declares the concrete deterministic outbox harness: store delegates, a bounded hop-count drain, and no polling or sleep wait.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RenderDeclaresDeterministicOutboxHarnessWithHopDrain()
+    {
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+
+        Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", text);
+        Assert.Contains("public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);", text);
+        Assert.Contains("public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);", text);
+        Assert.Contains("public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);", text);
+        Assert.Contains("public delegate Task<int> HopDelivery(CancellationToken cancellationToken);", text);
+        Assert.Contains("public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);", text);
+        Assert.Contains("private const int MaximumHops = 1000;", text);
+        Assert.Contains("for (var hop = 0; hop < MaximumHops; hop++)", text);
+        Assert.Contains("var count = await DeliverOneHopAsync(cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("public async Task<int> DrainToSettledAsync(CancellationToken cancellationToken = default)", text);
+        Assert.Contains("Unexpected staged envelope(s) remain:", text);
+        Assert.Contains("No dead letter of", text);
+        Assert.DoesNotContain("Task.Delay", text);
+        Assert.DoesNotContain("Thread.Sleep", text);
+        Assert.DoesNotContain("while (true)", text);
+
+        var errors = CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken)
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+        Assert.True(errors.Count == 0, string.Join("; ", errors.Select(error => error.ToString())));
+    }
+
+    /// <summary>The render declares the per-class template-clone web application factory base with its unique clone file and pooling off.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RenderDeclaresTemplateCloneWebApplicationFactoryBase()
+    {
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var again = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+
+        Assert.Equal(text, again);
+        Assert.Contains("public abstract class TemplateCloneWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEntryPoint>, IScenarioResourceSlot", text);
+        Assert.Contains("protected abstract string TemplateDatabasePath { get; }", text);
+        Assert.Contains("Guid.NewGuid().ToString(\"N\")", text);
+        Assert.Contains("\"Data Source=\" + clonePath + \";Pooling=False\"", text);
+        Assert.Contains("protected override void ConfigureWebApplication(IWebHostBuilder builder)", text);
+        Assert.Contains("builder.UseEnvironment(\"Testing\");", text);
+        Assert.Contains("File.Delete(_clonePath);", text);
+        Assert.Contains("using Microsoft.AspNetCore.Mvc.Testing;", text);
+
+        var errors = CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken)
+            .GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+
+        Assert.True(errors.Count == 0, string.Join("; ", errors.Select(error => error.ToString())));
+    }
+
+    /// <summary>Without the web application factory, the render carries no template-clone factory base and matches the explicit false form.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void RenderWithoutWebApplicationFactoryOmitsFactoryBase()
+    {
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support", useWebApplicationFactory: false);
+        var explicitFalse = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support", useAssertionScope: false, useWebApplicationFactory: false);
+
+        Assert.Equal(text, explicitFalse);
+        Assert.DoesNotContain("TemplateCloneWebApplicationFactory", text);
+        Assert.DoesNotContain("WebApplicationFactory", text);
+        Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", text);
+    }
+
     /// <summary>A scenario-harness target declaring assertionScope renders the assertion-scope harness through the sync plan.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -369,12 +440,14 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public sealed record ProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);", text);
         Assert.Contains("public sealed record ProbeRequest(string? Actor, string Method, string Path, string? BodyJson);", text);
         Assert.Contains("public static readonly ProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);", text);
-        Assert.Contains("public async Task ProbeHoldsAsync()", text);
-        Assert.Contains("var outcome = await RunProbeAsync(DeclaredRequest).ConfigureAwait(false);", text);
+        Assert.Contains("    /// <proves>scenario/borrow-copy.copy-unavailable#http</proves>\n    [Fact]\n    public async Task ProbeHoldsAsync()", text);
+        Assert.Contains("var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);", text);
         Assert.Contains("Assert.Equal(ExpectedStatus, outcome.Status);", text);
         Assert.Contains("Assert.Equal(ExpectedRefusal, outcome.Refusal);", text);
         Assert.Contains("Assert.False(hasField, $\"The probe result omits field '{field.Path}'.\");", text);
-        Assert.Contains("partial Task<ProbeOutcome> RunProbeAsync(ProbeRequest request);", text);
+        Assert.Contains("public async Task<ProbeOutcome> ExecuteProbeAsync(ProbeRequest request)", text);
+        Assert.Contains("partial void ArrangeProbeRun(ProbeRequest request, ref Task<ProbeOutcome>? invocation);", text);
+        Assert.DoesNotContain("partial Task", text);
 
         Assert.Contains("public sealed partial class BorrowCopyLateFeeExamplesHoldScenarioTests", text);
         Assert.Contains("/// <proves>scenario/borrow-copy.late-fee-examples-hold#domain</proves>", text);
@@ -382,8 +455,10 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("DaysOverdue: 3, Fee: 1.5m", text);
         Assert.Contains("[Theory]", text);
         Assert.Contains("[MemberData(nameof(ExampleRowsData))]", text);
-        Assert.Contains("public async Task ExampleRowHoldsAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)", text);
-        Assert.Contains("partial Task AssertExampleAsync(BorrowCopyLateFeeExamplesHoldExampleRow row);", text);
+        Assert.Contains("    /// <proves>scenario/borrow-copy.late-fee-examples-hold#domain</proves>\n    [Theory]\n    [MemberData(nameof(ExampleRowsData))]\n    public async Task ExampleRowHoldsAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)", text);
+        Assert.Contains("public async Task ExecuteExampleAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)", text);
+        Assert.Contains("await ExecuteExampleAsync(row).ConfigureAwait(false);", text);
+        Assert.Contains("partial void ArrangeExample(BorrowCopyLateFeeExamplesHoldExampleRow row, ref Task? invocation);", text);
 
         Assert.Contains("public interface IClonableScenarioStore", text);
         Assert.Contains("Task<IClonableScenarioStore> CloneAsync();", text);
@@ -393,13 +468,14 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("/// <proves>scenario/borrow-copy.borrow-race-holds#integration</proves>", text);
         Assert.Contains("public const string CompetesWithId = \"use-case/lending.extend-loan\";", text);
         Assert.Contains("public sealed record RaceOutcome(bool Succeeded, string? Refusal, string FinalState);", text);
-        Assert.Contains("public async Task RaceHasOneWinnerAsync()", text);
+        Assert.Contains("    /// <proves>scenario/borrow-copy.borrow-race-holds#integration</proves>\n    [Fact]\n    public async Task RaceHasOneWinnerAsync()", text);
         Assert.Contains("Assert.Equal(2, outcomes.Count);", text);
         Assert.Contains("Assert.True(outcomes[0].Succeeded != outcomes[1].Succeeded, \"Exactly one competing command wins the race.\");", text);
         Assert.Contains("Assert.Equal(ExpectedRefusal, refused.Refusal);", text);
         Assert.Contains("Assert.Equal(outcomes[0].FinalState, outcomes[1].FinalState);", text);
-        Assert.Contains("public static async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync(IClonableScenarioStore store)", text);
-        Assert.Contains("partial Task<IReadOnlyList<RaceOutcome>> RunRaceAsync();", text);
+        Assert.Contains("public async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync()", text);
+        Assert.Contains("public static async Task<IReadOnlyList<RaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)", text);
+        Assert.Contains("partial void ArrangeRaceStore(ref IClonableScenarioStore? store);", text);
 
         Assert.DoesNotContain("PlainHolds", text);
         Assert.DoesNotContain("scenario/borrow-copy.plain-holds", text);
@@ -652,7 +728,8 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public static readonly IReadOnlyList<ProbeStep> ProbeSteps =", multiStepSection);
         Assert.Contains("new ProbeStep(1, \"person/ava\", \"POST\", \"/api/lending/borrow-copy\", \"{\\\"copyId\\\":\\\"copy-1\\\"}\", 201, null, [new ExpectedField(\"/loanId\", null, true), new ExpectedField(\"/internalSecret\", null, false)], new Dictionary<string, string>(StringComparer.Ordinal) { [\"loanId\"] = \"/loanId\" }),", multiStepSection);
         Assert.Contains("new ProbeStep(2, \"person/ada\", \"GET\", \"/api/lending/loans/{loanId}\", null, 200, null, [new ExpectedField(\"/state\", \"lent\", true)], new Dictionary<string, string>(StringComparer.Ordinal)),", multiStepSection);
-        Assert.Contains("partial Task<ProbeOutcome> RunProbeStepAsync(ProbeStep step, IReadOnlyDictionary<string, string> saved);", multiStepSection);
+        Assert.Contains("public async Task<ProbeOutcome> ExecuteProbeStepAsync(ProbeStep step, IReadOnlyDictionary<string, string> saved)", multiStepSection);
+        Assert.Contains("partial void ArrangeProbeStep(ProbeStep step, IReadOnlyDictionary<string, string> saved, ref Task<ProbeOutcome>? invocation);", multiStepSection);
 
         var refusalStart = testFile.Content.IndexOf("public sealed partial class BorrowCopyProbeRefusalWinsScenarioTests", StringComparison.Ordinal);
         Assert.True(refusalStart >= 0, "missing refusal scenario class");
@@ -710,6 +787,36 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("Assert.Equal(ProbeExpectedRefusal, outcome.Refusal);", text);
         Assert.Contains("Assert.True(refused.Refusal is { Length: > 0 }, \"The losing competing command answers with a concurrency refusal.\");", text);
         Assert.Contains("Assert.Equal(outcomes[0].FinalState, outcomes[1].FinalState);", text);
+    }
+
+    /// <summary>Synced scenario test classes satisfy mark-missing and proves-unreached when checked by the model builder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncedScenarioTestsSatisfyMarkMissingAndProvesUnreached()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendProofTargets(temp.Path);
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ProofRecord(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending", """{"kind": "command", "http": {"method": "POST", "route": "/api/lending/borrow-copy"}, "results": [{"id": "result/borrow-copy.copy-unavailable", "outcome": "refusal", "refusal": "refusal/lending.copy-not-available"}]}"""),
+            ProofRecord(RecordTypes.UseCase, "use-case/lending.extend-loan", "lending", """{"kind": "command"}"""),
+            ProofRecord(RecordTypes.Result, "result/borrow-copy.copy-unavailable", null, """{"outcome": "refusal", "refusal": "refusal/lending.copy-not-available"}"""),
+            ProofRecord(RecordTypes.Scenario, "scenario/borrow-copy.copy-unavailable", "lending", """{"given": "The copy is already lent.", "when": "The reader borrows the copy.", "then": "The borrow is refused.", "result": "result/borrow-copy.copy-unavailable", "probe": {"request": {"method": "POST", "path": "/api/lending/borrow-copy"}, "expect": {"status": 409, "refusal": "lending.copy-not-available"}}}"""),
+            ProofRecord(RecordTypes.Scenario, "scenario/borrow-copy.late-fee-examples-hold", "lending", """{"given": "A loan stands overdue.", "when": "The fee is totaled.", "then": "The fee matches the table.", "examples": [{"days-overdue": 3, "fee": 1.5}]}"""),
+            ProofRecord(RecordTypes.Scenario, "scenario/borrow-copy.borrow-race-holds", "lending", """{"given": "One copy stands on the shelf.", "when": "Two readers borrow it at the same moment.", "then": "Exactly one loan stands.", "result": "result/borrow-copy.copy-unavailable", "competesWith": "use-case/lending.extend-loan"}"""));
+
+        var plan = SyncPlan.Build(model);
+        var generated = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.GetDirectoryName(generated.AbsolutePath)!);
+        File.WriteAllText(generated.AbsolutePath, generated.Content);
+
+        var loaded = ModelBuilder.Build(TestModel.Config(temp.Path));
+        Assert.Equal(3, loaded.Tests.Count(test => test.File.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal)));
+
+        var findings = Checker.Check(loaded).Findings;
+        Assert.DoesNotContain(findings, finding =>
+            finding.Code is "mark-missing" or "proves-unreached" or "proves-duplicate"
+            && finding.Path.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>Network-aware BrowserConfirm requires scenarios.gen.ts or x-litespec header verification when browser-scenario-harness is configured.</summary>

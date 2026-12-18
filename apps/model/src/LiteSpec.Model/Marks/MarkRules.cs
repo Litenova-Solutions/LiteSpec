@@ -379,6 +379,37 @@ public static class MarkRules
     }
 
     /// <summary>
+    ///     Whether an <c>implements</c> mark is the read-model persistence mark: a
+    ///     <c>read-model/&lt;id&gt;#persistence</c> mark, valid under the read-model
+    ///     part facets. The generated EF Core configuration of a read model carries
+    ///     this mark under <c>Persistence/ReadModelMappings/</c>, a placement no
+    ///     read-model part kind claims, so the CLI check admits the mark by this
+    ///     rule together with the configuration class shape and placement.
+    /// </summary>
+    /// <param name="recordId">The bare record identifier, with or without a <c>#facet</c> suffix.</param>
+    /// <param name="facet">The facet the mark carries, or null to read it from the identifier.</param>
+    /// <returns>True when the mark names a read model under the persistence facet; otherwise false.</returns>
+    /// <exception cref="ArgumentNullException">The record identifier is null.</exception>
+    public static bool IsReadModelPersistenceMark(string recordId, string? facet)
+    {
+        if (recordId is null)
+        {
+            throw new ArgumentNullException(nameof(recordId));
+        }
+
+        var effectiveFacet = facet;
+
+        if (effectiveFacet is null
+            && Identifiers.TrySplitFacet(recordId, MarkVerb.Implements, out _, out var embeddedFacet))
+        {
+            effectiveFacet = embeddedFacet;
+        }
+
+        return string.Equals(effectiveFacet, "persistence", StringComparison.Ordinal)
+            && AcceptsFacet(CodeKind.ReadModelPart, recordId, effectiveFacet);
+    }
+
+    /// <summary>
     ///     The closed facet vocabulary of the kind: the facets its marks may carry
     ///     after the record identifier's number sign. An empty list takes bare
     ///     marks only.

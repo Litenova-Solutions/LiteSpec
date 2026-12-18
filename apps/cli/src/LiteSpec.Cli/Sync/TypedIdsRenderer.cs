@@ -124,6 +124,50 @@ static class TypedIdsRenderer
         var root = @namespace.Split('.')[0];
         return root + ".Kernel.Values";
     }
+
+    /// <summary>Records one audit entry for a typed-ids file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The aggregate identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    internal static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    internal static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 }
 
 /// <summary>The typed identifier part of the sync plan: collects one generated identifier file per aggregate record.</summary>
@@ -163,8 +207,19 @@ static partial class SyncPlan
             var handFile = Path.Combine(folder, $"{pascal}Id.cs");
 
             if (File.Exists(handFile)
-                && !File.ReadAllText(handFile).Contains("partial record struct " + pascal + "Id", StringComparison.Ordinal))
+                && !File.ReadAllText(handFile).Contains("partial record struct " + pascal + "Id", StringComparison.Ordinal)
+                && !CurrentOptions.BypassSuppression)
             {
+                TypedIdsRenderer.RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Path.Combine(folder, $"{pascal}Id.generated.cs"),
+                    "suppressed",
+                    handFile,
+                    "non-partial-type",
+                    $"Hand-written {pascal}Id suppresses the generated typed identifier.");
                 continue;
             }
             var resolvedModule = SyncNaming.ResolveModule(target.Namespace, module);

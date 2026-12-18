@@ -1,3 +1,4 @@
+using System.Text;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
@@ -465,5 +466,68 @@ public sealed class PersistenceRegistrySyncTests
             file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries;", dbContext.Content);
         Assert.Contains("modelBuilder.ApplyConfiguration(new LoanSummaryConfiguration());", dbContext.Content);
+    }
+
+    /// <summary>The registry renders byte-identical output for the same records whatever order the model holds them in, and a changed version stamp changes the bytes.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RegistryRenderingIsByteDeterministicAcrossRecordOrder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var loan = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(temp.Path, "loan.yaml"),
+            """
+            {"title": "Loan",
+             "parts": [
+               {"name": "payment-method", "choices": ["card", "bank-transfer"]},
+               {"name": "copy-bin", "identity": true}],
+             "states": [{"name": "Active", "meaning": "Out on loan."}]}
+            """);
+        var copy = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.copy",
+            Path.Combine(temp.Path, "copy.yaml"),
+            """
+            {"title": "Copy",
+             "parts": [{"name": "shelf-label"}]}
+            """);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}");
+
+        string CollectRegistry(ProjectModel model)
+        {
+            var files = new List<SyncPlan.SyncedFile>();
+
+            PersistenceRegistryRenderer.Collect(model, target, files);
+
+            return Assert.Single(files).Content;
+        }
+
+        var forward = CollectRegistry(TestModel.Model(TestModel.Config(temp.Path), loan, copy));
+        var reversed = CollectRegistry(TestModel.Model(TestModel.Config(temp.Path), copy, loan));
+        var repeated = CollectRegistry(TestModel.Model(TestModel.Config(temp.Path), loan, copy));
+
+        Assert.Equal(Encoding.UTF8.GetBytes(forward), Encoding.UTF8.GetBytes(reversed));
+        Assert.Equal(Encoding.UTF8.GetBytes(forward), Encoding.UTF8.GetBytes(repeated));
+
+        var registry = new PersistenceRegistryRenderer.Registry(
+            "lending",
+            "Lending",
+            [new("LoanId", "Library.Lending.Domain.Loans.Identifiers")],
+            [],
+            [],
+            []);
+        var stamped = PersistenceRegistryRenderer.RenderDotnet(registry, "Library.Lending.Infrastructure.Persistence", "7.0.0");
+        var restamped = PersistenceRegistryRenderer.RenderDotnet(registry, "Library.Lending.Infrastructure.Persistence", "7.0.1");
+
+        Assert.Equal(stamped, PersistenceRegistryRenderer.RenderDotnet(registry, "Library.Lending.Infrastructure.Persistence", "7.0.0"));
+        Assert.NotEqual(
+            Encoding.UTF8.GetBytes(stamped),
+            Encoding.UTF8.GetBytes(restamped));
     }
 }

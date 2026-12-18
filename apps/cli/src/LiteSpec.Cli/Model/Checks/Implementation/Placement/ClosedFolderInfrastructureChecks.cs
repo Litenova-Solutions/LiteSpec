@@ -175,7 +175,7 @@ internal static partial class ClosedFolderChecks
 
                 findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' sits beside the adapter; it belongs in 'Models/' when the external system shapes it.", type.File, type.Line, null));
             }
-            else if (!named.Contains(type.Name))
+            else if (!named.Contains(type.Name) && !IsGeneratedWireModel(adapter, type))
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in adapter folder '{relative}' is named by no adapter file; move it to Domain/{{Aggregates}}/ or the use case folder that uses it.", type.File, type.Line, null));
             }
@@ -190,6 +190,20 @@ internal static partial class ClosedFolderChecks
         !type.IsInterface
         && (type.Name.EndsWith("Adapter", StringComparison.Ordinal)
             || type.BaseNames.Any(baseName => string.Equals(baseName, "I" + port, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>Whether a declared type is one of the generated wire records the external-systems renderer emits into the adapter Models folder: a <c>*WireRequest.generated.cs</c> or <c>*WireResponse.generated.cs</c> file beside no other placement the adapter files name. A hand-written adapter that carries its own wire shapes names none of them, so the generated records stand by their generated names alone.</summary>
+    /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>
+    /// <param name="type">The declared type under test.</param>
+    /// <returns>True when the type sits in the adapter Models folder in a generated wire file; otherwise false.</returns>
+    private static bool IsGeneratedWireModel(string adapter, PortDeclaredType type)
+    {
+        var models = Path.Combine(adapter, "Models");
+        var fileName = Path.GetFileName(type.File);
+
+        return string.Equals(Path.GetDirectoryName(type.File), models, StringComparison.OrdinalIgnoreCase)
+            && (fileName.EndsWith("WireRequest.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("WireResponse.generated.cs", StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>The simple type names the C# files directly in one adapter folder name anywhere in their text: the names the adapter and options files state.</summary>
     /// <param name="adapter">The absolute adapter folder under Infrastructure.</param>

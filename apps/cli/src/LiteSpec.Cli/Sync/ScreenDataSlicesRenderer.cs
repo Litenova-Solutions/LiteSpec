@@ -18,7 +18,11 @@ namespace LiteSpec.Cli.Sync;
 ///     command spreading the generated HeyAPI mutation, explicit invalidations of the queries it
 ///     writes through, and an exhaustive refusal copy switch per command; one
 ///     <c>prefetch.generated.ts</c> warming every offered query; and the route loader
-///     <c>+page.ts</c> beside the screen page. A screen with <c>slices: custom</c> is left out. A
+///     <c>+page.ts</c> beside the screen page. The slice files import the generated HeyAPI
+///     options and the use-case hook contracts directly in single import blocks, so no
+///     intermediate wrapper layer is needed, and when more than one screen maps to one
+///     route loader path sync records an error and emits no loader there instead of
+///     overwriting it. A screen with <c>slices: custom</c> is left out. A
 ///     <c>server-session</c> or offline-capable screen keeps only the typed route parameter helpers
 ///     and the permission tuple, so its BFF cookie-session routes and offline queue stay hand-owned.
 ///     A static-audience frontend emits no query builders and no loader, and a screen of such a
@@ -142,9 +146,15 @@ static class ScreenDataSlicesRenderer
             var hooksFile = HooksFileOf(model, frontend);
             var index = SvelteHooksRenderer.OperationsIndexOf(model);
 
-            foreach (var contract in included)
+            var plannedQueries = included
+                .Select(contract => QuerySlicesOf(model, contract, names, openApiParams))
+                .ToList();
+            var blockedLoaderPaths = BlockedLoaderPathsOf(model, frontend, included, plannedQueries, audience, errors);
+
+            for (var contractIndex = 0; contractIndex < included.Count; contractIndex++)
             {
-                var queries = QuerySlicesOf(model, contract, names, openApiParams);
+                var contract = included[contractIndex];
+                var queries = plannedQueries[contractIndex];
                 var commands = CommandSlicesOf(model, contract, names, index, emittedQueryKeys);
                 var restricted = ScreenContractsRenderer.TransportOf(contract.Transport) == "server-session"
                     || contract.OfflineCapable;
@@ -176,7 +186,7 @@ static class ScreenDataSlicesRenderer
                     var routeFolder = RouteFolderOf(frontend, contract.Route);
                     var loaderPath = Path.Combine(routeFolder, "+page.ts");
 
-                    if (!IsHandWrittenRouteLoader(loaderPath))
+                    if (!blockedLoaderPaths.Contains(loaderPath) && !IsHandWrittenRouteLoader(loaderPath))
                     {
                         files.Add(new SyncPlan.SyncedFile(
                             loaderPath,
@@ -185,6 +195,124 @@ static class ScreenDataSlicesRenderer
                 }
             }
         }
+    }
+
+    /// <summary>Finds route loader paths that more than one included screen maps to, so sync records an error and emits no loader there instead of overwriting one screen loader with another.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="frontend">The serving frontend.</param>
+    /// <param name="included">The included screen contracts in contract order.</param>
+    /// <param name="plannedQueries">The query slices planned per included contract, in the same order.</param>
+    /// <param name="audience">The serving frontend audience profile.</param>
+    /// <param name="errors">The target error list.</param>
+    /// <returns>The blocked absolute loader paths.</returns>
+    private static HashSet<string> BlockedLoaderPathsOf(
+        ProjectModel model,
+        FrontendConfig frontend,
+        List<ScreenContractsRenderer.ScreenContract> included,
+        List<List<QuerySlice>> plannedQueries,
+        string audience,
+        List<string> errors)
+    {
+        var blocked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var reported = new HashSet<string>(StringComparer.Ordinal);
+        var byLoaderPath = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+        var byScreenId = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+
+        for (var index = 0; index < included.Count; index++)
+        {
+            var contract = included[index];
+            var restricted = ScreenContractsRenderer.TransportOf(contract.Transport) == "server-session"
+                || contract.OfflineCapable;
+
+            if (restricted || audience == "static" || plannedQueries[index].Count == 0)
+            {
+                continue;
+            }
+
+            var loaderPath = Path.Combine(RouteFolderOf(frontend, contract.Route), "+page.ts");
+
+            if (!byLoaderPath.TryGetValue(loaderPath, out var pathGroup))
+            {
+                pathGroup = [];
+                byLoaderPath.Add(loaderPath, pathGroup);
+            }
+
+            pathGroup.Add(index);
+
+            if (!byScreenId.TryGetValue(contract.Id, out var idGroup))
+            {
+                idGroup = [];
+                byScreenId.Add(contract.Id, idGroup);
+            }
+
+            idGroup.Add(index);
+        }
+
+        foreach (var (loaderPath, group) in byLoaderPath)
+        {
+            var screenIds = group
+                .Select(index => included[index].Id)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToList();
+            var routes = group
+                .Select(index => included[index].Route)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(route => route, StringComparer.Ordinal)
+                .ToList();
+
+            if (screenIds.Count <= 1 && routes.Count <= 1)
+            {
+                continue;
+            }
+
+            blocked.Add(loaderPath);
+            var relative = Path.GetRelativePath(model.Config.Root, loaderPath).Replace('\\', '/');
+
+            if (screenIds.Count > 1)
+            {
+                foreach (var screenId in screenIds)
+                {
+                    reported.Add(screenId);
+                }
+
+                errors.Add(
+                    $"Screens '{string.Join("', '", screenIds)}' map to more than one route path at '{relative}'; sync will not overwrite '+page.ts' for a multi-route screen.");
+            }
+            else if (reported.Add(screenIds[0]))
+            {
+                errors.Add(
+                    $"Screen '{screenIds[0]}' maps to more than one route path ({string.Join(", ", routes)}) at '{relative}'; sync will not overwrite '+page.ts' for a multi-route screen.");
+            }
+        }
+
+        foreach (var (screenId, group) in byScreenId)
+        {
+            var routes = group
+                .Select(index => included[index].Route)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(route => route, StringComparer.Ordinal)
+                .ToList();
+
+            if (routes.Count <= 1)
+            {
+                continue;
+            }
+
+            foreach (var index in group)
+            {
+                blocked.Add(Path.Combine(RouteFolderOf(frontend, included[index].Route), "+page.ts"));
+            }
+
+            if (reported.Add(screenId))
+            {
+                var relative = Path.GetRelativePath(model.Config.Root, Path.Combine(RouteFolderOf(frontend, routes[0]), "+page.ts")).Replace('\\', '/');
+                errors.Add(
+                    $"Screen '{screenId}' maps to more than one route path ({string.Join(", ", routes)}) at '{relative}'; sync will not overwrite '+page.ts' for a multi-route screen.");
+            }
+        }
+
+        return blocked;
     }
 
     /// <summary>Renders one <c>queries.generated.ts</c>: the permission tuple of the screen and, when query builders are emitted, one typed options builder per offered query calling the HeyAPI options directly, with the hook contract, key factory and refusal code of each query re-exported.</summary>
@@ -237,11 +365,23 @@ static class ScreenDataSlicesRenderer
                 lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
             }
 
+            lines.Add("import {");
+
             foreach (var query in queries)
             {
-                lines.Add($"import {{ {query.Camel}Contract, {query.Camel}Keys }} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
-                lines.Add($"import type {{ {query.Pascal}RefusalCode }} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+                lines.Add($"  {query.Camel}Contract,");
+                lines.Add($"  {query.Camel}Keys,");
             }
+
+            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+            lines.Add("import type {");
+
+            foreach (var query in queries)
+            {
+                lines.Add($"  {query.Pascal}RefusalCode,");
+            }
+
+            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
         }
 
         lines.Add("");
@@ -448,15 +588,26 @@ static class ScreenDataSlicesRenderer
             .OrderBy(query => query.UseCaseId, StringComparer.Ordinal)
             .ToList();
 
-        foreach (var query in invalidated)
+        if (invalidated.Count > 0)
         {
-            lines.Add($"import {{ {query.Camel}Keys }} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+            lines.Add("import {");
+
+            foreach (var query in invalidated)
+            {
+                lines.Add($"  {query.Camel}Keys,");
+            }
+
+            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
         }
+
+        lines.Add("import type {");
 
         foreach (var command in commands)
         {
-            lines.Add($"import type {{ {command.Pascal}RefusalCode }} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+            lines.Add($"  {command.Pascal}RefusalCode,");
         }
+
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
 
         var marks = commands.Select(command => $"\"{SyncNaming.EscapeLiteral(command.UseCaseId)}#mutation\"");
         lines.Add("");
@@ -544,9 +695,16 @@ static class ScreenDataSlicesRenderer
         var lines = HeaderLines();
         lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
 
-        foreach (var query in activeQueries)
+        if (activeQueries.Count > 0)
         {
-            lines.Add($"import {{ {query.Camel}QueryOptions }} from \"./queries.generated.ts\";");
+            lines.Add("import {");
+
+            foreach (var query in activeQueries)
+            {
+                lines.Add($"  {query.Camel}QueryOptions,");
+            }
+
+            lines.Add("} from \"./queries.generated.ts\";");
         }
 
         lines.Add("");
@@ -627,9 +785,16 @@ static class ScreenDataSlicesRenderer
 
         var queriesImport = RelativeImport(routeFolder, Path.Combine(sliceFolder, "queries.generated.ts"));
 
-        foreach (var (query, _) in prefetchTargets)
+        if (prefetchTargets.Count > 0)
         {
-            lines.Add($"import {{ {query.Camel}QueryOptions }} from \"{SyncNaming.EscapeLiteral(queriesImport)}\";");
+            lines.Add("import {");
+
+            foreach (var (query, _) in prefetchTargets)
+            {
+                lines.Add($"  {query.Camel}QueryOptions,");
+            }
+
+            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(queriesImport)}\";");
         }
 
         var destructured = new List<string>();

@@ -176,7 +176,33 @@ internal static class EffectEdges
                            .Contains(dispatch.Target, StringComparer.Ordinal);
         }
 
-        return MessageMatches(dispatch.Target, id);
+        if (MessageMatches(dispatch.Target, id))
+        {
+            return true;
+        }
+
+        return PortRequestMatchesNotification(model, dispatch.Target, id);
+    }
+
+    /// <summary>Whether a sent port request record delivers a declared notification via its external system.</summary>
+    /// <param name="model">The loaded project model that resolves notification and external-system records.</param>
+    /// <param name="requestType">The dispatched request type name.</param>
+    /// <param name="id">The declared notification edge target identifier.</param>
+    /// <returns>True when the request type starts with the PascalCase name of the notification's external system and ends with Request.</returns>
+    private static bool PortRequestMatchesNotification(ProjectModel model, string requestType, string id)
+    {
+        if (!requestType.EndsWith("Request", StringComparison.Ordinal)
+            || !model.ById.TryGetValue(id, out var notification)
+            || notification.Type != RecordTypes.Notification
+            || notification.Field(RecordFields.Via) is not { } systemId
+            || !Identifiers.TrySplit(systemId, out _, out _, out var systemName))
+        {
+            return false;
+        }
+
+        var systemPascal = string.Concat(systemName.Split('-', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
+        return requestType.StartsWith(systemPascal, StringComparison.Ordinal);
     }
 
     /// <summary>Whether a port call names a declared operation: the method, without Async, meets the fragment.</summary>

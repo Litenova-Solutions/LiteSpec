@@ -632,6 +632,50 @@ static class ContractEventsRenderer
             .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Records one audit entry for a contract-events file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The contract event identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    internal static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    internal static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
+
     /// <summary>Whether a candidate file path sits under a normalized root directory.</summary>
     /// <param name="root">The normalized root directory path.</param>
     /// <param name="file">The candidate file path.</param>
@@ -727,9 +771,22 @@ static partial class SyncPlan
                 plural,
                 "Events");
 
-            if (File.Exists(Path.Combine(folder, $"{typeName}.cs"))
-                || FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName) is not null)
+            var handFile = Path.Combine(folder, $"{typeName}.cs");
+
+            if ((File.Exists(handFile)
+                    || FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName) is not null)
+                && !CurrentOptions.BypassSuppression)
             {
+                ContractEventsRenderer.RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Path.Combine(folder, $"{typeName}.generated.cs"),
+                    "suppressed",
+                    File.Exists(handFile) ? handFile : null,
+                    File.Exists(handFile) ? "file-name" : "interface-impl",
+                    $"Hand-written {typeName} suppresses the generated contract event.");
                 continue;
             }
 
@@ -819,9 +876,22 @@ static partial class SyncPlan
                 plural,
                 "Events");
 
-            if (File.Exists(Path.Combine(folder, $"{typeName}.cs"))
-                || FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName) is not null)
+            var handFile = Path.Combine(folder, $"{typeName}.cs");
+
+            if ((File.Exists(handFile)
+                    || FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName) is not null)
+                && !CurrentOptions.BypassSuppression)
             {
+                ContractEventsRenderer.RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Path.Combine(folder, $"{typeName}.generated.cs"),
+                    "suppressed",
+                    File.Exists(handFile) ? handFile : null,
+                    File.Exists(handFile) ? "file-name" : "interface-impl",
+                    $"Hand-written {typeName} suppresses the generated contract event.");
                 continue;
             }
 

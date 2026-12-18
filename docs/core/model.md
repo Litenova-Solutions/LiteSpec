@@ -428,6 +428,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `affects` | problem | actor | affects | is affected by |
 | `evidence.source` | problem | research | cites as evidence | is cited as evidence by |
 | `advances` | feature | goal | advances | is advanced by |
+| `basedOn` | feature, flow, process | constraint | is based on | is a basis for |
 | `request.identifies` | requirement | identifies | identifies | is identified by |
 | `response.identifies` | requirement | identifies | identifies | is identified by |
 | `basedOn` | requirement | goal, direction, problem, feature, constraint, research, decision | is based on | is a basis for |
@@ -436,7 +437,6 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `actor` | flow | actor | is taken by | takes |
 | `serves` | flow, process | goal | serves | is served by |
 | `solves` | flow, process | problem | solves | is solved by |
-| `basedOn` | flow, process | constraint | is based on | is a basis for |
 | `steps.actor` | flow | actor | is performed by | performs |
 | `steps.carries` | flow | requirement | carries | is carried by |
 | `steps.branches.then` | flow | flow step | continues at | is continued from |

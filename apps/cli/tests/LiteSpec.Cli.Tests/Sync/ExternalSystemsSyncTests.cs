@@ -708,4 +708,198 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("public const string SectionName = \"Gateways\";", FileText(files, "TextGatewayAdapterOptions.generated.cs"));
         Assert.Contains("CreateClient(\"Gateway\")", FileText(files, "TextGatewayAdapter.generated.cs"));
     }
+
+    /// <summary>One outcomes charge operation JSON object returning succeeded or declined cases.</summary>
+    private const string OutcomesChargeJson = """
+        {"name": "charge", "direction": "send", "timeout": "PT30S", "onUnknown": "reconcile",
+         "request": [{"name": "amount", "meaning": "The amount.", "classification": "internal", "type": "decimal", "required": true}],
+         "returns": {"kind": "outcomes", "cases": [
+           {"name": "succeeded", "fields": [{"name": "receiptId", "meaning": "The receipt.", "classification": "internal", "type": "text", "required": true}]},
+           {"name": "declined", "fields": [{"name": "reason", "meaning": "The reason.", "classification": "internal", "type": "text", "required": true}]}]}}
+        """;
+
+    /// <summary>A custom-transport system emits the port with scalar arguments, its request and response models, its options, and an independent port stub, with no wire models, adapter, registration, or adapter exception.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CustomTransportEmitsScalarPortModelsOptionsAndIndependentStub()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = SystemRecord(SystemJson(ChargeJson, ", \"transport\": \"custom\""));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        Assert.True(HasFile(files, "ITextGateway.generated.cs"), "port file");
+        Assert.True(HasFile(files, "TextGatewayChargeRequest.generated.cs"), "charge request file");
+        Assert.True(HasFile(files, "TextGatewayChargeResponse.generated.cs"), "charge response file");
+        Assert.True(HasFile(files, "TextGatewayAdapterOptions.generated.cs"), "options file");
+        Assert.True(HasFile(files, "TextGatewayPortStub.generated.cs"), "independent stub file without a stub path");
+        Assert.False(HasFile(files, "TextGatewayChargeWireRequest.generated.cs"), "no wire request file for custom transport");
+        Assert.False(HasFile(files, "TextGatewayChargeWireResponse.generated.cs"), "no wire response file for custom transport");
+        Assert.False(HasFile(files, "TextGatewayAdapter.generated.cs"), "no adapter file for custom transport");
+        Assert.False(HasFile(files, "TextGatewayHttpClientRegistration.generated.cs"), "no registration file for custom transport");
+        Assert.False(HasFile(files, "TextGatewayAdapterException.generated.cs"), "no adapter exception file for custom transport");
+
+        var port = FileText(files, "ITextGateway.generated.cs");
+        Assert.Contains("Task<TextGatewayChargeResponse> ChargeAsync(decimal amount, string deduplicationKey, CancellationToken cancellationToken = default);", port);
+
+        var stub = FileText(files, "TextGatewayPortStub.generated.cs");
+        Assert.Contains("public Task<TextGatewayChargeResponse> ChargeAsync(decimal amount, string deduplicationKey, CancellationToken cancellationToken = default)", stub);
+        Assert.Contains("var request = new TextGatewayChargeRequest(amount, deduplicationKey);", stub);
+    }
+
+    /// <summary>A hand-written custom adapter implementing the port of a custom-transport system does not suppress the port, models, options, or stub.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CustomTransportHandWrittenAdapterDoesNotSuppress()
+    {
+        using var temp = TestCli.Temp("sync");
+        var adapterFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "TextGateway");
+        Directory.CreateDirectory(adapterFolder);
+        File.WriteAllText(
+            Path.Combine(adapterFolder, "BespokeTextGatewayAdapter.cs"),
+            "namespace Library.Lending.Infrastructure.TextGateway;\n\npublic sealed class BespokeTextGatewayAdapter : ITextGateway;\n");
+        var record = SystemRecord(SystemJson(ChargeJson, ", \"transport\": \"custom\""));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        Assert.True(HasFile(files, "ITextGateway.generated.cs"), "port file still generates");
+        Assert.True(HasFile(files, "TextGatewayPortStub.generated.cs"), "stub still generates");
+    }
+
+    /// <summary>An outcomes operation renders a discriminated outcome hierarchy and the port and stub return its base type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OutcomesRenderDiscriminatedHierarchyReturningOutcomeBase()
+    {
+        var operation = new ExternalSystemsRenderer.ExternalOperation(
+            "charge",
+            "send",
+            "PT30S",
+            "reconcile",
+            [Field("amount", "decimal")],
+            null,
+            [Field("amount", "decimal")],
+            null,
+            300_000_000,
+            Outcomes:
+            [
+                new ExternalSystemsRenderer.OutcomeCase("succeeded", [Field("receiptId", "string")]),
+                new ExternalSystemsRenderer.OutcomeCase("declined", [Field("reason", "string")]),
+                new ExternalSystemsRenderer.OutcomeCase("pending", []),
+            ]);
+        var system = new ExternalSystemsRenderer.ExternalSystem(
+            "external-system/text-gateway",
+            "text-gateway",
+            "lending",
+            "The text gateway sends overdue notices to readers.",
+            [operation],
+            "TextGateway",
+            "TextGateway");
+
+        var port = ExternalSystemsRenderer.RenderPortDotnet(system, "Library.Lending.Ports.TextGateway");
+        Assert.Contains("Task<TextGatewayChargeOutcome> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default);", port);
+        Assert.DoesNotContain("TextGatewayChargeResponse", port);
+
+        var outcomes = ExternalSystemsRenderer.RenderOutcomesDotnet(system, operation, "Library.Lending.Ports.TextGateway.Models");
+        Assert.Contains("internal abstract partial record TextGatewayChargeOutcome", outcomes);
+        Assert.Contains("private TextGatewayChargeOutcome() { }", outcomes);
+        Assert.Contains("public sealed partial record Succeeded(", outcomes);
+        Assert.Contains("string ReceiptId) : TextGatewayChargeOutcome;", outcomes);
+        Assert.Contains("public sealed partial record Declined(", outcomes);
+        Assert.Contains("string Reason) : TextGatewayChargeOutcome;", outcomes);
+        Assert.Contains("public sealed partial record Pending : TextGatewayChargeOutcome;", outcomes);
+
+        var stub = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.Stubs.TextGateway");
+        Assert.Contains("public TextGatewayChargeOutcome? ChargeResult { get; set; }", stub);
+        Assert.Contains("return Task.FromResult(ChargeResult ?? throw new InvalidOperationException(", stub);
+    }
+
+    /// <summary>An HTTP JSON outcomes system collects its outcome hierarchy, a flat wire response with the outcome discriminator, and an adapter switching on that discriminator.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OutcomesCollectGeneratesHierarchyWireResponseAndAdapterSwitch()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = SystemRecord(SystemJson(OutcomesChargeJson));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        Assert.True(HasFile(files, "TextGatewayChargeOutcome.generated.cs"), "outcome hierarchy file");
+        Assert.True(HasFile(files, "TextGatewayChargeWireResponse.generated.cs"), "wire response file");
+        Assert.False(HasFile(files, "TextGatewayChargeResponse.generated.cs"), "no flat response file for outcomes");
+
+        var wire = FileText(files, "TextGatewayChargeWireResponse.generated.cs");
+        Assert.Contains("string Outcome,", wire);
+        Assert.Contains("string ReceiptId,", wire);
+        Assert.Contains("string Reason);", wire);
+
+        var adapter = FileText(files, "TextGatewayAdapter.generated.cs");
+        Assert.Contains("public async Task<TextGatewayChargeOutcome> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default)", adapter);
+        Assert.Contains("\"succeeded\" => new TextGatewayChargeOutcome.Succeeded(wireResponse.ReceiptId),", adapter);
+        Assert.Contains("\"declined\" => new TextGatewayChargeOutcome.Declined(wireResponse.Reason),", adapter);
+        Assert.Contains("wireResponse.Outcome switch", adapter);
+    }
+
+    /// <summary>Two outcome cases that normalize to one name record a sync error and generate no port method.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DuplicateOutcomeCaseNamesError()
+    {
+        using var temp = TestCli.Temp("sync");
+        var duplicate = OutcomesChargeJson.Replace("\"declined\"", "\"Succeeded\"", StringComparison.Ordinal);
+        var record = SystemRecord(SystemJson(duplicate));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Contains(errors, error => error.Contains("outcome case", StringComparison.Ordinal) && error.Contains("more than once", StringComparison.Ordinal));
+        Assert.False(HasFile(files, "ITextGateway.generated.cs"), "no port file for the refused operation");
+    }
+
+    /// <summary>An unknown transport value records a sync error and generates no files for the system.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UnknownTransportErrorsAndGeneratesNothing()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = SystemRecord(SystemJson(ChargeJson, ", \"transport\": \"carrier-pigeon\""));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Contains(errors, error => error.Contains("carrier-pigeon", StringComparison.Ordinal));
+        Assert.Empty(files);
+    }
+
+    /// <summary>Bypass suppression emits the port despite a hand-written interface, while the normal build writes nothing and audits the suppression.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BypassSuppressionEmitsDespiteHandWrittenPortAndAuditsSuppression()
+    {
+        using var temp = TestCli.Temp("sync");
+        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            "selectedExtensions: []\n"
+            + "sync:\n"
+            + "- kind: external-systems\n"
+            + "  stack: dotnet\n"
+            + "  path: apps/gen\n"
+            + "  namespace: Library.{Module}\n");
+        var portFolder = Path.Combine(temp.Path, "apps", "gen", "Lending", "Ports", "TextGateway");
+        Directory.CreateDirectory(portFolder);
+        File.WriteAllText(Path.Combine(portFolder, "ITextGateway.cs"), "namespace Library.Lending.Ports.TextGateway;\n\npublic interface ITextGateway;\n");
+        var model = TestModel.Model(TestModel.Config(temp.Path), SystemRecord(SystemJson(ChargeJson)));
+
+        var normalSink = new List<SyncPlan.SyncAuditEntry>();
+        var normal = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: normalSink));
+        Assert.Empty(normal.Errors);
+        Assert.Empty(normal.Files);
+        Assert.Contains(normalSink, entry => entry.Status == "suppressed" && entry.RecordId == "external-system/text-gateway" && entry.Trigger == "file-name");
+
+        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Empty(bypass.Errors);
+        Assert.Contains(bypass.Files, file => Path.GetFileName(file.AbsolutePath) == "ITextGateway.generated.cs");
+    }
 }

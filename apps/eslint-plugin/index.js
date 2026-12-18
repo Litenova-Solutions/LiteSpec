@@ -28,6 +28,8 @@ import noBlockOuterMargin from "./src/no-block-outer-margin.js";
 import noIsoDateConstructor from "./src/no-iso-date-constructor.js";
 import noNonConstAssertions from "./src/no-non-const-assertions.js";
 import noRawColor from "./src/no-raw-color.js";
+import noRedundantWrappers from "./src/no-redundant-wrappers.js";
+import singleScreenTree from "./src/single-screen-tree.js";
 import noSmContainerInBlocks from "./src/no-sm-container-in-blocks.js";
 import noStyleElement from "./src/no-style-element.js";
 import noUnpairedOverflowX from "./src/no-unpaired-overflow-x.js";
@@ -51,6 +53,8 @@ import useSharedFormCreator from "./src/use-shared-form-creator.js";
 
 const rules = {
   "no-raw-color": noRawColor,
+  "no-redundant-wrappers": noRedundantWrappers,
+  "single-screen-tree": singleScreenTree,
   "route-imports": routeImports,
   "no-non-const-assertions": noNonConstAssertions,
   "no-style-element": noStyleElement,
@@ -262,6 +266,20 @@ const recommended = [
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/thin-route-script": "error",
+    },
+  },
+  {
+    files: ["src/lib/modules/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-redundant-wrappers": "error",
+    },
+  },
+  {
+    files: ["src/lib/modules/**", "src/lib/screens/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/single-screen-tree": "error",
     },
   },
 ];

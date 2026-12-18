@@ -4,8 +4,12 @@
 
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 
 namespace __NAMESPACE__.Domain.Tests.Support;
 
@@ -82,6 +86,241 @@ public interface IOutboxTestHarness
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>The matching dead letter.</returns>
     Task<DeadLetterEnvelope<TEvent>> AssertDeadLetteredAsync<TEvent>(int? expectedAttempts = null, CancellationToken cancellationToken = default);
+}
+
+/// <summary>
+///     The concrete deterministic <see cref="IOutboxTestHarness"/> implementation: it reads and
+///     delivers envelopes only through the store operations the consumer wires in Support plumbing,
+///     and it drains by delivery hops, never by waiting. One hop delivers the envelopes staged at
+///     that moment through the LiteBus, EF Core, or Marten store API the delegate wraps; a drain
+///     repeats hops until one hop delivers nothing, bounded by a hop count so a runaway outbox
+///     fails instead of looping forever.
+/// </summary>
+/// <remarks>
+///     No wall-clock polling and no sleep appear anywhere in this harness: progress is a hop that
+///     delivered envelopes, and settled means a hop delivered none. The read delegates return the
+///     persisted rows as staged and dead-lettered objects; this harness only converts each payload
+///     to the event type a test asks for and refuses a payload of another type. Support plumbing
+///     wires each delegate to the one store API of the product; tests never touch the store.
+/// </remarks>
+public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness
+{
+    /// <summary>Reads every staged envelope of the store as stored objects, in staged order.</summary>
+    /// <param name="tenantId">The tenant to read for, or null to read every tenant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The staged envelopes as stored objects.</returns>
+    public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);
+
+    /// <summary>Reads every dead-lettered envelope of the store as stored objects, in dead-letter order.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The dead-lettered envelopes as stored objects.</returns>
+    public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);
+
+    /// <summary>Reads the event types of every staged envelope remaining in the store.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The staged event types, one per staged envelope.</returns>
+    public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);
+
+    /// <summary>Delivers one hop of staged envelopes through the store delivery API.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The number of envelopes the hop delivered.</returns>
+    public delegate Task<int> HopDelivery(CancellationToken cancellationToken);
+
+    /// <summary>Redelivers one envelope by its message identifier through the store delivery API.</summary>
+    /// <param name="messageId">The outbox message identifier to redeliver.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the envelope has been redelivered once.</returns>
+    public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);
+
+    /// <summary>The most delivery hops one drain may take before it reports the outbox unsettled.</summary>
+    private const int MaximumHops = 1000;
+
+    private readonly StagedRead _readStaged;
+    private readonly DeadLetterRead _readDeadLetters;
+    private readonly StagedTypeRead _readStagedTypes;
+    private readonly HopDelivery _deliverOneHop;
+    private readonly EnvelopeRedelivery _redeliver;
+
+    /// <summary>Initializes a new instance of the <see cref="DeterministicOutboxTestHarness"/> class.</summary>
+    /// <param name="readStaged">Reads staged envelopes as stored objects through the store API.</param>
+    /// <param name="readDeadLetters">Reads dead-lettered envelopes as stored objects through the store API.</param>
+    /// <param name="readStagedTypes">Reads the event types of the staged envelopes through the store API.</param>
+    /// <param name="deliverOneHop">Delivers one hop of staged envelopes through the store delivery API.</param>
+    /// <param name="redeliver">Redelivers one envelope through the store delivery API.</param>
+    /// <exception cref="ArgumentNullException">Any store operation is null.</exception>
+    public DeterministicOutboxTestHarness(StagedRead readStaged, DeadLetterRead readDeadLetters, StagedTypeRead readStagedTypes, HopDelivery deliverOneHop, EnvelopeRedelivery redeliver)
+    {
+        _readStaged = readStaged ?? throw new ArgumentNullException(nameof(readStaged));
+        _readDeadLetters = readDeadLetters ?? throw new ArgumentNullException(nameof(readDeadLetters));
+        _readStagedTypes = readStagedTypes ?? throw new ArgumentNullException(nameof(readStagedTypes));
+        _deliverOneHop = deliverOneHop ?? throw new ArgumentNullException(nameof(deliverOneHop));
+        _redeliver = redeliver ?? throw new ArgumentNullException(nameof(redeliver));
+    }
+
+    /// <summary>Reads every staged envelope of one event type that no delivery step has consumed.</summary>
+    /// <typeparam name="TEvent">The staged event type.</typeparam>
+    /// <param name="tenantId">The tenant to read for, or null to read every tenant.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The staged envelopes in staged order.</returns>
+    /// <exception cref="InvalidOperationException">A staged payload is not of the requested event type.</exception>
+    public async Task<IReadOnlyList<StagedEnvelope<TEvent>>> ReadStagedAsync<TEvent>(string? tenantId = null, CancellationToken cancellationToken = default)
+    {
+        var stored = await _readStaged(tenantId, cancellationToken).ConfigureAwait(false);
+        var envelopes = new List<StagedEnvelope<TEvent>>(stored.Count);
+
+        foreach (var envelope in stored)
+        {
+            envelopes.Add(ConvertStaged<TEvent>(envelope));
+        }
+
+        return envelopes;
+    }
+
+    /// <summary>Asserts that no staged envelope beyond the expected event types remains.</summary>
+    /// <param name="expectedEventTypes">Every event type the scenario expects to remain staged.</param>
+    /// <returns>A task that completes when nothing else is staged.</returns>
+    /// <exception cref="InvalidOperationException">An unexpected event type remains staged.</exception>
+    public async Task AssertNothingElseStagedAsync(params Type[] expectedEventTypes)
+    {
+        var stagedTypes = await _readStagedTypes(default).ConfigureAwait(false);
+        var expected = new HashSet<Type>(expectedEventTypes);
+        var unexpected = new List<string>();
+
+        foreach (var stagedType in stagedTypes)
+        {
+            if (!expected.Contains(stagedType))
+            {
+                unexpected.Add(stagedType.Name);
+            }
+        }
+
+        if (unexpected.Count > 0)
+        {
+            throw new InvalidOperationException(
+                "Unexpected staged envelope(s) remain: " + string.Join(", ", unexpected) + ".");
+        }
+    }
+
+    /// <summary>Delivers one hop of staged envelopes through the reactions that answer them.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The number of envelopes the hop delivered.</returns>
+    /// <exception cref="InvalidOperationException">The hop reports a negative delivered count.</exception>
+    public async Task<int> DeliverOneHopAsync(CancellationToken cancellationToken = default)
+    {
+        var delivered = await _deliverOneHop(cancellationToken).ConfigureAwait(false);
+
+        if (delivered < 0)
+        {
+            throw new InvalidOperationException("The outbox delivery hop reported a negative delivered count.");
+        }
+
+        return delivered;
+    }
+
+    /// <summary>Delivers hops until nothing remains staged or every remaining envelope has dead-lettered.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The number of envelopes the drain delivered before the outbox settled.</returns>
+    /// <exception cref="InvalidOperationException">The outbox did not settle within the hop bound.</exception>
+    public async Task<int> DrainToSettledAsync(CancellationToken cancellationToken = default)
+    {
+        var delivered = 0;
+
+        for (var hop = 0; hop < MaximumHops; hop++)
+        {
+            var count = await DeliverOneHopAsync(cancellationToken).ConfigureAwait(false);
+            delivered += count;
+
+            if (count == 0)
+            {
+                return delivered;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"The outbox did not settle within {MaximumHops} delivery hops; every hop delivered envelopes, so the drain stopped instead of waiting forever.");
+    }
+
+    /// <summary>Redelivers one staged or dead-lettered envelope by its message identifier.</summary>
+    /// <param name="messageId">The outbox message identifier to redeliver.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the envelope has been redelivered once.</returns>
+    public Task RedeliverAsync(Guid messageId, CancellationToken cancellationToken = default) =>
+        _redeliver(messageId, cancellationToken);
+
+    /// <summary>Reads every dead letter of one event type.</summary>
+    /// <typeparam name="TEvent">The dead-lettered event type.</typeparam>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The dead letters in the order they dead-lettered.</returns>
+    /// <exception cref="InvalidOperationException">A dead-lettered payload is not of the requested event type.</exception>
+    public async Task<IReadOnlyList<DeadLetterEnvelope<TEvent>>> ReadDeadLettersAsync<TEvent>(CancellationToken cancellationToken = default)
+    {
+        var stored = await _readDeadLetters(cancellationToken).ConfigureAwait(false);
+        var envelopes = new List<DeadLetterEnvelope<TEvent>>(stored.Count);
+
+        foreach (var envelope in stored)
+        {
+            envelopes.Add(ConvertDeadLetter<TEvent>(envelope));
+        }
+
+        return envelopes;
+    }
+
+    /// <summary>Asserts that one dead letter of an event type exists and returns it.</summary>
+    /// <typeparam name="TEvent">The dead-lettered event type.</typeparam>
+    /// <param name="expectedAttempts">The attempt count the dead letter must show, or null for any count.</param>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>The matching dead letter.</returns>
+    /// <exception cref="InvalidOperationException">No dead letter of the event type matches.</exception>
+    public async Task<DeadLetterEnvelope<TEvent>> AssertDeadLetteredAsync<TEvent>(int? expectedAttempts = null, CancellationToken cancellationToken = default)
+    {
+        var deadLetters = await ReadDeadLettersAsync<TEvent>(cancellationToken).ConfigureAwait(false);
+
+        foreach (var deadLetter in deadLetters)
+        {
+            if (expectedAttempts is null || deadLetter.AttemptCount == expectedAttempts.Value)
+            {
+                return deadLetter;
+            }
+        }
+
+        throw new InvalidOperationException(
+            $"No dead letter of {typeof(TEvent).Name} was found"
+            + (expectedAttempts is { } attempts ? $" with {attempts} attempt(s)." : "."));
+    }
+
+    /// <summary>Converts one stored staged envelope to the requested event type.</summary>
+    /// <typeparam name="TEvent">The staged event type.</typeparam>
+    /// <param name="envelope">The stored staged envelope.</param>
+    /// <returns>The typed staged envelope.</returns>
+    /// <exception cref="InvalidOperationException">The stored payload is not of the requested event type.</exception>
+    private static StagedEnvelope<TEvent> ConvertStaged<TEvent>(StagedEnvelope<object> envelope)
+    {
+        if (envelope.Payload is TEvent typed)
+        {
+            return new StagedEnvelope<TEvent>(envelope.MessageId, envelope.ContractName, envelope.TenantId, typed, envelope.RawPayloadJson);
+        }
+
+        throw new InvalidOperationException(
+            $"The staged envelope '{envelope.ContractName}' carries a payload of {envelope.Payload.GetType().Name}, not {typeof(TEvent).Name}.");
+    }
+
+    /// <summary>Converts one stored dead letter to the requested event type.</summary>
+    /// <typeparam name="TEvent">The dead-lettered event type.</typeparam>
+    /// <param name="envelope">The stored dead letter.</param>
+    /// <returns>The typed dead letter.</returns>
+    /// <exception cref="InvalidOperationException">The stored payload is not of the requested event type.</exception>
+    private static DeadLetterEnvelope<TEvent> ConvertDeadLetter<TEvent>(DeadLetterEnvelope<object> envelope)
+    {
+        TEvent? payload = envelope.Payload switch
+        {
+            null => default,
+            TEvent typed => typed,
+            var other => throw new InvalidOperationException(
+                $"The dead letter '{envelope.ContractName}' carries a payload of {other.GetType().Name}, not {typeof(TEvent).Name}."),
+        };
+
+        return new DeadLetterEnvelope<TEvent>(envelope.MessageId, envelope.ContractName, envelope.TenantId, envelope.AttemptCount, envelope.LastError, payload);
+    }
 }
 
 /// <summary>
@@ -648,6 +887,104 @@ public static class OutboxTestHarnessSelfCheck
                 throw new InvalidOperationException(
                     "The outbox harness returned a dead letter with no message identifier or contract name; a harness reading persisted rows returns the row as dead-lettered.");
             }
+        }
+    }
+}
+/// <summary>
+///     A per-class <see cref="WebApplicationFactory{TEntryPoint}"/> base that clones the migrated
+///     template database into one unique file per factory instance, so parallel test classes never
+///     share one SQLite file. One test class creates one factory, acquires it once as its scenario
+///     resource slot, and disposes it with the class; the clone file is dropped on dispose.
+/// </summary>
+/// <remarks>
+///     The clone connection string carries Pooling=False, so no pooled connection keeps the clone
+///     file locked across classes. Acquire performs one file copy of the template; it never polls
+///     and never sleeps. A derived factory names its template database path and may override the
+///     connection string key, the clone connection string, and the factory configuration.
+/// </remarks>
+/// <typeparam name="TEntryPoint">The web application entry point type of the product under test.</typeparam>
+public abstract class TemplateCloneWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEntryPoint>, IScenarioResourceSlot
+    where TEntryPoint : class
+{
+    private string? _clonePath;
+    private bool _acquired;
+
+    /// <summary>The path of the migrated template database every factory instance clones.</summary>
+    protected abstract string TemplateDatabasePath { get; }
+
+    /// <summary>The configuration key that carries the clone connection string to the application.</summary>
+    protected virtual string ConnectionStringKey => "ConnectionStrings:Default";
+
+    /// <summary>The path of this instance clone database file, or null before the factory is acquired.</summary>
+    public string? ClonePath => _clonePath;
+
+    /// <summary>Clones the template database into this instance unique file, once only.</summary>
+    /// <param name="cancellationToken">The cancellation token.</param>
+    /// <returns>A task that completes when the clone file is ready.</returns>
+    public async Task AcquireAsync(CancellationToken cancellationToken = default)
+    {
+        if (_acquired)
+        {
+            return;
+        }
+
+        _clonePath = Path.Combine(Path.GetTempPath(), "litespec-scenario-" + Guid.NewGuid().ToString("N") + ".db");
+
+        await using (var source = new FileStream(TemplateDatabasePath, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true))
+        await using (var target = new FileStream(_clonePath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+        {
+            await source.CopyToAsync(target, cancellationToken).ConfigureAwait(false);
+        }
+
+        _acquired = true;
+    }
+
+    /// <summary>The connection string of one clone file, with pooling off so the file never stays locked by a pooled connection.</summary>
+    /// <param name="clonePath">The clone database file path.</param>
+    /// <returns>The clone connection string.</returns>
+    protected virtual string CloneConnectionString(string clonePath) =>
+        "Data Source=" + clonePath + ";Pooling=False";
+
+    /// <summary>Points the application at this instance clone database under the Testing environment.</summary>
+    /// <param name="builder">The web host builder.</param>
+    protected override void ConfigureWebApplication(IWebHostBuilder builder)
+    {
+        builder.UseEnvironment("Testing");
+
+        if (_clonePath is not null)
+        {
+            var connectionString = CloneConnectionString(_clonePath);
+            builder.ConfigureAppConfiguration((context, configuration) => configuration.AddInMemoryCollection(
+                new Dictionary<string, string?> { [ConnectionStringKey] = connectionString }));
+        }
+
+        ConfigureFactory(builder);
+    }
+
+    /// <summary>Applies factory configuration beyond the clone database; the base implementation adds nothing.</summary>
+    /// <param name="builder">The web host builder.</param>
+    protected virtual void ConfigureFactory(IWebHostBuilder builder)
+    {
+    }
+
+    /// <summary>Disposes the factory and drops the clone database file.</summary>
+    /// <returns>A completed task.</returns>
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return default;
+    }
+
+    /// <summary>Drops the clone database file when the factory is disposed.</summary>
+    /// <param name="disposing">Whether managed disposal runs.</param>
+    protected override void Dispose(bool disposing)
+    {
+        base.Dispose(disposing);
+
+        if (disposing && _clonePath is not null && File.Exists(_clonePath))
+        {
+            File.Delete(_clonePath);
+            _clonePath = null;
         }
     }
 }

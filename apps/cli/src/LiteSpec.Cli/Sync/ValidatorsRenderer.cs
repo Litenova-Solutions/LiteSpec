@@ -121,8 +121,18 @@ static class ValidatorsRenderer
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
             var (overridesAll, hasAdditionalHook) = InspectHandWrittenValidator(useCaseFolder, $"{messageName}Validator", messageName);
 
-            if (overridesAll)
+            if (overridesAll && !SyncPlan.CurrentOptions.BypassSuppression)
             {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    Path.Combine(useCaseFolder, $"{messageName}Validator.generated.cs"),
+                    "suppressed",
+                    Path.Combine(useCaseFolder, $"{messageName}Validator.cs"),
+                    "method-decl",
+                    $"Hand-written {messageName}Validator suppresses the generated validator.");
                 continue;
             }
 
@@ -163,6 +173,50 @@ static class ValidatorsRenderer
                 RenderDotnet(spec)));
         }
     }
+
+    /// <summary>Records one audit entry for a validators file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The use case identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    private static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    private static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 
     /// <summary>
     ///     Renders one structural validator class as C#: an <c>internal sealed partial class</c>

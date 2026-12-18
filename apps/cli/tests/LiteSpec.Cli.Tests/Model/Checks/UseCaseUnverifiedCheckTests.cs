@@ -23,7 +23,7 @@ public sealed class UseCaseUnverifiedCheckTests
 
         var finding = Assert.Single(Checker.Check(model).Findings, found => found.Code == "use-case-unverified");
         Assert.Equal("S", finding.Tier);
-        Assert.Equal("Use case 'use-case/lending.borrow-copy' has scenarios with no passing proof.", finding.Message);
+        Assert.Equal("Use case 'use-case/lending.borrow-copy' has scenarios with no passing proof: scenario/borrow-copy.borrowing-an-available-copy-succeeds.", finding.Message);
         Assert.Equal("use-case/lending.borrow-copy", finding.Subject);
     }
 

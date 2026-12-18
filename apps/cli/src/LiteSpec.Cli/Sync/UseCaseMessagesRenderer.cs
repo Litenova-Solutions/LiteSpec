@@ -93,6 +93,7 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares for a command, or null for none.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="actingAccountMarker">The acting-account marker interface name the message implements, such as <c>IActingAccountCommand</c>, or null when the message carries no acting account.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessageDotnet(
         string useCaseId,
@@ -107,7 +108,8 @@ static class UseCaseMessagesRenderer
         string visibility = "public",
         string? recordStyle = null,
         string? idempotencyKeyTemplate = null,
-        string? typedIdSegment = null)
+        string? typedIdSegment = null,
+        string? actingAccountMarker = null)
     {
         var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
@@ -150,6 +152,12 @@ static class UseCaseMessagesRenderer
         lines.Add(SyncNaming.ImplementsLine(useCaseId, "inputs"));
         lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(ContractNameOf(useCaseId))}\", 1)]");
         var contract = kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>";
+
+        if (actingAccountMarker is { Length: > 0 } marker)
+        {
+            contract += $", {marker}";
+        }
+
         var keyTemplate = kind == "command" ? idempotencyKeyTemplate : null;
 
         if (initProperties)
@@ -723,6 +731,7 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style of the target, or null.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain.</param>
     /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="bypassSuppression">When true, render part files even when a hand-written file of the same name exists.</param>
     private static void AddPartFiles(
         string useCaseId,
         IReadOnlyList<MessageField> fields,
@@ -734,11 +743,12 @@ static class UseCaseMessagesRenderer
         string visibility,
         string? recordStyle,
         string typedIdSegment,
-        List<SyncPlan.SyncedFile> files)
+        List<SyncPlan.SyncedFile> files,
+        bool bypassSuppression = false)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
-            if (File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
+            if (!bypassSuppression && File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
             {
                 continue;
             }
@@ -785,7 +795,13 @@ static class UseCaseMessagesRenderer
     ///     case is internal and sits in the matching Application folder the scaffold
     ///     resolves. A hand-written file of the message or result name in the same
     ///     folder suppresses that generated file; the other file still renders. A
-    ///     generated file from an earlier sync never suppresses a render.
+    ///     generated file from an earlier sync never suppresses a render. A command
+    ///     or query that declares the target acting-account claim input implements
+    ///     the configured acting-account marker interface, a command that declares
+    ///     <c>outputs: none</c> renders an empty result with no aggregate identity
+    ///     fallback, and each rendered or suppressed message and result records one
+    ///     audit entry when the active build carries an audit sink; suppression
+    ///     bypass renders through a hand-written suppressor for diff and adoption.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated use-case-messages sync target.</param>
@@ -808,6 +824,11 @@ static class UseCaseMessagesRenderer
             if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
                 || module is null
                 || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesModuleFilter(module) || !SyncPlan.MatchesRecordFilter(record.Id))
             {
                 continue;
             }
@@ -843,11 +864,17 @@ static class UseCaseMessagesRenderer
             var moduleContractsRoot = Path.Combine(moduleFolder, "Contracts");
 
             var inputFields = InputFieldsOf(record, messageName);
+            var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
+            var actingAccountMarker = ActingAccountMarkerOf(target, kind, inputFields);
+            var messagePath = Path.Combine(inputsFolder, messageName + ".generated.cs");
+            var messageSuppressor = bypassSuppression
+                ? null
+                : HandWrittenTypeFileOf(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
 
-            if (!HasHandWrittenTypeFile(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot))
+            if (messageSuppressor is null)
             {
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(inputsFolder, messageName + ".generated.cs"),
+                    messagePath,
                     RenderMessageDotnet(
                         record.Id,
                         record.Title,
@@ -861,17 +888,20 @@ static class UseCaseMessagesRenderer
                         visibility,
                         target.RecordStyle,
                         IdempotencyKeyTemplateOf(record),
-                        typedIdSegment)));
+                        typedIdSegment,
+                        actingAccountMarker)));
+                RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
 
-                AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files);
+                AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression);
 
                 if (kind == "command"
                     && isPublic
-                    && !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs")))
+                    && (bypassSuppression || !File.Exists(Path.Combine(inputsFolder, messageName + "Dispatch.cs"))))
                 {
                     var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, target, inputFields, typedIdSegment);
+                    var dispatchPath = Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs");
                     files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(inputsFolder, messageName + "Dispatch.generated.cs"),
+                        dispatchPath,
                         RenderDispatchDotnet(
                             messageName,
                             inputFields,
@@ -882,18 +912,38 @@ static class UseCaseMessagesRenderer
                             typedIdSegment,
                             tenantIdType,
                             tenantIdNamespace)));
+                    RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
                 }
+            }
+            else
+            {
+                RecordAudit(
+                    model,
+                    module,
+                    record.Id,
+                    messagePath,
+                    "suppressed",
+                    messageSuppressor,
+                    "file-name",
+                    "A hand-written message file replaces the generated message.");
             }
 
             var declaredFields = DeclaredResultFieldsOf(record, kind, resultName);
-            var resultFields = declaredFields.Count > 0 || kind != "command" || aggregateName is null
-                ? declaredFields
-                : ResultFieldsOf(record, kind, resultName, aggregateName);
+            List<MessageField> resultFields = DeclaresOutputsNone(record)
+                ? []
+                : declaredFields.Count > 0 || kind != "command" || aggregateName is null
+                    ? declaredFields
+                    : ResultFieldsOf(record, kind, resultName, aggregateName);
 
-            if (!HasHandWrittenTypeFile(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot))
+            var resultPath = Path.Combine(outputsFolder, resultName + ".generated.cs");
+            var resultSuppressor = bypassSuppression
+                ? null
+                : HandWrittenTypeFileOf(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
+
+            if (resultSuppressor is null)
             {
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(outputsFolder, resultName + ".generated.cs"),
+                    resultPath,
                     RenderResultDotnet(
                         record.Id,
                         ResultSummaryOf(model, record, kind, declaredFields),
@@ -904,8 +954,21 @@ static class UseCaseMessagesRenderer
                         visibility,
                         target.RecordStyle,
                         typedIdSegment)));
+                RecordAudit(model, module, record.Id, resultPath, "generated", null, "file-name");
 
-                AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files);
+                AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression);
+            }
+            else
+            {
+                RecordAudit(
+                    model,
+                    module,
+                    record.Id,
+                    resultPath,
+                    "suppressed",
+                    resultSuppressor,
+                    "file-name",
+                    "A hand-written result file replaces the generated result.");
             }
         }
     }
@@ -961,6 +1024,115 @@ static class UseCaseMessagesRenderer
             || target.Placement == "contracts"
             || IsCrossModule(record);
     }
+
+    /// <summary>
+    ///     The acting-account marker interface one message implements, or null when it
+    ///     carries no acting account: the target must configure both the marker
+    ///     interface name and the claim input name, and the use case must declare an
+    ///     input with the claim input name. The claim input itself keeps its declared
+    ///     property on the message, so the marker and the property together state the
+    ///     acting account instead of dropping it silently.
+    /// </summary>
+    /// <param name="target">The validated use-case-messages sync target.</param>
+    /// <param name="kind">The use case kind: command or query.</param>
+    /// <param name="inputFields">The typed inputs the use case record declares.</param>
+    /// <returns>The marker interface name as written for the kind, or null.</returns>
+    internal static string? ActingAccountMarkerOf(SyncTarget target, string kind, IReadOnlyList<MessageField> inputFields)
+    {
+        if (string.IsNullOrWhiteSpace(target.ActingAccountInterface)
+            || string.IsNullOrWhiteSpace(target.ActingAccountClaimInput)
+            || !inputFields.Any(field => string.Equals(field.Name, target.ActingAccountClaimInput.Trim(), StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        return ActingAccountInterfaceNameOf(target.ActingAccountInterface, kind);
+    }
+
+    /// <summary>The marker interface name for one kind from the configured name: a name already ending in Command or Query names its own kind and swaps the suffix for the other kind, and any other name reads as a prefix that takes the kind suffix.</summary>
+    /// <param name="configured">The configured acting account interface name or prefix.</param>
+    /// <param name="kind">The use case kind: command or query.</param>
+    /// <returns>The marker interface name, or null when the configured name is blank.</returns>
+    internal static string? ActingAccountInterfaceNameOf(string? configured, string kind)
+    {
+        if (string.IsNullOrWhiteSpace(configured))
+        {
+            return null;
+        }
+
+        var name = configured.Trim();
+
+        if (name.EndsWith("Command", StringComparison.Ordinal) && name.Length > "Command".Length)
+        {
+            return kind == "command" ? name : name[..^"Command".Length] + "Query";
+        }
+
+        if (name.EndsWith("Query", StringComparison.Ordinal) && name.Length > "Query".Length)
+        {
+            return kind == "query" ? name : name[..^"Query".Length] + "Command";
+        }
+
+        return name + (kind == "command" ? "Command" : "Query");
+    }
+
+    /// <summary>Whether one use case record explicitly declares no outputs: the literal <c>none</c> or an empty outputs array, either of which renders an empty result with no aggregate identity fallback.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>True when the record declares <c>outputs: none</c> or an empty outputs array.</returns>
+    internal static bool DeclaresOutputsNone(Record record)
+    {
+        if (record.Raw.ValueKind != JsonValueKind.Object
+            || !record.Raw.TryGetProperty(RecordFields.Outputs, out var outputs))
+        {
+            return false;
+        }
+
+        return outputs.ValueKind == JsonValueKind.String
+            && outputs.GetString() == "none"
+            || outputs.ValueKind == JsonValueKind.Array
+            && outputs.GetArrayLength() == 0;
+    }
+
+    /// <summary>Records one audit entry for a use-case-messages file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The use case identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression or refusal trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    private static void RecordAudit(
+        ProjectModel model,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            "use-case-messages",
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    private static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 
     /// <summary>Whether a command record declares keyed idempotency (<c>mode: key</c>).</summary>
     /// <param name="record">The use case record.</param>
@@ -1032,11 +1204,21 @@ static class UseCaseMessagesRenderer
     /// <param name="fileName">The exact non-generated file name, such as <c>BorrowCopyCommand.cs</c>.</param>
     /// <param name="searchRoots">The module's <c>Application/</c> and <c>Contracts</c> directories to scan.</param>
     /// <returns>True when a matching hand-written file exists.</returns>
-    private static bool HasHandWrittenTypeFile(string targetFolder, string fileName, params string[] searchRoots)
+    private static bool HasHandWrittenTypeFile(string targetFolder, string fileName, params string[] searchRoots) =>
+        HandWrittenTypeFileOf(targetFolder, fileName, searchRoots) is not null;
+
+    /// <summary>The first matching non-generated hand-written message or result file in its target folder or anywhere under the given module roots, or null when none exists.</summary>
+    /// <param name="targetFolder">The primary output folder for the generated file.</param>
+    /// <param name="fileName">The exact non-generated file name, such as <c>BorrowCopyCommand.cs</c>.</param>
+    /// <param name="searchRoots">The module's <c>Application/</c> and <c>Contracts</c> directories to scan.</param>
+    /// <returns>The absolute hand-written file path, or null.</returns>
+    private static string? HandWrittenTypeFileOf(string targetFolder, string fileName, params string[] searchRoots)
     {
-        if (File.Exists(Path.Combine(targetFolder, fileName)))
+        var inFolder = Path.Combine(targetFolder, fileName);
+
+        if (File.Exists(inFolder))
         {
-            return true;
+            return inFolder;
         }
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1069,7 +1251,7 @@ static class UseCaseMessagesRenderer
 
                     if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
                     {
-                        return true;
+                        return file;
                     }
                 }
             }
@@ -1079,7 +1261,7 @@ static class UseCaseMessagesRenderer
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>The idempotency key template one command record declares, or null when it declares none in key mode.</summary>

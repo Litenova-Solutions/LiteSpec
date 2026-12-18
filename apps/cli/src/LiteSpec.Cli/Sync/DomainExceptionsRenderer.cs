@@ -32,6 +32,7 @@ static class DomainExceptionsRenderer
     /// <param name="EmitIsUnprocessable">Whether to emit <c>public override bool IsUnprocessable =&gt; true;</c>.</param>
     /// <param name="RefusalCodesNamespace">The namespace holding the module refusal codes class when it differs from the exception namespace, or null.</param>
     /// <param name="BaseTakesMessageOnly">Whether the consumer's base <c>DomainException</c> declares only a one-argument message constructor.</param>
+    /// <param name="Parameters">The parameterized constructor values the refusal declares, in declaration order; empty renders no parameterized constructor.</param>
     public sealed record DomainExceptionShell(
         string RuleId,
         string Code,
@@ -43,7 +44,18 @@ static class DomainExceptionsRenderer
         bool EmitIsNotFound = false,
         bool EmitIsUnprocessable = false,
         string? RefusalCodesNamespace = null,
-        bool BaseTakesMessageOnly = false);
+        bool BaseTakesMessageOnly = false,
+        IReadOnlyList<ExceptionParameter>? Parameters = null)
+    {
+        /// <summary>Gets the parameterized constructor values, empty when the shell declares none.</summary>
+        public IReadOnlyList<ExceptionParameter> ParameterList => Parameters ?? [];
+    }
+
+    /// <summary>One value a parameterized domain exception constructor takes: its parameter name as the refusal writes it, the C# type it renders as, and what the value says.</summary>
+    /// <param name="Name">The parameter name, a C# identifier the refusal meaning names as <c>{name}</c>.</param>
+    /// <param name="CSharpType">The C# type the parameter renders as, such as string or Guid.</param>
+    /// <param name="Meaning">What the value says, from the refusal.</param>
+    public sealed record ExceptionParameter(string Name, string CSharpType, string Meaning);
 
     /// <summary>Virtual capability and constructor shape flags declared on the consumer's base <c>DomainException</c>.</summary>
     /// <param name="HasVirtualIsNotFound">Whether <c>DomainException</c> declares a public virtual or abstract <c>IsNotFound</c> boolean property.</param>
@@ -74,6 +86,11 @@ static class DomainExceptionsRenderer
             && !string.Equals(codesNamespace, @namespace, StringComparison.Ordinal))
         {
             usings.Add(codesNamespace);
+        }
+
+        if (shell.ParameterList.Any(parameter => parameter.CSharpType is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeSpan" or "DateTime"))
+        {
+            usings.Add("System");
         }
 
         var lines = new List<string>
@@ -143,6 +160,37 @@ static class DomainExceptionsRenderer
             lines.Add("    }");
         }
 
+        if (shell.ParameterList.Count > 0)
+        {
+            var parameters = shell.ParameterList;
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates the rejection for {escapedCode} from its declared values.</summary>");
+
+            foreach (var parameter in parameters)
+            {
+                lines.Add($"    /// <param name=\"{SyncNaming.EscapeXml(parameter.Name)}\">{SyncNaming.EscapeXml(parameter.Meaning)}</param>");
+            }
+
+            var signature = string.Join(", ", parameters.Select(parameter => $"{parameter.CSharpType} {parameter.Name}"));
+            lines.Add($"    public {shell.ClassName}({signature})");
+            lines.Add(BaseCall(FormattedMessageOf(shell.Meaning, parameters)));
+            lines.Add("    {");
+
+            foreach (var parameter in parameters)
+            {
+                lines.Add($"        this.{SyncNaming.SanitizeConstName(parameter.Name)} = {parameter.Name};");
+            }
+
+            lines.Add("    }");
+
+            foreach (var parameter in parameters)
+            {
+                lines.Add("");
+                lines.AddRange(SyncNaming.XmlDocLines(parameter.Meaning.Length > 0 ? parameter.Meaning : parameter.Name, "    "));
+                lines.Add($"    public {parameter.CSharpType} {SyncNaming.SanitizeConstName(parameter.Name)} {{ get; }}");
+            }
+        }
+
         if (shell.EmitIsNotFound)
         {
             lines.Add("");
@@ -161,6 +209,188 @@ static class DomainExceptionsRenderer
 
         return string.Join('\n', lines) + "\n";
     }
+
+    /// <summary>The base-call message expression of a parameterized constructor: the refusal meaning with each declared <c>{name}</c> placeholder replaced by its parameter and <c>{{</c> or <c>}}</c> escapes read as literal braces, as one escaped string concatenation.</summary>
+    /// <param name="meaning">The refusal meaning naming each parameter as <c>{name}</c>.</param>
+    /// <param name="parameters">The declared parameters, by name.</param>
+    /// <returns>The C# message expression text.</returns>
+    private static string FormattedMessageOf(string meaning, IReadOnlyList<ExceptionParameter> parameters)
+    {
+        var names = new HashSet<string>(parameters.Select(parameter => parameter.Name), StringComparer.Ordinal);
+        var parts = new List<string>();
+        var literal = new System.Text.StringBuilder();
+
+        void FlushLiteral()
+        {
+            if (literal.Length > 0)
+            {
+                parts.Add($"\"{SyncNaming.EscapeLiteral(literal.ToString())}\"");
+                literal.Clear();
+            }
+        }
+
+        for (var at = 0; at < meaning.Length; at++)
+        {
+            if (meaning[at] == '{' && at + 1 < meaning.Length && meaning[at + 1] == '{')
+            {
+                literal.Append('{');
+                at++;
+                continue;
+            }
+
+            if (meaning[at] == '}' && at + 1 < meaning.Length && meaning[at + 1] == '}')
+            {
+                literal.Append('}');
+                at++;
+                continue;
+            }
+
+            if (meaning[at] == '{')
+            {
+                var end = meaning.IndexOf('}', at + 1);
+
+                if (end > at + 1 && names.Contains(meaning.Substring(at + 1, end - at - 1)))
+                {
+                    FlushLiteral();
+                    parts.Add(meaning.Substring(at + 1, end - at - 1));
+                    at = end;
+                    continue;
+                }
+            }
+
+            literal.Append(meaning[at]);
+        }
+
+        FlushLiteral();
+
+        return parts.Count == 0 ? "\"" + SyncNaming.EscapeLiteral(meaning) + "\"" : string.Join(" + ", parts);
+    }
+
+    /// <summary>The parameterized constructor values of one refusal: its declared parameters with C# types taken from the refusal's typed fields when the refusal file states them and string otherwise. An explicit message or message-and-id constructor strategy, or a refusal declaring no parameters, resolves no values.</summary>
+    /// <param name="entry">The declared refusal entry.</param>
+    /// <param name="exceptionConstructor">The effective constructor strategy of the target.</param>
+    /// <returns>The resolved parameters in declaration order.</returns>
+    private static List<ExceptionParameter> ResolveParameters(RefusalEntry entry, string? exceptionConstructor)
+    {
+        if (exceptionConstructor is "message" or "message-and-id" || entry.Parameters.Count == 0)
+        {
+            return [];
+        }
+
+        var fieldTypes = FieldTypesOf(entry);
+        var parameters = new List<ExceptionParameter>();
+
+        foreach (var parameter in entry.Parameters)
+        {
+            if (!IsIdentifier(parameter.Name))
+            {
+                continue;
+            }
+
+            var type = fieldTypes.TryGetValue(parameter.Name, out var fieldType) ? fieldType : "string";
+            parameters.Add(new ExceptionParameter(parameter.Name, type, parameter.Meaning));
+        }
+
+        return parameters;
+    }
+
+    /// <summary>Whether the name reads as a C# identifier: a letter or underscore opening letters, digits or underscores.</summary>
+    /// <param name="name">The parameter name.</param>
+    /// <returns>True when the name reads as an identifier; otherwise false.</returns>
+    private static bool IsIdentifier(string name)
+    {
+        if (name.Length == 0 || (name[0] != '_' && !char.IsLetter(name[0])))
+        {
+            return false;
+        }
+
+        for (var index = 1; index < name.Length; index++)
+        {
+            if (name[index] != '_' && !char.IsLetterOrDigit(name[index]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>The typed refusal fields of one refusal entry as C# types by field name, read from its refusal set file when that file is on disk; empty when no file states them.</summary>
+    /// <param name="entry">The declared refusal entry.</param>
+    /// <returns>The field C# type by field name.</returns>
+    private static Dictionary<string, string> FieldTypesOf(RefusalEntry entry)
+    {
+        var types = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        if (entry.File is not { Length: > 0 } file || !File.Exists(file))
+        {
+            return types;
+        }
+
+        JsonText root;
+
+        try
+        {
+            root = YamlText.Parse(File.ReadAllText(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonTextException)
+        {
+            return types;
+        }
+
+        if (root.Kind != JsonKind.Object
+            || !root.TryGetProperty(RecordFields.Refusals, out var list)
+            || list.Kind != JsonKind.Array)
+        {
+            return types;
+        }
+
+        foreach (var item in list.Items)
+        {
+            var id = item.TryGetProperty(RecordFields.Id, out var idNode) ? idNode.GetString() ?? "" : "";
+
+            if (!Identifiers.TrySplit(id, out _, out var home, out var refusalName)
+                || home is not { Length: > 0 }
+                || refusalName.Length == 0
+                || !string.Equals(home + "." + refusalName, entry.Code, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (!item.TryGetProperty(RecordFields.Fields, out var fields) || fields.Kind != JsonKind.Array)
+            {
+                continue;
+            }
+
+            foreach (var field in fields.Items)
+            {
+                var fieldName = field.TryGetProperty(RecordFields.Name, out var nameNode) ? nameNode.GetString() ?? "" : "";
+                var fieldType = field.TryGetProperty(RecordFields.Type, out var typeNode) ? typeNode.GetString() ?? "" : "";
+
+                if (fieldName.Length > 0)
+                {
+                    types.TryAdd(fieldName, ContractTypeOf(fieldType));
+                }
+            }
+        }
+
+        return types;
+    }
+
+    /// <summary>The C# type of one refusal field contract type: one fixed type per scalar type, string for every other shape.</summary>
+    /// <param name="contractType">The contract type as the refusal field writes it.</param>
+    /// <returns>The C# type text.</returns>
+    private static string ContractTypeOf(string contractType) => contractType switch
+    {
+        "integer" => "int",
+        "decimal" => "decimal",
+        "boolean" => "bool",
+        "date" => "DateOnly",
+        "date-time" => "DateTimeOffset",
+        "duration" => "TimeSpan",
+        "file" => "byte[]",
+        _ => "string",
+    };
 
     /// <summary>
     ///     The exception class name of a refusal: the singular aggregate root and the refusal
@@ -527,6 +757,77 @@ static class DomainExceptionsRenderer
         return false;
     }
 
+    /// <summary>Whether a hand-written exception suppresses one shell, with the suppressing file and audit trigger when one is known: a same-named class in the Exceptions folder reports its file, a rule mark or refusal code match reports no file.</summary>
+    /// <param name="handWritten">The indexed hand-written exceptions for the module.</param>
+    /// <param name="exceptionsFolder">The Exceptions folder the generated shell belongs in.</param>
+    /// <param name="shell">The shell candidate to render.</param>
+    /// <returns>The suppression facts of the shell.</returns>
+    private static (bool Suppressed, string? File, string? Trigger) HandWrittenFactOf(
+        ModuleHandWrittenExceptions handWritten,
+        string exceptionsFolder,
+        DomainExceptionShell shell)
+    {
+        var byClass = handWritten.ExceptionsByClass.FirstOrDefault(entry =>
+            string.Equals(entry.ClassName, shell.ClassName, StringComparison.Ordinal)
+            && IsUnderFolder(entry.File, exceptionsFolder));
+
+        if (byClass.File is not null)
+        {
+            return (true, byClass.File, "file-name");
+        }
+
+        if (HasHandWrittenException(handWritten, exceptionsFolder, shell))
+        {
+            return (true, null, "interface-impl");
+        }
+
+        return (false, null, null);
+    }
+
+    /// <summary>Records one audit entry for a domain-exceptions file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The rule identifier the shell implements.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    private static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (SyncPlan.CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    private static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
+
     /// <summary>Whether a file sits under a folder.</summary>
     /// <param name="file">The file path under test.</param>
     /// <param name="folder">The folder path.</param>
@@ -621,7 +922,8 @@ static class DomainExceptionsRenderer
                 emitIsNotFound,
                 emitIsUnprocessable,
                 refusalCodesNamespace,
-                baseCapabilities.BaseTakesMessageOnly)));
+                baseCapabilities.BaseTakesMessageOnly,
+                ResolveParameters(entry, target.ExceptionConstructor))));
         }
 
         var moduleCache = new Dictionary<string, ModuleHandWrittenExceptions>(StringComparer.Ordinal);
@@ -647,14 +949,25 @@ static class DomainExceptionsRenderer
             var @namespace = SyncNaming.ResolveModule(target.Namespace, module)
                 + ".Domain." + plural + ".Exceptions";
 
-            if (HasHandWrittenException(handWritten, folder, shell))
+            var targetPath = Path.Combine(folder, $"{shell.ClassName}.generated.cs");
+            var (suppressed, suppressorFile, suppressorTrigger) = HandWrittenFactOf(handWritten, folder, shell);
+
+            if (suppressed && !SyncPlan.CurrentOptions.BypassSuppression)
             {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    shell.RuleId,
+                    targetPath,
+                    "suppressed",
+                    suppressorFile,
+                    suppressorTrigger,
+                    $"Hand-written {shell.ClassName} suppresses the generated shell.");
                 continue;
             }
 
-            files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"{shell.ClassName}.generated.cs"),
-                RenderDotnet(shell, @namespace)));
+            files.Add(new SyncPlan.SyncedFile(targetPath, RenderDotnet(shell, @namespace)));
         }
     }
 

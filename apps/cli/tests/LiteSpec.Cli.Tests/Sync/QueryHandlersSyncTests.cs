@@ -1020,6 +1020,95 @@ public sealed class QueryHandlersSyncTests
         }
     }
 
+    /// <summary>The loans aggregate with an object address, a loan-line child collection, an optional note collection, and a payment-method closed-set part.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <param name="withNotes">Whether the aggregate also declares a note child collection.</param>
+    /// <returns>The aggregate record.</returns>
+    private static Record LoanAggregateWithChildren(string root, bool withNotes = false)
+    {
+        var notesField = withNotes
+            ? ",{\"name\":\"notes\",\"meaning\":\"The loan notes.\",\"type\":\"list\",\"classification\":\"internal\",\"items\":{\"fields\":[{\"name\":\"body\",\"meaning\":\"The note body.\",\"type\":\"text\"}]}}"
+            : "";
+
+        return TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
+            """{"title": "Loan", "states": [{"name": "active", "meaning": "The loan is active."}, {"name": "returned", "meaning": "The loan is returned."}], "data": [{"name": "code", "meaning": "The loan code.", "type": "text", "classification": "internal"}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "classification": "internal"}, {"name": "branch", "meaning": "The lending branch.", "type": "text", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "classification": "internal"}, {"name": "address", "meaning": "The postal address.", "type": "object", "classification": "internal", "fields": [{"name": "street", "meaning": "The street.", "type": "text"}, {"name": "city", "meaning": "The city.", "type": "text"}]}, {"name": "lines", "meaning": "The loan lines.", "type": "list", "classification": "internal", "items": {"fields": [{"name": "description", "meaning": "The line description.", "type": "text"}, {"name": "amount", "meaning": "The line amount.", "type": "integer"}]}}%%NOTES%%], "parts": [{"name": "payment-method", "choices": ["card", "bank-transfer"]}], "indexes": [{"name": "by-due-date", "fields": ["dueDate"]}]}"""
+                .Replace("%%NOTES%%", notesField, StringComparison.Ordinal));
+    }
+
+    /// <summary>The JSON fields of a ReadById query projecting a nested postal address.</summary>
+    /// <returns>The record JSON fields.</returns>
+    private static string NestedLoanJson() =>
+        """{"title": "Read Loan", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}, {"name": "address", "meaning": "The postal address.", "type": "object", "fields": [{"name": "street", "meaning": "The street.", "type": "text"}, {"name": "city", "meaning": "The city.", "type": "text"}]}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan."}}""";
+
+    /// <summary>The JSON fields of a ReadById query projecting the loan-line child collection.</summary>
+    /// <returns>The record JSON fields.</returns>
+    private static string ChildListLoanJson() =>
+        """{"title": "Read Loan", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}, {"name": "lines", "meaning": "The loan lines.", "type": "list", "items": {"fields": [{"name": "description", "meaning": "The line description.", "type": "text"}, {"name": "amount", "meaning": "The line amount.", "type": "integer"}]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan."}}""";
+
+    /// <summary>The JSON fields of a list query flattening loan-line children beside the parent loan code.</summary>
+    /// <param name="paged">Whether the query declares paging mode pages instead of an unpaged list.</param>
+    /// <returns>The record JSON fields.</returns>
+    private static string FlattenedListLoanJson(bool paged)
+    {
+        var inputs = paged
+            ? """[{"name": "limit", "meaning": "The page limit.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}, {"name": "offset", "meaning": "The row offset.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}]"""
+            : """[{"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": true, "origin": "caller", "classification": "internal"}]""";
+        var tenant = paged ? "public" : "own";
+        var paging = paged
+            ? """{"mode": "pages", "order": "Due date, earliest first.", "offset": "The row offset.", "defaultLimit": 25, "maxLimit": 100}"""
+            : """{"mode": "none", "reason": "Bounded per-tenant list."}""";
+
+        const string template = """
+            {"title": "List Loans", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "%%TENANT%%"}, "inputs": %%INPUTS%%, "outputs": {"include": {"rows": {"fields": [{"name": "lines", "meaning": "One row per loan line.", "type": "list", "items": {"fields": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true}, {"name": "description", "meaning": "The line description.", "type": "text", "required": true}, {"name": "amount", "meaning": "The line amount.", "type": "integer", "required": true}], "unique": ["description"]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": %%PAGING%%}
+            """;
+
+        return template
+            .Replace("%%TENANT%%", tenant, StringComparison.Ordinal)
+            .Replace("%%INPUTS%%", inputs, StringComparison.Ordinal)
+            .Replace("%%PAGING%%", paging, StringComparison.Ordinal);
+    }
+
+    /// <summary>The JSON fields of a paged list query filtering by a closed-set payment method code and code list.</summary>
+    /// <returns>The record JSON fields.</returns>
+    private static string ClosedSetFilterListJson() =>
+        """{"title": "List Loans", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "public"}, "inputs": [{"name": "state", "meaning": "The loan state.", "type": "choice", "choices": ["active", "returned"], "required": false, "origin": "caller", "classification": "internal"}, {"name": "limit", "meaning": "The page limit.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}, {"name": "offset", "meaning": "The row offset.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}, {"name": "paymentMethod", "meaning": "The payment method code.", "type": "text", "required": false, "origin": "caller", "classification": "internal"}, {"name": "paymentMethods", "meaning": "The payment method codes.", "type": "list", "items": {"type": "text"}, "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"rows": {"fields": [{"name": "loans", "meaning": "One row per loan.", "type": "list", "items": {"fields": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "required": true}], "unique": ["code"]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "pages", "order": "Due date, earliest first.", "offset": "The row offset.", "defaultLimit": 25, "maxLimit": 100}}""";
+
+    /// <summary>The JSON fields of a ReadById query whose include groups each read a slice of one loan.</summary>
+    /// <param name="groupCount">The number of include groups to declare, from one to four.</param>
+    /// <param name="stemTitle">The record title as written.</param>
+    /// <returns>The record JSON fields.</returns>
+    private static string MultiGroupLoanJson(int groupCount, string stemTitle = "Read Loan")
+    {
+        string[] groups =
+        [
+            """
+            "coreGroup": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}
+            """,
+            """
+            "dueGroup": {"fields": [{"name": "dueDate", "meaning": "The due date.", "type": "date"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}
+            """,
+            """
+            "branchGroup": {"fields": [{"name": "branch", "meaning": "The lending branch.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}
+            """,
+            """
+            "tenantGroup": {"fields": [{"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}
+            """,
+        ];
+
+        var groupsText = string.Join(", ", groups[..groupCount]);
+
+        const string template = """
+            {"title": "%%TITLE%%", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}, {"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": { %%GROUPS%% }}, "paging": {"mode": "none", "reason": "Reads one loan."}}
+            """;
+
+        return template
+            .Replace("%%TITLE%%", stemTitle, StringComparison.Ordinal)
+            .Replace("%%GROUPS%%", groupsText, StringComparison.Ordinal);
+    }
+
     /// <summary>The loans aggregate record every fixture reads, with data fields, a tenant identity field, lifecycle states and a due-date index.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <returns>The aggregate record.</returns>
@@ -1124,12 +1213,14 @@ public sealed class QueryHandlersSyncTests
     /// <param name="root">The prepared fixture root.</param>
     /// <param name="dialect">The persistence dialect as written.</param>
     /// <param name="pagingStyle">The paging style as written, or null for the default.</param>
-    private static void AppendSyncTarget(string root, string dialect, string? pagingStyle = null)
+    /// <param name="notFoundException">The configured not-found exception type name, or null for none.</param>
+    private static void AppendSyncTarget(string root, string dialect, string? pagingStyle = null, string? notFoundException = null)
     {
         var pagingLine = pagingStyle is null ? "" : $"  pagingStyle: {pagingStyle}\n";
+        var notFoundLine = notFoundException is null ? "" : $"  notFoundException: {notFoundException}\n";
         File.AppendAllText(
             Path.Combine(root, ".litespec", "project.yaml"),
-            "sync:\n- kind: query-handlers\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n  persistenceDialect: " + dialect + "\n" + pagingLine);
+            "sync:\n- kind: query-handlers\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n  persistenceDialect: " + dialect + "\n" + pagingLine + notFoundLine);
     }
 
     /// <summary>Deletes the small fixture hand-written ListLoans handler folder so generation is not suppressed.</summary>
@@ -1240,6 +1331,810 @@ public sealed class QueryHandlersSyncTests
             public sealed partial record ReadLoanQueryResult(LoanId Id, string Code, DateOnly DueDate, string Branch);
         }
         """;
+
+    /// <summary>A read-by-id query throws the not-found exception the query-handlers target names instead of the refusal-set exception.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Configured notFoundException replaces the refusal-set exception on read-by-id queries")]
+    public void ConfiguredNotFoundExceptionReplacesRefusalSetException()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational", notFoundException: "UnknownLoanDomainException");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("throw new UnknownLoanDomainException();", file.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Exceptions;", file.Content);
+        Assert.DoesNotContain("LoanNotFoundDomainException", file.Content);
+    }
+
+    /// <summary>A qualified configured not-found exception names its own namespace on a Marten read-by-id query.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Qualified notFoundException supplies its namespace on Marten read-by-id queries")]
+    public void QualifiedNotFoundExceptionSuppliesNamespaceOnMarten()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "marten-standard", notFoundException: "Library.Lending.Domain.Loans.Exceptions.UnknownLoanDomainException");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("throw new UnknownLoanDomainException();", file.Content);
+        Assert.Contains("private readonly IQuerySession _queries;", file.Content);
+        Assert.DoesNotContain("partial Task", file.Content);
+    }
+
+    /// <summary>A configured not-found exception that is not a type name refuses generation with a named error and writes no file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Invalid notFoundException refuses generation")]
+    public void InvalidNotFoundExceptionRefusesGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational", notFoundException: "\"not a type!\"");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Errors, error => error.Contains("notFoundException", StringComparison.Ordinal)
+            && error.Contains("is not a type name", StringComparison.Ordinal));
+    }
+
+    /// <summary>A read-by-id nested object output constructs the result part from the child members of the source object member.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Nested object output projects child members of the source object")]
+    public void NestedObjectOutputProjectsChildMembers()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", NestedLoanJson())));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains(
+            "return new ReadLoanQueryResult(loan.Id, loan.Code, new ReadLoanQueryResultAddress(loan.Address.Street, loan.Address.City));",
+            file.Content);
+        Assert.DoesNotContain("partial Task", file.Content);
+    }
+
+    /// <summary>The same nested object projection renders through the hybrid-sqlite post-load pipeline and the Marten query session.</summary>
+    /// <param name="dialect">The persistence dialect under test.</param>
+    /// <param name="expectedFragment">The dialect-specific code fragment expected in the generated handler.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("hybrid-sqlite", "ApplyPostLoadFilter(query, ref loaded);")]
+    [InlineData("marten-standard", "private readonly IQuerySession _queries;")]
+    [Trait("Category", "Sync")]
+    public void NestedObjectOutputRendersAcrossDialects(string dialect, string expectedFragment)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, dialect);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", NestedLoanJson())));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains(expectedFragment, file.Content);
+        Assert.Contains(
+            "new ReadLoanQueryResultAddress(loan.Address.Street, loan.Address.City)",
+            file.Content);
+    }
+
+    /// <summary>A nested object field naming no child member of its source object refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Nested object field with an unmapped child refuses generation")]
+    public void NestedObjectUnmappedChildRefuses()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var json = NestedLoanJson().Replace(
+            "{\"name\": \"city\", \"meaning\": \"The city.\", \"type\": \"text\"}",
+            "{\"name\": \"isbn\", \"meaning\": \"The extra field.\", \"type\": \"text\"}",
+            StringComparison.Ordinal);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", json)));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Errors, error => error.Contains("isbn", StringComparison.Ordinal)
+            && error.Contains("maps to no member", StringComparison.Ordinal));
+    }
+
+    /// <summary>A read-by-id child-collection output selects one result row per child of the loaded aggregate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "ReadById child-collection output selects one row per child")]
+    public void ReadByIdChildCollectionSelectsChildRows()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ChildListLoanJson())));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains(
+            "(loan.Lines ?? []).Select(child => new ReadLoanQueryResultLineRow(child.Description, child.Amount)).ToList()",
+            file.Content);
+    }
+
+    /// <summary>An unpaged list whose row fields name child members flattens the child collection with SelectMany over the loaded parents.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Unpaged list flattens child rows with SelectMany")]
+    public void UnpagedListFlattensChildrenWithSelectMany()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        DeleteFixtureListLoansFolder(temp.Path);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", FlattenedListLoanJson(paged: false))));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains(
+            "rows.SelectMany(candidate => candidate.Lines ?? [], (candidate, child) => new ListLoansQueryResultLineRow(candidate.Code, child.Description, child.Amount)).ToList()",
+            file.Content);
+        Assert.DoesNotContain("Skip(", file.Content);
+    }
+
+    /// <summary>A paged list flattens child rows with SelectMany after the parent page loads and slices.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Paged list flattens child rows with SelectMany after paging")]
+    public void PagedListFlattensChildrenWithSelectMany()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        DeleteFixtureListLoansFolder(temp.Path);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", FlattenedListLoanJson(paged: true))));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("candidate.Lines ?? []", file.Content);
+        Assert.Contains("SelectMany(candidate =>", file.Content);
+        Assert.Contains("Take(limit)", file.Content);
+    }
+
+    /// <summary>A flattened list whose row fields draw children from two collections refuses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Flattened list over two child collections refuses generation")]
+    public void FlattenedListOverTwoCollectionsRefuses()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        DeleteFixtureListLoansFolder(temp.Path);
+        var aggregate = LoanAggregateWithChildren(temp.Path, withNotes: true);
+        var json = FlattenedListLoanJson(paged: false).Replace(
+            "{\"name\": \"amount\", \"meaning\": \"The line amount.\", \"type\": \"integer\", \"required\": true}",
+            "{\"name\": \"amount\", \"meaning\": \"The line amount.\", \"type\": \"integer\", \"required\": true}, {\"name\": \"body\", \"meaning\": \"The note body.\", \"type\": \"text\", \"required\": true}",
+            StringComparison.Ordinal);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            aggregate,
+            ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", json)));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Errors, error => error.Contains("one child collection", StringComparison.Ordinal));
+    }
+
+    /// <summary>A text filter against a closed-set part member converts through FromCode on relational and Marten, for scalar and list inputs.</summary>
+    /// <param name="dialect">The persistence dialect under test.</param>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Theory]
+    [InlineData("relational")]
+    [InlineData("marten-standard")]
+    [Trait("Category", "Sync")]
+    public void ClosedSetTextFilterConvertsThroughFromCode(string dialect)
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, dialect);
+        DeleteFixtureListLoansFolder(temp.Path);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", ClosedSetFilterListJson())));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("candidate.PaymentMethod == PaymentMethod.FromCode(query.PaymentMethod)", file.Content);
+        Assert.Contains("query.PaymentMethods.Select(value => PaymentMethod.FromCode(value)).Contains(candidate.PaymentMethod)", file.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Values;", file.Content);
+        Assert.DoesNotContain("candidate.PaymentMethod == query.PaymentMethod", file.Content);
+    }
+
+    /// <summary>Three include groups reading one source combine their fields into one read-by-id result.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Three include groups from one source combine into one result")]
+    public void ThreeIncludeGroupsFromOneSourceCombine()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", MultiGroupLoanJson(groupCount: 3))));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("return new ReadLoanQueryResult(loan.Id, loan.Code, loan.DueDate, loan.Branch);", file.Content);
+
+        var compiled = CompileSources("MultiGroupProbe", SharedProbeContracts, file.Content);
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
+        Assert.DoesNotContain(compiled.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
+    }
+
+    /// <summary>Four include groups refuse, and include groups reading different sources refuse, each with a named error and no file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Four include groups and split-source groups refuse generation")]
+    public void FourGroupsAndSplitSourcesRefuse()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var splitJson = MultiGroupLoanJson(groupCount: 3).Replace("\"aggregate/lending.loan\"], \"freshness\": {\"mode\": \"immediate\"}}, \"branchGroup\"", "\"aggregate/lending.copy\"], \"freshness\": {\"mode\": \"immediate\"}}, \"branchGroup\"", StringComparison.Ordinal);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan-four", "read-loan-four", MultiGroupLoanJson(groupCount: 4, stemTitle: "Read Loan Four")),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan-split", "read-loan-split", splitJson)));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(plan.Errors, error => error.Contains("one to three include groups", StringComparison.Ordinal));
+        Assert.Contains(plan.Errors, error => error.Contains("different sources", StringComparison.Ordinal)
+            && error.Contains("single loaded aggregate or read-model source", StringComparison.Ordinal));
+    }
+
+    /// <summary>A suppressed hand-written handler records a suppressed audit entry, bypassing suppression records a generated entry and writes the file, and a refused shape records a shape-refused entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Audit sink records suppressed, generated, and shape-refused outcomes and bypass writes the suppressed file")]
+    public void AuditSinkAndBypassSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var folder = UseCaseFolder(temp.Path, "ReadLoan");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "ReadLoanQueryHandler.cs"),
+            """
+            using LiteBus.Queries.Abstractions;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan;
+
+            internal sealed class ReadLoanQueryHandler : IQueryHandler<ReadLoanQuery, ReadLoanQueryResult>
+            {
+            }
+            """);
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan-four", "read-loan-four", MultiGroupLoanJson(groupCount: 4, stemTitle: "Read Loan Four")));
+
+        var suppressedAudit = new List<SyncPlan.SyncAuditEntry>();
+        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: suppressedAudit));
+
+        Assert.Empty(suppressedPlan.Files);
+        var suppressedEntry = Assert.Single(suppressedAudit, entry => entry.RecordId == "use-case/lending.read-loan");
+        Assert.Equal("suppressed", suppressedEntry.Status);
+        Assert.Equal("non-partial-type", suppressedEntry.Trigger);
+        Assert.EndsWith("ReadLoanQueryHandler.cs", suppressedEntry.SuppressorPath);
+        Assert.Equal("query-handlers", suppressedEntry.Kind);
+        var refusedEntry = Assert.Single(suppressedAudit, entry => entry.RecordId == "use-case/lending.read-loan-four");
+        Assert.Equal("shape-refused", refusedEntry.Status);
+        Assert.Contains("one to three include groups", refusedEntry.Reason);
+
+        var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
+
+        var bypassed = Assert.Single(bypassPlan.Files);
+        Assert.EndsWith("ReadLoanQueryHandler.generated.cs", bypassed.AbsolutePath);
+        var generatedEntry = Assert.Single(bypassAudit, entry => entry.RecordId == "use-case/lending.read-loan" && entry.Status == "generated");
+        Assert.Equal("lending", generatedEntry.Module);
+        Assert.Contains("ReadLoanQueryHandler.generated.cs", generatedEntry.TargetPath);
+    }
+
+    /// <summary>The generated nested-object handler resolves the child members of the loaded address and returns them.</summary>
+    /// <returns>A task representing the asynchronous test operation.</returns>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Generated nested-object handler compiles and returns the nested address")]
+    public async Task GeneratedNestedObjectHandlerCompilesAndReturnsAddress()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", NestedLoanJson())));
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files).Content;
+
+        const string contracts = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Queries.Abstractions
+            {
+                public interface IQueryHandler<TQuery, TResult>
+                {
+                    Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public static class EntityFrameworkQueryableExtensions
+                {
+                    public static IQueryable<T> AsNoTracking<T>(this IQueryable<T> source) where T : class => source;
+
+                    public static Task<T?> FirstOrDefaultAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) => Task.FromResult(source.FirstOrDefault());
+                }
+            }
+
+            namespace Library.Platform.Persistence
+            {
+                public interface IReadDbContext
+                {
+                    IQueryable<T> Set<T>() where T : class;
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                public readonly record struct LoanId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Tenants.Identifiers
+            {
+                public readonly record struct TenantId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                using Library.Lending.Domain.Loans.Identifiers;
+                using Library.Lending.Domain.Tenants.Identifiers;
+
+                public sealed class Address
+                {
+                    public string Street { get; init; } = "";
+
+                    public string City { get; init; } = "";
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; init; }
+
+                    public string Code { get; init; } = "";
+
+                    public TenantId TenantId { get; init; }
+
+                    public Address Address { get; init; } = new();
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans.Exceptions
+            {
+                public sealed class LoanNotFoundDomainException : Exception
+                {
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans.Identifiers;
+                using Library.Lending.Domain.Tenants.Identifiers;
+
+                public sealed partial record ReadLoanQuery(LoanId LoanId, TenantId? TenantId);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans.Identifiers;
+
+                public sealed partial record ReadLoanQueryResultAddress(string Street, string City);
+
+                public sealed partial record ReadLoanQueryResult(LoanId Id, string Code, ReadLoanQueryResultAddress Address);
+            }
+
+            namespace Probe
+            {
+                using Library.Lending.Application.UseCases.Loans.ReadLoan;
+                using Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Domain.Loans.Identifiers;
+                using Library.Lending.Domain.Tenants.Identifiers;
+                using Library.Platform.Persistence;
+
+                internal sealed class MemoryReadDbContext(params Loan[] loans) : IReadDbContext
+                {
+                    public IQueryable<T> Set<T>() where T : class => loans.Cast<T>().AsQueryable();
+                }
+
+                public static class ProbeRunner
+                {
+                    public static async Task<string> RunAsync()
+                    {
+                        var id = Guid.Parse("00000000-0000-0000-0000-000000000001");
+                        var tenant = Guid.Parse("00000000-0000-0000-0000-000000000010");
+                        var loan = new Loan
+                        {
+                            Id = new LoanId(id),
+                            Code = "L-1",
+                            TenantId = new TenantId(tenant),
+                            Address = new Address { Street = "1 Library Way", City = "Centerville" },
+                        };
+                        var handler = new ReadLoanQueryHandler(new MemoryReadDbContext(loan));
+                        var result = await handler.HandleAsync(new ReadLoanQuery(new LoanId(id), new TenantId(tenant)), CancellationToken.None);
+                        return result.Address.Street + "|" + result.Address.City;
+                    }
+                }
+            }
+            """;
+
+        var compiled = CompileAssembly("NestedObjectProbe", contracts, generated);
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
+        Assert.DoesNotContain(compiled.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
+
+        var alc = new AssemblyLoadContext("NestedObjectProbe", isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(compiled.AssemblyBytes!);
+            var assembly = alc.LoadFromStream(stream);
+            var runner = assembly.GetType("Probe.ProbeRunner")!;
+            var method = runner.GetMethod("RunAsync")!;
+            var outcome = await (Task<string>)method.Invoke(null, [])!;
+
+            Assert.Equal("1 Library Way|Centerville", outcome);
+        }
+        finally
+        {
+            alc.Unload();
+        }
+    }
+
+    /// <summary>The generated SelectMany flattening handler returns one row per child with its parent code.</summary>
+    /// <returns>A task representing the asynchronous test operation.</returns>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Generated SelectMany handler compiles and returns one row per child")]
+    public async Task GeneratedSelectManyHandlerCompilesAndFlattensChildren()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        DeleteFixtureListLoansFolder(temp.Path);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", FlattenedListLoanJson(paged: false))));
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files).Content;
+
+        const string contracts = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Queries.Abstractions
+            {
+                public interface IQueryHandler<TQuery, TResult>
+                {
+                    Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public static class EntityFrameworkQueryableExtensions
+                {
+                    public static IQueryable<T> AsNoTracking<T>(this IQueryable<T> source) where T : class => source;
+
+                    public static Task<T?> FirstOrDefaultAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) => Task.FromResult(source.FirstOrDefault());
+
+                    public static Task<List<T>> ToListAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) => Task.FromResult(source.ToList());
+                }
+            }
+
+            namespace Library.Platform.Persistence
+            {
+                public interface IReadDbContext
+                {
+                    IQueryable<T> Set<T>() where T : class;
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                public readonly record struct LoanId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Tenants.Identifiers
+            {
+                public readonly record struct TenantId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                using Library.Lending.Domain.Tenants.Identifiers;
+
+                public sealed class LoanLine
+                {
+                    public string Description { get; init; } = "";
+
+                    public int Amount { get; init; }
+                }
+
+                public sealed class Loan
+                {
+                    public Guid Id { get; init; }
+
+                    public string Code { get; init; } = "";
+
+                    public TenantId TenantId { get; init; }
+
+                    public List<LoanLine> Lines { get; init; } = [];
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ListLoans.Inputs
+            {
+                using Library.Lending.Domain.Tenants.Identifiers;
+
+                public sealed partial record ListLoansQuery(TenantId TenantId);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs
+            {
+                public sealed partial record ListLoansQueryResultLineRow(string Code, string Description, int Amount);
+
+                public sealed partial record ListLoansQueryResult(IReadOnlyList<ListLoansQueryResultLineRow> Lines);
+            }
+
+            namespace Probe
+            {
+                using Library.Lending.Application.UseCases.Loans.ListLoans;
+                using Library.Lending.Application.UseCases.Loans.ListLoans.Inputs;
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Domain.Tenants.Identifiers;
+                using Library.Platform.Persistence;
+
+                internal sealed class MemoryReadDbContext(params Loan[] loans) : IReadDbContext
+                {
+                    public IQueryable<T> Set<T>() where T : class => loans.Cast<T>().AsQueryable();
+                }
+
+                public static class ProbeRunner
+                {
+                    public static async Task<string> RunAsync()
+                    {
+                        var tenant = new TenantId(Guid.Parse("00000000-0000-0000-0000-000000000010"));
+                        var context = new MemoryReadDbContext(
+                            new Loan
+                            {
+                                Id = Guid.Parse("00000000-0000-0000-0000-000000000001"),
+                                Code = "L1",
+                                TenantId = tenant,
+                                Lines =
+                                [
+                                    new LoanLine { Description = "First", Amount = 10 },
+                                    new LoanLine { Description = "Second", Amount = 20 },
+                                ],
+                            },
+                            new Loan
+                            {
+                                Id = Guid.Parse("00000000-0000-0000-0000-000000000002"),
+                                Code = "L2",
+                                TenantId = tenant,
+                                Lines = [new LoanLine { Description = "Third", Amount = 30 }],
+                            });
+                        var handler = new ListLoansQueryHandler(context);
+                        var result = await handler.HandleAsync(new ListLoansQuery(tenant), CancellationToken.None);
+                        return string.Join(";", result.Lines.Select(row => row.Code + ":" + row.Description + ":" + row.Amount));
+                    }
+                }
+            }
+            """;
+
+        var compiled = CompileAssembly("SelectManyProbe", contracts, generated);
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
+
+        var alc = new AssemblyLoadContext("SelectManyProbe", isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(compiled.AssemblyBytes!);
+            var assembly = alc.LoadFromStream(stream);
+            var runner = assembly.GetType("Probe.ProbeRunner")!;
+            var method = runner.GetMethod("RunAsync")!;
+            var outcome = await (Task<string>)method.Invoke(null, [])!;
+
+            Assert.Equal("L1:First:10;L1:Second:20;L2:Third:30", outcome);
+        }
+        finally
+        {
+            alc.Unload();
+        }
+    }
+
+    /// <summary>The generated closed-set filter handler converts the text input through FromCode and returns only matching loans.</summary>
+    /// <returns>A task representing the asynchronous test operation.</returns>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Generated FromCode filter handler compiles and filters by the converted value")]
+    public async Task GeneratedFromCodeFilterHandlerCompilesAndFilters()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        DeleteFixtureListLoansFolder(temp.Path);
+        var plan = SyncPlan.Build(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateWithChildren(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", ClosedSetFilterListJson())));
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files).Content;
+
+        const string contracts = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Linq;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Domain.Loans.Values;
+
+            namespace LiteBus.Queries.Abstractions
+            {
+                public interface IQueryHandler<TQuery, TResult>
+                {
+                    Task<TResult> HandleAsync(TQuery query, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace Microsoft.EntityFrameworkCore
+            {
+                public static class EntityFrameworkQueryableExtensions
+                {
+                    public static IQueryable<T> AsNoTracking<T>(this IQueryable<T> source) where T : class => source;
+
+                    public static Task<T?> FirstOrDefaultAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) => Task.FromResult(source.FirstOrDefault());
+
+                    public static Task<List<T>> ToListAsync<T>(this IQueryable<T> source, CancellationToken cancellationToken = default) => Task.FromResult(source.ToList());
+                }
+            }
+
+            namespace Library.Platform.Persistence
+            {
+                public interface IReadDbContext
+                {
+                    IQueryable<T> Set<T>() where T : class;
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                public readonly record struct LoanId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Loans.Values
+            {
+                public sealed record PaymentMethod(string Code)
+                {
+                    public static PaymentMethod FromCode(string code) => code is "card" or "bank-transfer"
+                        ? new PaymentMethod(code)
+                        : throw new ArgumentException("Unknown payment method code.", nameof(code));
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public sealed class LoanState(string code)
+                {
+                    public string Code { get; } = code;
+                }
+
+                public sealed class Loan
+                {
+                    public Guid Id { get; init; }
+
+                    public string Code { get; init; } = "";
+
+                    public DateOnly DueDate { get; init; }
+
+                    public LoanState State { get; init; } = new("active");
+
+                    public PaymentMethod PaymentMethod { get; init; } = PaymentMethod.FromCode("card");
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ListLoans.Inputs
+            {
+                public sealed partial record ListLoansQuery(string? State, int? Limit, int? Offset, string? PaymentMethod, IReadOnlyList<string>? PaymentMethods);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs
+            {
+                public sealed partial record ListLoansQueryResultLoanRow(string Code, DateOnly DueDate);
+
+                public sealed partial record ListLoansQueryResult(IReadOnlyList<ListLoansQueryResultLoanRow> Loans);
+            }
+
+            namespace Probe
+            {
+                using Library.Lending.Application.UseCases.Loans.ListLoans;
+                using Library.Lending.Application.UseCases.Loans.ListLoans.Inputs;
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Domain.Loans.Values;
+                using Library.Platform.Persistence;
+
+                internal sealed class MemoryReadDbContext(params Loan[] loans) : IReadDbContext
+                {
+                    public IQueryable<T> Set<T>() where T : class => loans.Cast<T>().AsQueryable();
+                }
+
+                public static class ProbeRunner
+                {
+                    public static async Task<string[]> RunAsync(string? paymentMethod)
+                    {
+                        var context = new MemoryReadDbContext(
+                            new Loan { Id = Guid.Parse("00000000-0000-0000-0000-000000000001"), Code = "L-BANK", DueDate = new DateOnly(2026, 4, 30), PaymentMethod = PaymentMethod.FromCode("bank-transfer") },
+                            new Loan { Id = Guid.Parse("00000000-0000-0000-0000-000000000002"), Code = "L-CARD", DueDate = new DateOnly(2026, 5, 1), PaymentMethod = PaymentMethod.FromCode("card") });
+                        var handler = new ListLoansQueryHandler(context);
+                        var result = await handler.HandleAsync(new ListLoansQuery(null, null, null, paymentMethod, null), CancellationToken.None);
+                        return result.Loans.Select(row => row.Code).ToArray();
+                    }
+                }
+            }
+            """;
+
+        var compiled = CompileAssembly("FromCodeProbe", contracts, generated);
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
+
+        var alc = new AssemblyLoadContext("FromCodeProbe", isCollectible: true);
+        try
+        {
+            using var stream = new MemoryStream(compiled.AssemblyBytes!);
+            var assembly = alc.LoadFromStream(stream);
+            var runner = assembly.GetType("Probe.ProbeRunner")!;
+            var method = runner.GetMethod("RunAsync")!;
+            var cardOnly = await (Task<string[]>)method.Invoke(null, ["card"])!;
+            var both = await (Task<string[]>)method.Invoke(null, [null])!;
+
+            Assert.Equal(["L-CARD"], cardOnly);
+            Assert.Equal(["L-BANK", "L-CARD"], both);
+        }
+        finally
+        {
+            alc.Unload();
+        }
+    }
 
     /// <summary>Case-insensitive use-case folder matching suppresses duplicate query handlers when acronyms differ in casing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>

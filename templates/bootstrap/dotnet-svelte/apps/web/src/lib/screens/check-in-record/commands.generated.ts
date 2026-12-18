@@ -4,9 +4,13 @@ import type { QueryClient } from "@tanstack/svelte-query";
 import {
   recordCheckInMutation,
 } from "../../../../../../packages/api/src/generated/@tanstack/svelte-query.gen.ts";
-import { listCheckInsKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
-import { readCheckInKeys } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
-import type { RecordCheckInRefusalCode } from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
+import {
+  listCheckInsKeys,
+  readCheckInKeys,
+} from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
+import type {
+  RecordCheckInRefusalCode,
+} from "../../../../../../packages/api/src/litespec/use-case-hooks.generated.ts";
 
 export const litespec = { implements: ["use-case/health.record-check-in#mutation"] } as const;
 

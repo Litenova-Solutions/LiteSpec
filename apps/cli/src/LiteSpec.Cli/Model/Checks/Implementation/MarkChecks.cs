@@ -544,6 +544,90 @@ internal static class MarkChecks
     }
 
     /// <summary>
+    ///     Whether a mark is the read-model persistence mark of an EF Core
+    ///     configuration class: a Configuration class under
+    ///     <c>Persistence/ReadModelMappings/</c>, naming a known read-model record
+    ///     under the persistence facet, and, when its source tree reads, declaring
+    ///     an <c>IEntityTypeConfiguration</c> base. The generated configuration
+    ///     file is generated code, so no code kind claims its class and the mark
+    ///     arrives as a stray mark; the renderer stamps it, so the check admits
+    ///     it here instead of reporting a mark the class takes no mark for.
+    /// </summary>
+    /// <param name="model">The loaded project model holding the read-model records and the parsed backend trees.</param>
+    /// <param name="className">The marked type name.</param>
+    /// <param name="member">The marked member name, or null for a type mark.</param>
+    /// <param name="file">The full path of the marked file.</param>
+    /// <param name="mark">The mark under test.</param>
+    /// <returns>True when the mark is the persistence mark of a read-model EF Core configuration class; otherwise false.</returns>
+    private static bool IsReadModelConfigurationMark(ProjectModel model, string className, string? member, string file, CodeMark mark)
+    {
+        if (member is { Length: > 0 }
+            || !className.EndsWith("Configuration", StringComparison.Ordinal)
+            || mark.Verb != MarkVerb.Implements
+            || !MarkRules.IsReadModelPersistenceMark(mark.RecordId, mark.Facet)
+            || !model.ById.TryGetValue(mark.RecordId, out var record)
+            || record.Type != RecordTypes.ReadModel)
+        {
+            return false;
+        }
+
+        var folders = file.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        if (!folders.Any(folder => string.Equals(folder, "ReadModelMappings", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        SyntaxTree? tree = null;
+
+        if (model.SourceTrees.TryGetValue(file, out var cached))
+        {
+            tree = cached;
+        }
+        else if (File.Exists(file))
+        {
+            tree = Placement.ClosedFolderChecks.TreeOf(model, file);
+        }
+
+        if (tree is null)
+        {
+            return true;
+        }
+
+        foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (!string.Equals(declaration.Identifier.ValueText, className, StringComparison.Ordinal)
+                || declaration.Parent is TypeDeclarationSyntax
+                || declaration.BaseList is null)
+            {
+                continue;
+            }
+
+            foreach (var baseType in declaration.BaseList.Types)
+            {
+                if (SimpleBaseNameOf(baseType.Type).StartsWith("IEntityTypeConfiguration", StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The simple name of one base type as written, without qualification or generic arguments.</summary>
+    /// <param name="type">The base type syntax.</param>
+    /// <returns>The simple type name, or an empty string when it has none.</returns>
+    private static string SimpleBaseNameOf(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax plain => plain.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => qualified.Right.Identifier.ValueText,
+        AliasQualifiedNameSyntax alias => alias.Name.Identifier.ValueText,
+        _ => string.Empty,
+    };
+
+    /// <summary>
     ///     The use-case folder of a handler or endpoint: the third segment of module,
     ///     aggregate and use case, or the second of a module and its module-level use case.
     ///     Null when the file sits directly in its module folder, where no use-case folder names it.
@@ -622,7 +706,9 @@ internal static class MarkChecks
         {
             findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which is a {record.Type} record, not a {ExpectedTypes(element.Kind)} record.", mark.File, mark.Line, subject));
         }
-        else if (mark.Facet is not null && !MarkRules.AcceptsFacet(element.Kind, mark.RecordId, mark.Facet))
+        else if (mark.Facet is not null
+            && !MarkRules.AcceptsFacet(element.Kind, mark.RecordId, mark.Facet)
+            && !IsReadModelConfigurationMark(model, element.Class, element.Member, element.File, mark))
         {
             findings.Add(new Finding("mark-unknown", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RawId}', which carries facet '#{mark.Facet}', not a facet its kind takes.", mark.File, mark.Line, subject));
         }
@@ -810,6 +896,11 @@ internal static class MarkChecks
                 }
 
                 if (IsReadModelMarkInContractsFolder(model, stray.File, mark))
+                {
+                    continue;
+                }
+
+                if (IsReadModelConfigurationMark(model, stray.Class, stray.Member, stray.File, mark))
                 {
                     continue;
                 }
@@ -1346,12 +1437,16 @@ internal static class MarkChecks
                 }
             }
 
+            var holderFiles = HolderFilesOf(model, record);
+
             bool Declared((string Verb, string Target) edge) =>
                 otherVerb.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch))
                 || (byVerb.TryGetValue(edge.Verb, out var sameVerb) && sameVerb.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)))
                 || (edge.Verb == RecordFields.Sends
                     && byVerb.TryGetValue(RecordFields.Calls, out var calls)
-                    && calls.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)));
+                    && calls.Any(dispatch => EffectEdges.EdgeDeclared(model, [edge], dispatch)))
+                || HelperEffectDeclared(model, holderFiles, edge)
+                || PortOperationEffectDeclared(model, edge, dispatches);
 
             foreach (var edge in edges)
             {
@@ -1361,6 +1456,381 @@ internal static class MarkChecks
                 }
             }
         }
+    }
+
+    /// <summary>The source files of the handlers and hosts that carry one behavior record: its use-case handlers, and the reaction or job hosts naming it.</summary>
+    /// <param name="model">The loaded project model that holds every scanned handler and host.</param>
+    /// <param name="record">The behavior record whose holder files are wanted.</param>
+    /// <returns>The distinct holder files, in handler then host order.</returns>
+    private static List<string> HolderFilesOf(ProjectModel model, Record record)
+    {
+        var files = new List<string>();
+
+        foreach (var handler in model.Code.Handlers.Where(handler => string.Equals(handler.UseCaseId, record.Id, StringComparison.Ordinal)))
+        {
+            if (handler.File.Length > 0 && !files.Contains(handler.File, StringComparer.Ordinal))
+            {
+                files.Add(handler.File);
+            }
+        }
+
+        foreach (var host in HostRow.All(model).Where(host =>
+                     string.Equals(host.RecordId, record.Id, StringComparison.Ordinal)
+                     || string.Equals(host.UseCaseId, record.Id, StringComparison.Ordinal)))
+        {
+            if (host.File.Length > 0 && !files.Contains(host.File, StringComparer.Ordinal))
+            {
+                files.Add(host.File);
+            }
+        }
+
+        return files;
+    }
+
+    /// <summary>
+    ///     Whether a declared runs, queries or sends edge is taken through a local
+    ///     helper's return type: a private or static helper method in a holder file
+    ///     whose declared return type names the edge's message, invoked to build
+    ///     the argument of a send or query call, as in
+    ///     <c>await _commands.SendAsync(await BuildApproveAsync(...), cancellationToken)</c>.
+    ///     The dispatch scan resolves a constructed message but not a helper-built
+    ///     one, so the edge reads untaken there; the helper's return type is the
+    ///     resolved message type, matched exactly, never by substring.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves message names to use-case records.</param>
+    /// <param name="files">The holder handler and host files to scan.</param>
+    /// <param name="edge">The declared edge under test.</param>
+    /// <returns>True when a helper-built message of the edge's target is sent or queried in a holder file; otherwise false.</returns>
+    private static bool HelperEffectDeclared(ProjectModel model, List<string> files, (string Verb, string Target) edge)
+    {
+        if (edge.Verb is not ("runs" or "queries" or "sends"))
+        {
+            return false;
+        }
+
+        foreach (var file in files)
+        {
+            SyntaxTree? tree = null;
+
+            if (model.SourceTrees.TryGetValue(file, out var cached))
+            {
+                tree = cached;
+            }
+            else if (File.Exists(file))
+            {
+                try
+                {
+                    tree = Placement.ClosedFolderChecks.TreeOf(model, file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+            }
+
+            if (tree is null)
+            {
+                continue;
+            }
+
+            var helpers = HelperReturnTypesOf(tree.GetRoot());
+
+            if (helpers.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var invocation in tree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
+            {
+                if (InvocationNameOf(invocation) is not ("SendAsync" or "QueryAsync" or "Send" or "Query")
+                    || invocation.ArgumentList.Arguments.Count == 0)
+                {
+                    continue;
+                }
+
+                foreach (var built in HelperBuiltTypesOf(invocation.ArgumentList.Arguments[0].Expression, invocation, helpers))
+                {
+                    if (HelperBuiltMatches(model, edge, built))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Every local helper method of one syntax root by name, with the simple message type its declared return type names: private and static methods and local functions, unwrapping <c>Task</c>, <c>ValueTask</c> and nullability.</summary>
+    /// <param name="root">The syntax root to read.</param>
+    /// <returns>The helper names with their return type names.</returns>
+    private static Dictionary<string, HashSet<string>> HelperReturnTypesOf(SyntaxNode root)
+    {
+        var helpers = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        void Hold(string name, TypeSyntax returnType)
+        {
+            if (ReturnTypeNameOf(returnType) is { Length: > 0 } built)
+            {
+                if (!helpers.TryGetValue(name, out var held))
+                {
+                    held = new HashSet<string>(StringComparer.Ordinal);
+                    helpers[name] = held;
+                }
+
+                held.Add(built);
+            }
+        }
+
+        foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        {
+            if (method.Modifiers.Any(modifier =>
+                    modifier.IsKind(SyntaxKind.PrivateKeyword)
+                    || modifier.IsKind(SyntaxKind.StaticKeyword)
+                    || modifier.IsKind(SyntaxKind.ProtectedKeyword)))
+            {
+                Hold(method.Identifier.ValueText, method.ReturnType);
+            }
+        }
+
+        foreach (var local in root.DescendantNodes().OfType<LocalFunctionStatementSyntax>())
+        {
+            Hold(local.Identifier.ValueText, local.ReturnType);
+        }
+
+        return helpers;
+    }
+
+    /// <summary>The simple type name a helper return type builds: the task argument without nullability, or the type itself.</summary>
+    /// <param name="type">The return type as written.</param>
+    /// <returns>The simple type name, or an empty string when it has none.</returns>
+    private static string ReturnTypeNameOf(TypeSyntax type)
+    {
+        var inner = type;
+
+        if (inner is NullableTypeSyntax nullable)
+        {
+            inner = nullable.ElementType;
+        }
+
+        if (inner is GenericNameSyntax task
+            && task.Identifier.ValueText is ("Task" or "ValueTask")
+            && task.TypeArgumentList.Arguments.Count == 1)
+        {
+            inner = task.TypeArgumentList.Arguments[0];
+
+            if (inner is NullableTypeSyntax element)
+            {
+                inner = element.ElementType;
+            }
+        }
+
+        return SimpleBaseNameOf(inner);
+    }
+
+    /// <summary>The method name an invocation calls, as written.</summary>
+    /// <param name="invocation">The invocation under test.</param>
+    /// <returns>The simple method name, or null when the invocation names none.</returns>
+    private static string? InvocationNameOf(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    {
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+        IdentifierNameSyntax plain => plain.Identifier.ValueText,
+        _ => null,
+    };
+
+    /// <summary>The message types a dispatch argument carries through a helper: the helper's return types when the argument invokes a helper directly, or a local initialized from a helper invocation.</summary>
+    /// <param name="expression">The dispatch call argument.</param>
+    /// <param name="invocation">The dispatch invocation holding the argument.</param>
+    /// <param name="helpers">The local helper return types by helper name.</param>
+    /// <returns>The resolved message type names.</returns>
+    private static List<string> HelperBuiltTypesOf(ExpressionSyntax expression, InvocationExpressionSyntax invocation, Dictionary<string, HashSet<string>> helpers)
+    {
+        var built = new List<string>();
+        var current = UnwrapAwaitOf(expression);
+
+        if (current is InvocationExpressionSyntax call
+            && InvocationNameOf(call) is { } direct
+            && helpers.TryGetValue(direct, out var directTypes))
+        {
+            built.AddRange(directTypes);
+            return built;
+        }
+
+        if (current is IdentifierNameSyntax variable)
+        {
+            var scope = invocation.Ancestors().OfType<MemberDeclarationSyntax>().FirstOrDefault();
+
+            if (scope is null)
+            {
+                return built;
+            }
+
+            foreach (var declarator in scope.DescendantNodes().OfType<VariableDeclaratorSyntax>())
+            {
+                if (string.Equals(declarator.Identifier.ValueText, variable.Identifier.ValueText, StringComparison.Ordinal)
+                    && declarator.Initializer?.Value is { } initializer
+                    && UnwrapAwaitOf(initializer) is InvocationExpressionSyntax builtByHelper
+                    && InvocationNameOf(builtByHelper) is { } helperName
+                    && helpers.TryGetValue(helperName, out var types))
+                {
+                    built.AddRange(types);
+                }
+            }
+
+            foreach (var assignment in scope.DescendantNodes().OfType<AssignmentExpressionSyntax>())
+            {
+                if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)
+                    && assignment.Left is IdentifierNameSyntax target
+                    && string.Equals(target.Identifier.ValueText, variable.Identifier.ValueText, StringComparison.Ordinal)
+                    && UnwrapAwaitOf(assignment.Right) is InvocationExpressionSyntax assignedByHelper
+                    && InvocationNameOf(assignedByHelper) is { } assignedName
+                    && helpers.TryGetValue(assignedName, out var assignedTypes))
+                {
+                    built.AddRange(assignedTypes);
+                }
+            }
+        }
+
+        return built;
+    }
+
+    /// <summary>The expression under every await wrapper.</summary>
+    /// <param name="expression">The expression to unwrap.</param>
+    /// <returns>The innermost expression.</returns>
+    private static ExpressionSyntax UnwrapAwaitOf(ExpressionSyntax expression)
+    {
+        var current = expression;
+
+        while (current is AwaitExpressionSyntax awaited)
+        {
+            current = awaited.Expression;
+        }
+
+        return current;
+    }
+
+    /// <summary>Whether one helper-built message type names a declared edge: a runs or queries target by its use-case record name, a sends target by its notification name stem.</summary>
+    /// <param name="model">The loaded project model that resolves message names to use-case records.</param>
+    /// <param name="edge">The declared edge under test.</param>
+    /// <param name="built">The helper-built message type name.</param>
+    /// <returns>True when the built type names the edge target; otherwise false.</returns>
+    private static bool HelperBuiltMatches(ProjectModel model, (string Verb, string Target) edge, string built)
+    {
+        if (edge.Verb is "runs" or "queries")
+        {
+            var stems = new HashSet<string>(StringComparer.Ordinal) { Naming.Kebab(built) };
+
+            foreach (var suffix in new[] { "Command", "Query" })
+            {
+                if (built.EndsWith(suffix, StringComparison.Ordinal) && built.Length > suffix.Length)
+                {
+                    stems.Add(Naming.Kebab(built[..^suffix.Length]));
+                }
+            }
+
+            return stems.Any(stem => model.RecordsByName[stem]
+                .Any(record => record.Type == RecordTypes.UseCase
+                    && string.Equals(record.Id, edge.Target, StringComparison.Ordinal)));
+        }
+
+        var stem = built;
+
+        foreach (var suffix in new[] { "IntegrationEvent", "ModuleEvent", "Notification", "Event", "Message" })
+        {
+            if (stem.EndsWith(suffix, StringComparison.Ordinal) && stem.Length > suffix.Length)
+            {
+                stem = stem[..^suffix.Length];
+                break;
+            }
+        }
+
+        var kebab = Naming.Kebab(stem);
+        var rest = edge.Target.Contains('/') ? edge.Target[(edge.Target.IndexOf('/') + 1)..] : edge.Target;
+        var normalized = rest.Replace('.', '-');
+        var last = rest.Contains('.') ? rest[(rest.LastIndexOf('.') + 1)..] : rest;
+
+        return kebab == normalized || kebab == last;
+    }
+
+    /// <summary>
+    ///     Whether a sends edge is taken by a one-to-one port operation call: the
+    ///     notification names its external system in <c>via</c>, that system declares
+    ///     exactly one operation, and a calls dispatch names that operation on the
+    ///     port the system names. The marked-port path in the edge rules covers a
+    ///     marked port; this admits the same mapping when the port carries its
+    ///     system's name without a mark, by exact name equality on both sides.
+    /// </summary>
+    /// <param name="model">The loaded project model that resolves the notification and its external system.</param>
+    /// <param name="edge">The declared edge under test.</param>
+    /// <param name="dispatches">The holder dispatches already scanned.</param>
+    /// <returns>True when a calls dispatch takes the sends edge one-to-one; otherwise false.</returns>
+    private static bool PortOperationEffectDeclared(ProjectModel model, (string Verb, string Target) edge, List<CodeDispatch> dispatches)
+    {
+        if (edge.Verb != RecordFields.Sends
+            || !model.ById.TryGetValue(edge.Target, out var notification)
+            || notification.Type != RecordTypes.Notification
+            || notification.Field(RecordFields.Via) is not { Length: > 0 } systemId
+            || !model.ById.TryGetValue(systemId, out var system)
+            || system.Type != RecordTypes.ExternalSystem)
+        {
+            return false;
+        }
+
+        var operations = system.Objects(RecordFields.Operations)
+            .Select(operation => operation.TryGetProperty(RecordFields.Name, out var name)
+                && name.ValueKind == System.Text.Json.JsonValueKind.String
+                    ? name.GetString()
+                    : null)
+            .Where(name => name is { Length: > 0 })
+            .Select(name => name!)
+            .ToList();
+
+        if (operations.Count != 1)
+        {
+            return false;
+        }
+
+        var systemName = systemId.Contains('/') ? systemId[(systemId.LastIndexOf('/') + 1)..] : systemId;
+        var systemSegment = systemName.Contains('.') ? systemName[(systemName.LastIndexOf('.') + 1)..] : systemName;
+
+        foreach (var dispatch in dispatches.Where(dispatch => dispatch.Verb == RecordFields.Calls))
+        {
+            var method = dispatch.Target;
+
+            if (method.EndsWith("Async", StringComparison.Ordinal) && method.Length > "Async".Length)
+            {
+                method = method[..^"Async".Length];
+            }
+
+            if (!string.Equals(Naming.Kebab(method), operations[0], StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var port = dispatch.Detail;
+
+            if (port.Length > 1 && port[0] == 'I' && char.IsUpper(port[1]))
+            {
+                port = port[1..];
+            }
+
+            if (port.EndsWith("Adapter", StringComparison.Ordinal) && port.Length > "Adapter".Length)
+            {
+                port = port[..^"Adapter".Length];
+            }
+
+            if (port.EndsWith("Port", StringComparison.Ordinal) && port.Length > "Port".Length)
+            {
+                port = port[..^"Port".Length];
+            }
+
+            if (string.Equals(Naming.Kebab(port), systemSegment, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reports each browser or device use case that no screen calls on a frontend serving its entry point, except a use case a provider callback runs through a pipeline handler.</summary>

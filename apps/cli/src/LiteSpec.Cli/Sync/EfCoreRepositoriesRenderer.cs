@@ -3,6 +3,7 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -39,7 +40,13 @@ static class EfCoreRepositoriesRenderer
     /// <param name="DbContextNamespace">The namespace the DbContext type lives in, or null when the type needs no using directive.</param>
     /// <param name="Dialect">The EF Core dialect the target selects: relational tracked access, or hybrid-sqlite detached payload access.</param>
     /// <param name="SuppressedMethods">The generated method keys or names a hand-written partial part already declares, so only those methods or overloads are left out; null when no hand-written part stands beside the generated file.</param>
-    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, EfCoreDialect Dialect = EfCoreDialect.Relational, IReadOnlySet<string>? SuppressedMethods = null);
+    /// <param name="ClassPrefix">Optional repository class prefix; null uses <c>EfCore</c> and an empty string emits <c>{Aggregate}Repository</c>.</param>
+    /// <param name="TenantParamStyle">Optional tenant parameter style for the tenant-scoped overloads and the workspace erase: <c>guid</c> (default) or <c>typed-id</c>.</param>
+    /// <param name="TenantParamTypes">Optional tenant identifier type names, simple or qualified, for typed-id tenant overloads; defaults to <c>TenantId</c> for typed-id style.</param>
+    /// <param name="TenantUsings">Optional extra using namespaces the tenant identifier types need.</param>
+    /// <param name="EraseReturnType">Optional erase return shape: <c>int</c> (default) or <c>tuple</c>.</param>
+    /// <param name="EraseParamType">Optional erase workspace parameter type, simple or qualified; defaults to the first tenant type for typed-id style and <c>Guid</c> otherwise.</param>
+    public sealed record EfCoreRepository(string AggregateId, string Aggregate, bool DeclaresDeletion, string NotFoundException, string DbContextType, string? DbContextNamespace, EfCoreDialect Dialect = EfCoreDialect.Relational, IReadOnlySet<string>? SuppressedMethods = null, string? ClassPrefix = null, string? TenantParamStyle = null, IReadOnlyList<string>? TenantParamTypes = null, IReadOnlyList<string>? TenantUsings = null, string? EraseReturnType = null, string? EraseParamType = null);
 
     /// <summary>
     ///     Renders one aggregate's standard EF Core repository as C#: an internal sealed partial
@@ -57,6 +64,11 @@ static class EfCoreRepositoriesRenderer
         var domain = @namespace + ".Domain." + Naming.PluralPascal(repository.Aggregate);
         var repositoryNamespace = @namespace + ".Infrastructure.Persistence." + Naming.PluralPascal(repository.Aggregate);
         var hybrid = repository.Dialect == EfCoreDialect.HybridSqlite;
+        var classPrefix = repository.ClassPrefix ?? "EfCore";
+        var className = classPrefix + pascal + "Repository";
+        var typedTenant = string.Equals(repository.TenantParamStyle, "typed-id", StringComparison.OrdinalIgnoreCase);
+        var tenantTypes = ResolveTenantTypes(repository, typedTenant);
+        var eraseParam = ResolveEraseParam(repository, typedTenant, tenantTypes);
         var suppressed = repository.SuppressedMethods ?? new HashSet<string>(StringComparer.Ordinal);
         var emitted = 0;
         var usings = new List<string>
@@ -86,6 +98,39 @@ static class EfCoreRepositoriesRenderer
             usings.Add(@namespace.Split('.')[0] + ".Platform.Persistence");
         }
 
+        foreach (var tenantType in tenantTypes)
+        {
+            if (tenantType.Namespace is { Length: > 0 } tenantNamespace
+                && !string.Equals(tenantNamespace, repositoryNamespace, StringComparison.Ordinal)
+                && !repositoryNamespace.StartsWith(tenantNamespace + ".", StringComparison.Ordinal)
+                && !usings.Contains(tenantNamespace))
+            {
+                usings.Add(tenantNamespace);
+            }
+        }
+
+        if (eraseParam.Namespace is { Length: > 0 } eraseNamespace
+            && !string.Equals(eraseNamespace, repositoryNamespace, StringComparison.Ordinal)
+            && !repositoryNamespace.StartsWith(eraseNamespace + ".", StringComparison.Ordinal)
+            && !usings.Contains(eraseNamespace))
+        {
+            usings.Add(eraseNamespace);
+        }
+
+        if (repository.TenantUsings is not null)
+        {
+            foreach (var tenantUsing in repository.TenantUsings)
+            {
+                if (tenantUsing is { Length: > 0 }
+                    && !string.Equals(tenantUsing, repositoryNamespace, StringComparison.Ordinal)
+                    && !repositoryNamespace.StartsWith(tenantUsing + ".", StringComparison.Ordinal)
+                    && !usings.Contains(tenantUsing))
+                {
+                    usings.Add(tenantUsing);
+                }
+            }
+        }
+
         usings.Sort(StringComparer.Ordinal);
         var lines = new List<string>
         {
@@ -105,7 +150,7 @@ static class EfCoreRepositoriesRenderer
         lines.Add("");
         lines.Add($"/// <summary>The generated EF Core repository of the {SyncNaming.EscapeXml(kebab)} aggregate ({SyncNaming.EscapeXml(repository.AggregateId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(repository.AggregateId, "repository"));
-        lines.Add($"internal sealed partial class EfCore{pascal}Repository({repository.DbContextType} dbContext) : I{pascal}Repository");
+        lines.Add($"internal sealed partial class {className}({repository.DbContextType} dbContext) : I{pascal}Repository");
         lines.Add("{");
 
         var emitPlainGetById = !IsSuppressed(suppressed, PlainGetByIdMethod, "GetByIdAsync");
@@ -155,19 +200,22 @@ static class EfCoreRepositoriesRenderer
 
         if (emitTenantGetById)
         {
-            emitted = BeginMember(lines, emitted);
-            lines.Add($"    /// <summary>Loads one {SyncNaming.EscapeXml(kebab)} by its identity inside one tenant, refusing an unknown one and one of another tenant.</summary>");
-            lines.Add("    /// <param name=\"tenantId\">The identity of the tenant the aggregate belongs to.</param>");
-            lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
-            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
-            lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}.</returns>");
-            lines.Add($"    /// <exception cref=\"{SyncNaming.EscapeXml(repository.NotFoundException)}\">No {SyncNaming.EscapeXml(kebab)} carries the identity inside the tenant.</exception>");
-            lines.Add($"    public async Task<{pascal}> GetByIdAsync(Guid tenantId, {pascal}Id id, CancellationToken cancellationToken = default)");
-            lines.Add("    {");
-            lines.Add($"        var {variable} = await dbContext.LoadForWriteAsync<{pascal}>(tenantId, id, cancellationToken).ConfigureAwait(false);");
-            lines.Add("");
-            lines.Add($"        return {variable} ?? throw new {repository.NotFoundException}();");
-            lines.Add("    }");
+            foreach (var tenantType in tenantTypes)
+            {
+                emitted = BeginMember(lines, emitted);
+                lines.Add($"    /// <summary>Loads one {SyncNaming.EscapeXml(kebab)} by its identity inside one tenant, refusing an unknown one and one of another tenant.</summary>");
+                lines.Add($"    /// <param name=\"{tenantType.ParameterName}\">The identity of the tenant the aggregate belongs to.</param>");
+                lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
+                lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+                lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}.</returns>");
+                lines.Add($"    /// <exception cref=\"{SyncNaming.EscapeXml(repository.NotFoundException)}\">No {SyncNaming.EscapeXml(kebab)} carries the identity inside the tenant.</exception>");
+                lines.Add($"    public async Task<{pascal}> GetByIdAsync({tenantType.SimpleName} {tenantType.ParameterName}, {pascal}Id id, CancellationToken cancellationToken = default)");
+                lines.Add("    {");
+                lines.Add($"        var {variable} = await dbContext.LoadForWriteAsync<{pascal}>({tenantType.Argument}, id, cancellationToken).ConfigureAwait(false);");
+                lines.Add("");
+                lines.Add($"        return {variable} ?? throw new {repository.NotFoundException}();");
+                lines.Add("    }");
+            }
         }
 
         if (emitPlainFindById)
@@ -185,16 +233,19 @@ static class EfCoreRepositoriesRenderer
 
         if (emitTenantFindById)
         {
-            emitted = BeginMember(lines, emitted);
-            lines.Add($"    /// <summary>Finds one {SyncNaming.EscapeXml(kebab)} by its identity inside one tenant, or null when no row carries it there.</summary>");
-            lines.Add("    /// <param name=\"tenantId\">The identity of the tenant the aggregate belongs to.</param>");
-            lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
-            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
-            lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}, or null when no row carries the identity inside the tenant.</returns>");
-            lines.Add($"    public async Task<{pascal}?> FindByIdAsync(Guid tenantId, {pascal}Id id, CancellationToken cancellationToken = default)");
-            lines.Add("    {");
-            lines.Add($"        return await dbContext.LoadForWriteAsync<{pascal}>(tenantId, id, cancellationToken).ConfigureAwait(false);");
-            lines.Add("    }");
+            foreach (var tenantType in tenantTypes)
+            {
+                emitted = BeginMember(lines, emitted);
+                lines.Add($"    /// <summary>Finds one {SyncNaming.EscapeXml(kebab)} by its identity inside one tenant, or null when no row carries it there.</summary>");
+                lines.Add($"    /// <param name=\"{tenantType.ParameterName}\">The identity of the tenant the aggregate belongs to.</param>");
+                lines.Add($"    /// <param name=\"id\">The identity of the {SyncNaming.EscapeXml(kebab)}.</param>");
+                lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+                lines.Add($"    /// <returns>The stored {SyncNaming.EscapeXml(kebab)}, or null when no row carries the identity inside the tenant.</returns>");
+                lines.Add($"    public async Task<{pascal}?> FindByIdAsync({tenantType.SimpleName} {tenantType.ParameterName}, {pascal}Id id, CancellationToken cancellationToken = default)");
+                lines.Add("    {");
+                lines.Add($"        return await dbContext.LoadForWriteAsync<{pascal}>({tenantType.Argument}, id, cancellationToken).ConfigureAwait(false);");
+                lines.Add("    }");
+            }
         }
 
         if (!suppressed.Contains("Store"))
@@ -249,20 +300,96 @@ static class EfCoreRepositoriesRenderer
 
         if (hybrid && !suppressed.Contains("EraseWorkspaceAsync"))
         {
+            var eraseReturnsTuple = string.Equals(repository.EraseReturnType, "tuple", StringComparison.OrdinalIgnoreCase);
+            var eraseReturnType = eraseReturnsTuple ? "(int RemovedCount, int RemovedOutboxCount)" : "int";
+
             emitted = BeginMember(lines, emitted);
             lines.Add($"    /// <summary>Erases every {SyncNaming.EscapeXml(kebab)} of one workspace from the hybrid store.</summary>");
-            lines.Add("    /// <param name=\"workspaceId\">The identity of the workspace to erase.</param>");
+            lines.Add($"    /// <param name=\"{eraseParam.ParameterName}\">The identity of the workspace to erase.</param>");
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
-            lines.Add("    /// <returns>The number of aggregates removed.</returns>");
-            lines.Add($"    public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)");
+            lines.Add(eraseReturnsTuple
+                ? "    /// <returns>The counts of removed aggregates and removed outbox rows.</returns>"
+                : "    /// <returns>The number of aggregates removed.</returns>");
+            lines.Add($"    public async Task<{eraseReturnType}> EraseWorkspaceAsync({eraseParam.SimpleName} {eraseParam.ParameterName}, CancellationToken cancellationToken = default)");
             lines.Add("    {");
-            lines.Add($"        return await dbContext.EraseWorkspaceAsync<{pascal}>(workspaceId, cancellationToken).ConfigureAwait(false);");
+            lines.Add($"        return await dbContext.EraseWorkspaceAsync<{pascal}>({eraseParam.Argument}, cancellationToken).ConfigureAwait(false);");
             lines.Add("    }");
         }
 
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>One resolved tenant parameter: its simple type name, its namespace, its parameter name and the argument expression the platform helpers take.</summary>
+    /// <param name="SimpleName">The simple tenant identifier type name.</param>
+    /// <param name="Namespace">The namespace of the tenant identifier type, or null when the type needs no using directive.</param>
+    /// <param name="ParameterName">The parameter name derived from the type name.</param>
+    /// <param name="Argument">The argument expression passed to the platform helper, unwrapping a typed identifier to its underlying value.</param>
+    private sealed record TenantParam(string SimpleName, string? Namespace, string ParameterName, string Argument);
+
+    /// <summary>Resolves the tenant parameter types of the tenant-scoped overloads: the configured types for typed-id style, or <c>Guid</c> for guid style.</summary>
+    /// <param name="repository">The repository being rendered.</param>
+    /// <param name="typedTenant">Whether typed-id tenant style applies.</param>
+    /// <returns>The resolved tenant parameters in declaration order.</returns>
+    private static List<TenantParam> ResolveTenantTypes(EfCoreRepository repository, bool typedTenant)
+    {
+        if (!typedTenant)
+        {
+            return [TenantParamOf("Guid")];
+        }
+
+        var entries = repository.TenantParamTypes is { Count: > 0 } configured ? configured : ["TenantId"];
+        var resolved = new List<TenantParam>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in entries)
+        {
+            if (entry is { Length: > 0 } text && seen.Add(text.Trim()))
+            {
+                resolved.Add(TenantParamOf(text));
+            }
+        }
+
+        return resolved.Count > 0 ? resolved : [TenantParamOf("TenantId")];
+    }
+
+    /// <summary>Resolves the erase workspace parameter: the configured erase type, else the first tenant type for typed-id style, else <c>Guid</c>.</summary>
+    /// <param name="repository">The repository being rendered.</param>
+    /// <param name="typedTenant">Whether typed-id tenant style applies.</param>
+    /// <param name="tenantTypes">The resolved tenant parameters of the tenant-scoped overloads.</param>
+    /// <returns>The resolved erase parameter.</returns>
+    private static TenantParam ResolveEraseParam(EfCoreRepository repository, bool typedTenant, List<TenantParam> tenantTypes)
+    {
+        if (repository.EraseParamType is { Length: > 0 } configured)
+        {
+            return TenantParamOf(configured, "workspaceId");
+        }
+
+        if (typedTenant && tenantTypes.Count > 0)
+        {
+            return tenantTypes[0];
+        }
+
+        return TenantParamOf("Guid", "workspaceId");
+    }
+
+    /// <summary>Splits one tenant type name into its simple name, namespace, parameter name and helper argument.</summary>
+    /// <param name="typeName">The simple or qualified tenant type name.</param>
+    /// <param name="guidParameterName">The parameter name a <c>Guid</c> tenant parameter carries.</param>
+    /// <returns>The resolved tenant parameter.</returns>
+    private static TenantParam TenantParamOf(string typeName, string guidParameterName = "tenantId")
+    {
+        var trimmed = typeName.Trim().TrimEnd('?');
+        var dot = trimmed.LastIndexOf('.');
+        var namespaceName = dot > 0 ? trimmed[..dot] : null;
+        var simple = dot > 0 && dot < trimmed.Length - 1 ? trimmed[(dot + 1)..] : trimmed;
+        var parameterName = string.Equals(simple, "Guid", StringComparison.Ordinal)
+            ? guidParameterName
+            : char.ToLowerInvariant(simple[0]) + simple[1..];
+        var argument = string.Equals(simple, "Guid", StringComparison.Ordinal) ? parameterName : parameterName + ".Value";
+
+        return new TenantParam(simple, namespaceName, parameterName, argument);
     }
 
     /// <summary>
@@ -297,6 +424,24 @@ static class EfCoreRepositoriesRenderer
             throw new InvalidOperationException(exception.Message, exception);
         }
 
+        if (target.TenantParamStyle is { Length: > 0 } tenantStyle
+            && !string.Equals(tenantStyle, "guid", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(tenantStyle, "typed-id", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Unknown EF Core tenant parameter style '{tenantStyle}'.");
+        }
+
+        if (target.EraseReturnType is { Length: > 0 } eraseStyle
+            && !string.Equals(eraseStyle, "int", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(eraseStyle, "tuple", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Unknown EF Core erase return type '{eraseStyle}'.");
+        }
+
+        var bypass = SyncPlan.CurrentOptions.BypassSuppression;
+        var classPrefix = target.ClassPrefix ?? "EfCore";
+        var typedTenant = string.Equals(target.TenantParamStyle, "typed-id", StringComparison.OrdinalIgnoreCase);
+
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
             .OrderBy(record => record.Id, StringComparer.Ordinal))
@@ -309,33 +454,272 @@ static class EfCoreRepositoriesRenderer
             var pascal = SyncNaming.ModulePascal(name);
             var module = record.Module!;
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-
-            if (HasHandWrittenRepository(model, pascal, moduleFolder))
-            {
-                continue;
-            }
-
+            var generatedName = classPrefix + pascal + "Repository";
             var folder = Path.Combine(
                 moduleFolder,
                 "Infrastructure",
                 "Persistence",
                 Naming.PluralPascal(name));
-            var (collides, handMethods) = HandPartialFactsOf(folder, "EfCore" + pascal + "Repository");
+            var targetFile = Path.Combine(folder, $"{generatedName}.generated.cs");
 
-            if (collides)
+            var handFile = HandWrittenRepositoryFileOf(model, pascal, generatedName, moduleFolder);
+
+            if (handFile is not null && !bypass)
             {
+                RecordSuppressed(model, module, record.Id, targetFile, handFile, "interface-impl", "A hand-written repository already implements the repository interface.");
+                continue;
+            }
+
+            var (collides, handMethods) = HandPartialFactsOf(folder, generatedName);
+
+            if (collides && !bypass)
+            {
+                RecordSuppressed(model, module, record.Id, targetFile, Path.Combine(folder, generatedName + ".cs"), "non-partial-type", "A non-partial hand-written repository class carries the generated class name.");
                 continue;
             }
 
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var (dbContextType, dbContextNamespace) = DbContextOf(target, module, moduleNamespace);
+            var (tenantTypes, eraseType, tenantUsings) = typedTenant
+                ? TenantFactsOf(moduleFolder, pascal)
+                : (null, null, null);
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"EfCore{pascal}Repository.generated.cs"),
+                targetFile,
                 RenderDotnet(
-                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), dbContextType, dbContextNamespace, dialect, handMethods.Count > 0 ? handMethods : null),
+                    new EfCoreRepository(record.Id, name, DeclaresDeletion(model, record), NotFoundExceptionName(model, record, name), dbContextType, dbContextNamespace, dialect, bypass || handMethods.Count == 0 ? null : handMethods, ClassPrefix: target.ClassPrefix, TenantParamStyle: target.TenantParamStyle, TenantParamTypes: tenantTypes, TenantUsings: tenantUsings, EraseReturnType: target.EraseReturnType, EraseParamType: eraseType),
                     moduleNamespace)));
         }
+    }
+
+    /// <summary>Records one suppressed audit entry for an EF Core repository a hand-written file replaces.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The aggregate record identifier.</param>
+    /// <param name="targetPath">The absolute generated file path.</param>
+    /// <param name="suppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">The suppression reason.</param>
+    private static void RecordSuppressed(ProjectModel model, string module, string recordId, string targetPath, string? suppressorPath, string trigger, string reason) =>
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            "efcore-repositories",
+            module,
+            recordId,
+            RelativePathOf(model, targetPath),
+            "suppressed",
+            suppressorPath is null ? null : RelativePathOf(model, suppressorPath),
+            trigger,
+            reason));
+
+    /// <summary>The consumer-relative path of one absolute file path, with forward slashes.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="path">The absolute file path.</param>
+    /// <returns>The relative path text.</returns>
+    private static string RelativePathOf(ProjectModel model, string path) =>
+        Path.GetRelativePath(model.Config.Root, path).Replace('\\', '/');
+
+    /// <summary>
+    ///     The tenant identifier types the repository interface declares for typed-id style: the first
+    ///     parameter types of its tenant-scoped load and find overloads, qualified with the namespace a
+    ///     same-named type declares under Domain or Ports when the interface writes the simple name, plus
+    ///     the erase parameter type and the interface file's using namespaces.
+    /// </summary>
+    /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <returns>The qualified tenant type names, the erase parameter type, and the using namespaces.</returns>
+    private static (List<string>? Types, string? EraseType, List<string>? Usings) TenantFactsOf(string moduleFolder, string pascal)
+    {
+        var types = new List<string>();
+        var seenTypes = new HashSet<string>(StringComparer.Ordinal);
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        string? eraseType = null;
+        var expectedInterface = "I" + pascal + "Repository";
+        var roots = new[]
+        {
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Ports"),
+        };
+
+        var declaredNamespaces = DeclaredTypeNamespaces(roots);
+
+        string Qualify(string typeText)
+        {
+            if (typeText.Contains('.', StringComparison.Ordinal))
+            {
+                return typeText;
+            }
+
+            return declaredNamespaces.TryGetValue(typeText, out var found) && found is { Length: > 0 }
+                ? found + "." + typeText
+                : typeText;
+        }
+
+        foreach (var file in EnumerateCSharpFiles(roots))
+        {
+            SyntaxNode root;
+
+            try
+            {
+                root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var declaration in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, expectedInterface, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                foreach (var usingDirective in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+                {
+                    var usingName = usingDirective.Name?.ToString();
+
+                    if (usingName is { Length: > 0 })
+                    {
+                        usings.Add(usingName);
+                    }
+                }
+
+                foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                {
+                    var parameters = method.ParameterList.Parameters;
+                    var count = parameters.Count;
+
+                    if (count > 0 && IsNamedType(parameters[count - 1].Type, "CancellationToken"))
+                    {
+                        count--;
+                    }
+
+                    if (count == 0)
+                    {
+                        continue;
+                    }
+
+                    if ((method.Identifier.ValueText is "GetByIdAsync" or "FindByIdAsync") && count >= 2)
+                    {
+                        var qualified = Qualify(TypeTextOf(parameters[0].Type));
+
+                        if (seenTypes.Add(qualified))
+                        {
+                            types.Add(qualified);
+                        }
+                    }
+                    else if (method.Identifier.ValueText == "EraseWorkspaceAsync")
+                    {
+                        eraseType ??= Qualify(TypeTextOf(parameters[0].Type));
+                    }
+                }
+            }
+        }
+
+        return (
+            types.Count > 0 ? types : null,
+            eraseType,
+            usings.Count > 0 ? [.. usings] : null);
+    }
+
+    /// <summary>The namespace each type name declares under the given roots, first declaration in path order wins.</summary>
+    /// <param name="roots">The folders to scan.</param>
+    /// <returns>The simple type name to namespace map.</returns>
+    private static Dictionary<string, string?> DeclaredTypeNamespaces(IReadOnlyList<string> roots)
+    {
+        var map = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in EnumerateCSharpFiles(roots))
+        {
+            SyntaxNode root;
+
+            try
+            {
+                root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                var parts = declaration.Ancestors()
+                    .OfType<BaseNamespaceDeclarationSyntax>()
+                    .Select(space => space.Name.ToString())
+                    .Reverse()
+                    .Where(part => part.Length > 0)
+                    .ToList();
+                map.TryAdd(declaration.Identifier.ValueText, parts.Count > 0 ? string.Join('.', parts) : null);
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>Enumerates the C# files under the given roots in path order, skipping generated and build output files.</summary>
+    /// <param name="roots">The folders to scan.</param>
+    /// <returns>The file paths.</returns>
+    private static List<string> EnumerateCSharpFiles(IReadOnlyList<string> roots)
+    {
+        var files = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rootFolder in roots)
+        {
+            if (!Directory.Exists(rootFolder))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var file in Directory.EnumerateFiles(rootFolder, "*.cs", SearchOption.AllDirectories))
+                {
+                    if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    var relative = Path.GetRelativePath(rootFolder, file);
+                    var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+                    if (segments.Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                    {
+                        continue;
+                    }
+
+                    files.Add(Path.GetFullPath(file));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable roots.
+            }
+        }
+
+        return [.. files];
+    }
+
+    /// <summary>The type text of one parameter, without nullability or whitespace.</summary>
+    /// <param name="type">The parameter type syntax.</param>
+    /// <returns>The compact type text.</returns>
+    private static string TypeTextOf(TypeSyntax? type)
+    {
+        if (type is null)
+        {
+            return "";
+        }
+
+        var unwrapped = type is NullableTypeSyntax nullable ? nullable.ElementType : type;
+
+        return string.Concat(unwrapped.ToString().Where(character => !char.IsWhiteSpace(character)));
     }
 
     /// <summary>Adds the blank line before one rendered member and counts it, so the first member follows the opening brace directly.</summary>
@@ -384,14 +768,17 @@ static class EfCoreRepositoriesRenderer
     /// <summary>Whether a hand-written repository under another class name already implements the aggregate's repository interface in the current module. The generated class's own hand-written partial part carries the generated class name, so it never blocks the standard file; only its individually declared methods are left out.</summary>
     /// <param name="model">The built project model holding the code read.</param>
     /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="generatedName">The generated repository class name under the configured prefix.</param>
     /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
-    /// <returns>True when a non-generated implementation of the interface under another class name exists in the current module folder.</returns>
-    private static bool HasHandWrittenRepository(ProjectModel model, string pascal, string moduleFolder) =>
-        model.Code.RepositoryImplementations.Any(implementation =>
-            string.Equals(implementation.Interface, "I" + pascal + "Repository", StringComparison.Ordinal)
-            && !string.Equals(implementation.Class, "EfCore" + pascal + "Repository", StringComparison.Ordinal)
-            && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(implementation.File, moduleFolder));
+    /// <returns>The hand-written repository file path, or null when none exists.</returns>
+    private static string? HandWrittenRepositoryFileOf(ProjectModel model, string pascal, string generatedName, string moduleFolder) =>
+        model.Code.RepositoryImplementations
+            .FirstOrDefault(implementation =>
+                string.Equals(implementation.Interface, "I" + pascal + "Repository", StringComparison.Ordinal)
+                && !string.Equals(implementation.Class, generatedName, StringComparison.Ordinal)
+                && !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && IsUnderFolder(implementation.File, moduleFolder))
+            ?.File;
 
     /// <summary>
     ///     The hand-written partial facts of the generated repository class in its aggregate
@@ -506,8 +893,7 @@ static class EfCoreRepositoriesRenderer
         {
             1 => plainKey,
             2 when IsNamedType(parameters[1].Type, "CancellationToken") => plainKey,
-            2 when IsNamedType(parameters[0].Type, "Guid") => tenantKey,
-            3 when IsNamedType(parameters[0].Type, "Guid") => tenantKey,
+            >= 2 => tenantKey,
             _ => null,
         };
 

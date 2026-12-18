@@ -658,6 +658,27 @@ static class PublishLocalCommand
                 Console.WriteLine("No Directory.Packages.props under the consumer declares LiteSpec.Analyzers; left alone.");
             }
 
+            foreach (var (file, updated, changed) in PublishLocal.PinAnalyzerReferences(consumer, version))
+            {
+                if (changed == 0 || plan.CentralNew.ContainsKey(file))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    File.WriteAllText(file, updated);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    Console.Error.WriteLine($"Cannot write '{file}': {exception.Message}");
+                    PrintTimings();
+                    return 1;
+                }
+
+                Console.WriteLine($"Set LiteSpec.Analyzers {version} in {Relative(consumer, file)}.");
+            }
+
             foreach (var (file, pinned) in DirectAnalyzerPins(consumer, version))
             {
                 Console.WriteLine($"{Relative(consumer, file)} still references LiteSpec.Analyzers {pinned}; move it to {version}.");

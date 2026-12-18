@@ -22,7 +22,7 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="EndpointStyle">Optional WebApi endpoint mapping style: map or map-endpoint.</param>
 /// <param name="SessionBinder">Optional session binder parameter type for webapi-transport.</param>
 /// <param name="RecordStyle">Optional C# record style for use-case-messages: positional or init-properties.</param>
-/// <param name="ExceptionConstructor">Optional constructor shape for domain-exceptions: parameterless, message, or message-and-id.</param>
+/// <param name="ExceptionConstructor">Optional constructor shape for domain-exceptions: parameterless, message, message-and-id, or parameterized.</param>
 /// <param name="MoneyWireAmount">Optional JSON wire format of Money amounts: string or number.</param>
 /// <param name="ClockAbstraction">Optional clock abstraction for command-handlers and query-handlers: time-provider, execution-context, or handled-clock.</param>
 /// <param name="PagingStyle">Optional paging style for query-handlers: offset or opaque-cursor.</param>

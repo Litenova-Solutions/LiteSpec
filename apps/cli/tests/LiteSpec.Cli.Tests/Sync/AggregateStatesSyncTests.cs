@@ -619,4 +619,152 @@ public sealed class AggregateStatesSyncTests
             return File.Exists(path) ? LoadFromAssemblyPath(path) : null;
         }
     }
+
+    /// <summary>A state declaring payload fields renders a positional sealed case excluded from the code factories, and the result compiles.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PayloadFieldsRenderPositionalCaseExcludedFromFactoriesAndCompile()
+    {
+        var text = AggregateStatesRenderer.RenderDotnet(
+            "loan",
+            [
+                new AggregateStatesRenderer.State("Active", "The loan is open."),
+                new AggregateStatesRenderer.State(
+                    "Overdue",
+                    "The loan passed its due date.",
+                    Fields: [new DomainEventsRenderer.DomainEventField("overdueSince", "DateTimeOffset")]),
+            ],
+            "Library.Lending.Domain.Loans.States");
+
+        Assert.Contains("using System;", text);
+        Assert.Contains("internal sealed partial record LoanOverdueState(", text);
+        Assert.Contains("    DateTimeOffset OverdueSince) : LoanState", text);
+        Assert.Contains("    public override string Code => OverdueCode;", text);
+        Assert.Contains("ActiveCode => new LoanActiveState(),", text);
+        Assert.DoesNotContain("new LoanOverdueState()", text);
+        Assert.DoesNotContain(" FromCode(", text);
+
+        CompileStates(text);
+    }
+
+    /// <summary>Sync renders payload fields a state entry declares, so the generated case carries them and no FromCode factory constructs it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncRendersPayloadFieldsDeclaredOnStateEntries()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, """
+            sync:
+            - kind: aggregate-states
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            ModelRecord(
+                RecordTypes.Aggregate,
+                "aggregate/lending.loan",
+                "lending",
+                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}, {"name": "Overdue", "meaning": "The loan passed its due date.", "fields": [{"name": "overdueSince", "meaning": "When the loan went overdue.", "classification": "internal", "type": "date-time", "required": true}]}]}"""));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("DateTimeOffset OverdueSince", file.Content);
+        Assert.DoesNotContain("new LoanOverdueState()", file.Content);
+        Assert.DoesNotContain(" FromCode(", file.Content);
+        CompileStates(file.Content);
+    }
+
+    /// <summary>Sync preserves a hand-written CodeValue constant and a hand-written DisplayName member: the generated code references the constant without redeclaring it and compiles beside both partials.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPreservesHandWrittenCodeValueConstantAndDisplayName()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, """
+            sync:
+            - kind: aggregate-states
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var statesDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
+        Directory.CreateDirectory(statesDir);
+        var handBase = """
+            #nullable enable
+
+            namespace Library.Lending.Domain.Loans.States;
+
+            internal abstract partial record LoanState
+            {
+                /// <summary>The hand-written code value of the overdue state.</summary>
+                public const string OverdueCodeValue = "overdue";
+            }
+            """;
+        var handCase = """
+            #nullable enable
+
+            namespace Library.Lending.Domain.Loans.States;
+
+            internal sealed partial record LoanOverdueState
+            {
+                /// <summary>The display name of the overdue state.</summary>
+                public string DisplayName => "Overdue";
+            }
+            """;
+        File.WriteAllText(Path.Combine(statesDir, "LoanState.Partial.cs"), handBase);
+        File.WriteAllText(Path.Combine(statesDir, "LoanOverdueState.Partial.cs"), handCase);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        var generated = File.ReadAllText(Path.Combine(statesDir, "LoanState.generated.cs"));
+        Assert.Contains("OverdueCodeValue => new LoanOverdueState(),", generated);
+        Assert.DoesNotContain("public const string OverdueCodeValue", generated);
+        Assert.Contains("public override string Code => OverdueCodeValue;", generated);
+
+        CompileStates(generated, handBase, handCase);
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Bypass suppression emits the states file despite a non-partial hand-written collision, while the normal build writes nothing and audits the suppression.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BypassSuppressionEmitsStatesDespiteNonPartialCollisionAndAuditsSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, """
+            sync:
+            - kind: aggregate-states
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var domainStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
+        Directory.CreateDirectory(domainStates);
+        File.WriteAllText(
+            Path.Combine(domainStates, "LoanState.cs"),
+            "namespace Library.Lending.Domain.Loans.States;\npublic abstract record LoanState;\n");
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            ModelRecord(
+                RecordTypes.Aggregate,
+                "aggregate/lending.loan",
+                "lending",
+                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}]}"""));
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var normal = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+        Assert.DoesNotContain(normal.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(sink, entry => entry.Status == "suppressed" && entry.RecordId == "aggregate/lending.loan" && entry.Trigger == "non-partial-type");
+
+        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Contains(bypass.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
+    }
 }

@@ -30,6 +30,11 @@ static class PublishLocal
         """\bVersion\s*=\s*["']""",
         RegexOptions.Compiled);
 
+    /// <summary>The VersionOverride attribute of a direct package reference under central package management.</summary>
+    static readonly Regex VersionOverrideAttribute = new(
+        """\bVersionOverride\s*=\s*["']""",
+        RegexOptions.Compiled);
+
     /// <summary>The value attribute of a package source element.</summary>
     static readonly Regex ValueAttribute = new(
         """\bvalue\s*=\s*["']""",
@@ -38,6 +43,11 @@ static class PublishLocal
     /// <summary>The Version child element of a package reference.</summary>
     static readonly Regex VersionElement = new(
         @"<\s*Version\s*>([^<]+)<\s*/\s*Version\s*>",
+        RegexOptions.Compiled);
+
+    /// <summary>The VersionOverride child element of a direct package reference.</summary>
+    static readonly Regex VersionOverrideElement = new(
+        @"<\s*VersionOverride\s*>([^<]+)<\s*/\s*VersionOverride\s*>",
         RegexOptions.Compiled);
 
     /// <summary>The package source element naming the local feed.</summary>
@@ -473,6 +483,54 @@ static class PublishLocal
         return (result, changed);
     }
 
+    /// <summary>
+    ///     Every MSBuild file under a consumer that states a LiteSpec.Analyzers
+    ///     version, with its text rewritten to one version: the central package
+    ///     files and the project files alike, so a direct project reference moves
+    ///     with the tool manifest pin and the running CLI to the same build
+    ///     instead of standing at the version it last stated. Files that state
+    ///     no analyzer version, already state the version, or cannot be read are
+    ///     left out.
+    /// </summary>
+    /// <param name="consumer">The absolute consumer folder to search.</param>
+    /// <param name="version">The LiteSpec package version to state everywhere.</param>
+    /// <returns>The files to rewrite, in path order, each with its new text and change count.</returns>
+    internal static List<(string File, string Text, int Changed)> PinAnalyzerReferences(string consumer, string version)
+    {
+        var pinned = new List<(string File, string Text, int Changed)>();
+
+        foreach (var file in SourceTree.Files(
+                     consumer,
+                     name => name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+                         || name.Equals("Directory.Packages.props", StringComparison.OrdinalIgnoreCase)))
+        {
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (AnalyzerVersionIn(text) is null)
+            {
+                continue;
+            }
+
+            var (updated, changed) = SetAnalyzerVersion(text, version);
+
+            if (changed > 0)
+            {
+                pinned.Add((file, updated, changed));
+            }
+        }
+
+        return pinned;
+    }
+
     /// <summary>Every analyzer version one MSBuild file states, with the span holding it.</summary>
     /// <param name="text">The file text.</param>
     /// <returns>The offset, length, and current text of each stated version.</returns>
@@ -490,6 +548,13 @@ static class PublishLocal
             }
 
             var version = VersionAttribute.Match(element.Value);
+
+            if (!version.Success)
+            {
+                // A direct reference under central package management overrides the
+                // central version through VersionOverride instead of Version.
+                version = VersionOverrideAttribute.Match(element.Value);
+            }
 
             if (version.Success)
             {
@@ -513,6 +578,11 @@ static class PublishLocal
                 if (end >= 0)
                 {
                     var child = VersionElement.Match(body[..end]);
+
+                    if (!child.Success)
+                    {
+                        child = VersionOverrideElement.Match(body[..end]);
+                    }
 
                     if (child.Success)
                     {

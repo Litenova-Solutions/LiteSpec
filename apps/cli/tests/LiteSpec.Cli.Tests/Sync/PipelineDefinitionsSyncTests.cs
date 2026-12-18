@@ -615,7 +615,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("static _ => true", text);
     }
 
-    /// <summary>Holds render their stated mode, key template, and patience through the partial key selector; a multiple hold without a key template selects its guarded state, and a guards-only record keeps the exclusive thirty-second hold.</summary>
+    /// <summary>Holds render their stated mode, key template, and patience through the partial key selector; a multiple hold without a key template derives its key from the guarded aggregate identifier input, and a guards-only record derives the same scoped exclusive key instead of a constant.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void HoldsRenderKeyedModesWithPatienceAndPartialSelector()
@@ -628,11 +628,11 @@ public sealed class PipelineDefinitionsSyncTests
         var multiple = UseCase(
             "use-case/spending.close-period",
             Path.Combine(temp.Path, "multiple.yaml"),
-            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "multiple"}}""");
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodId", "meaning": "The period.", "type": "id", "identifies": "aggregate/spending.period"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "multiple"}}""");
         var exclusive = UseCase(
             "use-case/spending.close-period",
             Path.Combine(temp.Path, "exclusive.yaml"),
-            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"]}}""");
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodId", "meaning": "The period.", "type": "id", "identifies": "aggregate/spending.period"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"]}}""");
 
         var sharedText = PipelineDefinitionsRenderer.RenderConcernDotnet(
             shared,
@@ -654,18 +654,21 @@ public sealed class PipelineDefinitionsSyncTests
         var multipleText = Render(multiple, "ClosePeriodCommand");
         Assert.Contains("HoldDeclaration.Multiple<ClosePeriodCommand>(static command => HoldKeysOf(command), TimeSpan.FromSeconds(30))", multipleText);
         Assert.Contains("private static IReadOnlyList<HoldKey> HoldKeysOf(ClosePeriodCommand command)", multipleText);
-        Assert.Contains("var keys = new List<HoldKey> { new(\"period\", HoldMode.Exclusive) };", multipleText);
+        Assert.Contains("string? resolved = command.PeriodId.ToString();", multipleText);
+        Assert.Contains("var keys = new List<HoldKey> { new(resolved ?? string.Empty, HoldMode.Exclusive) };", multipleText);
+        Assert.DoesNotContain("new(\"period\", HoldMode.Exclusive)", multipleText);
         Assert.Contains("OverrideHoldKeys(command, keys);", multipleText);
         Assert.Contains("static partial void OverrideHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", multipleText);
         Assert.Contains("using System.Collections.Generic;", multipleText);
 
         var exclusiveText = Render(exclusive, "ClosePeriodCommand");
         Assert.Contains("HoldDeclaration.Exclusive<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", exclusiveText);
-        Assert.Contains("string? key = \"period\";", exclusiveText);
+        Assert.Contains("string? key = command.PeriodId.ToString();", exclusiveText);
+        Assert.DoesNotContain("string? key = \"period\";", exclusiveText);
         Assert.Contains("static partial void OverrideHoldKey(ClosePeriodCommand command, ref string? key);", exclusiveText);
     }
 
-    /// <summary>A complex hold key referencing placeholders outside declared inputs emits the ResolveHoldKey partial void hook instead of a literal placeholder string.</summary>
+    /// <summary>A complex hold key referencing placeholders outside declared inputs emits the ResolveHoldKey partial void hook instead of a literal placeholder string, while a template resolving no declared input fails the sync as unscoped.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ComplexHoldKeyFallsBackToResolveHoldKeyPartialHook()
@@ -686,11 +689,9 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("OverrideHoldKey", singleText);
         Assert.DoesNotContain("{{tenantId}}", singleText);
 
-        var multipleText = Render(multiple, "ClosePeriodCommand");
-        Assert.Contains("HoldDeclaration.Multiple<ClosePeriodCommand>(static command => HoldKeysOf(command), TimeSpan.FromSeconds(30))", multipleText);
-        Assert.Contains("ResolveHoldKeys(command, keys);", multipleText);
-        Assert.Contains("static partial void ResolveHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", multipleText);
-        Assert.DoesNotContain("OverrideHoldKeys", multipleText);
+        var error = Assert.Throws<InvalidOperationException>(() => Render(multiple, "ClosePeriodCommand"));
+        Assert.Contains("hold-key-unscoped", error.Message);
+        Assert.Contains("{lineItemIds}", error.Message);
     }
 
     /// <summary>A hand-written partial hold definition implementing OverrideHoldKey keeps the generated definition, while one implementing HoldKeyOf omits only the generated selector body.</summary>
@@ -751,7 +752,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("OverrideHoldKey", generatedWithCustomSelector.Content);
     }
 
-    /// <summary>Multiple holds with a resolved key template and multiple guarded aggregates emit HoldKey entries with HoldMode.Exclusive.</summary>
+    /// <summary>Multiple holds with a resolved key template and multiple guarded aggregates emit one scoped HoldKey entry per guard with HoldMode.Exclusive.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void MultipleHoldRendersResolvedKeyAndMultiGuardHoldKeys()
@@ -764,7 +765,7 @@ public sealed class PipelineDefinitionsSyncTests
         var multiGuard = UseCase(
             "use-case/spending.close-period",
             Path.Combine(temp.Path, "multi-guard.yaml"),
-            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period", "aggregate/spending.budget"], "holdMode": "multiple"}}""");
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "businessId", "meaning": "The business.", "type": "id", "identifies": "aggregate/spending.business"}, {"name": "periodId", "meaning": "The period.", "type": "id", "identifies": "aggregate/spending.period"}, {"name": "budgetId", "meaning": "The budget.", "type": "id", "identifies": "aggregate/spending.budget"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period", "aggregate/spending.budget"], "holdMode": "multiple"}}""");
 
         var keyedText = Render(keyed, "ClosePeriodCommand");
         Assert.Contains("HoldDeclaration.Multiple<ClosePeriodCommand>(static command => HoldKeysOf(command), TimeSpan.FromSeconds(15))", keyedText);
@@ -772,7 +773,281 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("var keys = new List<HoldKey> { new(resolved ?? string.Empty, HoldMode.Exclusive) };", keyedText);
 
         var multiGuardText = Render(multiGuard, "ClosePeriodCommand");
-        Assert.Contains("var keys = new List<HoldKey> { new(\"period\", HoldMode.Exclusive), new(\"budget\", HoldMode.Exclusive) };", multiGuardText);
+        Assert.Contains("var keys = new List<HoldKey> { new($\"{command.BusinessId}:{command.PeriodId}\", HoldMode.Exclusive), new($\"{command.BusinessId}:{command.BudgetId}\", HoldMode.Exclusive) };", multiGuardText);
+        Assert.DoesNotContain("new(\"period\", HoldMode.Exclusive)", multiGuardText);
+    }
+
+    /// <summary>A stated constant hold key and a guards-only record with no identifying input fail rendering as hold-key-unscoped instead of a global lock, while a partially resolved multiple template keeps the ResolveHoldKeys hook.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ConstantAndUnscopedHoldKeysFailAsHoldKeyUnscoped()
+    {
+        using var temp = TestCli.Temp("sync");
+        var constant = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "constant.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "businessId", "meaning": "The business.", "type": "id", "identifies": "aggregate/spending.business"}, {"name": "financialYear", "meaning": "The year.", "type": "integer"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "exclusive", "holdKey": "financial-year"}}""");
+        var noIdentifyingInput = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "unscoped.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "note", "meaning": "A note.", "type": "text"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"]}}""");
+        var noInputs = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "no-inputs.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "shared"}}""");
+        var complexMultiple = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "complex-multiple.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "multiple", "holdKey": "{tenantId}:{periodCode}"}}""");
+
+        var constantError = Assert.Throws<InvalidOperationException>(() => Render(constant, "ClosePeriodCommand"));
+        Assert.Contains("hold-key-unscoped", constantError.Message);
+        Assert.Contains("names no command input", constantError.Message);
+        var unscopedError = Assert.Throws<InvalidOperationException>(() => Render(noIdentifyingInput, "ClosePeriodCommand"));
+        Assert.Contains("hold-key-unscoped", unscopedError.Message);
+        var noInputsError = Assert.Throws<InvalidOperationException>(() => Render(noInputs, "ClosePeriodCommand"));
+        Assert.Contains("hold-key-unscoped", noInputsError.Message);
+
+        var complexText = Render(complexMultiple, "ClosePeriodCommand");
+        Assert.Contains("ResolveHoldKeys(command, keys);", complexText);
+        Assert.Contains("static partial void ResolveHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", complexText);
+        Assert.DoesNotContain("OverrideHoldKeys", complexText);
+    }
+
+    /// <summary>A guards-only shared hold and a guards-only exclusive hold over the same state derive the identical business-and-year key, whatever the input declaration order.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DerivedHoldKeyScopesByBusinessAndYearAcrossSharedAndExclusive()
+    {
+        using var temp = TestCli.Temp("sync");
+        var shared = UseCase(
+            "use-case/spending.record-entry",
+            Path.Combine(temp.Path, "shared-derived.yaml"),
+            """{"title": "Record Entry", "kind": "command", "access": {"grant": "permission/record-entry", "tenant": "own"}, "inputs": [{"name": "financialYear", "meaning": "The year.", "type": "integer"}, {"name": "note", "meaning": "A note.", "type": "text"}, {"name": "businessId", "meaning": "The business.", "type": "id", "identifies": "aggregate/spending.business"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "shared"}}""");
+        var exclusive = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "exclusive-derived.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "businessId", "meaning": "The business.", "type": "id", "identifies": "aggregate/spending.business"}, {"name": "financialYear", "meaning": "The year.", "type": "integer"}], "consistency": {"mode": "atomic", "guards": ["aggregate/spending.period"], "holdMode": "exclusive"}}""");
+
+        var sharedText = Render(shared, "RecordEntryCommand");
+        var exclusiveText = Render(exclusive, "ClosePeriodCommand");
+
+        Assert.Contains("HoldDeclaration.Shared<RecordEntryCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", sharedText);
+        Assert.Contains("HoldDeclaration.Exclusive<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", exclusiveText);
+        Assert.Contains("string? key = $\"{command.BusinessId}:{command.FinancialYear}\";", sharedText);
+        Assert.Contains("string? key = $\"{command.BusinessId}:{command.FinancialYear}\";", exclusiveText);
+        Assert.DoesNotContain("string? key = \"period\";", sharedText);
+        Assert.DoesNotContain("string? key = \"period\";", exclusiveText);
+    }
+
+    /// <summary>Competing commands in a race scenario must resolve the exact same hold key template across shared and exclusive sides; a mismatch fails the sync as hold-key-unscoped.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CompetingHoldKeysMustMatchAcrossSharedAndExclusive()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var own = TestModel.Record(
+            "use-case",
+            "use-case/lending.borrow-copy",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+            """{"title": "Borrow Copy", "kind": "command", "access": {"grant": "permission/borrow-copy", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy"}, {"name": "businessId", "meaning": "The business.", "type": "id", "identifies": "aggregate/lending.business"}], "consistency": {"mode": "atomic", "guards": ["aggregate/lending.loan"], "holdMode": "exclusive"}}""");
+        var competitor = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/extend-loan", "tenant": "own"}, "inputs": [{"name": "businessId", "meaning": "The business.", "type": "id", "identifies": "aggregate/lending.business"}, {"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy"}], "consistency": {"mode": "atomic", "guards": ["aggregate/lending.loan"], "holdMode": "shared"}}""");
+        var scenario = TestModel.Record(
+            "scenario",
+            "scenario/borrow-copy.borrow-race",
+            Path.Combine(temp.Path, "borrow-race.yaml"),
+            """{"title": "Borrow Race", "given": "One copy.", "when": "Two commands race.", "then": "One wins.", "result": "result/borrow-copy.borrowed", "competesWith": "use-case/lending.extend-loan"}""");
+
+        var matching = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), own, competitor, scenario));
+
+        Assert.DoesNotContain(matching.Errors, error => error.Contains("hold-key-unscoped", StringComparison.Ordinal));
+        var ownHold = Assert.Single(matching.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
+        var competitorHold = Assert.Single(matching.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("string? key = $\"{command.BusinessId}:{command.CopyId}\";", ownHold.Content);
+        Assert.Contains("string? key = $\"{command.BusinessId}:{command.CopyId}\";", competitorHold.Content);
+
+        var mismatchedCompetitor = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/extend-loan", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy"}], "consistency": {"mode": "atomic", "guards": ["aggregate/lending.loan"], "holdMode": "shared", "holdKey": "{copyId}"}}""");
+        var mismatched = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), own, mismatchedCompetitor, scenario));
+
+        var error = Assert.Single(mismatched.Errors, candidate => candidate.Contains("hold-key-unscoped", StringComparison.Ordinal));
+        Assert.Contains("use-case/lending.borrow-copy", error);
+        Assert.Contains("use-case/lending.extend-loan", error);
+        Assert.DoesNotContain(mismatched.Files, file => file.Content.Contains("HoldDefinition", StringComparison.Ordinal));
+    }
+
+    /// <summary>A stated patience TimeSpan expression and a stated number of patience seconds render as written instead of the thirty-second default.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PatienceExpressionAndSecondsRenderAsWritten()
+    {
+        using var temp = TestCli.Temp("sync");
+        var expression = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "patience-expression.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "exclusive", "holdKey": "{periodCode}", "patience": "TimeSpan.FromSeconds(2)"}}""");
+        var seconds = UseCase(
+            "use-case/spending.close-period",
+            Path.Combine(temp.Path, "patience-seconds.yaml"),
+            """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "shared", "holdKey": "{periodCode}", "patience": 7}}""");
+
+        var expressionText = Render(expression, "ClosePeriodCommand");
+        Assert.Contains("HoldDeclaration.Exclusive<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(2))", expressionText);
+        Assert.DoesNotContain("TimeSpan.FromSeconds(30)", expressionText);
+        Assert.Contains("HoldDeclaration.Shared<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(7))", Render(seconds, "ClosePeriodCommand"));
+    }
+
+    /// <summary>Interpolated and conditional audit targets render their WithTargetFrom projector, and a template or branch naming an undeclared input renders none.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InterpolatedAndConditionalAuditTargetsRenderTheirProjectors()
+    {
+        using var temp = TestCli.Temp("sync");
+        var inputs = """[{"name": "expenseId", "meaning": "The expense.", "type": "id"}, {"name": "periodCode", "meaning": "The period code.", "type": "string"}, {"name": "receiptId", "meaning": "The receipt.", "type": "id"}, {"name": "rush", "meaning": "A rush entry.", "type": "boolean"}]""";
+        var template = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "template.yaml"),
+            "{\"title\": \"Submit Expense\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/request-expense\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"audit\": {\"level\": \"required\", \"target\": \"{expenseId}:{periodCode}\"}}");
+        var literal = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "literal.yaml"),
+            "{\"title\": \"Submit Expense\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/request-expense\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"audit\": {\"level\": \"required\", \"target\": \"expense-{expenseId}\"}}");
+        var conditional = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "conditional.yaml"),
+            "{\"title\": \"Submit Expense\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/request-expense\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"audit\": {\"level\": \"required\", \"target\": {\"kind\": \"conditional\", \"when\": \"rush\", \"then\": \"receiptId\", \"else\": \"expenseId\"}}}");
+        var unresolvedTemplate = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "unresolved-template.yaml"),
+            "{\"title\": \"Submit Expense\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/request-expense\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"audit\": {\"level\": \"required\", \"target\": \"{tenantId}:{expenseId}\"}}");
+        var unresolvedConditional = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "unresolved-conditional.yaml"),
+            "{\"title\": \"Submit Expense\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/request-expense\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"audit\": {\"level\": \"required\", \"target\": {\"kind\": \"conditional\", \"when\": \"rush\", \"then\": \"receiptId\", \"else\": \"tenantId\"}}}");
+
+        Assert.Contains(
+            ".WithTargetFrom<SubmitExpenseCommand>(static command => $\"{command.ExpenseId}:{command.PeriodCode}\")",
+            Render(template, "SubmitExpenseCommand"));
+        Assert.Contains(
+            ".WithTargetFrom<SubmitExpenseCommand>(static command => $\"expense-{command.ExpenseId}\")",
+            Render(literal, "SubmitExpenseCommand"));
+        Assert.Contains(
+            ".WithTargetFrom<SubmitExpenseCommand>(static command => command.Rush ? command.ReceiptId.ToString() : command.ExpenseId.ToString())",
+            Render(conditional, "SubmitExpenseCommand"));
+        Assert.DoesNotContain("WithTargetFrom", Render(unresolvedTemplate, "SubmitExpenseCommand"));
+        Assert.DoesNotContain("WithTargetFrom", Render(unresolvedConditional, "SubmitExpenseCommand"));
+    }
+
+    /// <summary>An in-tenant grant under a system identity renders the system-or-in-tenant policy.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void InTenantGrantWithSystemIdentityRendersSystemOrInTenant()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = UseCase(
+            "use-case/lending.read-loan",
+            Path.Combine(temp.Path, "in-tenant-system.yaml"),
+            """{"title": "Read Loan", "kind": "query", "access": {"grant": "in-tenant(permission/read-loans)", "tenant": "own", "runsAs": "system"}}""");
+
+        Assert.Contains(
+            "AuthorizationDeclaration.Authorized(AccessPolicies.SystemOr(AccessPolicies.InTenant(\"read-loans\")))",
+            Render(record, "ReadLoanQuery"));
+    }
+
+    /// <summary>A hand-written definition suppressing a concern records a suppressed audit entry naming the suppressor file, and bypassing suppression renders the concern with no suppressed entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SuppressedConcernRecordsAuditEntryAndBypassRendersIt()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var record = BorrowCopyRecord(temp.Path);
+        var definitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        if (Directory.Exists(definitions))
+        {
+            Directory.Delete(definitions, true);
+        }
+
+        Directory.CreateDirectory(definitions);
+        File.WriteAllText(
+            Path.Combine(definitions, "BorrowCopyCommandAuditDefinition.cs"),
+            """
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;
+
+            internal sealed class BorrowCopyCommandAuditDefinition : IAuditDefinition<BorrowCopyCommand>
+            {
+            }
+            """);
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var suppressed = SyncPlan.Build(
+            TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record),
+            new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(suppressed.Errors);
+        Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuditDefinition.generated.cs", StringComparison.Ordinal));
+        var entry = Assert.Single(audit, candidate => candidate.Status == "suppressed" && candidate.RecordId == "use-case/lending.borrow-copy");
+        Assert.Equal("pipeline-definitions", entry.Kind);
+        Assert.Equal("lending", entry.Module);
+        Assert.EndsWith("BorrowCopyCommandAuditDefinition.generated.cs", entry.TargetPath.Replace('/', Path.DirectorySeparatorChar));
+        Assert.EndsWith("BorrowCopyCommandAuditDefinition.cs", entry.SuppressorPath!.Replace('/', Path.DirectorySeparatorChar));
+        Assert.Contains(entry.Trigger, new[] { "non-partial-type", "interface-impl" });
+
+        var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
+        var bypassed = SyncPlan.Build(
+            TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record),
+            new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
+
+        Assert.Empty(bypassed.Errors);
+        Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuditDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(bypassAudit, candidate => candidate.Status == "suppressed" && candidate.RecordId == "use-case/lending.borrow-copy");
+    }
+
+    /// <summary>A hold over a message declared in the sibling Contracts project imports the Contracts Inputs and Outputs namespaces.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ContractsSiblingHoldImportsContractsInputsAndOutputs()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendPipelineSyncTarget(temp.Path);
+        var contractsInputs = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending.Contracts",
+            "Loans",
+            "ManualCheck",
+            "Inputs");
+        Directory.CreateDirectory(contractsInputs);
+        File.WriteAllText(
+            Path.Combine(contractsInputs, "ManualCheckCommand.cs"),
+            "namespace Library.Lending.Contracts.Loans.ManualCheck.Inputs;\n\npublic sealed record ManualCheckCommand(string CopyId);\n");
+        var record = UseCase(
+            "use-case/lending.manual-check",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "manual-check", "manual-check.yaml"),
+            """{"title": "Manual Check", "kind": "command", "access": {"grant": "permission/manual-check", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy"}], "consistency": {"mode": "atomic", "holdMode": "exclusive", "holdKey": "{copyId}"}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var hold = Assert.Single(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("ManualCheckCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.ManualCheck.Inputs;", hold.Content);
+        Assert.Contains("using Library.Lending.Contracts.Loans.ManualCheck.Outputs;", hold.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.ManualCheck.Inputs", hold.Content);
+        Assert.DoesNotContain("Application.UseCases.Loans.ManualCheck.Outputs", hold.Content);
     }
 
     /// <summary>Audit records declaring both target and targetKind emit Audited with targetKind and WithTargetFrom on the audit definition.</summary>

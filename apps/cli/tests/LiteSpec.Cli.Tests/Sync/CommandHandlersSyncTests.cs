@@ -14,8 +14,9 @@ public sealed class CommandHandlersSyncTests
     /// <summary>Prepares the small fixture with every lending command writing its aggregate, mapped extend-loan outputs, and one command-handlers target.</summary>
     /// <param name="clockAbstraction">The configured clock abstraction, or null for the default.</param>
     /// <param name="extendOutputs">Whether extend-loan carries the loanId and days outputs.</param>
+    /// <param name="notFoundException">The configured notFoundException sync target option, or null for the default.</param>
     /// <returns>The prepared fixture folder; the caller deletes it.</returns>
-    private static TempFolder Prepare(string? clockAbstraction = null, bool extendOutputs = true)
+    private static TempFolder Prepare(string? clockAbstraction = null, bool extendOutputs = true, string? notFoundException = null)
     {
         var temp = ModelFixture.Prepare("small");
         PatchWrites(temp.Path);
@@ -42,6 +43,11 @@ public sealed class CommandHandlersSyncTests
             yaml += $"  clockAbstraction: {clockAbstraction}\n";
         }
 
+        if (notFoundException is not null)
+        {
+            yaml += $"  notFoundException: {notFoundException}\n";
+        }
+
         SyncCommandTests.AppendGenerate(temp.Path, yaml);
 
         return temp;
@@ -52,6 +58,13 @@ public sealed class CommandHandlersSyncTests
     /// <returns>The rendered sync plan.</returns>
     private static SyncPlan.Plan BuildPlan(string root) =>
         SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)));
+
+    /// <summary>Builds the sync plan of one prepared fixture folder under explicit build options.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="options">The sync build options: bypass suppression and audit sink.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(string root, SyncPlan.SyncBuildOptions options) =>
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), options);
 
     /// <summary>The content of the single generated file with one file name.</summary>
     /// <param name="plan">The rendered sync plan.</param>
@@ -1090,6 +1103,794 @@ public sealed class CommandHandlersSyncTests
         var check = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(0, check.Status);
         Assert.Contains("0 files would change.", check.Stdout);
+    }
+
+    /// <summary>A configured notFoundException sync target option replaces the hardcoded InvalidOperationException in the null guard.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Configured notFoundException is thrown when the aggregate is missing")]
+    public void ConfiguredNotFoundExceptionIsThrownWhenAggregateMissing()
+    {
+        using var temp = Prepare(notFoundException: "UnknownLoanDomainException");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("throw new UnknownLoanDomainException();", text);
+        Assert.DoesNotContain("InvalidOperationException", text);
+        const string stubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public sealed class UnknownLoanDomainException : Exception
+                {
+                }
+
+                public interface ILoanRepository
+                {
+                    Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public void ExtendLoan(int days)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans;
+
+                public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExtendLoanCommand(LoanId LoanId, int Days) : ICommand<ExtendLoanCommandResult>;
+            }
+            """;
+        AssertCompilesClean(stubs, text);
+    }
+
+    /// <summary>An onMissing noop command returns the default result built from the command instead of throwing when the aggregate is missing.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "onMissing noop returns the default result when the aggregate is missing")]
+    public void OnMissingNoopReturnsDefaultResultWhenAggregateMissing()
+    {
+        using var temp = Prepare();
+        WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Loans;
+
+            internal interface ILoanRepository
+            {
+                Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                void Store(Loan loan);
+            }
+            """);
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "kind: command\n", "kind: command\nonMissing: noop\n");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("if (loan is null)", text);
+        Assert.Contains("return new ExtendLoanCommandResult(command.LoanId, command.Days);", text);
+        Assert.DoesNotContain("was not found", text);
+        Assert.DoesNotContain("throw new", text);
+        const string stubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public interface ILoanRepository
+                {
+                    Task<Loan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public void ExtendLoan(int days)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans;
+
+                public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExtendLoanCommand(LoanId LoanId, int Days) : ICommand<ExtendLoanCommandResult>;
+            }
+            """;
+        AssertCompilesClean(stubs, text);
+    }
+
+    /// <summary>An input declaring role target selects the primary loaded aggregate when a second identifying input declares role actor.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Role target input selects the loaded aggregate among identifying inputs")]
+    public void RoleTargetSelectsLoadedAggregateAmongIdentifyingInputs()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "- name: loanId\n  meaning: The loan the reader extends.\n  type: id\n  identifies: aggregate/lending.loan\n",
+            "- name: loanId\n  meaning: The loan the reader extends.\n  type: id\n  identifies: aggregate/lending.loan\n  role: target\n");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: actingAccountId\n  meaning: The account acting on the loan.\n  type: id\n  identifies: aggregate/lending.loan\n  required: true\n  origin: caller\n  classification: internal\n  role: actor\nidempotency:");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExtendLoan(int days, LoanId actingAccountId)
+                {
+                }
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("await _loanRepository.GetByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("loan.ExtendLoan(command.Days, command.ActingAccountId);", text);
+        Assert.DoesNotContain("GetByIdAsync(command.ActingAccountId", text);
+        const string stubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public interface ILoanRepository
+                {
+                    Task<Loan> GetByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public void ExtendLoan(int days, LoanId actingAccountId)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans;
+
+                public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExtendLoanCommand(LoanId LoanId, int Days, LoanId ActingAccountId) : ICommand<ExtendLoanCommandResult>;
+            }
+            """;
+        AssertCompilesClean(stubs, text);
+    }
+
+    /// <summary>A string input binds through FromCode when the aligned Domain act parameter is a closed-set type declaring FromCode.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "String input binds through FromCode for a closed-set act parameter")]
+    public void StringInputBindsThroughFromCodeForClosedSetParameter()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: shelfCode\n  meaning: The shelf code for the extension.\n  type: text\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            namespace Library.Lending.Domain.Loans;
+
+            internal readonly record struct ShelfCode(string Code)
+            {
+                public static ShelfCode FromCode(string code) => new(code);
+            }
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExtendLoan(int days, ShelfCode shelfCode)
+                {
+                }
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("loan.ExtendLoan(command.Days, ShelfCode.FromCode(command.ShelfCode));", text);
+        const string stubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public readonly record struct ShelfCode(string Code)
+                {
+                    public static ShelfCode FromCode(string code) => new(code);
+                }
+
+                public interface ILoanRepository
+                {
+                    Task<Loan> GetByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public void ExtendLoan(int days, ShelfCode shelfCode)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans;
+
+                public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+            {
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExtendLoanCommand(LoanId LoanId, int Days, string ShelfCode) : ICommand<ExtendLoanCommandResult>;
+            }
+            """;
+        AssertCompilesClean(stubs, text);
+    }
+
+    /// <summary>A string input binds directly when the aligned Domain act parameter is a plain string with no FromCode factory.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "String input binds directly when the act parameter is a plain string")]
+    public void StringInputBindsDirectlyWhenActParameterIsString()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: shelfCode\n  meaning: The shelf code for the extension.\n  type: text\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExtendLoan(int days, string shelfCode)
+                {
+                }
+            }
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("loan.ExtendLoan(command.Days, command.ShelfCode);", text);
+        Assert.DoesNotContain("FromCode", text);
+    }
+
+    /// <summary>A single read-only guard aggregate is loaded through its repository and verified before the act.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Read-only guard aggregate loads and verifies before the act")]
+    public void ReadOnlyGuardLoadsAndVerifiesBeforeAct()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: copyId\n  meaning: The copy the guard checks.\n  type: id\n  identifies: aggregate/lending.copy\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+        WriteCode(DomainFolder(temp.Path, "Copies"), "Copy.cs", """
+            namespace Library.Lending.Domain.Copies;
+
+            internal sealed class Copy
+            {
+                public CopyId Id { get; } = default;
+
+                public void RequireWorkspace(CopyId copyId)
+                {
+                }
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("private readonly ICopyRepository _copyRepository;", text);
+        Assert.Contains("var copy = await _copyRepository.GetByIdAsync(command.CopyId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("copy.RequireWorkspace(command.CopyId);", text);
+        Assert.Contains("loan.ExtendLoan(command.Days);", text);
+        Assert.True(text.IndexOf("copy.RequireWorkspace", StringComparison.Ordinal) < text.IndexOf("loan.ExtendLoan", StringComparison.Ordinal));
+        const string stubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public interface ILoanRepository
+                {
+                    Task<Loan> GetByIdAsync(LoanId id, CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public void ExtendLoan(int days)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Domain.Copies
+            {
+                public readonly record struct CopyId(Guid Value);
+
+                public interface ICopyRepository
+                {
+                    Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken);
+
+                    void Store(Copy copy);
+                }
+
+                public sealed class Copy
+                {
+                    public CopyId Id { get; } = default;
+
+                    public void RequireWorkspace(CopyId copyId)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs
+            {
+                using Library.Lending.Domain.Loans;
+
+                public sealed record ExtendLoanCommandResult(LoanId LoanId, int Days);
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
+            {
+                using Library.Lending.Domain.Copies;
+                using Library.Lending.Domain.Loans;
+                using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExtendLoanCommand(LoanId LoanId, int Days, CopyId CopyId) : ICommand<ExtendLoanCommandResult>;
+            }
+            """;
+        AssertCompilesClean(stubs, text);
+    }
+
+    /// <summary>A read-only guard aggregate without a Require verification method skips generation as a non-blocking warning.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Read-only guard without a verification method skips with warning and zero errors")]
+    public void ReadOnlyGuardWithoutVerificationMethodSkips()
+    {
+        using var temp = Prepare();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: copyId\n  meaning: The copy the guard checks.\n  type: id\n  identifies: aggregate/lending.copy\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+        WriteCode(DomainFolder(temp.Path, "Copies"), "Copy.cs", """
+            namespace Library.Lending.Domain.Copies;
+
+            internal sealed class Copy
+            {
+                public CopyId Id { get; } = default;
+            }
+            """);
+
+        AssertTierGateSkipped(BuildPlan(temp.Path), "reads");
+    }
+
+    /// <summary>Creates the expire-loans bulk command record, its hand-written command message, and its Loan act in one fixture.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="withListLoader">Whether the loan repository declares the ListAsync list method.</param>
+    private static void PrepareExpireLoans(string root, bool withListLoader)
+    {
+        var folder = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "expire-loans");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "expire-loans.yaml"), """
+            type: use-case
+            id: use-case/lending.expire-loans
+            title: Expire loans
+            kind: command
+            writes:
+            - aggregate/lending.loan
+            access:
+              grant: permission/manage-loans
+              tenant: own
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: days
+              meaning: The overdue days at which loans expire.
+              type: integer
+              required: true
+              origin: caller
+              classification: internal
+            outputs: []
+            idempotency:
+              mode: none
+              reason: Expiring swept loans is covered by their lifecycle.
+            audit:
+              exemptBecause: Expiring loans is covered by its aggregate lifecycle.
+            steps:
+            - statement: The librarian expires overdue loans.
+            results:
+            - id: result/expire-loans.expired
+              title: Expired
+              outcome: success
+              meaning: Overdue loans are expired.
+            """);
+        WriteCode(
+            Path.Combine(HandlerFolder(root, "Loans", "ExpireLoans"), "Inputs"),
+            "ExpireLoansCommand.cs",
+            "namespace Library.Lending.Application.UseCases.Loans.ExpireLoans.Inputs;\n\npublic sealed record ExpireLoansCommand(int Days);\n");
+        WriteCode(DomainFolder(root, "Loans"), "Loan.cs", """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExpireLoans(int days)
+                {
+                }
+            }
+            """);
+
+        if (withListLoader)
+        {
+            WriteCode(DomainFolder(root, "Loans"), "ILoanRepository.cs", """
+                using System.Collections.Generic;
+                using System.Threading;
+                using System.Threading.Tasks;
+
+                namespace Library.Lending.Domain.Loans;
+
+                internal interface ILoanRepository
+                {
+                    Task<IReadOnlyList<Loan>> ListAsync(CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+                """);
+        }
+    }
+
+    /// <summary>A bulk sweep command lists the written aggregate, then acts and stages each item inside one loop.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Bulk sweep command loops the repository list with act and stage")]
+    public void BulkSweepLoopsRepositoryListWithActAndStage()
+    {
+        using var temp = Prepare();
+        PrepareExpireLoans(temp.Path, withListLoader: true);
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExpireLoansCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("var loans = await _loanRepository.ListAsync(cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("foreach (var loan in loans)", text);
+        Assert.Contains("loan.ExpireLoans(command.Days);", text);
+        Assert.Contains("_loanRepository.Store(loan);", text);
+        Assert.DoesNotContain("GetByIdAsync", text);
+        const string stubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Collections.Generic;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace LiteBus.Auditing.Abstractions
+            {
+                public interface IAuditScope
+                {
+                    IAuditScope WithTarget(object target);
+                }
+            }
+
+            namespace Library.Lending.Domain.Loans
+            {
+                public readonly record struct LoanId(Guid Value);
+
+                public interface ILoanRepository
+                {
+                    Task<IReadOnlyList<Loan>> ListAsync(CancellationToken cancellationToken);
+
+                    void Store(Loan loan);
+                }
+
+                public sealed class Loan
+                {
+                    public LoanId Id { get; } = default;
+
+                    public void ExpireLoans(int days)
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExpireLoans.Outputs
+            {
+                public sealed record ExpireLoansCommandResult;
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.ExpireLoans.Inputs
+            {
+                using Library.Lending.Application.UseCases.Loans.ExpireLoans.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record ExpireLoansCommand(int Days) : ICommand<ExpireLoansCommandResult>;
+            }
+            """;
+        AssertCompilesClean(stubs, text);
+    }
+
+    /// <summary>A bulk sweep command whose repository declares no list method skips as a non-blocking warning without failing sync.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Bulk sweep command without a list loader skips with warning and zero errors")]
+    public void BulkSweepWithoutListLoaderSkips()
+    {
+        using var temp = Prepare();
+        PrepareExpireLoans(temp.Path, withListLoader: false);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Warnings, warning =>
+            warning.Contains("use-case/lending.expire-loans", StringComparison.Ordinal)
+            && warning.Contains("names no input identifying", StringComparison.Ordinal));
+        Assert.True(NoFile(plan, "ExpireLoansCommandHandler.generated.cs"));
+    }
+
+    /// <summary>An audit level required command injects the audit scope and calls ConfigureAudit even without a hand-written companion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Audit level required injects the audit scope without a companion")]
+    public void AuditLevelRequiredInjectsScopeWithoutCompanion()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "audit:\n  exemptBecause: Internal state transition covered by its aggregate lifecycle.",
+            "audit:\n  level: required\n  target: loanId");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("private readonly IAuditScope _auditScope;", text);
+        Assert.Contains("IAuditScope auditScope", text);
+        Assert.Contains("ConfigureAudit(command, loan, _auditScope);", text);
+        AssertCompilesClean(HandlerStubs, text);
+    }
+
+    /// <summary>A hand-written handler records a suppressed audit entry by default and emits the generated file under bypass suppression.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Bypass suppression emits the suppressed handler and the audit sink records suppression")]
+    public void BypassSuppressionEmitsSuppressedHandlerAndAuditSinkRecordsSuppression()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed class ExtendLoanCommandHandler
+            {
+                public Task<ExtendLoanCommandResult> HandleAsync(object command, CancellationToken cancellationToken) =>
+                    throw new System.NotImplementedException();
+            }
+            """);
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+
+        var suppressedPlan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.True(NoFile(suppressedPlan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.Contains(sink, entry =>
+            string.Equals(entry.Kind, "command-handlers", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal)
+            && string.Equals(entry.Trigger, "non-partial-type", StringComparison.Ordinal));
+
+        var bypassPlan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: sink));
+        var text = GeneratedText(bypassPlan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler", text);
+        Assert.DoesNotContain("partial Task", text);
     }
 
     /// <summary>The stub contracts the generated handler compiles against.</summary>

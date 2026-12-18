@@ -21,12 +21,24 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateStatesRenderer
 {
-    /// <summary>One lifecycle state an aggregate record declares: its name, its meaning, whether it carries payload fields, and any custom nested type name.</summary>
+    /// <summary>One lifecycle state an aggregate record declares: its name, its meaning, whether it carries payload fields, any custom nested type name, the payload fields its record states, and any hand-written code constant name to preserve.</summary>
     /// <param name="Name">The state name, such as Active or OnLoan.</param>
     /// <param name="Meaning">What makes the state true, from the record.</param>
     /// <param name="HasPayload">Whether the state case carries payload data that cannot be constructed from a code string alone.</param>
     /// <param name="NestedName">Optional custom nested record name when matching an existing hand-written nested partial case.</param>
-    public sealed record State(string Name, string Meaning, bool HasPayload = false, string? NestedName = null);
+    /// <param name="Fields">The payload fields the state entry declares in its <c>fields</c> list, in record order, or null when the state carries none.</param>
+    /// <param name="ConstantName">Optional hand-written code constant name, such as OverdueCodeValue, the generated code references instead of declaring its own.</param>
+    public sealed record State(
+        string Name,
+        string Meaning,
+        bool HasPayload = false,
+        string? NestedName = null,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? Fields = null,
+        string? ConstantName = null)
+    {
+        /// <summary>Gets a value indicating whether the state carries payload data, from its declared fields or an explicit payload flag.</summary>
+        public bool CarriesPayload => HasPayload || Fields is { Count: > 0 };
+    }
 
     /// <summary>
     ///     Renders one aggregate's states as C#: an abstract partial record with one public
@@ -42,6 +54,8 @@ static class AggregateStatesRenderer
     /// <param name="includeFromCode">Whether to emit <c>FromCode(string)</c> when no state carries a payload; defaults to true.</param>
     /// <param name="includeTryFromCode">Whether to emit <c>TryFromCode(string?, out TState?)</c>; defaults to true.</param>
     /// <param name="includePrivateConstructor">Whether to emit <c>private {Pascal}State() { }</c> when <paramref name="nested"/> is true; defaults to true.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings for payload fields; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(
         string aggregate,
@@ -51,7 +65,9 @@ static class AggregateStatesRenderer
         bool nested = false,
         bool includeFromCode = true,
         bool includeTryFromCode = true,
-        bool includePrivateConstructor = true)
+        bool includePrivateConstructor = true,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
     {
         var accessibility = visibility is "public" or "internal"
             ? visibility
@@ -59,7 +75,7 @@ static class AggregateStatesRenderer
         var pascal = SyncNaming.ModulePascal(aggregate);
         var kebab = Naming.Kebab(aggregate);
         var ordered = OrderedStates(states);
-        var hasPayload = ordered.Any(state => state.HasPayload);
+        var hasPayload = ordered.Any(state => state.CarriesPayload);
         var emitFromCode = includeFromCode && !hasPayload;
         var emitTryFromCode = includeTryFromCode;
 
@@ -81,6 +97,15 @@ static class AggregateStatesRenderer
         if (emitTryFromCode)
         {
             usings.Add("System.Diagnostics.CodeAnalysis");
+        }
+
+        var allPayloadFields = ordered.SelectMany(state => state.Fields ?? []).ToList();
+
+        if (allPayloadFields.Count > 0)
+        {
+            usings.UnionWith(model is not null
+                ? SyncPlan.FieldUsingsOf(allPayloadFields, @namespace, model, target)
+                : SyncPlan.FieldUsingsOf(allPayloadFields, @namespace));
         }
 
         foreach (var usingName in usings)
@@ -110,30 +135,43 @@ static class AggregateStatesRenderer
         lines.Add("    public abstract string Code { get; }");
 
         var taken = new HashSet<string>(StringComparer.Ordinal);
-        var arms = new List<(string Constant, string Sealed, string Meaning, string Code, bool HasPayload)>();
+        var arms = new List<(string Constant, string Sealed, string Meaning, string Code, bool HasPayload, IReadOnlyList<DomainEventsRenderer.DomainEventField>? Fields, bool SkipConstant)>();
 
         foreach (var state in ordered)
         {
             var stem = SyncNaming.SanitizeConstName(state.Name);
-            var constant = SyncNaming.UniqueName(stem + "Code", taken);
+            var skipConstant = state.ConstantName is { Length: > 0 };
+            var constant = skipConstant
+                ? state.ConstantName!
+                : SyncNaming.UniqueName(stem + "Code", taken);
+
+            if (skipConstant)
+            {
+                taken.Add(constant);
+            }
+
             var code = Naming.Kebab(state.Name);
             var sealedName = nested
                 ? state.NestedName is { Length: > 0 } custom ? custom : stem
                 : pascal + stem + "State";
 
-            lines.Add("");
-
-            if (state.Meaning.Length > 0)
+            if (!skipConstant)
             {
-                lines.AddRange(SyncNaming.XmlDocLines(state.Meaning, "    "));
-            }
-            else
-            {
-                lines.Add($"    /// <summary>The \"{SyncNaming.EscapeXml(code)}\" state.</summary>");
+                lines.Add("");
+
+                if (state.Meaning.Length > 0)
+                {
+                    lines.AddRange(SyncNaming.XmlDocLines(state.Meaning, "    "));
+                }
+                else
+                {
+                    lines.Add($"    /// <summary>The \"{SyncNaming.EscapeXml(code)}\" state.</summary>");
+                }
+
+                lines.Add($"    public const string {constant} = \"{SyncNaming.EscapeLiteral(code)}\";");
             }
 
-            lines.Add($"    public const string {constant} = \"{SyncNaming.EscapeLiteral(code)}\";");
-            arms.Add((constant, sealedName, state.Meaning, code, state.HasPayload));
+            arms.Add((constant, sealedName, state.Meaning, code, state.CarriesPayload, state.Fields, skipConstant));
         }
 
         var constructible = arms.Where(arm => !arm.HasPayload).ToList();
@@ -218,11 +256,18 @@ static class AggregateStatesRenderer
                     lines.Add($"    /// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state of one {SyncNaming.EscapeXml(kebab)}.</summary>");
                 }
 
-                lines.Add($"    {accessibility} sealed partial record {arm.Sealed} : {pascal}State");
-                lines.Add("    {");
-                lines.Add("        /// <inheritdoc />");
-                lines.Add($"        public override string Code => {arm.Constant};");
-                lines.Add("    }");
+                if (arm.Fields is { Count: > 0 } payloadFields)
+                {
+                    AddPayloadCase(lines, payloadFields, "    ", arm.Sealed, pascal + "State", arm.Constant, accessibility);
+                }
+                else
+                {
+                    lines.Add($"    {accessibility} sealed partial record {arm.Sealed} : {pascal}State");
+                    lines.Add("    {");
+                    lines.Add("        /// <inheritdoc />");
+                    lines.Add($"        public override string Code => {arm.Constant};");
+                    lines.Add("    }");
+                }
             }
 
             lines.Add("}");
@@ -244,15 +289,64 @@ static class AggregateStatesRenderer
                     lines.Add($"/// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state of one {SyncNaming.EscapeXml(kebab)}.</summary>");
                 }
 
-                lines.Add($"{accessibility} sealed partial record {arm.Sealed} : {pascal}State");
-                lines.Add("{");
-                lines.Add("    /// <inheritdoc />");
-                lines.Add($"    public override string Code => {arm.Constant};");
-                lines.Add("}");
+                if (arm.Fields is { Count: > 0 } payloadFields)
+                {
+                    AddPayloadCase(lines, payloadFields, "", arm.Sealed, pascal + "State", arm.Constant, accessibility);
+                }
+                else
+                {
+                    lines.Add($"{accessibility} sealed partial record {arm.Sealed} : {pascal}State");
+                    lines.Add("{");
+                    lines.Add("    /// <inheritdoc />");
+                    lines.Add($"    public override string Code => {arm.Constant};");
+                    lines.Add("}");
+                }
             }
         }
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Adds one payload-bearing sealed state case: a positional record over its declared fields deriving from the state base, overriding <c>Code</c> in its body, with one nested record per object or multi-field list field it carries.</summary>
+    /// <param name="lines">The file lines being built.</param>
+    /// <param name="fields">The payload fields the case carries, in record order.</param>
+    /// <param name="indent">The indentation of the case declaration.</param>
+    /// <param name="sealedName">The case type name.</param>
+    /// <param name="baseName">The state base type name.</param>
+    /// <param name="constant">The code constant the case overrides <c>Code</c> with.</param>
+    /// <param name="accessibility">The type accessibility (<c>internal</c> or <c>public</c>).</param>
+    private static void AddPayloadCase(
+        List<string> lines,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string indent,
+        string sealedName,
+        string baseName,
+        string constant,
+        string accessibility)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var hasNested = fields.Any(field => field.NestedFields is not null);
+        lines.Add($"{indent}{accessibility} sealed partial record {sealedName}(");
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var field = fields[index];
+            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var comma = index + 1 < fields.Count ? "," : $") : {baseName}";
+            lines.Add($"{indent}    {field.CSharpType} {parameter}{comma}");
+        }
+
+        lines.Add($"{indent}{{");
+        lines.Add($"{indent}    /// <inheritdoc />");
+        lines.Add($"{indent}    public override string Code => {constant};");
+
+        if (hasNested)
+        {
+            lines.Add("");
+            SyncPlan.AddNestedFieldRecords(lines, fields, indent + "    ", sealedName, accessibility);
+        }
+
+        lines.Add($"{indent}}}");
     }
 
     /// <summary>
@@ -295,7 +389,10 @@ static partial class SyncPlan
         bool HasFromCode,
         bool HasTryFromCode,
         HashSet<string> PayloadCodes,
-        Dictionary<string, string> NestedNamesByCode);
+        Dictionary<string, string> NestedNamesByCode,
+        Dictionary<string, string> CodeConstantsByCode,
+        Dictionary<string, HashSet<string>> HandMemberNamesByCode,
+        string? CollidingFile);
 
     /// <summary>Collects generated aggregate state base files in each aggregate's owning module.</summary>
     /// <param name="model">The built project model.</param>
@@ -312,11 +409,13 @@ static partial class SyncPlan
                 continue;
             }
 
-            var states = record.Objects(RecordFields.States)
+            var entries = record.Objects(RecordFields.States)
+                .Where(entry => (StateFieldOf(entry, RecordFields.Name) ?? "").Length > 0)
+                .ToList();
+            var states = entries
                 .Select(entry => new AggregateStatesRenderer.State(
                     StateFieldOf(entry, RecordFields.Name) ?? "",
                     StateFieldOf(entry, RecordFields.Meaning) ?? ""))
-                .Where(state => state.Name.Length > 0)
                 .ToList();
 
             if (states.Count == 0)
@@ -336,25 +435,46 @@ static partial class SyncPlan
                 ResolveModuleNamespaceBase(target.Namespace, module) + ".Domain." + plural + ".States";
 
             var handWritten = InspectHandWrittenStates(folder, pascal, states);
+            var bypassSuppression = CurrentOptions.BypassSuppression;
+            var targetPath = Path.Combine(folder, $"{pascal}State.generated.cs");
 
-            if (handWritten.Collides)
+            if (handWritten.Collides && !bypassSuppression)
             {
+                RecordAudit(
+                    model,
+                    target.Kind,
+                    module,
+                    record.Id,
+                    targetPath,
+                    "suppressed",
+                    handWritten.CollidingFile,
+                    "non-partial-type",
+                    $"Hand-written {pascal}State suppresses the generated states file.");
                 continue;
             }
 
-            var effectiveStates = ApplyHandWrittenFacts(states, handWritten);
+            var declaredStates = WithDeclaredFields(
+                entries,
+                handWritten,
+                bypassSuppression,
+                pascal);
+            var effectiveStates = bypassSuppression
+                ? declaredStates
+                : ApplyHandWrittenFacts(declaredStates, handWritten);
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}State.generated.cs"),
+                targetPath,
                 AggregateStatesRenderer.RenderDotnet(
                     name,
                     effectiveStates,
                     statesNamespace,
                     visibility: "internal",
-                    nested: handWritten.HasNestedCases,
-                    includeFromCode: !handWritten.HasFromCode,
-                    includeTryFromCode: !handWritten.HasTryFromCode,
-                    includePrivateConstructor: !handWritten.HasParameterlessConstructor)));
+                    nested: !bypassSuppression && handWritten.HasNestedCases,
+                    includeFromCode: bypassSuppression || !handWritten.HasFromCode,
+                    includeTryFromCode: bypassSuppression || !handWritten.HasTryFromCode,
+                    includePrivateConstructor: bypassSuppression || !handWritten.HasParameterlessConstructor,
+                    model: model,
+                    target: target)));
         }
     }
 
@@ -370,11 +490,23 @@ static partial class SyncPlan
             {
                 var code = Naming.Kebab(state.Name);
                 handWritten.NestedNamesByCode.TryGetValue(code, out var nestedName);
+                handWritten.CodeConstantsByCode.TryGetValue(code, out var constantName);
+                handWritten.HandMemberNamesByCode.TryGetValue(code, out var handMembers);
+                var fields = state.Fields;
+
+                if (fields is not null && handMembers is not null)
+                {
+                    fields = fields
+                        .Where(field => !handMembers.Contains(SyncNaming.SanitizeConstName(field.Name)))
+                        .ToList();
+                }
 
                 return state with
                 {
                     HasPayload = state.HasPayload || handWritten.PayloadCodes.Contains(code),
                     NestedName = nestedName ?? state.NestedName,
+                    Fields = fields,
+                    ConstantName = constantName ?? state.ConstantName,
                 };
             })
             .ToList();
@@ -426,6 +558,14 @@ static partial class SyncPlan
         var hasTryFromCode = false;
         var payloadCodes = new HashSet<string>(StringComparer.Ordinal);
         var nestedNamesByCode = new Dictionary<string, string>(StringComparer.Ordinal);
+        var codeConstantsByCode = new Dictionary<string, string>(StringComparer.Ordinal);
+        var handMemberNamesByCode = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        var stemByCode = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var state in states)
+        {
+            stemByCode.TryAdd(Naming.Kebab(state.Name), SyncNaming.SanitizeConstName(state.Name));
+        }
 
         var aggregateFolder = Path.GetDirectoryName(statesFolder);
         var folders = new[] { statesFolder, aggregateFolder };
@@ -475,7 +615,7 @@ static partial class SyncPlan
 
                         if (!declaration.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
                         {
-                            return new HandWrittenStateFacts(true, false, false, false, false, payloadCodes, nestedNamesByCode);
+                            return new HandWrittenStateFacts(true, false, false, false, false, payloadCodes, nestedNamesByCode, codeConstantsByCode, handMemberNamesByCode, file);
                         }
 
                         if (isBase)
@@ -500,6 +640,22 @@ static partial class SyncPlan
                                 }
                             }
 
+                            foreach (var member in declaration.Members.OfType<FieldDeclarationSyntax>())
+                            {
+                                foreach (var variable in member.Declaration.Variables)
+                                {
+                                    var constName = variable.Identifier.ValueText;
+
+                                    foreach (var (code, stem) in stemByCode)
+                                    {
+                                        if (string.Equals(constName, stem + "CodeValue", StringComparison.Ordinal))
+                                        {
+                                            codeConstantsByCode.TryAdd(code, constName);
+                                        }
+                                    }
+                                }
+                            }
+
                             foreach (var nestedType in declaration.Members.OfType<TypeDeclarationSyntax>())
                             {
                                 if (nestedType.BaseList is null
@@ -510,7 +666,7 @@ static partial class SyncPlan
 
                                 if (!nestedType.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
                                 {
-                                    return new HandWrittenStateFacts(true, false, false, false, false, payloadCodes, nestedNamesByCode);
+                                    return new HandWrittenStateFacts(true, false, false, false, false, payloadCodes, nestedNamesByCode, codeConstantsByCode, handMemberNamesByCode, file);
                                 }
 
                                 hasNestedCases = true;
@@ -526,12 +682,19 @@ static partial class SyncPlan
                                     {
                                         payloadCodes.Add(nestedCode);
                                     }
+
+                                    AddHandMemberNames(handMemberNamesByCode, nestedCode, nestedType);
                                 }
                             }
                         }
-                        else if (topLevelCode is not null && TypeHasPayload(declaration))
+                        else if (topLevelCode is not null)
                         {
-                            payloadCodes.Add(topLevelCode);
+                            if (TypeHasPayload(declaration))
+                            {
+                                payloadCodes.Add(topLevelCode);
+                            }
+
+                            AddHandMemberNames(handMemberNamesByCode, topLevelCode, declaration);
                         }
                     }
                 }
@@ -549,7 +712,32 @@ static partial class SyncPlan
             hasFromCode,
             hasTryFromCode,
             payloadCodes,
-            nestedNamesByCode);
+            nestedNamesByCode,
+            codeConstantsByCode,
+            handMemberNamesByCode,
+            null);
+
+        static void AddHandMemberNames(Dictionary<string, HashSet<string>> byCode, string code, TypeDeclarationSyntax type)
+        {
+            if (!byCode.TryGetValue(code, out var names))
+            {
+                names = [];
+                byCode.Add(code, names);
+            }
+
+            foreach (var property in type.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                names.Add(property.Identifier.ValueText);
+            }
+
+            foreach (var member in type.Members.OfType<FieldDeclarationSyntax>())
+            {
+                foreach (var variable in member.Declaration.Variables)
+                {
+                    names.Add(variable.Identifier.ValueText);
+                }
+            }
+        }
 
         static string ExtractNestedSegment(string nestedId, string aggregatePascal)
         {
@@ -593,6 +781,102 @@ static partial class SyncPlan
                 .Any(field => field.Modifiers.Any(m => m.RawKind == (int)SyntaxKind.RequiredKeyword));
         }
     }
+
+    /// <summary>Attaches the payload fields each state entry declares in its <c>fields</c> list, qualified through the case type the generated hierarchy renders: the nested case name inside a closed hierarchy, the top-level case name otherwise.</summary>
+    /// <param name="entries">The declared state entry objects, in record order.</param>
+    /// <param name="handWritten">The facts read from hand-written partial files.</param>
+    /// <param name="bypassSuppression">Whether the active build bypasses hand-written suppression facts.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <returns>The declared states carrying their payload fields.</returns>
+    private static List<AggregateStatesRenderer.State> WithDeclaredFields(
+        IReadOnlyList<JsonElement> entries,
+        HandWrittenStateFacts handWritten,
+        bool bypassSuppression,
+        string pascal)
+    {
+        var states = new List<AggregateStatesRenderer.State>();
+
+        foreach (var entry in entries)
+        {
+            var stateName = StateFieldOf(entry, RecordFields.Name) ?? "";
+            var meaning = StateFieldOf(entry, RecordFields.Meaning) ?? "";
+            var code = Naming.Kebab(stateName);
+            var stem = SyncNaming.SanitizeConstName(stateName);
+            string? nestedName = null;
+
+            if (!bypassSuppression && handWritten.NestedNamesByCode.TryGetValue(code, out var handNested))
+            {
+                nestedName = handNested;
+            }
+
+            var nested = !bypassSuppression && handWritten.HasNestedCases;
+            var owner = nested
+                ? nestedName ?? stem
+                : pascal + stem + "State";
+            var fields = DomainEventsRenderer.FieldsOf(FieldNodesOf(entry), owner);
+            states.Add(new AggregateStatesRenderer.State(
+                stateName,
+                meaning,
+                NestedName: nestedName,
+                Fields: fields.Count > 0 ? fields : null));
+        }
+
+        return states;
+    }
+
+    /// <summary>The payload field nodes of one state entry, in record order; empty when the entry declares no fields list.</summary>
+    /// <param name="entry">The state entry object.</param>
+    /// <returns>The field nodes.</returns>
+    private static List<JsonElement> FieldNodesOf(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(RecordFields.Fields, out var fields)
+        && fields.ValueKind == JsonValueKind.Array
+            ? fields.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object).ToList()
+            : [];
+
+    /// <summary>Records one audit entry for an aggregate-states file when the active build carries an audit sink.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The aggregate identifier.</param>
+    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
+    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
+    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    /// <param name="reason">Optional detail explaining the status.</param>
+    private static void RecordAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string absoluteTargetPath,
+        string status,
+        string? absoluteSuppressorPath,
+        string? trigger,
+        string? reason = null)
+    {
+        if (CurrentOptions.AuditSink is null)
+        {
+            return;
+        }
+
+        RecordAudit(new SyncAuditEntry(
+            kind,
+            module,
+            recordId,
+            RelativePathOf(model, absoluteTargetPath),
+            status,
+            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
+            trigger,
+            reason));
+    }
+
+    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="absolutePath">The absolute file path.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    private static string RelativePathOf(ProjectModel model, string absolutePath) =>
+        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 
     /// <summary>Reads one string member of a state entry, or null when it is missing or not a string.</summary>
     /// <param name="entry">The state entry object.</param>

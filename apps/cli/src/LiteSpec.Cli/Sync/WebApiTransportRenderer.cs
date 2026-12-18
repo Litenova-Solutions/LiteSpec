@@ -69,6 +69,9 @@ static class WebApiTransportRenderer
     /// <param name="files">The output list to append generated files to.</param>
     public static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
+        var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
+        var refusalFieldsByModule = new Dictionary<string, (string ModuleFolder, string ModuleNamespace, Dictionary<string, SortedSet<string>> FieldsByCode)>(StringComparer.Ordinal);
+
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -83,6 +86,11 @@ static class WebApiTransportRenderer
             if (!Identifiers.TrySplit(record.Id, out _, out var module, out var useCaseName)
                 || module is null
                 || useCaseName.Length == 0)
+            {
+                continue;
+            }
+
+            if (!SyncPlan.MatchesRecordFilter(record.Id))
             {
                 continue;
             }
@@ -103,63 +111,92 @@ static class WebApiTransportRenderer
             var responsesFolder = Path.Combine(webFolder, "Responses");
 
             var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
-            var requestFields = FieldsOf(HttpBoundInputs(record), stem + "Request", defaultRequired: false);
+            var requestSuffix = SuffixOf(target.RequestSuffix, "Request");
+            var responseSuffix = SuffixOf(target.ResponseSuffix, "Response");
+            var requestTypeName = stem + requestSuffix;
+            var responseTypeName = stem + responseSuffix;
+            var requestFields = FieldsOf(HttpBoundInputs(record), requestTypeName, defaultRequired: false);
             var bodyless = MethodOf(record, kind) is "GET" or "DELETE";
 
             if (bodyless)
             {
                 var routeFields = FieldsOf(RouteInputs(record), stem + "Route", defaultRequired: true);
+                var routeHandFile = Path.Combine(requestsFolder, stem + "Route.cs");
 
-                if (routeFields.Count > 0
-                    && !File.Exists(Path.Combine(requestsFolder, stem + "Route.cs")))
+                if (routeFields.Count > 0 && (bypassSuppression || !File.Exists(routeHandFile)))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(requestsFolder, stem + "Route.generated.cs"),
                         RenderRouteDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
-                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", typedIdSegment);
+                    AddPartFiles(record, routeFields, stem + "Route", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "route", typedIdSegment, bypassSuppression);
+                }
+                else if (routeFields.Count > 0)
+                {
+                    RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(requestsFolder, stem + "Route.generated.cs"), routeHandFile, "file-name");
                 }
 
                 var queryFields = FieldsOf(HttpBoundInputs(record), stem + "QueryString", defaultRequired: false);
+                var queryHandFile = Path.Combine(requestsFolder, stem + "QueryString.cs");
 
-                if (queryFields.Count > 0
-                    && !File.Exists(Path.Combine(requestsFolder, stem + "QueryString.cs")))
+                if (queryFields.Count > 0 && (bypassSuppression || !File.Exists(queryHandFile)))
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         Path.Combine(requestsFolder, stem + "QueryString.generated.cs"),
                         RenderQueryStringDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
-                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", typedIdSegment);
+                    AddPartFiles(record, queryFields, stem + "QueryString", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "query-string", typedIdSegment, bypassSuppression);
+                }
+                else if (queryFields.Count > 0)
+                {
+                    RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(requestsFolder, stem + "QueryString.generated.cs"), queryHandFile, "file-name");
                 }
             }
             else
             {
-                if (requestFields.Count > 0
-                    && !File.Exists(Path.Combine(requestsFolder, stem + "Request.cs")))
+                var requestHandFile = Path.Combine(requestsFolder, requestTypeName + ".cs");
+
+                if (requestFields.Count > 0 && (bypassSuppression || !File.Exists(requestHandFile)))
                 {
                     files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(requestsFolder, stem + "Request.generated.cs"),
-                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment)));
-                    AddPartFiles(record, requestFields, stem + "Request", requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", typedIdSegment);
+                        Path.Combine(requestsFolder, requestTypeName + ".generated.cs"),
+                        RenderRequestDotnet(record, stem, webNamespace + ".Requests", target.Namespace, typedIdSegment, requestSuffix)));
+                    AddPartFiles(record, requestFields, requestTypeName, requestsFolder, webNamespace + ".Requests", target.Namespace, files, "request", typedIdSegment, bypassSuppression);
+                }
+                else if (requestFields.Count > 0)
+                {
+                    RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(requestsFolder, requestTypeName + ".generated.cs"), requestHandFile, "file-name");
                 }
             }
-            var responseFields = FieldsOf(OutputNodes(record), stem + "Response", defaultRequired: true);
+            var responseFields = FieldsOf(OutputNodes(record), responseTypeName, defaultRequired: true);
+            var responseHandFile = Path.Combine(responsesFolder, responseTypeName + ".cs");
 
-            if (responseFields.Count > 0
-                && !File.Exists(Path.Combine(responsesFolder, stem + "Response.cs")))
+            if (responseFields.Count > 0 && (bypassSuppression || !File.Exists(responseHandFile)))
             {
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(responsesFolder, stem + "Response.generated.cs"),
-                    RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment)));
-                AddPartFiles(record, responseFields, stem + "Response", responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", typedIdSegment);
+                    Path.Combine(responsesFolder, responseTypeName + ".generated.cs"),
+                    RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment, responseSuffix)));
+                AddPartFiles(record, responseFields, responseTypeName, responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", typedIdSegment, bypassSuppression);
+            }
+            else if (responseFields.Count > 0)
+            {
+                RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(responsesFolder, responseTypeName + ".generated.cs"), responseHandFile, "file-name");
             }
 
-            if (!File.Exists(Path.Combine(webFolder, stem + "EndpointContract.cs")))
+            var contractHandFile = Path.Combine(webFolder, stem + "EndpointContract.cs");
+
+            if (bypassSuppression || !File.Exists(contractHandFile))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(webFolder, stem + "EndpointContract.generated.cs"),
                     RenderEndpointContractDotnet(model, record, stem, webNamespace)));
             }
+            else
+            {
+                RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "EndpointContract.generated.cs"), contractHandFile, "file-name");
+            }
 
-            if (!HasHandWrittenEndpoint(webApiRoot, stem + "Endpoint.cs"))
+            var handWrittenEndpoint = FindHandWrittenEndpoint(webApiRoot, stem + "Endpoint.cs");
+
+            if (bypassSuppression || handWrittenEndpoint is null)
             {
                 var (inputsNamespace, outputsNamespace) = SyncPlan.MessageNamespacesOf(
                     model,
@@ -183,18 +220,84 @@ static class WebApiTransportRenderer
                         model,
                         target)));
             }
+            else
+            {
+                RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "Endpoint.generated.cs"), handWrittenEndpoint, "file-name");
+            }
+
+            var refusalCodes = RefusalCodesOf(model, record);
+
+            if (refusalCodes.Count > 0)
+            {
+                if (!refusalFieldsByModule.TryGetValue(module, out var refusalEntry))
+                {
+                    refusalEntry = (moduleFolder, moduleNamespace, new Dictionary<string, SortedSet<string>>(StringComparer.Ordinal));
+                    refusalFieldsByModule[module] = refusalEntry;
+                }
+
+                var fieldNames = new SortedSet<string>(
+                    HttpBoundInputs(record)
+                        .Concat(RouteInputs(record))
+                        .Select(input => TextOf(input, RecordFields.Name))
+                        .Where(name => name is { Length: > 0 })
+                        .Select(name => ScaffoldNaming.PropertyName(name!)),
+                    StringComparer.Ordinal);
+
+                foreach (var code in refusalCodes)
+                {
+                    if (!refusalEntry.FieldsByCode.TryGetValue(code, out var fields))
+                    {
+                        fields = new SortedSet<string>(StringComparer.Ordinal);
+                        refusalEntry.FieldsByCode[code] = fields;
+                    }
+
+                    fields.UnionWith(fieldNames);
+                }
+            }
+        }
+
+        foreach (var (module, refusalEntry) in refusalFieldsByModule.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            var modulePascal = SyncNaming.ModulePascal(module);
+            var generatedPath = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.generated.cs");
+            var handFile = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.cs");
+
+            if (!bypassSuppression && File.Exists(handFile))
+            {
+                RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, handFile, "file-name");
+                continue;
+            }
+
+            files.Add(new SyncPlan.SyncedFile(
+                generatedPath,
+                RenderRefusalFieldsDotnet(modulePascal, refusalEntry.ModuleNamespace, refusalEntry.FieldsByCode)));
         }
     }
 
-    /// <summary>Whether a hand-written endpoint file of the given name exists anywhere under the module's <c>WebApi/</c> folder.</summary>
+    /// <summary>Records one suppressed transport file in the active sync audit sink.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The record identifier the file implements.</param>
+    /// <param name="targetPath">The generated file path the hand-written file suppresses.</param>
+    /// <param name="suppressorPath">The hand-written suppressor file path.</param>
+    /// <param name="trigger">The suppression trigger.</param>
+    private static void RecordSuppressed(ProjectModel model, string kind, string module, string recordId, string targetPath, string suppressorPath, string trigger)
+    {
+        var targetRelative = Path.GetRelativePath(model.Config.Root, targetPath).Replace('\\', '/');
+        var suppressorRelative = Path.GetRelativePath(model.Config.Root, suppressorPath).Replace('\\', '/');
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(kind, module, recordId, targetRelative, "suppressed", suppressorRelative, trigger));
+    }
+
+    /// <summary>The path of a hand-written endpoint file of the given name anywhere under the module's <c>WebApi/</c> folder, or null when none exists.</summary>
     /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
     /// <param name="fileName">The expected hand-written endpoint file name, such as <c>ListLoansEndpoint.cs</c>.</param>
-    /// <returns>True when a matching non-generated endpoint file exists under <paramref name="webApiRoot" />.</returns>
-    private static bool HasHandWrittenEndpoint(string webApiRoot, string fileName)
+    /// <returns>The hand-written endpoint file path, or null.</returns>
+    private static string? FindHandWrittenEndpoint(string webApiRoot, string fileName)
     {
         if (!Directory.Exists(webApiRoot))
         {
-            return false;
+            return null;
         }
 
         try
@@ -211,16 +314,16 @@ static class WebApiTransportRenderer
 
                 if (string.Equals(Path.GetFileName(file), fileName, StringComparison.OrdinalIgnoreCase))
                 {
-                    return true;
+                    return file;
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return null;
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>Renders the request model of one HTTP-reachable use case from its HTTP-bound inputs: the caller inputs that are not route identities and not server-derived.</summary>
@@ -229,10 +332,11 @@ static class WebApiTransportRenderer
     /// <param name="requestNamespace">The C# namespace of the Requests folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="requestSuffix">The configured request model suffix, or null for the default Request suffix.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain")
+    public static string RenderRequestDotnet(Record useCase, string stem, string requestNamespace, string targetNamespace, string typedIdSegment = "Domain", string? requestSuffix = null)
     {
-        var typeName = stem + "Request";
+        var typeName = stem + SuffixOf(requestSuffix, "Request");
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
 
         return RenderRecordDotnet(
@@ -300,10 +404,11 @@ static class WebApiTransportRenderer
     /// <param name="responseNamespace">The C# namespace of the Responses folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="responseSuffix">The configured response model suffix, or null for the default Response suffix.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderResponseDotnet(Record useCase, string stem, string responseNamespace, string targetNamespace, string typedIdSegment = "Domain")
+    public static string RenderResponseDotnet(Record useCase, string stem, string responseNamespace, string targetNamespace, string typedIdSegment = "Domain", string? responseSuffix = null)
     {
-        var typeName = stem + "Response";
+        var typeName = stem + SuffixOf(responseSuffix, "Response");
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
 
         return RenderRecordDotnet(
@@ -400,6 +505,80 @@ static class WebApiTransportRenderer
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>
+    ///     Renders the refusal-fields map of one module as C#: a static partial class
+    ///     holding one nested static class per refusal code the module's HTTP-reachable
+    ///     use cases declare. Each nested class carries the refusal <c>Code</c> constant
+    ///     and the <c>Fields</c> names of the request fields of the operations that
+    ///     declare the refusal, so a client maps a refusal back to the fields it sent.
+    /// </summary>
+    /// <param name="modulePascal">The module name in PascalCase, such as Lending.</param>
+    /// <param name="moduleNamespace">The C# namespace of the module.</param>
+    /// <param name="fieldsByCode">Each refusal code with the sorted request field names of its declaring operations.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderRefusalFieldsDotnet(string modulePascal, string moduleNamespace, IReadOnlyDictionary<string, SortedSet<string>> fieldsByCode)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated />",
+            "#nullable enable",
+            "",
+            $"namespace {moduleNamespace};",
+            "",
+        };
+        lines.AddRange(SyncNaming.XmlDocLines($"The refusal codes of the {modulePascal} module and the request fields of the operations that declare them.", ""));
+        lines.Add($"internal static partial class {modulePascal}RefusalFields");
+        lines.Add("{");
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var first = true;
+
+        foreach (var (code, fields) in fieldsByCode.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            if (!first)
+            {
+                lines.Add("");
+            }
+
+            first = false;
+            var key = code.Contains('.', StringComparison.Ordinal)
+                ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                : code;
+            var name = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(key), taken);
+            lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(code)} refusal and the request fields of its declaring operations.</summary>");
+            lines.Add($"    public static class {name}");
+            lines.Add("    {");
+            lines.Add("        /// <summary>Gets the refusal code.</summary>");
+            lines.Add($"        public const string Code = \"{SyncNaming.EscapeLiteral(code)}\";");
+            lines.Add("");
+            lines.Add("        /// <summary>Gets the request field names the declaring operations accept.</summary>");
+            lines.Add($"        public static readonly string[] Fields = {StringArrayOf(fields)};");
+            lines.Add("    }");
+        }
+
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The configured transport suffix, trimmed, or the fallback when the configured value is missing or is not a valid identifier suffix.</summary>
+    /// <param name="suffix">The configured suffix, or null.</param>
+    /// <param name="fallback">The suffix to use when the configured value is unusable.</param>
+    /// <returns>The suffix text.</returns>
+    private static string SuffixOf(string? suffix, string fallback)
+    {
+        var trimmed = suffix?.Trim();
+
+        if (trimmed is not { Length: > 0 }
+            || !(char.IsLetter(trimmed[0]) || trimmed[0] == '_')
+            || trimmed.Any(character => !(char.IsLetterOrDigit(character) || character == '_')))
+        {
+            return fallback;
+        }
+
+        return trimmed;
+    }
+
     /// <summary>Renders the generated endpoint of one HTTP-reachable use case as C#: an internal sealed partial class implementing the Platform endpoint contract, mapping its route with the PascalCase operation name and handling the call through the mediator.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
@@ -432,6 +611,7 @@ static class WebApiTransportRenderer
         var hasRoute = bodyless && routeInputs.Count > 0;
         var hasQuery = bodyless && boundInputs.Count > 0;
         var hasSession = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim");
+        var emitSessionGuard = target?.NullableSession == true && hasSession;
         var hasClock = inputs.Any(input => (TextOf(input, RecordFields.Origin) ?? "") == "derived" && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
         var outputs = OutputNodes(useCase);
         var hasResponse = outputs.Count > 0;
@@ -442,6 +622,10 @@ static class WebApiTransportRenderer
         var problemStatuses = RefusalStatusesOf(model, useCase, refusalCodes);
         var permission = UseCaseQueries.GrantedPermission(useCase);
         var sessionBinder = SessionBinderOf(target);
+        var requestSuffix = SuffixOf(target?.RequestSuffix, "Request");
+        var responseSuffix = SuffixOf(target?.ResponseSuffix, "Response");
+        var okOnly = string.Equals(target?.ReturnStyle, "ok-only", StringComparison.Ordinal);
+        var sessionConversion = target?.SessionIdConversion;
         var mapEndpointStyle = string.Equals(target?.EndpointStyle, "map-endpoint", StringComparison.Ordinal);
         var messageName = stem + (isCommand ? "Command" : "Query");
         var mediator = isCommand ? "ICommandMediator" : "IQueryMediator";
@@ -472,13 +656,13 @@ static class WebApiTransportRenderer
 
         if (hasRequest)
         {
-            parameters.Add($"{stem}Request request");
+            parameters.Add($"{stem}{requestSuffix} request");
             parameterDocs.Add(("request", "The HTTP request."));
         }
 
         if (hasSession)
         {
-            parameters.Add($"{sessionBinder} session");
+            parameters.Add(emitSessionGuard ? $"{sessionBinder}? session" : $"{sessionBinder} session");
             parameterDocs.Add(("session", "The verified session the shared binder supplies."));
         }
 
@@ -494,14 +678,15 @@ static class WebApiTransportRenderer
         parameterDocs.Add(("cancellationToken", "The request cancellation token."));
         var namedInputs = inputs.Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))).ToList();
         var messageTargetFields = FieldsOf(namedInputs, messageName, defaultRequired: false);
-        var responseTargetFields = FieldsOf(outputs, stem + "Response", defaultRequired: true);
+        var responseTargetFields = FieldsOf(outputs, stem + responseSuffix, defaultRequired: true);
         var messageValue = MessageValueOf(
             namedInputs,
             routeNames,
             messageName,
             messageTargetFields,
             hasRoute ? "route" : null,
-            hasQuery ? queryNames : null);
+            hasQuery ? queryNames : null,
+            sessionConversion);
         var root = webNamespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
@@ -534,7 +719,7 @@ static class WebApiTransportRenderer
             usings.Add(requestsNamespace);
         }
 
-        if (hasRoute || hasQuery || problemStatuses.Count > 0)
+        if (hasRoute || hasQuery || emitSessionGuard || (!okOnly && problemStatuses.Count > 0))
         {
             usings.Add("Microsoft.AspNetCore.Http");
         }
@@ -583,7 +768,7 @@ static class WebApiTransportRenderer
             $"            .WithDescription(\"{SyncNaming.EscapeLiteral(DescriptionOf(useCase, title))}\")",
         };
 
-        foreach (var status in problemStatuses)
+        foreach (var status in okOnly ? [] : problemStatuses)
         {
             chain.Add($"            .ProducesProblem({StatusCodeNameOf(status)})");
         }
@@ -635,29 +820,70 @@ static class WebApiTransportRenderer
         lines.Add("    /// <returns>The HTTP response.</returns>");
         var successType = !hasResponse
             ? "NoContent"
-            : creation ? $"Created<{stem}Response>" : $"Ok<{stem}Response>";
-        var returnType = problemStatuses.Count > 0
-            ? $"Task<Results<{successType}, ProblemHttpResult>>"
+            : creation ? $"Created<{stem}{responseSuffix}>" : $"Ok<{stem}{responseSuffix}>";
+        var resultParts = new List<string> { successType };
+
+        if (!okOnly && problemStatuses.Count > 0)
+        {
+            resultParts.Add("ProblemHttpResult");
+        }
+
+        if (emitSessionGuard)
+        {
+            resultParts.Add("UnauthorizedHttpResult");
+        }
+
+        var returnType = resultParts.Count > 1
+            ? $"Task<Results<{string.Join(", ", resultParts)}>>"
             : $"Task<{successType}>";
         lines.Add($"    private static async {returnType} HandleAsync({string.Join(", ", parameters)})");
         lines.Add("    {");
         var send = isCommand ? "SendAsync" : "QueryAsync";
 
+        if (emitSessionGuard)
+        {
+            lines.Add("        if (session is null) return TypedResults.Unauthorized();");
+        }
+
+        lines.Add($"        var message = {messageValue};");
+        lines.Add("        OnBeforeSend(message);");
+
         if (hasResponse)
         {
-            lines.Add($"        var result = await {mediatorName}.{send}({messageValue}, cancellationToken).ConfigureAwait(false);");
-            var responseValue = ResponseValueOf(stem, responseTargetFields);
+            lines.Add($"        var result = await {mediatorName}.{send}(message, cancellationToken).ConfigureAwait(false);");
+            lines.Add("        OnAfterResult(result);");
+            var responseValue = ResponseValueOf(stem, responseTargetFields, responseSuffix);
             lines.Add(creation
-                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeInputs, boundInputs, bodyless, hasRoute)}, {responseValue});"
+                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeInputs, boundInputs, bodyless, hasRoute, sessionConversion)}, {responseValue});"
                 : $"        return TypedResults.Ok({responseValue});");
         }
         else
         {
-            lines.Add($"        await {mediatorName}.{send}({messageValue}, cancellationToken).ConfigureAwait(false);");
+            lines.Add($"        await {mediatorName}.{send}(message, cancellationToken).ConfigureAwait(false);");
+            lines.Add("        OnAfterResult(message);");
             lines.Add("        return TypedResults.NoContent();");
         }
 
         lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial part to adjust the message before the endpoint sends it.</summary>");
+        lines.Add("    /// <param name=\"message\">The message the endpoint sends.</param>");
+        lines.Add($"    static partial void OnBeforeSend({messageName} message);");
+        lines.Add("");
+        lines.Add("    /// <summary>Allows a hand-written partial part to adjust the outcome after the endpoint sends the message.</summary>");
+
+        if (hasResponse)
+        {
+            var resultName = UseCaseMessagesRenderer.ResultNameOf(stem, kind);
+            lines.Add($"    /// <param name=\"result\">The result the mediator returned.</param>");
+            lines.Add($"    static partial void OnAfterResult({resultName} result);");
+        }
+        else
+        {
+            lines.Add("    /// <param name=\"message\">The message the endpoint sent.</param>");
+            lines.Add($"    static partial void OnAfterResult({messageName} message);");
+        }
+
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -685,8 +911,9 @@ static class WebApiTransportRenderer
     /// <param name="targetFields">The typed message fields aligned with the named inputs.</param>
     /// <param name="routeSource">The route parameter name on a bodyless operation, or null when route identities bind as separate parameters.</param>
     /// <param name="queryNames">The query string input names on a bodyless operation, or null when caller values ride the request body.</param>
+    /// <param name="sessionConversion">The configured session identifier conversion mode, or null for direct.</param>
     /// <returns>The message construction expression.</returns>
-    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields, string? routeSource = null, HashSet<string>? queryNames = null)
+    private static string MessageValueOf(IReadOnlyList<JsonElement> inputs, HashSet<string> routeNames, string messageName, IReadOnlyList<TransportField> targetFields, string? routeSource = null, HashSet<string>? queryNames = null, string? sessionConversion = null)
     {
         var values = inputs.Zip(targetFields, (input, field) =>
         {
@@ -697,7 +924,7 @@ static class WebApiTransportRenderer
             return routeNames.Contains(name)
                 ? routeSource is not null ? routeSource + "." + property : name
                 : origin == "verified-claim"
-                    ? "session." + property
+                    ? SessionValueOf(input, sessionConversion)
                     : origin == "derived"
                         ? DerivedValueOf(input)
                         : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field);
@@ -711,6 +938,29 @@ static class WebApiTransportRenderer
         }
 
         return $"new {messageName}({string.Join(", ", values)})";
+    }
+
+    /// <summary>The session value of one verified-claim input: the session property itself in direct conversion, or the typed identifier built from it by its <c>From</c> factory in from-method conversion.</summary>
+    /// <param name="input">The verified-claim input node as written.</param>
+    /// <param name="sessionConversion">The configured conversion mode: direct, from-method, or null for direct.</param>
+    /// <returns>The session value expression.</returns>
+    private static string SessionValueOf(JsonElement input, string? sessionConversion)
+    {
+        var property = ScaffoldNaming.PropertyName(TextOf(input, RecordFields.Name) ?? "value");
+        var sessionValue = "session." + property;
+
+        if (string.Equals(sessionConversion, "from-method", StringComparison.Ordinal)
+            && (TextOf(input, RecordFields.Type) ?? "") == "id")
+        {
+            var idType = ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies));
+
+            if (idType != "Guid")
+            {
+                return $"{idType}.From({sessionValue})";
+            }
+        }
+
+        return sessionValue;
     }
 
     /// <summary>The derived value the generated endpoint mints for one derived input: a fresh identity, the clock moment for a timestamp or a day, and the empty value of every remaining scalar type.</summary>
@@ -805,8 +1055,9 @@ static class WebApiTransportRenderer
     /// <summary>The response construction of the generated endpoint: one positional value per declared output, mapping each result part record onto its response part record, or named assignments past the positional cap.</summary>
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="targetFields">The typed response fields.</param>
+    /// <param name="responseSuffix">The configured response model suffix.</param>
     /// <returns>The response construction expression.</returns>
-    private static string ResponseValueOf(string stem, IReadOnlyList<TransportField> targetFields)
+    private static string ResponseValueOf(string stem, IReadOnlyList<TransportField> targetFields, string responseSuffix = "Response")
     {
         var names = targetFields
             .Select(field => ScaffoldNaming.PropertyName(field.Name))
@@ -819,10 +1070,10 @@ static class WebApiTransportRenderer
         {
             var assignments = string.Join(", ", names.Zip(values, (name, value) => $"{name} = {value}"));
 
-            return $"new {stem}Response {{ {assignments} }}";
+            return $"new {stem}{responseSuffix} {{ {assignments} }}";
         }
 
-        return $"new {stem}Response({string.Join(", ", values)})";
+        return $"new {stem}{responseSuffix}({string.Join(", ", values)})";
     }
 
     /// <summary>The identifier folder usings the generated endpoint needs: the folder of each typed identifier its route or derived inputs carry.</summary>
@@ -960,11 +1211,12 @@ static class WebApiTransportRenderer
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="facet">The facet the transport marks carry: request or response.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
-    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string typedIdSegment = "Domain")
+    /// <param name="bypassSuppression">Whether to emit parts even when a hand-written part file exists.</param>
+    private static void AddPartFiles(Record useCase, IReadOnlyList<TransportField> fields, string ownerTypeName, string folder, string @namespace, string targetNamespace, List<SyncPlan.SyncedFile> files, string facet, string typedIdSegment = "Domain", bool bypassSuppression = false)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
-            if (File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
+            if (!bypassSuppression && File.Exists(Path.Combine(folder, part.TypeName + ".cs")))
             {
                 continue;
             }
@@ -1774,6 +2026,7 @@ static class WebApiTransportRenderer
     /// <param name="boundInputs">The HTTP-bound caller input nodes, supplying request or query properties.</param>
     /// <param name="bodyless">Whether the endpoint answers a bodyless method (GET or DELETE).</param>
     /// <param name="hasRoute">Whether route identities bind through an <c>[AsParameters]</c> route record.</param>
+    /// <param name="sessionConversion">The configured session identifier conversion mode, or null for direct.</param>
     /// <returns>The location string expression.</returns>
     private static string CreatedValueOf(
         string? template,
@@ -1783,7 +2036,8 @@ static class WebApiTransportRenderer
         IReadOnlyList<JsonElement> routeInputs,
         IReadOnlyList<JsonElement> boundInputs,
         bool bodyless,
-        bool hasRoute)
+        bool hasRoute,
+        string? sessionConversion = null)
     {
         if (string.IsNullOrWhiteSpace(template))
         {
@@ -1829,7 +2083,7 @@ static class WebApiTransportRenderer
             if ((TextOf(input, RecordFields.Origin) ?? "") == "verified-claim"
                 && TextOf(input, RecordFields.Name) is { Length: > 0 } name)
             {
-                var expression = "session." + ScaffoldNaming.PropertyName(name);
+                var expression = SessionValueOf(input, sessionConversion);
                 byName.TryAdd(name, expression);
                 byName.TryAdd(Naming.Camel(name), expression);
             }

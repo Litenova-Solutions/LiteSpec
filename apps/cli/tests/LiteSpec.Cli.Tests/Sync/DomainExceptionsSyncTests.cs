@@ -887,4 +887,117 @@ public sealed class DomainExceptionsSyncTests
         model.RefusalSets.AddRange(entries);
         return model;
     }
+
+    /// <summary>A parameterized shell renders a constructor over its declared values with the formatted meaning, one property per value, and the System using its types need.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void ParameterizedShellRendersConstructorPropertiesAndFormattedMessage()
+    {
+        var shell = new DomainExceptionsRenderer.DomainExceptionShell(
+            "rule/loan.returned-while-active",
+            "lending.loan-not-active",
+            "The loan {loanId} was refused: {reason}.",
+            "LoanNotActiveDomainException",
+            Parameters:
+            [
+                new DomainExceptionsRenderer.ExceptionParameter("loanId", "Guid", "The loan identifier."),
+                new DomainExceptionsRenderer.ExceptionParameter("reason", "string", "Why the loan was refused."),
+            ]);
+
+        var text = DomainExceptionsRenderer.RenderDotnet(shell, "Library.Lending.Domain.Loans.Exceptions");
+
+        Assert.Contains("using System;", text);
+        Assert.Contains("public LoanNotActiveDomainException(Guid loanId, string reason)", text);
+        Assert.Contains(": base(LendingRefusalCodes.LoanNotActive, \"The loan \" + loanId + \" was refused: \" + reason + \".\")", text);
+        Assert.Contains("this.LoanId = loanId;", text);
+        Assert.Contains("this.Reason = reason;", text);
+        Assert.Contains("public Guid LoanId { get; }", text);
+        Assert.Contains("public string Reason { get; }", text);
+        Assert.Contains("public LoanNotActiveDomainException()", text);
+        Assert.DoesNotContain("string Code", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A refusal declaring parameters renders a parameterized constructor under the default strategy, while an explicit message strategy keeps only its message constructor.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void ParameterizedCollectFollowsDeclaredParametersAndStrategy()
+    {
+        using var defaultTemp = TestCli.Temp("sync-exceptions-parameterized");
+        WriteProject(defaultTemp.Path);
+        var parameterizedEntry = new RefusalEntry(
+            "lending",
+            "lending.loan-not-active",
+            "The loan {loanId} is already returned.",
+            "refusals.yaml",
+            "loans")
+        {
+            Parameters = [new RefusalParameter("loanId", "The loan identifier.")],
+        };
+        var defaultPlan = SyncPlan.Build(Model(
+            defaultTemp.Path,
+            [RuleRecord(defaultTemp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [parameterizedEntry]));
+        var defaultText = Assert.Single(defaultPlan.Files).Content;
+        Assert.Contains("public LoanNotActiveDomainException(string loanId)", defaultText);
+        Assert.Contains(": base(LendingRefusalCodes.LoanNotActive, \"The loan \" + loanId + \" is already returned.\")", defaultText);
+        Assert.Contains("public string LoanId { get; }", defaultText);
+        Assert.DoesNotContain("using System;", defaultText);
+
+        using var messageTemp = TestCli.Temp("sync-exceptions-parameterized-message");
+        WriteProject(messageTemp.Path, "message");
+        var messagePlan = SyncPlan.Build(Model(
+            messageTemp.Path,
+            [RuleRecord(messageTemp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [parameterizedEntry]));
+        var messageText = Assert.Single(messagePlan.Files).Content;
+        Assert.Contains("public LoanNotActiveDomainException(string message)", messageText);
+        Assert.DoesNotContain("string loanId", messageText);
+        Assert.DoesNotContain("LoanId { get; }", messageText);
+    }
+
+    /// <summary>The parameterized strategy with a refusal declaring no parameters renders only the parameterless constructor.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void ParameterizedStrategyWithoutDeclaredParametersRendersNoExtraConstructor()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-parameterized-empty");
+        WriteProject(temp.Path, "parameterized");
+        var plan = SyncPlan.Build(Model(
+            temp.Path,
+            [RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]));
+        var text = Assert.Single(plan.Files).Content;
+
+        Assert.Contains("public LoanNotActiveDomainException()", text);
+        Assert.DoesNotContain("(string message)", text);
+        Assert.DoesNotContain("{ get; }", text);
+    }
+
+    /// <summary>Bypass suppression emits the shell despite a hand-written exception, while the normal build writes nothing and audits the suppression.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void BypassSuppressionEmitsShellDespiteHandWrittenExceptionAndAuditsSuppression()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-bypass");
+        WriteProject(temp.Path);
+        var exceptionsFolder = Path.Combine(temp.Path, "apps", "gen", "Lending", "Domain", "Loans", "Exceptions");
+        Directory.CreateDirectory(exceptionsFolder);
+        File.WriteAllText(
+            Path.Combine(exceptionsFolder, "LoanNotActiveDomainException.cs"),
+            "internal sealed partial class LoanNotActiveDomainException : DomainException\n{\n}\n");
+        var model = Model(
+            temp.Path,
+            [RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]);
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var normal = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+        Assert.Empty(normal.Errors);
+        Assert.Empty(normal.Files);
+        Assert.Contains(sink, entry => entry.Status == "suppressed" && entry.RecordId == "rule/loan.returned-while-active" && entry.Trigger == "file-name");
+
+        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Empty(bypass.Errors);
+        Assert.Contains(bypass.Files, file => Path.GetFileName(file.AbsolutePath) == "LoanNotActiveDomainException.generated.cs");
+    }
 }

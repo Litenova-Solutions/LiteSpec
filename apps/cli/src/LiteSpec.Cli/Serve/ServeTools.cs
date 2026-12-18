@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Design;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Links;
@@ -14,10 +15,11 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     The seven MCP tools the serve session exposes: the task packet, the open
+///     The eight MCP tools the serve session exposes: the task packet, the open
 ///     findings, the record impact, the use-case verify slice, the conflict-free
-///     wave plan, the cross-layer trace, and the screen gap fix packet. Every tool
-///     reads the warm model, so it answers from cache when nothing changed.
+///     wave plan, the cross-layer trace, the screen gap fix packet, and the design
+///     review. Every tool reads the warm model, so it answers from cache when
+///     nothing changed.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
 static partial class ServeTools
@@ -48,6 +50,9 @@ static partial class ServeTools
 
     /// <summary>The screen gaps fix-packet tool name.</summary>
     public const string ScreenGapsName = "litespec_screen_gaps";
+
+    /// <summary>The design review tool name.</summary>
+    public const string DesignReviewName = "litespec_design_review";
 
     /// <summary>The tool descriptors in tools/list order, each with its name, description and input schema.</summary>
     /// <returns>The MCP tool objects.</returns>
@@ -181,7 +186,19 @@ static partial class ServeTools
                     ["description"] = "Output format: text or json. Defaults to text.",
                 },
             },
-            ["screen_id"]));
+            ["screen_id"]),
+        Descriptor(
+            DesignReviewName,
+            "The pre-code design review of the warm model: specification-smell findings, split-candidate recommendations, and the projected sync readiness of the configured sync targets, as structured JSON.",
+            new JsonObject
+            {
+                ["strict"] = new JsonObject
+                {
+                    ["type"] = "boolean",
+                    ["description"] = "Promote review-level smells to blocking findings when true. Defaults to false.",
+                },
+            },
+            []));
 
     /// <summary>Caps a packet at <see cref="PacketCap"/> characters, stating the cut.</summary>
     /// <param name="text">The packet text.</param>
@@ -271,6 +288,7 @@ static partial class ServeTools
             PlanWavesName => PlanWavesText(state, OptionalString(args, "format", "json"), OptionalNullableString(args, "diff")),
             TraceName => TraceText(state, Required(args, "record_id"), OptionalInt(args, "depth"), OptionalNullableString(args, "facet"), OptionalNullableString(args, "plane"), OptionalString(args, "format", "text")),
             ScreenGapsName => ScreenGapsText(state, Required(args, "screen_id"), OptionalString(args, "format", "text")),
+            DesignReviewName => DesignReviewText(state, OptionalBool(args, "strict", false)),
             _ => (null as string, false),
         };
 
@@ -735,6 +753,16 @@ static partial class ServeTools
         string screenId,
         string format = "text") =>
         ServeScreenGapTools.ScreenGapsText(state, screenId, format);
+
+    /// <summary>The pre-code design review of the warm model as structured JSON.</summary>
+    /// <param name="state">The warm model the review reads.</param>
+    /// <param name="strict">Whether review-level smells block as level G findings.</param>
+    /// <returns>The review JSON with findings, split candidates and projected sync readiness, and whether the request failed.</returns>
+    internal static (string Text, bool IsError) DesignReviewText(ServeModel state, bool strict = false)
+    {
+        var result = DesignChecks.Run(state.Model, new DesignChecks.Options(Strict: strict));
+        return (CliJson.Serialize(DesignChecks.ToJson(result)), false);
+    }
 
     /// <summary>Collects the rendered <c>litespec_plan_waves</c> output when linked.</summary>
     /// <param name="state">The warm model the wave plan reads.</param>

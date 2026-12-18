@@ -21,15 +21,24 @@ namespace LiteSpec.Cli.Sync;
 ///     (<c>paging.mode == "none"</c>, one identifying input, scalar output fields mapped to the
 ///     single aggregate or read-model source) and ListPaged (<c>paging.mode == "pages"</c>, one
 ///     row-list output field, limits validated, order member resolved from the paging order text
-///     with the source identity as tie-breaker). All four persistence dialects render: relational
+///     with the source identity as tie-breaker). A read-by-id query may declare one to three
+///     include groups whose fields all read from the single loaded aggregate or read-model
+///     source, scalar fields beside nested object projections and child-collection list
+///     fields; a list query whose row fields name members of one child collection flattens its
+///     children into rows with <c>SelectMany</c> after the parent page loads. A text filter
+///     against a closed-set member converts through its <c>FromCode</c> factory. The not-found
+///     exception of a read-by-id query is the query-handlers target
+///     <c>notFoundException</c> when the declaration names one, else the exception of the
+///     source aggregate refusal set. All four persistence dialects render: relational
 ///     and hybrid-sqlite through <c>IReadDbContext</c>, marten-standard through
 ///     <c>IQuerySession</c>, and marten-module-store through <c>I{Module}QuerySession</c>. Marten
 ///     closed-set state filters emit <c>MatchesSql(DocumentSql.StateIs*)</c> and short-circuit
 ///     empty <c>in</c>-lists; hybrid-sqlite splits indexed SQL predicates from post-load payload
 ///     predicates. Optional async hooks are detected by Roslyn companion inspection so no
 ///     declaration-only <c>partial Task</c> method is ever emitted. A hand-written handler in the
-///     use-case subtree suppresses generation silently; unsupported shapes refuse with a sync
-///     error and write no file for that query.
+///     use-case subtree suppresses generation unless the build bypasses suppression; every
+///     outcome records an audit entry when an audit sink is attached. Unsupported shapes
+///     refuse with a sync error and write no file for that query.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class QueryHandlersRenderer
@@ -51,6 +60,9 @@ static class QueryHandlersRenderer
     /// <param name="Classification">The classification the source record states for the member, or null when it states none.</param>
     /// <param name="IsIdentity">Whether the member is the identity of the source.</param>
     /// <param name="IsState">Whether the member is the closed-set state hierarchy of an aggregate.</param>
+    /// <param name="ChildMembers">The members of an object member, or the row members of a child-collection member, in record order; null for a scalar member.</param>
+    /// <param name="IsCollection">Whether the member is a child collection a list projection flattens or selects over.</param>
+    /// <param name="ClosedSetType">The closed-set value type of the member when it declares choices under a record type, so a text filter converts through its <c>FromCode</c> factory; null otherwise.</param>
     public sealed record SourceMember(
         string Name,
         string Property,
@@ -58,16 +70,29 @@ static class QueryHandlersRenderer
         string? Identifies = null,
         string? Classification = null,
         bool IsIdentity = false,
-        bool IsState = false);
+        bool IsState = false,
+        IReadOnlyList<SourceMember>? ChildMembers = null,
+        bool IsCollection = false,
+        string? ClosedSetType = null);
 
     /// <summary>One output field mapped to a source member: the access appends <paramref name="Suffix" /> to the member on the loaded row.</summary>
     /// <param name="FieldName">The output field name as the query record writes it.</param>
     /// <param name="MemberProperty">The PascalCase source member the field reads.</param>
     /// <param name="Suffix">The member access suffix, such as <c>.Code</c> for a choice field reading a state hierarchy, or empty for a direct read.</param>
+    /// <param name="Kind">The field kind: <c>scalar</c>, <c>nested</c> for an object projection, or <c>child-list</c> for a child-collection projection.</param>
+    /// <param name="NestedTypeName">The result part record type a nested or child-list field constructs, or null for a scalar field.</param>
+    /// <param name="Children">The mapped child fields of a nested or child-list field, in record order; null for a scalar field.</param>
+    /// <param name="AccessRoot">The lambda root the field reads from in a flattened row: <c>candidate</c> for a parent member, <c>child</c> for a child member.</param>
+    /// <param name="Required">Whether the record requires the field, so a nested projection reads its member without a null guard.</param>
     public sealed record OutputFieldMap(
         string FieldName,
         string MemberProperty,
-        string Suffix);
+        string Suffix,
+        string Kind = "scalar",
+        string? NestedTypeName = null,
+        IReadOnlyList<OutputFieldMap>? Children = null,
+        string AccessRoot = "candidate",
+        bool Required = true);
 
     /// <summary>One query input mapped to a source member as an equality or <c>in</c>-list filter.</summary>
     /// <param name="InputProperty">The PascalCase C# property name of the input on the query message.</param>
@@ -77,6 +102,7 @@ static class QueryHandlersRenderer
     /// <param name="Required">Whether the record marks the input required, so the filter applies unconditionally.</param>
     /// <param name="IsState">Whether the member is the closed-set state hierarchy of the source.</param>
     /// <param name="IsTenant">Whether the input is the matched tenant filter input.</param>
+    /// <param name="FromCodeType">The closed-set value type a text filter converts through <c>FromCode</c> before it compares, or null when the filter compares directly.</param>
     public sealed record FilterMap(
         string InputProperty,
         string MemberProperty,
@@ -84,7 +110,8 @@ static class QueryHandlersRenderer
         bool IsList,
         bool Required,
         bool IsState,
-        bool IsTenant);
+        bool IsTenant,
+        string? FromCodeType = null);
 
     /// <summary>The resolved query handler specification for one query use case.</summary>
     /// <param name="RecordId">The use-case identifier the handler implements.</param>
@@ -128,6 +155,7 @@ static class QueryHandlersRenderer
     /// <param name="UseLoadList">Whether <c>LoadListAsync</c> is used instead of EF Core's <c>ToListAsync</c>.</param>
     /// <param name="ReadContextNamespace">The resolved namespace of <c>IReadDbContext</c>, or null for the default persistence namespace.</param>
     /// <param name="ReadHelperUsings">Additional namespaces declaring <c>LoadFirstOrDefaultAsync</c> or <c>LoadListAsync</c>.</param>
+    /// <param name="FlattenCollectionProperty">The child-collection member a list projection flattens with <c>SelectMany</c>, or null for one row per parent.</param>
     public sealed record QueryHandlerSpec(
         string RecordId,
         string Summary,
@@ -169,7 +197,8 @@ static class QueryHandlersRenderer
         bool UseLoadFirstOrDefault = false,
         bool UseLoadList = false,
         string? ReadContextNamespace = null,
-        IReadOnlyList<string>? ReadHelperUsings = null);
+        IReadOnlyList<string>? ReadHelperUsings = null,
+        string? FlattenCollectionProperty = null);
 
     /// <summary>
     ///     Collects one generated handler file per supported query use case under
@@ -215,6 +244,11 @@ static class QueryHandlersRenderer
                 continue;
             }
 
+            if (!SyncPlan.MatchesRecordFilter(record.Id) || !SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
             var stem = Naming.Pascal(useCaseName);
             var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, "query");
             var resultName = UseCaseMessagesRenderer.ResultNameOf(stem, "query");
@@ -228,15 +262,36 @@ static class QueryHandlersRenderer
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
             var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName);
-
-            if (inspection.Suppressed)
-            {
-                continue;
-            }
+            var targetPath = Path.Combine(useCaseFolder, handlerName + ".generated.cs");
+            var targetRelative = RelativePathOf(model.Config.Root, targetPath);
 
             if (inspection.HasParser)
             {
-                errors.Add($"Query '{record.Id}' is parser-backed: a hand-written IParsedMessage parser stands in its use-case folder, so no query handler is generated.");
+                var parserError = $"Query '{record.Id}' is parser-backed: a hand-written IParsedMessage parser stands in its use-case folder, so no query handler is generated.";
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "query-handlers",
+                    module,
+                    record.Id,
+                    targetRelative,
+                    "shape-refused",
+                    null,
+                    "shape-gate",
+                    parserError));
+                errors.Add(parserError);
+                continue;
+            }
+
+            if (inspection.Suppressed && !SyncPlan.CurrentOptions.BypassSuppression)
+            {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "query-handlers",
+                    module,
+                    record.Id,
+                    targetRelative,
+                    "suppressed",
+                    inspection.SuppressorPath is { } suppressor ? RelativePathOf(model.Config.Root, suppressor) : null,
+                    inspection.SuppressorTrigger,
+                    "A hand-written handler stands in the use-case subtree."));
                 continue;
             }
 
@@ -270,13 +325,26 @@ static class QueryHandlersRenderer
                     out var error,
                     out var isWarning))
             {
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "query-handlers",
+                    module,
+                    record.Id,
+                    targetRelative,
+                    "shape-refused",
+                    null,
+                    "shape-gate",
+                    error));
                 (isWarning ? shapeWarnings : errors).Add(error!);
                 continue;
             }
 
-            files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(useCaseFolder, handlerName + ".generated.cs"),
-                RenderDotnet(spec!)));
+            files.Add(new SyncPlan.SyncedFile(targetPath, RenderDotnet(spec!)));
+            SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                "query-handlers",
+                module,
+                record.Id,
+                targetRelative,
+                "generated"));
         }
     }
 
@@ -295,6 +363,13 @@ static class QueryHandlersRenderer
             ? "relational"
             : "marten-standard";
     }
+
+    /// <summary>The consumer-relative path of one absolute path with forward slashes, for audit entries.</summary>
+    /// <param name="root">The consumer root.</param>
+    /// <param name="absolutePath">The absolute path to relativize.</param>
+    /// <returns>The relative path with forward slashes.</returns>
+    private static string RelativePathOf(string root, string absolutePath) =>
+        Path.GetRelativePath(root, absolutePath).Replace('\\', '/');
 
     /// <summary>Whether the dialect reads through EF Core: relational or hybrid-sqlite.</summary>
     /// <param name="dialect">The resolved persistence dialect.</param>
@@ -362,45 +437,72 @@ static class QueryHandlersRenderer
 
         var groups = IncludeGroupsOf(record);
 
-        if (groups.Count != 1)
+        if (groups.Count is < 1 or > 3)
         {
-            error = $"Query '{record.Id}' declares {groups.Count} include groups; query-handlers supports exactly one include group.";
+            error = $"Query '{record.Id}' declares {groups.Count} include groups; query-handlers supports one to three include groups from a single aggregate or read-model source.";
             return false;
         }
 
         var group = groups[0];
 
-        if (SyncPlan.EntryText(group, RecordFields.VisibleWhen).Length > 0)
+        foreach (var candidateGroup in groups)
         {
-            error = $"Query '{record.Id}' states visibleWhen on its output group; query-handlers does not support visibleWhen groups.";
-            return false;
-        }
-
-        var groupFields = FieldNodesOf(group);
-        var shape = mode == "pages"
-            ? "list-paged"
-            : groupFields.Count == 1 && SyncPlan.EntryText(groupFields[0], RecordFields.Type) == "list"
-                ? "list-unpaged"
-                : "read-by-id";
-
-        var reads = SyncPlan.EntryStrings(group, RecordFields.Reads);
-
-        foreach (var read in reads)
-        {
-            var slash = read.IndexOf('/', StringComparison.Ordinal);
-            var readType = slash >= 0 ? read[..slash] : read;
-
-            if (readType is RecordTypes.Setting or RecordTypes.RuleTable)
+            if (SyncPlan.EntryText(candidateGroup, RecordFields.VisibleWhen).Length > 0)
             {
-                error = $"Query '{record.Id}' reads '{read}', a {readType} source; query-handlers supports one aggregate or read-model source.";
+                error = $"Query '{record.Id}' states visibleWhen on its output group; query-handlers does not support visibleWhen groups.";
                 return false;
             }
         }
 
-        if (reads.Count != 1)
+        var allGroupFields = groups.SelectMany(FieldNodesOf).ToList();
+        var shape = mode == "pages"
+            ? "list-paged"
+            : allGroupFields.Count == 1 && SyncPlan.EntryText(allGroupFields[0], RecordFields.Type) == "list"
+                ? "list-unpaged"
+                : "read-by-id";
+
+        if (shape == "list-paged" && groups.Count != 1)
         {
-            error = $"Query '{record.Id}' reads {reads.Count} sources; query-handlers supports exactly one aggregate or read-model source.";
+            error = $"Query '{record.Id}' declares {groups.Count} include groups with paging mode 'pages'; multi-include reads are supported for unpaged reads, so ListPaged declares exactly one include group.";
             return false;
+        }
+
+        var groupsReads = new List<IReadOnlyList<string>>();
+
+        foreach (var candidateGroup in groups)
+        {
+            var candidateReads = SyncPlan.EntryStrings(candidateGroup, RecordFields.Reads);
+
+            foreach (var read in candidateReads)
+            {
+                var slash = read.IndexOf('/', StringComparison.Ordinal);
+                var readType = slash >= 0 ? read[..slash] : read;
+
+                if (readType is RecordTypes.Setting or RecordTypes.RuleTable)
+                {
+                    error = $"Query '{record.Id}' reads '{read}', a {readType} source; query-handlers supports one aggregate or read-model source.";
+                    return false;
+                }
+            }
+
+            if (candidateReads.Count != 1)
+            {
+                error = $"Query '{record.Id}' reads {candidateReads.Count} sources; query-handlers supports exactly one aggregate or read-model source.";
+                return false;
+            }
+
+            groupsReads.Add(candidateReads);
+        }
+
+        var reads = groupsReads[0];
+
+        foreach (var candidateReads in groupsReads.Skip(1))
+        {
+            if (!string.Equals(candidateReads[0], reads[0], StringComparison.Ordinal))
+            {
+                error = $"Query '{record.Id}' include groups read '{reads[0]}' and '{candidateReads[0]}', different sources; query-handlers multi-include reads come from a single loaded aggregate or read-model source.";
+                return false;
+            }
         }
 
         if (!model.ById.TryGetValue(reads[0], out var source))
@@ -539,23 +641,44 @@ static class QueryHandlersRenderer
         List<OutputFieldMap> outputs;
         string? rowTypeName = null;
         string? listFieldProperty = null;
+        string? flattenCollectionProperty = null;
+        IReadOnlyList<SourceMember>? flattenChildMembers = null;
 
         if (shape == "read-by-id")
         {
-            if (!TryMapOutputs(record, groupFields, members, isReadModel, groupClassification, out outputs, out error))
+            outputs = [];
+            var seenFieldNames = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var candidateGroup in groups)
             {
-                return false;
+                var candidateClassification = SyncPlan.EntryText(candidateGroup, RecordFields.Classification);
+
+                if (!TryMapOutputs(record, FieldNodesOf(candidateGroup), members, isReadModel, candidateClassification, resultName, null, out var groupOutputs, out error))
+                {
+                    return false;
+                }
+
+                foreach (var groupOutput in groupOutputs)
+                {
+                    if (!seenFieldNames.Add(groupOutput.FieldName))
+                    {
+                        error = $"Query '{record.Id}' field '{groupOutput.FieldName}' is declared in more than one include group; each result field reads from one include group.";
+                        return false;
+                    }
+
+                    outputs.Add(groupOutput);
+                }
             }
         }
         else
         {
-            if (groupFields.Count != 1 || SyncPlan.EntryText(groupFields[0], RecordFields.Type) != "list")
+            if (allGroupFields.Count != 1 || SyncPlan.EntryText(allGroupFields[0], RecordFields.Type) != "list")
             {
                 error = $"Query '{record.Id}' ListPaged output group must hold exactly one row-list field.";
                 return false;
             }
 
-            var listField = groupFields[0];
+            var listField = allGroupFields[0];
             var listFieldName = SyncPlan.EntryText(listField, RecordFields.Name);
             var rowFields = RowFieldNodesOf(listField);
 
@@ -570,7 +693,31 @@ static class QueryHandlersRenderer
                 + ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(listFieldName))
                 + "Row";
 
-            if (!TryMapOutputs(record, rowFields, members, isReadModel, groupClassification, out outputs, out error))
+            var collections = members
+                .Where(member => member.IsCollection && member.ChildMembers is { Count: > 0 })
+                .ToList();
+            var flattenCandidates = collections
+                .Where(collection => rowFields.Any(field =>
+                {
+                    var fieldName = SyncPlan.EntryText(field, RecordFields.Name);
+                    return MemberNamed(collection.ChildMembers!, fieldName) is not null
+                        && MemberNamed(members, fieldName) is null;
+                }))
+                .ToList();
+
+            if (flattenCandidates.Count > 1)
+            {
+                error = $"Query '{record.Id}' row fields draw children from the {string.Join(", ", flattenCandidates.Select(candidate => $"'{candidate.Property}'"))} collections; query-handlers flattening supports one child collection.";
+                return false;
+            }
+
+            if (flattenCandidates.Count == 1)
+            {
+                flattenCollectionProperty = flattenCandidates[0].Property;
+                flattenChildMembers = flattenCandidates[0].ChildMembers;
+            }
+
+            if (!TryMapOutputs(record, rowFields, members, isReadModel, groupClassification, rowTypeName, flattenChildMembers, out outputs, out error))
             {
                 return false;
             }
@@ -629,26 +776,101 @@ static class QueryHandlersRenderer
         if (shape == "read-by-id")
         {
             Identifiers.TrySplit(keyedAggregate.Id, out _, out _, out var aggregateName);
-            notFoundException = NotFoundExceptionOf(model, keyedAggregate, aggregateName);
             var aggregateModule = keyedAggregate.Module ?? module;
-            notFoundNamespace = SyncNaming.ResolveModule(target.Namespace, aggregateModule)
+            var fallbackNamespace = SyncNaming.ResolveModule(target.Namespace, aggregateModule)
                 + ".Domain." + Naming.PluralPascal(aggregateName) + ".Exceptions";
+            var configuredNotFound = target.NotFoundException?.Trim() ?? "";
+
+            if (configuredNotFound.Length > 0)
+            {
+                if (!IsQualifiedTypeName(configuredNotFound))
+                {
+                    error = $"Query '{record.Id}' query-handlers target notFoundException '{configuredNotFound}' is not a type name; name one exception type, optionally qualified by its namespace.";
+                    return false;
+                }
+
+                var lastDot = configuredNotFound.LastIndexOf('.');
+                notFoundException = lastDot > 0 ? configuredNotFound[(lastDot + 1)..] : configuredNotFound;
+                notFoundNamespace = lastDot > 0 ? configuredNotFound[..lastDot] : fallbackNamespace;
+            }
+            else
+            {
+                notFoundException = NotFoundExceptionOf(model, keyedAggregate, aggregateName);
+                notFoundNamespace = fallbackNamespace;
+            }
         }
 
         var indexedProperties = new HashSet<string>(
             SyncPlan.IndexesOf(source).SelectMany(index => index.Fields).Select(field => SyncNaming.SanitizeConstName(field)),
             StringComparer.Ordinal);
         indexedProperties.Add(identityMember.Property);
-        var usedProperties = new HashSet<string>(
-            outputs.Select(output => output.MemberProperty)
-                .Concat(filters.Select(filter => filter.MemberProperty))
-                .Concat([identityMember.Property]),
-            StringComparer.Ordinal);
-        var usedFields = members
-            .Where(member => usedProperties.Contains(member.Property))
-            .Select(member => new DomainEventsRenderer.DomainEventField(member.Name, member.CSharpType, member.Identifies))
-            .ToList();
+        var usedFields = new List<DomainEventsRenderer.DomainEventField>();
+        var usedSeen = new HashSet<string>(StringComparer.Ordinal);
+
+        void AddUsedField(SourceMember member)
+        {
+            if (usedSeen.Add(member.Property + "|" + member.CSharpType))
+            {
+                usedFields.Add(new DomainEventsRenderer.DomainEventField(member.Name, member.CSharpType, member.Identifies));
+            }
+        }
+
+        var outputStack = new Stack<(IReadOnlyList<SourceMember> Members, OutputFieldMap Output)>();
+
+        foreach (var output in outputs)
+        {
+            var outputMembers = output.AccessRoot == "child" && flattenChildMembers is not null
+                ? flattenChildMembers
+                : members;
+            outputStack.Push((outputMembers, output));
+        }
+
+        while (outputStack.Count > 0)
+        {
+            var (candidateMembers, candidateOutput) = outputStack.Pop();
+            var candidateMember = candidateMembers.FirstOrDefault(member => string.Equals(member.Property, candidateOutput.MemberProperty, StringComparison.Ordinal));
+
+            if (candidateMember is null)
+            {
+                continue;
+            }
+
+            AddUsedField(candidateMember);
+
+            if (candidateOutput.Children is { } candidateChildren && candidateMember.ChildMembers is { } candidateChildMembers)
+            {
+                foreach (var candidateChild in candidateChildren)
+                {
+                    outputStack.Push((candidateChildMembers, candidateChild));
+                }
+            }
+        }
+
+        foreach (var filter in filters)
+        {
+            var filterMember = members.FirstOrDefault(member => string.Equals(member.Property, filter.MemberProperty, StringComparison.Ordinal));
+
+            if (filterMember is not null)
+            {
+                AddUsedField(filterMember);
+            }
+        }
+
+        AddUsedField(identityMember);
         var extraUsings = SyncPlan.FieldUsingsOf(usedFields, moduleNamespace, model, target);
+
+        if (filters.Any(filter => filter.FromCodeType is { Length: > 0 }))
+        {
+            Identifiers.TrySplit(keyedAggregate.Id, out _, out _, out var keyedAggregateName);
+            var keyedModule = keyedAggregate.Module ?? module;
+            var valuesNamespace = SyncNaming.ResolveModule(target.Namespace, keyedModule)
+                + ".Domain." + Naming.PluralPascal(keyedAggregateName) + ".Values";
+
+            if (!extraUsings.Contains(valuesNamespace, StringComparer.Ordinal))
+            {
+                extraUsings.Add(valuesNamespace);
+            }
+        }
 
         if (IsMarten(dialect) && filters.Any(filter => filter.IsState))
         {
@@ -726,9 +948,20 @@ static class QueryHandlersRenderer
             useLoadFirstOrDefault,
             useLoadList,
             readContextNamespace,
-            readHelperUsings);
+            readHelperUsings,
+            flattenCollectionProperty);
         return true;
     }
+
+    /// <summary>Whether a configured type name is one identifier or a dotted chain of identifiers.</summary>
+    /// <param name="typeName">The configured type name as written.</param>
+    /// <returns>True when every dotted segment is an identifier; otherwise false.</returns>
+    private static bool IsQualifiedTypeName(string typeName) =>
+        typeName.Length > 0
+        && typeName.Split('.').All(segment =>
+            segment.Length > 0
+            && (char.IsLetter(segment[0]) || segment[0] == '_')
+            && segment.All(character => char.IsLetterOrDigit(character) || character == '_'));
 
     /// <summary>Extracts the PascalCase tenant term name from a configured <c>tenancy.tenant</c> identifier, or an empty string when none is configured.</summary>
     /// <param name="tenancyTenantTerm">The configured <c>tenancy.tenant</c> term id or name.</param>
@@ -794,7 +1027,9 @@ static class QueryHandlersRenderer
     /// <param name="Suppressed">Whether a hand-written handler already stands in the use-case subtree.</param>
     /// <param name="HasBeforeQueryHook">Whether a partial companion defines BeforeQueryAsync.</param>
     /// <param name="HasParser">Whether any hand-written type implements IParsedMessage.</param>
-    private sealed record Inspection(bool Suppressed, bool HasBeforeQueryHook, bool HasParser);
+    /// <param name="SuppressorPath">The absolute path of the first hand-written file suppressing generation, or null when none does.</param>
+    /// <param name="SuppressorTrigger">The suppression trigger of that file, or null when none suppresses.</param>
+    private sealed record Inspection(bool Suppressed, bool HasBeforeQueryHook, bool HasParser, string? SuppressorPath = null, string? SuppressorTrigger = null);
 
     /// <summary>The caller inputs of one query record, in record order: derived inputs left out, as the message renderer leaves them out.</summary>
     /// <param name="record">The query use-case record.</param>
@@ -935,53 +1170,16 @@ static class QueryHandlersRenderer
         };
         var taken = new HashSet<string>(StringComparer.Ordinal) { "Id" };
 
-        foreach (var node in record.Objects(RecordFields.Data))
+        foreach (var node in record.Objects(RecordFields.Data).Concat(record.Objects(RecordFields.Parts)))
         {
-            var name = SyncPlan.EntryText(node, RecordFields.Name);
+            var member = MemberOfNode(node, typeAbsentUsesPropertyName: true);
 
-            if (name.Length == 0)
+            if (member.Name.Length == 0 || !taken.Add(member.Property))
             {
                 continue;
             }
 
-            var property = SyncNaming.SanitizeConstName(name);
-
-            if (!taken.Add(property))
-            {
-                continue;
-            }
-
-            var type = SyncPlan.EntryText(node, RecordFields.Type);
-            members.Add(new SourceMember(
-                Naming.Kebab(name),
-                property,
-                type.Length > 0 ? DomainEventsRenderer.FieldTypeOf(node) : SyncNaming.SanitizeConstName(name),
-                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
-                SyncPlan.EntryText(node, RecordFields.Classification) is { Length: > 0 } classification ? classification : null));
-        }
-
-        foreach (var node in record.Objects(RecordFields.Parts))
-        {
-            var name = SyncPlan.EntryText(node, RecordFields.Name);
-
-            if (name.Length == 0)
-            {
-                continue;
-            }
-
-            var property = SyncNaming.SanitizeConstName(name);
-
-            if (!taken.Add(property))
-            {
-                continue;
-            }
-
-            var type = SyncPlan.EntryText(node, RecordFields.Type);
-            members.Add(new SourceMember(
-                Naming.Kebab(name),
-                property,
-                type.Length > 0 ? DomainEventsRenderer.FieldTypeOf(node) : SyncNaming.SanitizeConstName(name),
-                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } partIdentifies ? partIdentifies : null));
+            members.Add(member);
         }
 
         if (record.Objects(RecordFields.States).Any(entry => SyncPlan.EntryText(entry, RecordFields.Name).Length > 0)
@@ -1002,19 +1200,14 @@ static class QueryHandlersRenderer
 
         foreach (var node in record.Objects(RecordFields.Fields))
         {
-            var name = SyncPlan.EntryText(node, RecordFields.Name);
+            var member = MemberOfNode(node, typeAbsentUsesPropertyName: false);
 
-            if (name.Length == 0)
+            if (member.Name.Length == 0)
             {
                 continue;
             }
 
-            members.Add(new SourceMember(
-                Naming.Kebab(name),
-                SyncNaming.SanitizeConstName(name),
-                DomainEventsRenderer.FieldTypeOf(node),
-                SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
-                SyncPlan.EntryText(node, RecordFields.Classification) is { Length: > 0 } classification ? classification : null));
+            members.Add(member);
         }
 
         var keyedBy = record.Field(RecordFields.KeyedBy)?.Trim() ?? "";
@@ -1047,6 +1240,90 @@ static class QueryHandlersRenderer
 
         return (members, null, false);
     }
+
+    /// <summary>The source member one data, part or read-model field entry declares: its scalar type, the child members of an object or child-collection field, and its closed-set type when it declares choices under a record type.</summary>
+    /// <param name="node">The field entry object as written.</param>
+    /// <param name="typeAbsentUsesPropertyName">Whether a field with no stated type takes its property name as its type, as aggregate data and parts do.</param>
+    /// <returns>The source member the entry declares.</returns>
+    private static SourceMember MemberOfNode(JsonElement node, bool typeAbsentUsesPropertyName)
+    {
+        var name = SyncPlan.EntryText(node, RecordFields.Name);
+        var property = SyncNaming.SanitizeConstName(name);
+        var type = SyncPlan.EntryText(node, RecordFields.Type);
+        var csharpType = type.Length > 0 || !typeAbsentUsesPropertyName
+            ? DomainEventsRenderer.FieldTypeOf(node)
+            : property;
+        List<SourceMember>? children = null;
+        var isCollection = false;
+
+        if (type == "object")
+        {
+            children = ChildMembersOf(ChildFieldNodesOf(node), typeAbsentUsesPropertyName);
+        }
+        else if (type == "list" && RowFieldNodesOf(node) is { } rowFields)
+        {
+            children = ChildMembersOf(rowFields, typeAbsentUsesPropertyName);
+            isCollection = children.Count > 0;
+        }
+
+        var declaresChoices = node.TryGetProperty(RecordFields.Choices, out var choices)
+            && choices.ValueKind == JsonValueKind.Array
+            && choices.GetArrayLength() > 0;
+        var closedSetType = declaresChoices && !string.Equals(csharpType, "string", StringComparison.Ordinal)
+            ? csharpType
+            : null;
+
+        return new SourceMember(
+            Naming.Kebab(name),
+            property,
+            csharpType,
+            SyncPlan.EntryText(node, RecordFields.Identifies) is { Length: > 0 } identifies ? identifies : null,
+            SyncPlan.EntryText(node, RecordFields.Classification) is { Length: > 0 } classification ? classification : null,
+            ChildMembers: children is { Count: > 0 } ? children : null,
+            IsCollection: isCollection,
+            ClosedSetType: closedSetType);
+    }
+
+    /// <summary>The child members of one object or row field list, in record order with unique property names.</summary>
+    /// <param name="nodes">The child field entry objects as written.</param>
+    /// <param name="typeAbsentUsesPropertyName">Whether a field with no stated type takes its property name as its type.</param>
+    /// <returns>The child source members.</returns>
+    private static List<SourceMember> ChildMembersOf(IReadOnlyList<JsonElement> nodes, bool typeAbsentUsesPropertyName)
+    {
+        var children = new List<SourceMember>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in nodes)
+        {
+            var member = MemberOfNode(node, typeAbsentUsesPropertyName);
+
+            if (member.Name.Length == 0 || !taken.Add(member.Property))
+            {
+                continue;
+            }
+
+            children.Add(member);
+        }
+
+        return children;
+    }
+
+    /// <summary>The field entry objects an object field node itself states under its <c>fields</c> array, in record order.</summary>
+    /// <param name="node">The object field entry object.</param>
+    /// <returns>The child field entry objects, or none when the node states no fields array.</returns>
+    private static List<JsonElement> ChildFieldNodesOf(JsonElement node) =>
+        node.TryGetProperty(RecordFields.Fields, out var fields) && fields.ValueKind == JsonValueKind.Array
+            ? fields.EnumerateArray()
+                .Where(entry => entry.ValueKind == JsonValueKind.Object
+                    && SyncPlan.IsTopLevelFieldName(SyncPlan.EntryText(entry, RecordFields.Name)))
+                .ToList()
+            : [];
+
+    /// <summary>Whether an output field node is required: required unless it marks itself optional, as output fields are always present.</summary>
+    /// <param name="node">The output field entry object.</param>
+    /// <returns>True when required; otherwise false.</returns>
+    private static bool OutputRequiredOf(JsonElement node) =>
+        !(node.TryGetProperty(RecordFields.Required, out var required) && required.ValueKind == JsonValueKind.False);
 
     /// <summary>Maps one filter input to its source member, refusing unmapped, object, file or row-list inputs and type or identity drift.</summary>
     /// <param name="record">The query use-case record.</param>
@@ -1091,7 +1368,8 @@ static class QueryHandlersRenderer
         }
 
         if (!string.Equals(scalarType, member.CSharpType, StringComparison.Ordinal)
-            && !(member.IsState && scalarType == "string"))
+            && !(member.IsState && scalarType == "string")
+            && !(member.ClosedSetType is not null && scalarType == "string"))
         {
             error = $"Query '{record.Id}' input '{input.Name}' of type '{scalarType}' does not match source member '{member.Property}' of type '{member.CSharpType}'.";
             return false;
@@ -1112,16 +1390,21 @@ static class QueryHandlersRenderer
             isList,
             input.Required,
             member.IsState,
-            isTenant);
+            isTenant,
+            member.ClosedSetType is not null && !member.IsState && scalarType == "string"
+                ? member.ClosedSetType
+                : null);
         return true;
     }
 
-    /// <summary>Maps output field entries to source members, refusing list, object and file fields, unmapped fields, type and identity drift, and read-model classification drift.</summary>
+    /// <summary>Maps output field entries to source members: scalars by name and type, object fields to the child members of their object member, and list-of-rows fields to the child members of their collection member. In a flattened row a field naming a child member reads from the child, and any other field reads from the parent. Refuses file fields, unmapped fields, type and identity drift, duplicate fields, and read-model classification drift.</summary>
     /// <param name="record">The query use-case record.</param>
     /// <param name="fields">The output field entry objects, or the row field entries for ListPaged.</param>
     /// <param name="members">The source members.</param>
     /// <param name="isReadModel">Whether the source is a read model, so classification parity applies.</param>
     /// <param name="groupClassification">The classification the output group states.</param>
+    /// <param name="ownerTypeName">The result or row record type the part names of nested fields are named under.</param>
+    /// <param name="flattenChildMembers">The child members of the collection a flattened row reads its child fields from, or null for parent rows.</param>
     /// <param name="outputs">The mapped output fields when mapping succeeds.</param>
     /// <param name="error">The refusal message when mapping fails.</param>
     /// <returns>True when every field maps; otherwise false.</returns>
@@ -1131,11 +1414,15 @@ static class QueryHandlersRenderer
         IReadOnlyList<SourceMember> members,
         bool isReadModel,
         string groupClassification,
+        string ownerTypeName,
+        IReadOnlyList<SourceMember>? flattenChildMembers,
         out List<OutputFieldMap> outputs,
         out string? error)
     {
         outputs = [];
         error = null;
+        var takenPartNames = new HashSet<string>(StringComparer.Ordinal);
+        var seenFieldNames = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var node in fields)
         {
@@ -1146,18 +1433,27 @@ static class QueryHandlersRenderer
                 continue;
             }
 
-            var type = SyncPlan.EntryText(node, RecordFields.Type);
-
-            if (type is "list" or "object" or "file")
+            if (!seenFieldNames.Add(name))
             {
-                error = $"Query '{record.Id}' field '{name}' is a {type} field; only scalar fields map to a source member here.";
+                error = $"Query '{record.Id}' field '{name}' is declared more than once; each result field is declared once.";
                 return false;
             }
 
-            var member = MemberNamed(members, name)
+            var type = SyncPlan.EntryText(node, RecordFields.Type);
+
+            if (type == "file")
+            {
+                error = $"Query '{record.Id}' field '{name}' is a file field; only scalar, object and child-collection fields map to a source member here.";
+                return false;
+            }
+
+            var childMember = flattenChildMembers is null ? null : MemberNamed(flattenChildMembers, name);
+            var member = childMember
+                ?? MemberNamed(members, name)
                 ?? (string.Equals(Naming.Kebab(name), "id", StringComparison.Ordinal)
                     ? members.FirstOrDefault(candidate => candidate.IsIdentity)
                     : null);
+            var accessRoot = childMember is not null ? "child" : "candidate";
 
             if (member is null)
             {
@@ -1165,10 +1461,77 @@ static class QueryHandlersRenderer
                 return false;
             }
 
+            if (type == "object")
+            {
+                if (member.ChildMembers is not { Count: > 0 } || member.IsCollection)
+                {
+                    error = $"Query '{record.Id}' field '{name}' is an object field; its source member '{member.Property}' holds no object fields to project.";
+                    return false;
+                }
+
+                var nestedName = SyncNaming.UniqueName(ownerTypeName + ScaffoldNaming.PropertyName(name), takenPartNames);
+                var childFields = ChildFieldNodesOf(node);
+
+                if (childFields.Count == 0)
+                {
+                    error = $"Query '{record.Id}' field '{name}' is an object field with no fields; a nested projection declares the fields it reads.";
+                    return false;
+                }
+
+                if (!TryMapOutputs(record, childFields, member.ChildMembers, isReadModel: false, "", nestedName, null, out var nestedOutputs, out error))
+                {
+                    return false;
+                }
+
+                outputs.Add(new OutputFieldMap(name, member.Property, "", "nested", nestedName, nestedOutputs, accessRoot, OutputRequiredOf(node)));
+                continue;
+            }
+
+            if (type == "list")
+            {
+                var computedList = DomainEventsRenderer.FieldTypeOf(node);
+
+                if (RowFieldNodesOf(node) is not { } rowFields)
+                {
+                    if (member.IsCollection || !string.Equals(computedList, member.CSharpType, StringComparison.Ordinal))
+                    {
+                        error = $"Query '{record.Id}' field '{name}' of type '{computedList}' does not match source member '{member.Property}' of type '{member.CSharpType}'.";
+                        return false;
+                    }
+
+                    outputs.Add(new OutputFieldMap(name, member.Property, "", "scalar", null, null, accessRoot, OutputRequiredOf(node)));
+                    continue;
+                }
+
+                if (!member.IsCollection || member.ChildMembers is not { Count: > 0 })
+                {
+                    error = $"Query '{record.Id}' field '{name}' is a list field of rows; its source member '{member.Property}' is no child collection to project.";
+                    return false;
+                }
+
+                if (rowFields.Count == 0)
+                {
+                    error = $"Query '{record.Id}' field '{name}' is a list field of rows with no fields; a child projection declares the fields it reads.";
+                    return false;
+                }
+
+                var rowName = SyncNaming.UniqueName(
+                    ownerTypeName + ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(name)) + "Row",
+                    takenPartNames);
+
+                if (!TryMapOutputs(record, rowFields, member.ChildMembers, isReadModel: false, "", rowName, null, out var childOutputs, out error))
+                {
+                    return false;
+                }
+
+                outputs.Add(new OutputFieldMap(name, member.Property, "", "child-list", rowName, childOutputs, accessRoot, OutputRequiredOf(node)));
+                continue;
+            }
+
             var computed = DomainEventsRenderer.FieldTypeOf(node);
             var suffix = "";
 
-            if (member.IsState && computed == "string")
+            if ((member.IsState || member.ClosedSetType is not null) && computed == "string")
             {
                 suffix = ".Code";
             }
@@ -1197,7 +1560,7 @@ static class QueryHandlersRenderer
                 return false;
             }
 
-            outputs.Add(new OutputFieldMap(name, member.Property, suffix));
+            outputs.Add(new OutputFieldMap(name, member.Property, suffix, "scalar", null, null, accessRoot, OutputRequiredOf(node)));
         }
 
         if (outputs.Count == 0)
@@ -1327,6 +1690,8 @@ static class QueryHandlersRenderer
         var suppressed = false;
         var hasBeforeQuery = false;
         var hasParser = false;
+        string? suppressorPath = null;
+        string? suppressorTrigger = null;
 
         if (!Directory.Exists(useCaseFolder))
         {
@@ -1367,6 +1732,8 @@ static class QueryHandlersRenderer
                     if (!isPartial && string.Equals(typeName, handlerName, StringComparison.OrdinalIgnoreCase))
                     {
                         suppressed = true;
+                        suppressorPath ??= file;
+                        suppressorTrigger ??= "non-partial-type";
                     }
 
                     if (isPartial
@@ -1376,6 +1743,8 @@ static class QueryHandlersRenderer
                         if (HasMethod(handlerType, "HandleAsync"))
                         {
                             suppressed = true;
+                            suppressorPath ??= file;
+                            suppressorTrigger ??= "method-decl";
                         }
 
                         if (HasMethod(handlerType, "BeforeQueryAsync"))
@@ -1404,6 +1773,8 @@ static class QueryHandlersRenderer
                                 || argument.EndsWith("." + messageName, StringComparison.OrdinalIgnoreCase)))
                         {
                             suppressed = true;
+                            suppressorPath ??= file;
+                            suppressorTrigger ??= "interface-impl";
                         }
                     }
                 }
@@ -1414,7 +1785,7 @@ static class QueryHandlersRenderer
             // An unreadable subtree keeps the facts found so far; the handler still renders.
         }
 
-        return new Inspection(suppressed, hasBeforeQuery, hasParser);
+        return new Inspection(suppressed, hasBeforeQuery, hasParser, suppressorPath, suppressorTrigger);
     }
 
     /// <summary>Whether a type declaration names a method.</summary>
@@ -1885,6 +2256,13 @@ static class QueryHandlersRenderer
                 : $"{member} == query.{filter.InputProperty}";
         }
 
+        if (filter.FromCodeType is { Length: > 0 } fromCodeType)
+        {
+            return filter.IsList
+                ? $"query.{filter.InputProperty}.Select(value => {fromCodeType}.FromCode(value)).Contains(candidate.{filter.MemberProperty})"
+                : $"candidate.{filter.MemberProperty} == {fromCodeType}.FromCode(query.{filter.InputProperty})";
+        }
+
         return filter.IsList
             ? $"query.{filter.InputProperty}.Contains(candidate.{filter.MemberProperty})"
             : $"candidate.{filter.MemberProperty} == query.{filter.InputProperty}";
@@ -1995,20 +2373,18 @@ static class QueryHandlersRenderer
         _ => "text",
     };
 
-    /// <summary>Adds the return lines projecting the loaded row or page into the result: positional up to six fields, init properties past the threshold, as the message renderer styles its results.</summary>
+    /// <summary>Adds the return lines projecting the loaded row or page into the result: positional up to six fields, init properties past the threshold, as the message renderer styles its results. A flattened list projects with <c>SelectMany</c> over its child collection after the parent page loads.</summary>
     /// <param name="lines">The output lines to append the return to.</param>
     /// <param name="spec">The resolved handler specification.</param>
     /// <param name="rowVariable">The loaded row variable, or the page variable for ListPaged.</param>
     /// <param name="isRow">Whether the projection builds one row record per page entry.</param>
     private static void AddReturnLines(List<string> lines, QueryHandlerSpec spec, string rowVariable, bool isRow)
     {
-        var candidate = isRow ? "candidate" : rowVariable;
-        var useInit = string.Equals(spec.RecordStyle, "init-properties", StringComparison.Ordinal)
-            || (!string.Equals(spec.RecordStyle, "positional", StringComparison.Ordinal) && spec.Outputs.Count > 6);
+        var useInit = UseInitStyle(spec.RecordStyle, spec.Outputs.Count);
 
         if (!isRow && !useInit)
         {
-            var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
+            var args = string.Join(", ", spec.Outputs.Select(output => ExprOf(output, RootOf(output, rowVariable), 0, spec.RecordStyle)));
             lines.Add($"        return new {spec.ResultName}({args});");
             return;
         }
@@ -2020,7 +2396,7 @@ static class QueryHandlersRenderer
 
             foreach (var output in spec.Outputs)
             {
-                lines.Add($"            {ScaffoldNaming.PropertyName(output.FieldName)} = {candidate}.{output.MemberProperty}{output.Suffix},");
+                lines.Add($"            {ScaffoldNaming.PropertyName(output.FieldName)} = {ExprOf(output, RootOf(output, rowVariable), 0, spec.RecordStyle)},");
             }
 
             lines.Add("        };");
@@ -2030,16 +2406,38 @@ static class QueryHandlersRenderer
         var outerInit = string.Equals(spec.RecordStyle, "init-properties", StringComparison.Ordinal)
             && spec.ListFieldProperty is { Length: > 0 };
 
+        if (spec.FlattenCollectionProperty is { Length: > 0 } flattenCollection)
+        {
+            var rowConstruction = useInit
+                ? InitConstructionOf(spec.RowTypeName!, spec.Outputs, output => RootOf(output, "candidate"), 1, spec.RecordStyle)
+                : PositionalConstructionOf(spec.RowTypeName!, spec.Outputs, output => RootOf(output, "candidate"), 1, spec.RecordStyle);
+            var flattened = $"{rowVariable}.SelectMany(candidate => candidate.{flattenCollection} ?? [], (candidate, child) => {rowConstruction}).ToList()";
+
+            if (outerInit)
+            {
+                lines.Add($"        return new {spec.ResultName}");
+                lines.Add("        {");
+                lines.Add($"            {spec.ListFieldProperty} = {flattened},");
+                lines.Add("        };");
+            }
+            else
+            {
+                lines.Add($"        return new {spec.ResultName}({flattened});");
+            }
+
+            return;
+        }
+
         if (!useInit && !outerInit)
         {
-            var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
+            var args = string.Join(", ", spec.Outputs.Select(output => ExprOf(output, "candidate", 0, spec.RecordStyle)));
             lines.Add($"        return new {spec.ResultName}({rowVariable}.Select(candidate => new {spec.RowTypeName}({args})).ToList());");
             return;
         }
 
         if (!useInit && outerInit)
         {
-            var args = string.Join(", ", spec.Outputs.Select(output => $"{candidate}.{output.MemberProperty}{output.Suffix}"));
+            var args = string.Join(", ", spec.Outputs.Select(output => ExprOf(output, "candidate", 0, spec.RecordStyle)));
             lines.Add($"        return new {spec.ResultName}");
             lines.Add("        {");
             lines.Add($"            {spec.ListFieldProperty} = {rowVariable}.Select(candidate => new {spec.RowTypeName}({args})).ToList(),");
@@ -2056,7 +2454,7 @@ static class QueryHandlersRenderer
 
             foreach (var output in spec.Outputs)
             {
-                lines.Add($"                {ScaffoldNaming.PropertyName(output.FieldName)} = {candidate}.{output.MemberProperty}{output.Suffix},");
+                lines.Add($"                {ScaffoldNaming.PropertyName(output.FieldName)} = {ExprOf(output, "candidate", 0, spec.RecordStyle)},");
             }
 
             lines.Add("            }).ToList(),");
@@ -2070,10 +2468,91 @@ static class QueryHandlersRenderer
 
         foreach (var output in spec.Outputs)
         {
-            lines.Add($"                {ScaffoldNaming.PropertyName(output.FieldName)} = {candidate}.{output.MemberProperty}{output.Suffix},");
+            lines.Add($"                {ScaffoldNaming.PropertyName(output.FieldName)} = {ExprOf(output, "candidate", 0, spec.RecordStyle)},");
         }
 
         lines.Add("            }).ToList());");
+    }
+
+    /// <summary>Whether a message, result, or part record with <paramref name="fieldCount" /> fields uses init properties instead of positional parameters, matching <see cref="UseCaseMessagesRenderer" />.</summary>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <param name="fieldCount">The number of fields on the record being constructed.</param>
+    /// <returns>True when the record renders init properties; otherwise false for positional parameters.</returns>
+    private static bool UseInitStyle(string? recordStyle, int fieldCount) =>
+        string.Equals(recordStyle, "init-properties", StringComparison.Ordinal)
+        || (!string.Equals(recordStyle, "positional", StringComparison.Ordinal) && fieldCount > 6);
+
+    /// <summary>The lambda root one output field reads from: the child in a flattened row, else the candidate root the caller names.</summary>
+    /// <param name="output">The mapped output field.</param>
+    /// <param name="candidateRoot">The parent-row root the caller names.</param>
+    /// <returns>The root the field access starts from.</returns>
+    private static string RootOf(OutputFieldMap output, string candidateRoot) =>
+        output.AccessRoot == "child" ? "child" : candidateRoot;
+
+    /// <summary>The projection expression of one mapped output field read from one root: a direct member read for a scalar, a positional or object-initializer part for a nested object matching <paramref name="recordStyle" />, and a <c>Select</c> over the child collection for a child-list field.</summary>
+    /// <param name="output">The mapped output field.</param>
+    /// <param name="root">The access root the field reads from.</param>
+    /// <param name="depth">The child-collection nesting depth, naming each <c>Select</c> lambda variable.</param>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <returns>The projection expression text.</returns>
+    private static string ExprOf(OutputFieldMap output, string root, int depth, string? recordStyle)
+    {
+        if (output.Kind == "nested")
+        {
+            var access = $"{root}.{output.MemberProperty}";
+            var construction = UseInitStyle(recordStyle, output.Children!.Count)
+                ? InitConstructionOf(output.NestedTypeName!, output.Children!, _ => access, depth, recordStyle)
+                : PositionalConstructionOf(output.NestedTypeName!, output.Children!, _ => access, depth, recordStyle);
+            return output.Required ? construction : $"{access} is null ? null : {construction}";
+        }
+
+        if (output.Kind == "child-list")
+        {
+            var variable = depth == 0 ? "child" : $"child{depth}";
+            var construction = UseInitStyle(recordStyle, output.Children!.Count)
+                ? InitConstructionOf(output.NestedTypeName!, output.Children!, _ => variable, depth + 1, recordStyle)
+                : PositionalConstructionOf(output.NestedTypeName!, output.Children!, _ => variable, depth + 1, recordStyle);
+            return $"({root}.{output.MemberProperty} ?? []).Select({variable} => {construction}).ToList()";
+        }
+
+        return $"{root}.{output.MemberProperty}{output.Suffix}";
+    }
+
+    /// <summary>The positional construction of one part record from its mapped fields.</summary>
+    /// <param name="typeName">The part record type name.</param>
+    /// <param name="outputs">The mapped fields of the part, in record order.</param>
+    /// <param name="rootOf">The access root of each field.</param>
+    /// <param name="depth">The child-collection nesting depth, naming each <c>Select</c> lambda variable.</param>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <returns>The construction expression text.</returns>
+    private static string PositionalConstructionOf(
+        string typeName,
+        IReadOnlyList<OutputFieldMap> outputs,
+        Func<OutputFieldMap, string> rootOf,
+        int depth,
+        string? recordStyle)
+    {
+        var args = string.Join(", ", outputs.Select(output => ExprOf(output, rootOf(output), depth, recordStyle)));
+        return $"new {typeName}({args})";
+    }
+
+    /// <summary>The object-initializer construction of one part record from its mapped fields.</summary>
+    /// <param name="typeName">The part record type name.</param>
+    /// <param name="outputs">The mapped fields of the part, in record order.</param>
+    /// <param name="rootOf">The access root of each field.</param>
+    /// <param name="depth">The child-collection nesting depth, naming each <c>Select</c> lambda variable.</param>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <returns>The construction expression text.</returns>
+    private static string InitConstructionOf(
+        string typeName,
+        IReadOnlyList<OutputFieldMap> outputs,
+        Func<OutputFieldMap, string> rootOf,
+        int depth,
+        string? recordStyle)
+    {
+        var assignments = string.Join(", ", outputs.Select(output =>
+            $"{ScaffoldNaming.PropertyName(output.FieldName)} = {ExprOf(output, rootOf(output), depth, recordStyle)}"));
+        return $"new {typeName} {{ {assignments} }}";
     }
 }
 

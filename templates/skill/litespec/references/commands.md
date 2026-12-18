@@ -40,13 +40,13 @@ litespec rules apps/api/src/Modules/Claimwick.Spending/Application/Expenses/Subm
 
 ## Ask the Warm Model Service
 
-`litespec serve` keeps the project model warm and answers seven tools over stdio JSON-RPC, so an agent session asks the service instead of rerunning the checks on every question. Start it once per session:
+`litespec serve` keeps the project model warm and answers eight tools over stdio JSON-RPC, so an agent session asks the service instead of rerunning the checks on every question. Start it once per session:
 
 ```bash
 litespec serve --root ../consumer
 ```
 
-The seven tools are `litespec_task_packet(target, format?)`, `litespec_check(paths?)`, `litespec_impact(record_id)`, `litespec_verify_slice(use_case_id, execute?)`, `litespec_plan_waves(format?, diff?)`, `litespec_trace(record_id, depth?, facet?, plane?, format?)`, and `litespec_screen_gaps(screen_id, format?)`. The packet names the records a path implements, the judgment provisions for it, and up to 20 neighboring files, capped at 40,000 characters (about 10,000 tokens).
+The eight tools are `litespec_task_packet(target, format?)`, `litespec_check(paths?)`, `litespec_impact(record_id)`, `litespec_verify_slice(use_case_id, execute?)`, `litespec_plan_waves(format?, diff?)`, `litespec_trace(record_id, depth?, facet?, plane?, format?)`, `litespec_screen_gaps(screen_id, format?)`, and `litespec_design_review(strict?, format?)`. The packet names the records a path implements, the judgment provisions for it, and up to 20 neighboring files, capped at 40,000 characters (about 10,000 tokens).
 
 ## Scaffold One Use Case
 

@@ -17,7 +17,7 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--audit [--kind <kind>] [--module <module>] [--record <id>] [--format text|json]] [--diff-suppressed --kind <kind> --module <module> [--record <id>]] [--adopt --kind <kind> --module <module> [--record <id>] [--dry-run]] [--help]
 
         Writes the pure data the records determine: the refusal codes, permission ids,
         domain event decisions, closed value sets and module wiring each module already
@@ -27,13 +27,30 @@ static class SyncCommand
         With --clients it also runs each configured client's OpenAPI export script and
         @hey-api/openapi-ts regeneration in its package folder, after the sync files
         are written. --clients cannot combine with --check, because regeneration writes files.
+        With --audit it writes nothing and prints one entry per generated, suppressed,
+        shape-refused or unconfigured file in the scope the kind, module and record options name.
+        With --diff-suppressed it writes nothing and prints a unified diff between each
+        hand-written suppressor file in scope and the generated file it suppresses.
+        With --adopt it deletes each verified hand-written suppressor file in scope and
+        writes its generated replacement, prints each deleted and written file, preserves
+        partial companion files, and refuses before changing anything when a slice in
+        scope is shape-refused. --dry-run with --adopt prints the exact files adoption
+        would delete and write without changing them.
 
           --root      The consumer repository to read. Defaults to the working directory.
           --check     Write nothing; list each file that would change and exit 1 when any would.
           --clients   Run each configured OpenAPI export and client regeneration step.
+          --audit     Write nothing; print the generated, suppressed, shape-refused and unconfigured files in scope.
+          --diff-suppressed  Write nothing; print the unified diff of each suppressed file in scope. Needs --kind and --module.
+          --adopt     Delete each verified suppressor in scope and write its generated replacement. Needs --kind and --module.
+          --kind      The sync target kind the audit, diff or adopt scope names.
+          --module    The module the audit, diff or adopt scope names.
+          --record    The record identifier the audit, diff or adopt scope names.
+          --format    With --audit, print the audit entries as text or as json.
+          --dry-run   With --adopt, print the files adoption would change without changing them.
           --help      Print this text and exit.
 
-        Exit codes: 0 the files are written, or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the files are written, --check found every file current, or the audit, diff or adopt completed, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), adoption refuses a shape-refused or unconfigured slice, or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the sync command.</summary>
@@ -49,8 +66,8 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check", "--clients"],
-            ["--root"],
+            ["--check", "--clients", "--audit", "--diff-suppressed", "--adopt", "--dry-run"],
+            ["--root", "--kind", "--module", "--record", "--format"],
             maxPositionals: 0);
 
         if (parsed.Help)
@@ -68,6 +85,76 @@ static class SyncCommand
         {
             return CommandFailure.UsageError(
                 "--clients cannot be combined with --check, because client regeneration writes files.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.FormatError is { } formatError)
+        {
+            return CommandFailure.UsageError(formatError, Usage, json: false);
+        }
+
+        var modeCount = (parsed.Has("--audit") ? 1 : 0)
+            + (parsed.Has("--diff-suppressed") ? 1 : 0)
+            + (parsed.Has("--adopt") ? 1 : 0);
+        var scoped = modeCount > 0;
+
+        if (modeCount > 1 || (parsed.Has("--check") && scoped))
+        {
+            return CommandFailure.UsageError(
+                "--audit, --diff-suppressed and --adopt cannot be combined with each other or with --check.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Has("--clients") && scoped)
+        {
+            return CommandFailure.UsageError(
+                "--clients cannot be combined with --audit, --diff-suppressed or --adopt.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Has("--dry-run") && !parsed.Has("--adopt"))
+        {
+            return CommandFailure.UsageError(
+                "--dry-run only applies with --adopt.",
+                Usage,
+                json: false);
+        }
+
+        var kind = parsed.Value("--kind");
+        var module = parsed.Value("--module");
+        var record = parsed.Value("--record");
+
+        if (!scoped && (!string.IsNullOrWhiteSpace(kind) || !string.IsNullOrWhiteSpace(module) || !string.IsNullOrWhiteSpace(record)))
+        {
+            return CommandFailure.UsageError(
+                "--kind, --module and --record only apply with --audit, --diff-suppressed or --adopt.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Value("--format") is not null && !parsed.Has("--audit"))
+        {
+            return CommandFailure.UsageError(
+                "--format only applies with --audit.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Has("--diff-suppressed") && (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(module)))
+        {
+            return CommandFailure.UsageError(
+                "--diff-suppressed needs --kind and --module.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Has("--adopt") && (string.IsNullOrWhiteSpace(kind) || string.IsNullOrWhiteSpace(module)))
+        {
+            return CommandFailure.UsageError(
+                "--adopt needs --kind and --module.",
                 Usage,
                 json: false);
         }
@@ -99,6 +186,26 @@ static class SyncCommand
 
             CliHost.Out.WriteLine("0 files rewritten.");
             return 2;
+        }
+
+        if (scoped)
+        {
+            var options = new SyncPlan.SyncBuildOptions(
+                FilterKind: string.IsNullOrWhiteSpace(kind) ? null : kind,
+                FilterModule: string.IsNullOrWhiteSpace(module) ? null : module,
+                FilterRecord: string.IsNullOrWhiteSpace(record) ? null : record);
+
+            if (parsed.Has("--audit"))
+            {
+                return RunAudit(model, options, parsed.Json);
+            }
+
+            if (parsed.Has("--diff-suppressed"))
+            {
+                return RunDiffSuppressed(model, options);
+            }
+
+            return RunAdopt(model, options, parsed.Has("--dry-run"));
         }
 
         var plan = SyncPlan.Build(model);
@@ -175,6 +282,189 @@ static class SyncCommand
 
         return exit;
     }
+
+    /// <summary>Runs <c>litespec sync --audit</c>: writes nothing and prints the audit entries of the scope.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="options">The scoped sync build options.</param>
+    /// <param name="json">Whether to print the entries as JSON instead of text.</param>
+    /// <returns>Exit code 0 when the model parsed; the audit report never fails on a suppressed or refused slice.</returns>
+    private static int RunAudit(ProjectModel model, SyncPlan.SyncBuildOptions options, bool json)
+    {
+        var report = SyncAudit.Build(model, options);
+
+        if (json)
+        {
+            CliHost.Out.WriteLine(CliJson.Serialize(AuditJson(report, model.Config.Root)));
+            return 0;
+        }
+
+        foreach (var entry in report.Entries)
+        {
+            var line = $"{entry.Kind} {entry.Module} {entry.RecordId} {entry.Status} {entry.TargetPath}";
+            if (entry.SuppressorPath is { Length: > 0 } suppressor)
+            {
+                line += $" suppressor={suppressor}";
+            }
+
+            if (entry.Trigger is { Length: > 0 } trigger)
+            {
+                line += $" trigger={trigger}";
+            }
+
+            CliHost.Out.WriteLine(line);
+        }
+
+        CliHost.Out.WriteLine(
+            $"audit: {CountOf(report, "generated")} generated, {CountOf(report, "suppressed")} suppressed, {CountOf(report, "shape-refused")} shape-refused, {CountOf(report, "unconfigured")} unconfigured.");
+        return 0;
+    }
+
+    /// <summary>Runs <c>litespec sync --diff-suppressed</c>: writes nothing and prints the unified diff of each suppressed pair in scope.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="options">The scoped sync build options.</param>
+    /// <returns>Exit code 0.</returns>
+    private static int RunDiffSuppressed(ProjectModel model, SyncPlan.SyncBuildOptions options)
+    {
+        var report = SyncAudit.Build(model, options);
+        if (report.Suppressed.Count == 0)
+        {
+            CliHost.Out.WriteLine("No suppressed files in scope.");
+            return 0;
+        }
+
+        foreach (var pair in report.Suppressed)
+        {
+            var suppressor = PathText.Relative(model.Config.Root, pair.SuppressorPath);
+            var generated = PathText.Relative(model.Config.Root, pair.GeneratedPath);
+            var diff = SyncAudit.UnifiedDiff(
+                File.ReadAllText(pair.SuppressorPath),
+                pair.GeneratedContent,
+                "a/" + suppressor,
+                "b/" + generated);
+            if (diff.Length == 0)
+            {
+                continue;
+            }
+
+            CliHost.Out.WriteLine($"diff --git a/{suppressor} b/{generated}");
+            CliHost.Out.Write(diff);
+        }
+
+        return 0;
+    }
+
+    /// <summary>Runs <c>litespec sync --adopt</c>: prints each preserved companion, deleted suppressor and written replacement, or the refusal.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="options">The scoped sync build options.</param>
+    /// <param name="dryRun">Whether to list the files without changing them.</param>
+    /// <returns>Exit code 0 when adoption completed, 1 when adoption refused.</returns>
+    private static int RunAdopt(ProjectModel model, SyncPlan.SyncBuildOptions options, bool dryRun)
+    {
+        var result = SyncAudit.Adopt(model, options, dryRun);
+
+        foreach (var path in result.Preserved)
+        {
+            CliHost.Out.WriteLine($"preserved: {path}");
+        }
+
+        if (result.Refusals.Count > 0)
+        {
+            foreach (var refusal in result.Refusals)
+            {
+                CliHost.Error.WriteLine(refusal);
+            }
+
+            return 1;
+        }
+
+        if (dryRun)
+        {
+            foreach (var path in result.Deleted)
+            {
+                CliHost.Out.WriteLine($"would delete: {path}");
+            }
+
+            foreach (var path in result.Written)
+            {
+                CliHost.Out.WriteLine($"would write: {path}");
+            }
+
+            CliHost.Out.WriteLine($"{result.Deleted.Count} files would be deleted, {result.Written.Count} files would be written.");
+            return 0;
+        }
+
+        foreach (var path in result.Deleted)
+        {
+            CliHost.Out.WriteLine($"deleted: {path}");
+        }
+
+        foreach (var path in result.Written)
+        {
+            CliHost.Out.WriteLine($"written: {path}");
+        }
+
+        CliHost.Out.WriteLine($"{result.Deleted.Count + result.Written.Count} files adopted.");
+        return 0;
+    }
+
+    /// <summary>The JSON form of one audit report: its entries, its suppressed pairs and its per-status counts.</summary>
+    /// <param name="report">The audit report to serialize.</param>
+    /// <param name="root">The consumer root the pair paths are relative to.</param>
+    /// <returns>The JSON object.</returns>
+    private static JsonObject AuditJson(SyncAudit.AuditReport report, string root)
+    {
+        var entries = new JsonArray();
+        foreach (var entry in report.Entries)
+        {
+            entries.Add((JsonNode)new JsonObject
+            {
+                ["kind"] = entry.Kind,
+                ["module"] = entry.Module,
+                ["recordId"] = entry.RecordId,
+                ["targetPath"] = entry.TargetPath,
+                ["status"] = entry.Status,
+                ["suppressorPath"] = (JsonNode?)entry.SuppressorPath,
+                ["trigger"] = (JsonNode?)entry.Trigger,
+                ["reason"] = (JsonNode?)entry.Reason,
+            });
+        }
+
+        var suppressed = new JsonArray();
+        foreach (var pair in report.Suppressed)
+        {
+            suppressed.Add((JsonNode)new JsonObject
+            {
+                ["kind"] = pair.Kind,
+                ["module"] = pair.Module,
+                ["recordId"] = pair.RecordId,
+                ["targetPath"] = PathText.Relative(root, pair.GeneratedPath),
+                ["status"] = "suppressed",
+                ["suppressorPath"] = PathText.Relative(root, pair.SuppressorPath),
+                ["trigger"] = pair.Trigger,
+                ["preserved"] = pair.PreservesSuppressor,
+            });
+        }
+
+        return new JsonObject
+        {
+            ["entries"] = entries,
+            ["suppressed"] = suppressed,
+            ["summary"] = new JsonObject
+            {
+                ["generated"] = CountOf(report, "generated"),
+                ["suppressed"] = CountOf(report, "suppressed"),
+                ["shapeRefused"] = CountOf(report, "shape-refused"),
+                ["unconfigured"] = CountOf(report, "unconfigured"),
+            },
+        };
+    }
+
+    /// <summary>The number of audit entries with one status.</summary>
+    /// <param name="report">The audit report.</param>
+    /// <param name="status">The status to count.</param>
+    /// <returns>The entry count.</returns>
+    private static int CountOf(SyncAudit.AuditReport report, string status) =>
+        report.Entries.Count(entry => string.Equals(entry.Status, status, StringComparison.Ordinal));
 
     /// <summary>
     ///     Runs each configured client's OpenAPI export and regeneration steps in

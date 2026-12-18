@@ -580,19 +580,27 @@ internal static class ScreenChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckProvesDuplicated(ProjectModel model, List<Finding> findings)
     {
-        var byScenario = new Dictionary<string, List<(string Test, string File, int Line, string Reader)>>(StringComparer.Ordinal);
+        var byScenario = new Dictionary<(string Scenario, string? Plane), List<(string Test, string File, int Line, string Reader)>>();
 
-        void Add(string claim, string test, string file, int line, string reader)
+        void Add(string claim, string? plane, string test, string file, int line, string reader)
         {
+            if (Identifiers.TrySplitFacet(claim, MarkVerb.Proves, out var baseId, out var splitPlane))
+            {
+                claim = baseId;
+                plane ??= splitPlane;
+            }
+
             if (!claim.StartsWith("scenario/", StringComparison.Ordinal))
             {
                 return;
             }
 
-            if (!byScenario.TryGetValue(claim, out var list))
+            var key = (claim, plane);
+
+            if (!byScenario.TryGetValue(key, out var list))
             {
                 list = [];
-                byScenario[claim] = list;
+                byScenario[key] = list;
             }
 
             list.Add((test, file, line, reader));
@@ -602,7 +610,8 @@ internal static class ScreenChecks
         {
             foreach (var claim in test.Claims)
             {
-                Add(claim, test.Name, test.File, test.Line, Finding.RoslynReader);
+                var plane = test.ClaimPlanes.TryGetValue(claim, out var recordedPlane) ? recordedPlane : null;
+                Add(claim, plane, test.Name, test.File, test.Line, Finding.RoslynReader);
             }
         }
 
@@ -610,11 +619,13 @@ internal static class ScreenChecks
         {
             foreach (var claim in test.Proves)
             {
-                Add(claim, test.Title, test.File, test.Line, test.Reader);
+                Add(claim, null, test.Title, test.File, test.Line, test.Reader);
             }
         }
 
-        foreach (var (scenario, tests) in byScenario.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        foreach (var (key, tests) in byScenario
+            .OrderBy(entry => entry.Key.Scenario, StringComparer.Ordinal)
+            .ThenBy(entry => entry.Key.Plane, StringComparer.Ordinal))
         {
             if (tests.Count <= 1)
             {
@@ -625,8 +636,8 @@ internal static class ScreenChecks
 
             findings.Add(new Finding(
                 "proves-duplicate",
-                $"Scenario '{scenario}' carries proves marks on more than one test ({string.Join(", ", tests.Select(test => $"'{test.Test}'"))}).",
-                extra.File, extra.Line, scenario)
+                $"Scenario '{key.Scenario}' carries proves marks on more than one test ({string.Join(", ", tests.Select(test => $"'{test.Test}'"))}).",
+                extra.File, extra.Line, key.Scenario)
             {
                 Reader = extra.Reader,
                 ReaderIsQualified = extra.Reader == Finding.TypeScriptReader ? model.TypeScriptQualified : true,

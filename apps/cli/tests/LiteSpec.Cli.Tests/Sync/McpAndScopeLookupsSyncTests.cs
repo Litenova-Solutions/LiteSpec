@@ -6,6 +6,8 @@ using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -663,6 +665,350 @@ public sealed class McpAndScopeLookupsSyncTests
         Assert.Contains(plan.Errors, error => error.Contains("'aggregate/spending.advance' declares an empty or non-array 'ownedBy'", StringComparison.Ordinal));
         Assert.Contains(plan.Errors, error => error.Contains("'aggregate/spending.policy' declares an invalid entry in 'ownedBy'", StringComparison.Ordinal));
         Assert.Empty(plan.Files);
+    }
+
+    /// <summary>A configured McpCall type and json-error result style render the custom call type, Json on success, and Error on failure; the defaults keep McpToolCall and Ok.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void McpCallTypeAndJsonErrorResultStyleRenderCustomCallAndFactories()
+    {
+        static Record BorrowTool(string root) =>
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.borrow-copy",
+                Path.Combine(root, ".litespec", "behavior", "modules", "lending", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+                """{"title": "Borrow Copy", "kind": "command", "mcp": {"tool": "lending.borrow-copy"}, "inputs": [{"name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}]}""");
+
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+        AppendMcpTargetWith(temp.Path, "mcpCallType: McpCall", "mcpResultStyle: json-error");
+
+        var customPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), BorrowTool(temp.Path)));
+
+        Assert.Empty(customPlan.Errors);
+        var custom = Assert.Single(customPlan.Files).Content;
+        Assert.Contains("public async Task<McpToolResult> ExecuteAsync(McpCall call, CancellationToken cancellationToken = default)", custom);
+        Assert.Contains("partial void ResolveContext(McpCall call, ref ExecutionIdentity identity);", custom);
+        Assert.Contains("            return McpToolResult.Json(result);", custom);
+        Assert.Contains("        catch (Exception exception)", custom);
+        Assert.Contains("            return McpToolResult.Error(exception.Message);", custom);
+        Assert.DoesNotContain("McpToolResult.Ok(", custom);
+        Assert.DoesNotContain("McpToolCall call", custom);
+
+        using var defaultRoot = ModelFixture.Prepare("small");
+        SelectAiMcp(defaultRoot.Path);
+        AppendSyncTarget(defaultRoot.Path, "mcp-tools");
+        var defaultPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(defaultRoot.Path), BorrowTool(defaultRoot.Path)));
+        var fallback = Assert.Single(defaultPlan.Files).Content;
+        Assert.Contains("public async Task<McpToolResult> ExecuteAsync(McpToolCall call, CancellationToken cancellationToken = default)", fallback);
+        Assert.Contains("return McpToolResult.Ok(result, ContentTrust);", fallback);
+        Assert.DoesNotContain("McpToolResult.Json(", fallback);
+        Assert.DoesNotContain("McpToolResult.Error(", fallback);
+    }
+
+    /// <summary>Connection context fields bind workspace and business inputs from the call connection context and out of the client schema; without the option both read from arguments.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ConnectionContextFieldsBindWorkspaceAndBusinessFromConnectionContext()
+    {
+        static Record ScopedTool(string root) =>
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.borrow-copy",
+                Path.Combine(root, ".litespec", "behavior", "modules", "lending", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+                """
+                {"title": "Borrow Copy", "kind": "command", "mcp": {"tool": "lending.borrow-copy"}, "inputs": [
+                  {"name": "workspaceId", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace", "required": true, "origin": "caller"},
+                  {"name": "businessId", "meaning": "The business.", "type": "text", "required": true, "origin": "caller"},
+                  {"name": "note", "meaning": "A note.", "type": "text", "required": false, "origin": "caller"}]}
+                """);
+
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+        AppendMcpTargetWith(temp.Path, "connectionContextFields: true");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), ScopedTool(temp.Path)));
+
+        Assert.Empty(plan.Errors);
+        var tool = Assert.Single(plan.Files).Content;
+        Assert.Contains("WorkspaceId.From(ParseRequiredIdentityGuid(call.ConnectionContext.WorkspaceId, \"workspace\"))", tool);
+        Assert.Contains("call.ConnectionContext.BusinessId ?? string.Empty", tool);
+        Assert.DoesNotContain("ReadRequiredGuid(call.Arguments, \"workspaceId\")", tool);
+
+        using var schemaDoc = JsonDocument.Parse(ExtractInputSchemaJson(tool));
+        var properties = schemaDoc.RootElement.GetProperty("properties");
+        Assert.False(properties.TryGetProperty("workspaceId", out _));
+        Assert.False(properties.TryGetProperty("businessId", out _));
+        Assert.True(properties.TryGetProperty("note", out _));
+
+        using var defaultRoot = ModelFixture.Prepare("small");
+        SelectAiMcp(defaultRoot.Path);
+        AppendSyncTarget(defaultRoot.Path, "mcp-tools");
+        var defaultPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(defaultRoot.Path), ScopedTool(defaultRoot.Path)));
+        var fallback = Assert.Single(defaultPlan.Files).Content;
+        Assert.Contains("WorkspaceId.From(ReadRequiredGuid(call.Arguments, \"workspaceId\"))", fallback);
+        Assert.DoesNotContain("call.ConnectionContext", fallback);
+    }
+
+    /// <summary>A choice input that identifies an aggregate state converts its code through FromCode; a plain choice input stays a string read.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StateIdentifiedChoiceInputConvertsThroughFromCode()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+        AppendSyncTarget(temp.Path, "mcp-tools");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.list-loans",
+                Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", "list-loans", "list-loans.yaml"),
+                """
+                {"title": "List Loans", "kind": "query", "mcp": {"tool": "lending.list-loans"}, "inputs": [
+                  {"name": "loanState", "meaning": "The loan state filter.", "type": "choice", "choices": ["active", "returned"], "identifies": "aggregate/lending.loan#state", "required": true, "origin": "caller"},
+                  {"name": "status", "meaning": "The loan status filter.", "type": "choice", "choices": ["open", "closed"], "required": true, "origin": "caller"}]}
+                """));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var tool = Assert.Single(plan.Files).Content;
+        Assert.Contains("using Library.Lending.Domain.Loans.States;", tool);
+        Assert.Contains("LoanState.FromCode(ReadRequiredString(call.Arguments, \"loanState\"))", tool);
+        Assert.DoesNotContain("FromCode(ReadRequiredString(call.Arguments, \"status\"))", tool);
+        Assert.Contains("ReadRequiredString(call.Arguments, \"status\")", tool);
+    }
+
+    /// <summary>Roslyn suppression ignores a comment mention of IMcpTool, suppresses on a declared base list or a non-partial type, and a bypass build emits every tool.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RoslynSuppressionReadsBaseListNotCommentTextAndBypassEmitsAllTools()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+        AppendSyncTarget(temp.Path, "mcp-tools");
+
+        void WriteHand(string stem, string content)
+        {
+            var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Mcp", "Module", stem);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(Path.Combine(folder, stem + "McpTool.cs"), content);
+        }
+
+        WriteHand("GetLoan", "// Formerly this tool read: IMcpTool directly.\nnamespace Library.Lending.Mcp.Module.GetLoan;\n\ninternal sealed partial class GetLoanMcpTool\n{\n    partial void ResolveContext(McpToolCall call, ref ExecutionIdentity identity) { }\n}\n");
+        WriteHand("ReturnCopy", "namespace Library.Lending.Mcp.Module.ReturnCopy;\n\ninternal sealed partial class ReturnCopyMcpTool : IMcpTool\n{\n}\n");
+        WriteHand("RenewLoan", "namespace Library.Lending.Mcp.Module.RenewLoan;\n\ninternal sealed partial class RenewLoanMcpTool : Library.Platform.Mcp.IMcpTool\n{\n}\n");
+        WriteHand("ExpireLoan", "namespace Library.Lending.Mcp.Module.ExpireLoan;\n\ninternal sealed class ExpireLoanMcpTool\n{\n}\n");
+
+        Record Tool(string name) =>
+            TestModel.Record(
+                "use-case",
+                $"use-case/lending.{name}",
+                Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "use-cases", name, name + ".yaml"),
+                "{\"title\": \"" + name + "\", \"kind\": \"query\", \"mcp\": {\"tool\": \"lending." + name + "\"}}");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            Tool("get-loan"),
+            Tool("return-copy"),
+            Tool("renew-loan"),
+            Tool("expire-loan"));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files);
+        Assert.EndsWith(Path.Combine("GetLoan", "GetLoanMcpTool.generated.cs"), generated.AbsolutePath);
+        Assert.Contains(audit, entry => entry.RecordId == "use-case/lending.return-copy" && entry.Trigger == "interface-impl" && entry.Status == "suppressed");
+        Assert.Contains(audit, entry => entry.RecordId == "use-case/lending.renew-loan" && entry.Trigger == "interface-impl" && entry.Status == "suppressed");
+        Assert.Contains(audit, entry => entry.RecordId == "use-case/lending.expire-loan" && entry.Trigger == "non-partial-type" && entry.Status == "suppressed");
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Empty(bypassed.Errors);
+        Assert.Equal(4, bypassed.Files.Count);
+    }
+
+    /// <summary>The generated MCP tool compiles clean in the default style and in the McpCall json-error style.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void GeneratedMcpToolCompilesCleanInDefaultAndJsonErrorStyles()
+    {
+        static Record BorrowTool(string root) =>
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.borrow-copy",
+                Path.Combine(root, ".litespec", "behavior", "modules", "lending", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+                """{"title": "Borrow Copy", "kind": "command", "mcp": {"tool": "lending.borrow-copy"}, "inputs": [{"name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}]}""");
+
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+        AppendSyncTarget(temp.Path, "mcp-tools");
+        var defaultPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), BorrowTool(temp.Path)));
+        var defaultTool = Assert.Single(defaultPlan.Files).Content;
+        var defaultInputs = UsingNamespaceOf(defaultTool, ".Inputs;");
+        AssertCompilesCleanMcp(defaultTool, McpStubs("McpToolCall", defaultInputs));
+
+        using var customRoot = ModelFixture.Prepare("small");
+        SelectAiMcp(customRoot.Path);
+        AppendMcpTargetWith(customRoot.Path, "mcpCallType: McpCall", "mcpResultStyle: json-error");
+        var customPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(customRoot.Path), BorrowTool(customRoot.Path)));
+        var customTool = Assert.Single(customPlan.Files).Content;
+        var customInputs = UsingNamespaceOf(customTool, ".Inputs;");
+        AssertCompilesCleanMcp(customTool, McpStubs("McpCall", customInputs));
+    }
+
+    /// <summary>Reads the using namespace of a generated file whose name ends with the given suffix.</summary>
+    /// <param name="content">The generated file text.</param>
+    /// <param name="suffix">The using suffix to find, such as <c>.Inputs;</c>.</param>
+    /// <returns>The using namespace text.</returns>
+    private static string UsingNamespaceOf(string content, string suffix)
+    {
+        foreach (var line in content.Split('\n'))
+        {
+            var trimmed = line.Trim();
+
+            if (trimmed.StartsWith("using ", StringComparison.Ordinal)
+                && trimmed.EndsWith(suffix, StringComparison.Ordinal))
+            {
+                return trimmed["using ".Length..^1];
+            }
+        }
+
+        throw new InvalidOperationException($"No using ending with '{suffix}' in generated content.");
+    }
+
+    /// <summary>Appends an mcp-tools sync target with extra option lines to the fixture project file.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="optionLines">The extra YAML option lines, each already indented for a sync target entry.</param>
+    private static void AppendMcpTargetWith(string root, params string[] optionLines)
+    {
+        var options = string.Join("\n", optionLines.Select(line => "  " + line));
+        File.AppendAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            "\n\nsync:\n- kind: mcp-tools\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n" + options + "\n\n");
+    }
+
+    /// <summary>Builds the stub sources the generated BorrowCopy MCP tool compiles against for one call type name.</summary>
+    /// <param name="callType">The call parameter type name the tool declares.</param>
+    /// <param name="inputsNamespace">The inputs namespace the generated tool imports.</param>
+    /// <returns>The stub source text.</returns>
+    private static string McpStubs(string callType, string inputsNamespace) =>
+        $$"""
+        using System;
+        using System.Text.Json;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using Library.Lending.Domain.Copies.Identifiers;
+        using LiteBus.Messaging.Abstractions;
+
+        namespace LiteBus.Messaging.Abstractions
+        {
+            public sealed record ExecutionIdentity(string? UserId, string? TenantId);
+        }
+
+        namespace Library.Platform.Mcp
+        {
+            public interface IMcpTool
+            {
+                string Name { get; }
+
+                string Description { get; }
+
+                bool ReadOnly { get; }
+
+                string ContentTrust { get; }
+
+                string? Confirmation { get; }
+
+                string InputSchemaJson { get; }
+
+                Task<McpToolResult> ExecuteAsync({{callType}} call, CancellationToken cancellationToken = default);
+            }
+
+            public sealed class {{callType}}
+            {
+                public required JsonElement Arguments { get; init; }
+
+                public required ExecutionIdentity Identity { get; init; }
+            }
+
+            public sealed class McpToolResult
+            {
+                public static McpToolResult Ok(object? value, string contentTrust) => new McpToolResult();
+
+                public static McpToolResult Json(object? value) => new McpToolResult();
+
+                public static McpToolResult Error(string message) => new McpToolResult();
+            }
+        }
+
+        namespace Library.Lending.Domain.Copies.Identifiers
+        {
+            public sealed record CopyId(Guid Value)
+            {
+                public static CopyId From(Guid value) => new CopyId(value);
+
+                public static CopyId New() => new CopyId(Guid.NewGuid());
+            }
+        }
+
+        namespace {{inputsNamespace}}
+        {
+            public sealed record BorrowCopyCommand(CopyId CopyId);
+        }
+
+        namespace LiteBus.Commands.Abstractions
+        {
+            public sealed record CommandMediationSettings
+            {
+                public required ExecutionIdentity Identity { get; init; }
+            }
+
+            public interface ICommandMediator
+            {
+                Task<object> SendAsync({{inputsNamespace}}.BorrowCopyCommand message, CommandMediationSettings settings, CancellationToken cancellationToken);
+            }
+        }
+        """;
+
+    /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>
+    /// <param name="sources">The C# sources to compile together.</param>
+    private static void AssertCompilesCleanMcp(params string[] sources)
+    {
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "McpToolsProbe",
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        var diagnostics = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+
+        Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
     }
 
     /// <summary>Extracts the string literal assigned to InputSchema from rendered C# tool source.</summary>

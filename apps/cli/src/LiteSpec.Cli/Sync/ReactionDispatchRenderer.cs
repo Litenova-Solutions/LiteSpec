@@ -115,6 +115,8 @@ static class ReactionDispatchRenderer
     /// <param name="Effects">The mapped <c>runs</c> and <c>onRefusal</c> command pairs for this trigger.</param>
     /// <param name="HasCustomEffects">Whether the reaction declares <c>sends</c>, <c>calls</c>, or <c>queries</c> effects.</param>
     /// <param name="HasSkippedWhen">Whether the reaction declares a <c>skippedWhen</c> condition.</param>
+    /// <param name="SubscriberNameAttribute">Whether the handler carries a <c>[SubscriberName]</c> attribute naming its module and reaction.</param>
+    /// <param name="SystemIdentityExpression">Optional C# expression supplying the system mediation identity for dispatched commands.</param>
     public sealed record ReactionHandlerSpec(
         string ReactionId,
         string Title,
@@ -125,7 +127,9 @@ static class ReactionDispatchRenderer
         ResolvedTrigger Trigger,
         IReadOnlyList<MappedEffectPair> Effects,
         bool HasCustomEffects,
-        bool HasSkippedWhen);
+        bool HasSkippedWhen,
+        bool SubscriberNameAttribute = false,
+        string? SystemIdentityExpression = null);
 
     /// <summary>One resolved recurring or one-off job schedule specification.</summary>
     /// <param name="JobId">The job record identifier.</param>
@@ -150,6 +154,7 @@ static class ReactionDispatchRenderer
     /// <param name="RefusalCommand">The <c>onRefusal</c> command if declared, or null.</param>
     /// <param name="HasCustomEffects">Whether the job declares <c>sends</c>, <c>calls</c>, or <c>queries</c> effects.</param>
     /// <param name="IdempotencyKeyTemplate">The job's declared idempotency key template, or null.</param>
+    /// <param name="SystemIdentityExpression">Optional C# expression supplying the system mediation identity for dispatched commands.</param>
     public sealed record JobDispatchSpec(
         string JobId,
         string Title,
@@ -172,7 +177,8 @@ static class ReactionDispatchRenderer
         ResolvedCommand? PrimaryCommand,
         ResolvedCommand? RefusalCommand,
         bool HasCustomEffects,
-        string? IdempotencyKeyTemplate);
+        string? IdempotencyKeyTemplate,
+        string? SystemIdentityExpression = null);
 
     /// <summary>
     ///     Collects generated partial reaction handlers and recurring job schedules/dispatchers
@@ -288,8 +294,10 @@ static class ReactionDispatchRenderer
                 var dir = Path.Combine(moduleFolder, "Application", "Reactions", trigger.FactFolder);
                 var handFile = Path.Combine(dir, className + ".cs");
 
-                if (HandWrittenTypeOverrides(handFile, className, ["HandleAsync", "Handle"]))
+                if (HandWrittenTypeOverrides(handFile, className, ["HandleAsync", "Handle"])
+                    && !SyncPlan.CurrentOptions.BypassSuppression)
                 {
+                    RecordSuppressed(model, module, reaction.Id, Path.Combine(dir, className + ".generated.cs"), handFile, "A hand-written handler already declares the generated handler type or its dispatch members.");
                     continue;
                 }
 
@@ -303,7 +311,9 @@ static class ReactionDispatchRenderer
                     trigger,
                     mappedEffects,
                     hasCustomEffects,
-                    hasSkippedWhen);
+                    hasSkippedWhen,
+                    SubscriberNameAttribute: target.SubscriberNameAttribute,
+                    SystemIdentityExpression: target.SystemIdentityExpression);
 
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(dir, className + ".generated.cs"),
@@ -344,24 +354,39 @@ static class ReactionDispatchRenderer
             var scheduleName = spec.Folder + "Schedule";
             var jobClassName = spec.Folder + "Job";
 
-            if (!HandWrittenTypeOverrides(
-                    Path.Combine(dir, scheduleName + ".cs"),
+            var bypassJobs = SyncPlan.CurrentOptions.BypassSuppression;
+            var scheduleFile = Path.Combine(dir, scheduleName + ".cs");
+            var scheduleOverrides = HandWrittenTypeOverrides(
+                    scheduleFile,
                     scheduleName,
-                    ["Every", "Cron", "RunAtStartup", "TimeZone", "BatchSize", "LeaseName", "LeaseDuration"]))
+                    ["Every", "Cron", "RunAtStartup", "TimeZone", "BatchSize", "LeaseName", "LeaseDuration"]);
+
+            if (!scheduleOverrides || bypassJobs)
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(dir, scheduleName + ".generated.cs"),
                     RenderJobScheduleDotnet(spec)));
             }
+            else
+            {
+                RecordSuppressed(model, module, job.Id, Path.Combine(dir, scheduleName + ".generated.cs"), scheduleFile, "A hand-written schedule already declares the generated schedule type or its members.");
+            }
 
-            if (!HandWrittenTypeOverrides(
-                    Path.Combine(dir, jobClassName + ".cs"),
+            var jobFile = Path.Combine(dir, jobClassName + ".cs");
+            var jobOverrides = HandWrittenTypeOverrides(
+                    jobFile,
                     jobClassName,
-                    ["RunBatchAsync", "ExecuteAsync"]))
+                    ["RunBatchAsync", "ExecuteAsync"]);
+
+            if (!jobOverrides || bypassJobs)
             {
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(dir, jobClassName + ".generated.cs"),
                     RenderJobDotnet(spec)));
+            }
+            else
+            {
+                RecordSuppressed(model, module, job.Id, Path.Combine(dir, jobClassName + ".generated.cs"), jobFile, "A hand-written job already declares the generated job type or its dispatch members.");
             }
         }
     }
@@ -387,6 +412,18 @@ static class ReactionDispatchRenderer
         {
             usings.Add("LiteBus.Commands.Abstractions");
             usings.Add("LiteBus.Messaging.Abstractions");
+        }
+
+        if (spec.SubscriberNameAttribute)
+        {
+            usings.Add("LiteBus.Messaging.Abstractions");
+        }
+
+        if (SystemIdentityNamespaceOf(spec.SystemIdentityExpression) is { Length: > 0 } identityNamespace
+            && !string.Equals(identityNamespace, spec.HandlerNamespace, StringComparison.Ordinal)
+            && !spec.HandlerNamespace.StartsWith(identityNamespace + ".", StringComparison.Ordinal))
+        {
+            usings.Add(identityNamespace);
         }
 
         foreach (var effect in spec.Effects)
@@ -426,6 +463,13 @@ static class ReactionDispatchRenderer
             : $"Answers {spec.Trigger.EventId}.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.ReactionId));
+
+        if (spec.SubscriberNameAttribute)
+        {
+            var reactionName = spec.ReactionId[(spec.ReactionId.LastIndexOf('.') + 1)..];
+            lines.Add($"[SubscriberName(\"{SyncNaming.EscapeLiteral(spec.Module + "." + reactionName)}\")]");
+        }
+
         lines.Add($"internal sealed partial class {spec.ClassName} : IEventHandler<{spec.Trigger.EventType}>");
         lines.Add("{");
 
@@ -470,7 +514,7 @@ static class ReactionDispatchRenderer
 
             lines.Add("");
             lines.Add($"        var {cmdVar} = {BuildCommandConstruction(primary.Command, primary.ArgumentExpressions)};");
-            EmitSettingsBlock(lines, settingsVar, primary.IdempotencyKeyExpression, primary.TenantIdExpression, "        ");
+            EmitSettingsBlock(lines, settingsVar, primary.IdempotencyKeyExpression, primary.TenantIdExpression, "        ", spec.SystemIdentityExpression);
             lines.Add(multiEffect
                 ? $"        ConfigureSettings(@event, \"{SyncNaming.EscapeLiteral(primary.Command.UseCaseId)}\", ref {settingsVar});"
                 : $"        ConfigureSettings(@event, ref {settingsVar});");
@@ -488,7 +532,7 @@ static class ReactionDispatchRenderer
                 lines.Add("        catch (DomainException refusal)");
                 lines.Add("        {");
                 lines.Add($"            var {refusalCmdVar} = {BuildCommandConstruction(refusal.Command, refusal.ArgumentExpressions)};");
-                EmitSettingsBlock(lines, refusalSettingsVar, refusal.IdempotencyKeyExpression, refusal.TenantIdExpression, "            ");
+                EmitSettingsBlock(lines, refusalSettingsVar, refusal.IdempotencyKeyExpression, refusal.TenantIdExpression, "            ", spec.SystemIdentityExpression);
                 lines.Add(multiEffect
                     ? $"            ConfigureRefusalSettings(@event, \"{SyncNaming.EscapeLiteral(refusal.Command.UseCaseId)}\", refusal, ref {refusalSettingsVar});"
                     : $"            ConfigureRefusalSettings(@event, refusal, ref {refusalSettingsVar});");
@@ -700,6 +744,14 @@ static class ReactionDispatchRenderer
             usings.Add(spec.RootNamespace + ".Kernel.Domain");
         }
 
+        if (hasCommands
+            && SystemIdentityNamespaceOf(spec.SystemIdentityExpression) is { Length: > 0 } jobIdentityNamespace
+            && !string.Equals(jobIdentityNamespace, spec.JobNamespace, StringComparison.Ordinal)
+            && !spec.JobNamespace.StartsWith(jobIdentityNamespace + ".", StringComparison.Ordinal))
+        {
+            usings.Add(jobIdentityNamespace);
+        }
+
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -770,7 +822,7 @@ static class ReactionDispatchRenderer
             var initialKeyExpr = hasLiteralJobKey
                 ? $"\"{SyncNaming.EscapeLiteral(spec.IdempotencyKeyTemplate!)}\""
                 : null;
-            EmitSettingsBlock(lines, "settings", initialKeyExpr, null, "            ");
+            EmitSettingsBlock(lines, "settings", initialKeyExpr, null, "            ", spec.SystemIdentityExpression);
             lines.Add("            CreateCommand(item, ref command, ref settings);");
             lines.Add("");
             lines.Add("            if (command is null)");
@@ -788,7 +840,8 @@ static class ReactionDispatchRenderer
                 lines.Add("            catch (DomainException refusal)");
                 lines.Add("            {");
                 lines.Add($"                {refusal.MessageName}? refusalCommand = null;");
-                lines.Add("                var refusalSettings = new CommandMediationSettings { Identity = ExecutionIdentity.System };");
+                var refusalIdentity = spec.SystemIdentityExpression?.Trim() is { Length: > 0 } configuredIdentity ? configuredIdentity : "ExecutionIdentity.System";
+                lines.Add($"                var refusalSettings = new CommandMediationSettings {{ Identity = {refusalIdentity} }};");
                 lines.Add("                CreateRefusalCommand(item, refusal, ref refusalCommand, ref refusalSettings);");
                 lines.Add("");
                 lines.Add("                if (refusalCommand is not null)");
@@ -1120,16 +1173,19 @@ static class ReactionDispatchRenderer
     /// <param name="idempotencyKeyExpression">Optional idempotency key expression.</param>
     /// <param name="tenantIdExpression">Optional tenant identifier expression.</param>
     /// <param name="indent">The indentation prefix.</param>
+    /// <param name="systemIdentityExpression">Optional C# expression supplying the system mediation identity; defaults to <c>ExecutionIdentity.System</c>.</param>
     internal static void EmitSettingsBlock(
         List<string> lines,
         string variableName,
         string? idempotencyKeyExpression,
         string? tenantIdExpression,
-        string indent)
+        string indent,
+        string? systemIdentityExpression = null)
     {
+        var systemBase = systemIdentityExpression?.Trim() is { Length: > 0 } configured ? configured : "ExecutionIdentity.System";
         var identityExpression = tenantIdExpression is { Length: > 0 }
-            ? $"ExecutionIdentity.System with {{ TenantId = {tenantIdExpression} }}"
-            : "ExecutionIdentity.System";
+            ? $"{systemBase} with {{ TenantId = {tenantIdExpression} }}"
+            : systemBase;
 
         if (idempotencyKeyExpression is null)
         {
@@ -1179,6 +1235,46 @@ static class ReactionDispatchRenderer
             || name.Equals("workspaceId", StringComparison.OrdinalIgnoreCase)
             || name.Equals("organizationId", StringComparison.OrdinalIgnoreCase)
             || name.Equals("tenant", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Records one suppressed audit entry for a reaction-dispatch file a hand-written file replaces.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The reaction or job record identifier.</param>
+    /// <param name="targetPath">The absolute generated file path.</param>
+    /// <param name="suppressorPath">The absolute hand-written suppressor path.</param>
+    /// <param name="reason">The suppression reason.</param>
+    private static void RecordSuppressed(ProjectModel model, string module, string recordId, string targetPath, string suppressorPath, string reason) =>
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+            "reaction-dispatch",
+            module,
+            recordId,
+            RelativePathOf(model, targetPath),
+            "suppressed",
+            RelativePathOf(model, suppressorPath),
+            "non-partial-type",
+            reason));
+
+    /// <summary>The consumer-relative path of one absolute file path, with forward slashes.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="path">The absolute file path.</param>
+    /// <returns>The relative path text.</returns>
+    private static string RelativePathOf(ProjectModel model, string path) =>
+        Path.GetRelativePath(model.Config.Root, path).Replace('\\', '/');
+
+    /// <summary>The namespace a qualified system identity expression needs imported: every segment before the type and member segments.</summary>
+    /// <param name="expression">The configured system identity expression, or null.</param>
+    /// <returns>The namespace to import, or null when the expression needs none.</returns>
+    private static string? SystemIdentityNamespaceOf(string? expression)
+    {
+        if (expression?.Trim() is not { Length: > 0 } trimmed)
+        {
+            return null;
+        }
+
+        var segments = trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries);
+
+        return segments.Length >= 3 ? string.Join('.', segments[..^2]) : null;
     }
 
     /// <summary>Whether a hand-written file exists and overrides generation (either non-partial or declaring one of the generated members).</summary>
@@ -1775,7 +1871,8 @@ static class ReactionDispatchRenderer
             runsCommand,
             refusalCommand,
             hasCustomEffects,
-            IdempotencyKeyTemplateOf(job));
+            IdempotencyKeyTemplateOf(job),
+            SystemIdentityExpression: target.SystemIdentityExpression);
 
         return true;
     }

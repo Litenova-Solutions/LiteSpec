@@ -14,10 +14,12 @@ namespace LiteSpec.Cli.Sync;
 ///     HTTP probe with its expected status, refusal and fields, by the typed
 ///     examples table as theory rows, and by a competing command race that runs
 ///     both commands against one cloned store and reads one winner, the exact
-///     concurrency refusal and the shared final state. The generated class holds
-///     every expected value from the record; the hand-written companion partial
-///     class supplies only the run against the cloned store, so the assertions
-///     stay record-derived and a wrong ending fails the test.
+///     concurrency refusal and the shared final state. Every test method calls a
+///     generated scenario runner in the same class, and the hand-written
+///     companion partial class supplies only thin <c>partial void</c> arrange
+///     hooks that create the run against the cloned store, so the assertions
+///     stay record-derived and a wrong ending fails the test. No declaration-only
+///     <c>partial Task</c> method is ever emitted.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -161,9 +163,7 @@ static class ScenarioTestsRenderer
             "",
         };
 
-        if (planned.Any(scenario =>
-            (scenario.Examples.Count > 0 && ColumnsOf(scenario.Examples).Any(column => column.Kind == ColumnKind.DateOnly))
-            || scenario.Probe?.Steps is { Count: > 0 }))
+        if (planned.Count > 0)
         {
             lines.Add("using System;");
         }
@@ -229,7 +229,7 @@ static class ScenarioTestsRenderer
 
         lines.AddRange(
         [
-            $"/// <remarks>{SyncNaming.EscapeXml(reason)} The hand-written companion partial class supplies the run against the cloned store; every expected value below comes from the record.</remarks>",
+            $"/// <remarks>{SyncNaming.EscapeXml(reason)} The hand-written companion partial class supplies only thin arrange hooks that create each run against the cloned store; every expected value below comes from the record.</remarks>",
             $"public sealed partial class {className}",
             "{",
         ]);
@@ -480,8 +480,10 @@ static class ScenarioTestsRenderer
 
         if (probe.Steps is { Count: > 0 })
         {
+            var id = SyncNaming.EscapeXml(scenario.ScenarioId);
             lines.Add("");
             lines.Add("    /// <summary>Drives every step of the declared probe in order against the cloned store and asserts each step status, refusal, fields and saved pointers.</summary>");
+            lines.Add($"    /// <proves>{id}#http</proves>");
             lines.Add("    [Fact]");
             lines.Add("    public async Task ProbeHoldsAsync()");
             lines.Add("    {");
@@ -489,7 +491,7 @@ static class ScenarioTestsRenderer
             lines.Add("");
             lines.Add("        foreach (var step in ProbeSteps)");
             lines.Add("        {");
-            lines.Add("            var outcome = await RunProbeStepAsync(step, saved).ConfigureAwait(false);");
+            lines.Add("            var outcome = await ExecuteProbeStepAsync(step, saved).ConfigureAwait(false);");
             lines.Add("");
             lines.Add("            if (step.ExpectedStatus is { } expectedStatus)");
             lines.Add("            {");
@@ -540,21 +542,43 @@ static class ScenarioTestsRenderer
             lines.Add("        }");
             lines.Add("    }");
             lines.Add("");
-            lines.Add("    /// <summary>Runs one declared probe step with the accumulated saved values against the cloned store; the hand-written companion implements it.</summary>");
+            lines.Add("    /// <summary>Runs one declared probe step through the generated runner: the companion arranges the step run, and the runner guards that an arrangement exists.</summary>");
             lines.Add("    /// <param name=\"step\">The probe step to execute.</param>");
             lines.Add("    /// <param name=\"saved\">Values saved by earlier probe steps.</param>");
             lines.Add("    /// <returns>The outcome returned by the product for this step.</returns>");
-            lines.Add("    partial Task<ProbeOutcome> RunProbeStepAsync(ProbeStep step, IReadOnlyDictionary<string, string> saved);");
+            lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no probe step run.</exception>");
+            lines.Add("    public async Task<ProbeOutcome> ExecuteProbeStepAsync(ProbeStep step, IReadOnlyDictionary<string, string> saved)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(step);");
+            lines.Add("        ArgumentNullException.ThrowIfNull(saved);");
+            lines.Add("");
+            lines.Add("        Task<ProbeOutcome>? invocation = null;");
+            lines.Add("        ArrangeProbeStep(step, saved, ref invocation);");
+            lines.Add("");
+            lines.Add("        if (invocation is null)");
+            lines.Add("        {");
+            lines.Add("            throw new InvalidOperationException(\"The hand-written companion partial class arranges no probe step run; implement ArrangeProbeStep to run the declared probe step against the cloned store.\");");
+            lines.Add("        }");
+            lines.Add("");
+            lines.Add("        return await invocation.ConfigureAwait(false);");
+            lines.Add("    }");
+            lines.Add("");
+            lines.Add("    /// <summary>Arranges one declared probe step with the accumulated saved values against the cloned store; the hand-written companion implements it and supplies the step invocation.</summary>");
+            lines.Add("    /// <param name=\"step\">The probe step to execute.</param>");
+            lines.Add("    /// <param name=\"saved\">Values saved by earlier probe steps.</param>");
+            lines.Add("    /// <param name=\"invocation\">The probe step invocation the companion supplies.</param>");
+            lines.Add("    partial void ArrangeProbeStep(ProbeStep step, IReadOnlyDictionary<string, string> saved, ref Task<ProbeOutcome>? invocation);");
 
             return lines;
         }
 
         lines.Add("");
         lines.Add("    /// <summary>Drives the declared probe against the cloned store and asserts its status, refusal and fields.</summary>");
+        lines.Add($"    /// <proves>{SyncNaming.EscapeXml(scenario.ScenarioId)}#http</proves>");
         lines.Add("    [Fact]");
         lines.Add("    public async Task ProbeHoldsAsync()");
         lines.Add("    {");
-        lines.Add("        var outcome = await RunProbeAsync(DeclaredRequest).ConfigureAwait(false);");
+        lines.Add("        var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);");
 
         if (probe.ExpectedStatus is not null)
         {
@@ -598,10 +622,29 @@ static class ScenarioTestsRenderer
 
         lines.Add("    }");
         lines.Add("");
-        lines.Add("    /// <summary>Runs the declared probe request against the cloned store and returns what it received; the hand-written companion implements it.</summary>");
+        lines.Add("    /// <summary>Runs the declared probe through the generated runner: the companion arranges the run, and the runner guards that an arrangement exists.</summary>");
         lines.Add("    /// <param name=\"request\">The declared probe request carrying actor, method, path and optional JSON body.</param>");
         lines.Add("    /// <returns>The outcome returned by the product.</returns>");
-        lines.Add("    partial Task<ProbeOutcome> RunProbeAsync(ProbeRequest request);");
+        lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no probe run.</exception>");
+        lines.Add("    public async Task<ProbeOutcome> ExecuteProbeAsync(ProbeRequest request)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(request);");
+        lines.Add("");
+        lines.Add("        Task<ProbeOutcome>? invocation = null;");
+        lines.Add("        ArrangeProbeRun(request, ref invocation);");
+        lines.Add("");
+        lines.Add("        if (invocation is null)");
+        lines.Add("        {");
+        lines.Add("            throw new InvalidOperationException(\"The hand-written companion partial class arranges no probe run; implement ArrangeProbeRun to run the declared probe against the cloned store.\");");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        return await invocation.ConfigureAwait(false);");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Arranges the declared probe request against the cloned store and returns what it received; the hand-written companion implements it and supplies the run invocation.</summary>");
+        lines.Add("    /// <param name=\"request\">The declared probe request carrying actor, method, path and optional JSON body.</param>");
+        lines.Add("    /// <param name=\"invocation\">The probe run invocation the companion supplies.</param>");
+        lines.Add("    partial void ArrangeProbeRun(ProbeRequest request, ref Task<ProbeOutcome>? invocation);");
 
         return lines;
     }
@@ -648,16 +691,36 @@ static class ScenarioTestsRenderer
         lines.Add("");
         lines.Add("    /// <summary>Asserts one example row against the ending the row states.</summary>");
         lines.Add($"    /// <param name=\"row\">The example row under proof.</param>");
+        lines.Add($"    /// <proves>{SyncNaming.EscapeXml(scenario.ScenarioId)}#domain</proves>");
         lines.Add("    [Theory]");
         lines.Add("    [MemberData(nameof(ExampleRowsData))]");
         lines.Add($"    public async Task ExampleRowHoldsAsync({rowName} row)");
         lines.Add("    {");
-        lines.Add("        await AssertExampleAsync(row).ConfigureAwait(false);");
+        lines.Add("        await ExecuteExampleAsync(row).ConfigureAwait(false);");
         lines.Add("    }");
         lines.Add("");
-        lines.Add("    /// <summary>Computes the ending of one example row and asserts it equals the row expectation; the hand-written companion implements it.</summary>");
+        lines.Add("    /// <summary>Runs one example row through the generated runner: the companion arranges the row run, and the runner guards that an arrangement exists.</summary>");
         lines.Add($"    /// <param name=\"row\">The example row under proof.</param>");
-        lines.Add($"    partial Task AssertExampleAsync({rowName} row);");
+        lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no example run.</exception>");
+        lines.Add($"    public async Task ExecuteExampleAsync({rowName} row)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(row);");
+        lines.Add("");
+        lines.Add("        Task? invocation = null;");
+        lines.Add("        ArrangeExample(row, ref invocation);");
+        lines.Add("");
+        lines.Add("        if (invocation is null)");
+        lines.Add("        {");
+        lines.Add("            throw new InvalidOperationException(\"The hand-written companion partial class arranges no example run; implement ArrangeExample to compute and assert the ending of the example row.\");");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        await invocation.ConfigureAwait(false);");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Computes the ending of one example row and asserts it equals the row expectation; the hand-written companion implements it and supplies the run invocation.</summary>");
+        lines.Add($"    /// <param name=\"row\">The example row under proof.</param>");
+        lines.Add("    /// <param name=\"invocation\">The example run invocation the companion supplies.</param>");
+        lines.Add($"    partial void ArrangeExample({rowName} row, ref Task? invocation);");
 
         return lines;
     }
@@ -677,10 +740,11 @@ static class ScenarioTestsRenderer
         var refused = "refused";
         lines.Add("");
         lines.Add("    /// <summary>Runs both competing commands against one cloned store and asserts one winner, the exact concurrency refusal and the final state.</summary>");
+        lines.Add($"    /// <proves>{SyncNaming.EscapeXml(scenario.ScenarioId)}#integration</proves>");
         lines.Add("    [Fact]");
         lines.Add("    public async Task RaceHasOneWinnerAsync()");
         lines.Add("    {");
-        lines.Add("        var outcomes = await RunRaceAsync().ConfigureAwait(false);");
+        lines.Add("        var outcomes = await ExecuteRaceAsync().ConfigureAwait(false);");
         lines.Add("");
         lines.Add("        Assert.Equal(2, outcomes.Count);");
         lines.Add("        Assert.True(outcomes[0].Succeeded != outcomes[1].Succeeded, \"Exactly one competing command wins the race.\");");
@@ -715,11 +779,29 @@ static class ScenarioTestsRenderer
 
         lines.Add("    }");
         lines.Add("");
+        lines.Add("    /// <summary>Runs the race through the generated runner: the companion arranges the seeded store, and the runner guards that an arrangement exists.</summary>");
+        lines.Add("    /// <returns>The two competing command results, the scenario command first.</returns>");
+        lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no seeded store.</exception>");
+        lines.Add("    public async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync()");
+        lines.Add("    {");
+        lines.Add("        IClonableScenarioStore? store = null;");
+        lines.Add("        ArrangeRaceStore(ref store);");
+        lines.Add("");
+        lines.Add("        if (store is null)");
+        lines.Add("        {");
+        lines.Add("            throw new InvalidOperationException(\"The hand-written companion partial class arranges no seeded store; implement ArrangeRaceStore to supply the store the race clones.\");");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        return await RunRaceOnClonedStoreAsync(store).ConfigureAwait(false);");
+        lines.Add("    }");
+        lines.Add("");
         lines.Add("    /// <summary>Clones the seeded store, runs both competing commands in isolated invocations, and reads the final state.</summary>");
         lines.Add("    /// <param name=\"store\">The seeded store to clone for the race.</param>");
         lines.Add("    /// <returns>The two competing command results, the scenario command first.</returns>");
-        lines.Add("    public static async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync(IClonableScenarioStore store)");
+        lines.Add("    public static async Task<IReadOnlyList<RaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)");
         lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(store);");
+        lines.Add("");
         lines.Add("        var cloned = await store.CloneAsync().ConfigureAwait(false);");
         lines.Add($"        var primaryTask = cloned.InvokeCommandAsync({primaryCommandExpr});");
         lines.Add("        var competitorTask = cloned.InvokeCommandAsync(CompetesWithId);");
@@ -732,9 +814,9 @@ static class ScenarioTestsRenderer
         lines.Add("        ];");
         lines.Add("    }");
         lines.Add("");
-        lines.Add("    /// <summary>Runs the scenario command and its competing command against one cloned store (such as via ExecuteRaceAsync) and returns both results with the final state; the hand-written companion implements it.</summary>");
-        lines.Add("    /// <returns>The two competing command results, the scenario command first.</returns>");
-        lines.Add("    partial Task<IReadOnlyList<RaceOutcome>> RunRaceAsync();");
+        lines.Add("    /// <summary>Arranges the seeded store the race clones; the hand-written companion implements it and supplies the seeded store.</summary>");
+        lines.Add("    /// <param name=\"store\">The seeded store to clone for the race.</param>");
+        lines.Add("    partial void ArrangeRaceStore(ref IClonableScenarioStore? store);");
 
         return lines;
     }

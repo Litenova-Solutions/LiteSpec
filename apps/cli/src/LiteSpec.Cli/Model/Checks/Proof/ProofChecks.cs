@@ -5,6 +5,7 @@ using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Tests;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
@@ -101,6 +102,11 @@ internal static class ProofChecks
 
         foreach (var test in model.Tests)
         {
+            if (GeneratedCode.IsGeneratedFileName(test.File))
+            {
+                continue;
+            }
+
             foreach (var claim in test.Claims)
             {
                 // Only scenario and rule proofs confirm through the test's steps,
@@ -304,7 +310,7 @@ internal static class ProofChecks
         }
     }
 
-    /// <summary>Reports a use case holding scenarios with no passing proof. When no test run was read at all, one summary finding names the missing results instead of one finding per use case.</summary>
+    /// <summary>Reports a use case holding scenarios with no passing proof, listing each uncovered scenario identifier in the finding so the proof gap is actionable without opening the records. When no test run was read at all, one summary finding names the missing results instead of one finding per use case.</summary>
     /// <param name="model">The loaded project model that holds every record and each computed proof status.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunUnverified(ProjectModel model, List<Finding> findings)
@@ -346,8 +352,66 @@ internal static class ProofChecks
 
         foreach (var useCase in unverified)
         {
-            findings.Add(new Finding("use-case-unverified", $"Use case '{useCase.Id}' has scenarios with no passing proof.", useCase.File, useCase.Line, SubjectOf(useCase)));
+            var uncovered = UncoveredScenariosOf(model, useCase);
+            var detail = uncovered.Count > 0
+                ? $": {string.Join(", ", uncovered)}"
+                : "";
+
+            findings.Add(new Finding(
+                "use-case-unverified",
+                $"Use case '{useCase.Id}' has scenarios with no passing proof{detail}.",
+                useCase.File,
+                useCase.Line,
+                SubjectOf(useCase)));
         }
+    }
+
+    /// <summary>The scenarios of one use case that no passing proof covers: the scenarios homed under the use case with no confirmed passing proves link, or with a failing one, in identifier order. When every scenario reads covered but the use case still stands unverified, every homed scenario is listed, so the finding always names the gap it reports.</summary>
+    /// <param name="model">The loaded project model that holds every record and each computed proves link.</param>
+    /// <param name="useCase">The unverified use case whose scenarios are judged.</param>
+    /// <returns>The uncovered scenario identifiers, in identifier order.</returns>
+    private static List<string> UncoveredScenariosOf(ProjectModel model, Record useCase)
+    {
+        if (!Identifiers.TrySplit(useCase.Id, out _, out _, out var name) || name is null)
+        {
+            return [];
+        }
+
+        var scenarios = model.RecordsByHome[name]
+            .Where(record => record.Type == RecordTypes.Scenario)
+            .Select(record => record.Id)
+            .Order(StringComparer.Ordinal)
+            .ToList();
+
+        var uncovered = scenarios
+            .Where(scenario => !IsCovered(model, scenario))
+            .ToList();
+
+        return uncovered.Count > 0 ? uncovered : scenarios;
+    }
+
+    /// <summary>Whether one scenario carries a passing proof: a confirmed proves link that passed, and no proves link that failed.</summary>
+    /// <param name="model">The loaded project model that holds each computed proves link.</param>
+    /// <param name="scenarioId">The scenario identifier under test.</param>
+    /// <returns>True when a confirmed passing link covers the scenario and no link failed it; otherwise false.</returns>
+    private static bool IsCovered(ProjectModel model, string scenarioId)
+    {
+        var passing = false;
+
+        foreach (var link in model.Proves.Where(link => string.Equals(link.Claim, scenarioId, StringComparison.Ordinal)))
+        {
+            if (link.Passing == false)
+            {
+                return false;
+            }
+
+            if (link.Confirmed && link.Passing == true)
+            {
+                passing = true;
+            }
+        }
+
+        return passing;
     }
 
     /// <summary>Reports a test that both passed and failed within the runs read.</summary>

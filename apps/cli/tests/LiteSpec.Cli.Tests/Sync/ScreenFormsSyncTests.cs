@@ -96,7 +96,17 @@ public sealed class ScreenFormsSyncTests
         Assert.Contains("let refusalCode = $state<SubmitExpenseRefusalCode | null>(null);", text);
         Assert.Contains("let problem = $state<unknown>(null);", text);
         Assert.Contains("const refusalCopy = $derived(", text);
-        Assert.Contains("refusalCode !== null ? refusalCopyForSubmitExpense(refusalCode) : null", text);
+        Assert.Contains("refusalCode !== null ? localizedRefusalCopyForSubmitExpense(refusalCode, options?.refusalCopyOverrides) : null", text);
+        Assert.Contains("export function localizedRefusalCopyForSubmitExpense(code: SubmitExpenseRefusalCode, overrides?: Partial<Record<SubmitExpenseRefusalCode, string>>): string {", text);
+        Assert.Contains("export function refusalCopyResolverSubmitExpense(overrides?: Partial<Record<SubmitExpenseRefusalCode, string>>): (code: SubmitExpenseRefusalCode) => string {", text);
+        Assert.Contains("  pathParams?: () => Partial<Record<string, string | number>> | undefined;", text);
+        Assert.Contains("  refusalCopyOverrides?: Partial<Record<SubmitExpenseRefusalCode, string>>;", text);
+        Assert.Contains("export function createSubmitExpenseConfirmAction(", text);
+        Assert.Contains("export interface SubmitExpenseConfirmActionController {", text);
+        Assert.Contains("export function createSubmitExpenseFormDialog(", text);
+        Assert.Contains("export interface SubmitExpenseFormDialogController {", text);
+        Assert.Contains("function openDialog(): void {", text);
+        Assert.Contains("    leadsToHref: controller.leadsToHref,", text);
         Assert.Contains("options?.applyFieldProblems?.(form, error);", text);
         Assert.Contains("get isSubmitting()", text);
         Assert.Contains("get isDirty()", text);
@@ -114,9 +124,9 @@ public sealed class ScreenFormsSyncTests
         Assert.DoesNotContain("\r", text);
     }
 
-    /// <summary>Route-bound fields (fromRoute) seed from options.pathParams and page.params and populate the path object.</summary>
+    /// <summary>Route-bound fields (fromRoute) seed from the reactive options.pathParams accessor and page.params, and submit and leadsToHref re-read the accessor instead of a value frozen at creation.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Route-bound fields seed from options.pathParams and page.params")]
+    [Fact(DisplayName = "Route-bound fields seed from the reactive pathParams accessor and page.params, re-read on submit")]
     public void RouteBoundFieldSeedsFromPathParamsAndPageParams()
     {
         using var temp = TestCli.Temp("screen-forms");
@@ -158,9 +168,17 @@ public sealed class ScreenFormsSyncTests
         Assert.Empty(errors);
         var file = Assert.Single(files);
         Assert.Contains("import { page } from \"$app/state\";", file.Content);
-        Assert.Contains("const route_loanId = options?.pathParams?.[\"loanId\"] ?? page.params[\"loanId\"];", file.Content);
-        Assert.Contains("routeSeed[\"loanId\"] = route_loanId;", file.Content);
-        Assert.Contains("resolvedPath[\"loanId\"] ??= route_loanId;", file.Content);
+        Assert.Contains("pathParams?: () => Partial<Record<string, string | number>> | undefined;", file.Content);
+        Assert.Contains("const supplied = options?.pathParams?.() ?? {};", file.Content);
+        Assert.Contains("const route_loanId = supplied[\"loanId\"] ?? page.params[\"loanId\"];", file.Content);
+        Assert.Contains("resolved[\"loanId\"] ??= route_loanId;", file.Content);
+        Assert.Contains("routeSeed[\"loanId\"] = resolvedPath[\"loanId\"];", file.Content);
+        Assert.Contains("let resolvedPath = readPathParams();", file.Content);
+        Assert.Contains("resolvedPath = readPathParams();", file.Content);
+        Assert.Contains("sources.push(readPathParams());", file.Content);
+        Assert.DoesNotContain("pathParams?: Partial<Record<string, string | number>>;", file.Content);
+        Assert.DoesNotContain("options?.pathParams?.[", file.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Object.entries(options.pathParams)", file.Content, StringComparison.Ordinal);
     }
 
     /// <summary>A wizard screen emits the final submit controller while leaving step state hand-owned.</summary>
@@ -281,6 +299,10 @@ public sealed class ScreenFormsSyncTests
         Assert.Contains("\"use-case/spending.update-policy#form\",", text);
         Assert.Contains("export function createUpdateLimitsForm(", text);
         Assert.Contains("export function createUpdatePolicyForm(", text);
+        Assert.Contains("export function createUpdateLimitsFormDialog(", text);
+        Assert.Contains("export function createUpdateLimitsConfirmAction(", text);
+        Assert.Contains("export function localizedRefusalCopyForUpdateLimits(", text);
+        Assert.DoesNotContain("leadsToHref: controller.leadsToHref", text, StringComparison.Ordinal);
         Assert.Contains("zUpdateLimitsBody", text);
         Assert.Contains("zUpdatePolicyBody", text);
         Assert.DoesNotContain("leadsToHref", text);

@@ -2,6 +2,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -380,7 +383,7 @@ static class ReadModelsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated read-model document files when linked.</summary>
+    /// <summary>Collects generated read-model document files when linked. A hand-written non-partial read model in the target folder suppresses its generated document, so the two never collide as duplicate types; a hand-written partial companion stands beside the generated part. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -396,6 +399,11 @@ static partial class SyncPlan
             }
 
             var module = record.Module ?? home ?? name;
+
+            if (!MatchesModuleFilter(module) || !MatchesRecordFilter(record.Id))
+            {
+                continue;
+            }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var plural = Naming.PluralPascal(name);
             var pascal = SyncNaming.ModulePascal(name);
@@ -413,11 +421,123 @@ static partial class SyncPlan
                 RequiresVersion: usesEfCore,
                 UseClassStyle: usesEfCore);
             var (folder, readModelNamespace, _, separateContracts) = ReadModelHomeOf(model, target, module, name);
+            var targetPath = Path.Combine(folder, $"{pascal}.generated.cs");
+
+            if (!CurrentOptions.BypassSuppression
+                && HandWrittenSuppressorOf(folder, pascal) is { } suppressor)
+            {
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, targetPath),
+                    "suppressed",
+                    RelativeTo(model.Config.Root, suppressor.Path),
+                    suppressor.Trigger,
+                    $"Hand-written read model '{pascal}' suppresses the generated document."));
+
+                continue;
+            }
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}.generated.cs"),
+                targetPath,
                 ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target, separateContracts)));
         }
+    }
+
+    /// <summary>The consumer-root relative path of one absolute path, with forward slashes.</summary>
+    /// <param name="root">The consumer root.</param>
+    /// <param name="path">The absolute path to relativize.</param>
+    /// <returns>The relative path, or the path itself when it sits outside the root.</returns>
+    static string RelativeTo(string root, string path)
+    {
+        var relative = Path.GetRelativePath(root, path);
+
+        return Path.IsPathRooted(relative) ? path.Replace('\\', '/') : relative.Replace('\\', '/');
+    }
+
+    /// <summary>The hand-written file that suppresses one generated read-model document, if one stands in its folder: the document file name itself, or any non-generated file declaring the document type without <c>partial</c>. A generated file from an earlier sync is the standard itself, not an override, and a partial hand-written part is a companion, not a suppressor.</summary>
+    /// <param name="folder">The folder the generated document lands in.</param>
+    /// <param name="pascal">The read-model type name in PascalCase.</param>
+    /// <returns>The suppressor path and its trigger, or null when no hand-written file suppresses the document.</returns>
+    static (string Path, string Trigger)? HandWrittenSuppressorOf(string folder, string pascal)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        var named = Path.Combine(folder, pascal + ".cs");
+
+        if (File.Exists(named)
+            && DeclaresType(named, pascal) is not true)
+        {
+            // The document file name with no partial declaration of the document
+            // type in it: the name alone claims the document.
+            return (named, "file-name");
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                         .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (DeclaresType(file, pascal) == false)
+                {
+                    return (file, "non-partial-type");
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one file declares the named top-level type without <c>partial</c>: true for a non-partial declaration, false for a partial one, and null when the file declares no such type or cannot be read.</summary>
+    /// <param name="file">The file to read.</param>
+    /// <param name="pascal">The type name to find.</param>
+    /// <returns>The partial verdict, or null.</returns>
+    static bool? DeclaresType(string file, string pascal)
+    {
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        bool? verdict = null;
+
+        foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !string.Equals(declaration.Identifier.ValueText, pascal, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var partial = declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+            verdict = partial ? verdict ?? true : false;
+
+            if (!partial)
+            {
+                return false;
+            }
+        }
+
+        return verdict;
     }
 }
 #pragma warning restore SA1402

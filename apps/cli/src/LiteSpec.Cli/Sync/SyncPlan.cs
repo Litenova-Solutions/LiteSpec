@@ -2862,7 +2862,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}ClosedSets.cs"),
-                ClosedSetsRenderer.RenderDotnet(home, sets, SyncNaming.ResolveModule(target.Namespace, home))));
+                ClosedSetsRenderer.RenderDotnet(home, sets, SyncNaming.ResolveModule(target.Namespace, home), target.FromCodeHierarchy)));
         }
 
         return files;

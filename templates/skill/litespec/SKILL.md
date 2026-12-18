@@ -22,7 +22,7 @@ Read `.litespec/project.yaml`, which states what the project claims: its size, s
 
 Check `git status`, and leave unrelated work alone.
 
-Prefer the warm model service over repeated shell calls. Start `litespec serve` once per session and call its seven tools: `litespec_task_packet` for the packet before an edit, `litespec_check` for the open findings on touched paths, `litespec_impact` before renaming a record, `litespec_verify_slice` after changing a use case, `litespec_plan_waves` for listing parallel slices before spawning workers, `litespec_trace` for shortest cross-layer paths, and `litespec_screen_gaps` for per-screen frontend wiring gaps. Each packet is capped at 40,000 characters (about 10,000 tokens), so read the packet rather than loading whole files around the target.
+Prefer the warm model service over repeated shell calls. Start `litespec serve` once per session and call its eight tools: `litespec_task_packet` for the packet before an edit, `litespec_check` for the open findings on touched paths, `litespec_impact` before renaming a record, `litespec_verify_slice` after changing a use case, `litespec_plan_waves` for listing parallel slices before spawning workers, `litespec_trace` for shortest cross-layer paths, `litespec_screen_gaps` for per-screen frontend wiring gaps, and `litespec_design_review` for pre-code design smells and sync readiness. Each packet is capped at 40,000 characters (about 10,000 tokens), so read the packet rather than loading whole files around the target.
 
 ## During the Task
 

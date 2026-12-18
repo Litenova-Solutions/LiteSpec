@@ -263,6 +263,55 @@ public sealed class ScreenCheckTests
         Assert.Empty(WithCode(model, "proves-duplicate"));
     }
 
+    /// <summary>Scenario Proved On Distinct Proof Planes Reports No Proves Duplicated.</summary>
+    /// <proves>litespec/core/layers#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void ScenarioProvedOnDistinctPlanesReportsNoProvesDuplicated()
+    {
+        using var temp = TestCli.Temp("screens");
+        var model = BaseModel(temp.Path);
+        model.Tests.Add(BackendProof("ListLoansDomainTests.ListsLoans", "ListLoansDomainTests.cs", "scenario/list-loans.listing-succeeds", plane: null));
+        model.Tests.Add(BackendProof("ListLoansScenarioTests.ProbeHoldsAsync", "LendingScenarioTests.generated.cs", "scenario/list-loans.listing-succeeds", plane: "http"));
+
+        Assert.Empty(WithCode(model, "proves-duplicate"));
+    }
+
+    /// <summary>Scenario Proved Twice On The Same Proof Plane Reports Proves Duplicated.</summary>
+    /// <proves>litespec/core/layers#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void ScenarioProvedTwiceOnSamePlaneReportsProvesDuplicated()
+    {
+        using var temp = TestCli.Temp("screens");
+        var model = BaseModel(temp.Path);
+        model.Tests.Add(BackendProof("FirstScenarioTests.ProbeHoldsAsync", "FirstScenarioTests.cs", "scenario/list-loans.listing-succeeds", plane: "http"));
+        model.Tests.Add(BackendProof("SecondScenarioTests.ProbeHoldsAsync", "SecondScenarioTests.cs", "scenario/list-loans.listing-succeeds", plane: "http"));
+
+        Assert.Single(WithCode(model, "proves-duplicate"));
+    }
+
+    static CodeScenarioTest BackendProof(string name, string file, string claim, string? plane) =>
+        new(
+            name,
+            name.Split('.')[0],
+            file,
+            10,
+            [claim],
+            [],
+            [],
+            [],
+            new HashSet<string>(StringComparer.Ordinal),
+            [],
+            [],
+            true,
+            new HashSet<string>(StringComparer.Ordinal),
+            new HashSet<string>(StringComparer.Ordinal),
+            new HashSet<string>(StringComparer.Ordinal))
+        {
+            ClaimPlanes = plane is null
+                ? new Dictionary<string, string>(StringComparer.Ordinal)
+                : new Dictionary<string, string>(StringComparer.Ordinal) { [claim] = plane },
+        };
+
     /// <summary>Browser Test Reaching No Offering Screen Reports Proves Unconfirmed.</summary>
     /// <proves>litespec/core/ui-verification#run-route-health-on-every-route</proves>
     [Fact]

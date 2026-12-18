@@ -13,8 +13,11 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>DetailScreenShell.generated.svelte</c>, <c>FormScreenShell.generated.svelte</c>, and
 ///     <c>SettingsScreenShell.generated.svelte</c>) once per serving Svelte frontend. A shell is emitted
 ///     only when at least one eligible CRUD screen of that frontend declares <c>shell: generated</c>;
-///     non-CRUD archetypes, non-page placements, missing template facts, and targets outside <c>src/</c>
-///     record explicit sync errors.
+///     an explicit <c>FloorplanImport</c> target option binds the consumer floorplan package directly,
+///     each shell accepts a <c>controllers</c> record, list columns carry responsive priorities with
+///     <c>min-w-0</c> overflow guards, and a multi-route screen records an explicit sync error instead
+///     of overwriting route files; non-CRUD archetypes, non-page placements, missing template facts,
+///     and targets outside <c>src/</c> record explicit sync errors.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenShellsRenderer
@@ -57,6 +60,29 @@ static class ScreenShellsRenderer
         var moneyPattern = formats?.Money ?? DefaultMoneyPattern;
         var momentPattern = formats?.Moment ?? DefaultMomentPattern;
         var neededArchetypes = new HashSet<string>(StringComparer.Ordinal);
+        var columnPriorities = new Dictionary<string, string>(StringComparer.Ordinal);
+        var multiRouteScreens = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var group in model.Records
+            .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
+            .Where(record => FrontendRecords.EntryPointOf(record) is { } point && entryPoints.Contains(point))
+            .Where(record => string.Equals(record.Field("shell"), "generated", StringComparison.Ordinal))
+            .GroupBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var routes = group
+                .Select(record => record.Field(RecordFields.Route) ?? "")
+                .Where(route => route.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(route => route, StringComparer.Ordinal)
+                .ToList();
+
+            if (routes.Count > 1)
+            {
+                multiRouteScreens.Add(group.Key);
+                errors.Add(
+                    $"Screen '{group.Key}' declares 'shell: generated' for more than one route path ({string.Join(", ", routes)}); sync will not overwrite '+page.ts' or '+page.svelte' for a multi-route screen.");
+            }
+        }
 
         foreach (var screen in model.Records
             .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
@@ -69,6 +95,11 @@ static class ScreenShellsRenderer
             }
 
             if (!string.Equals(screen.Field("shell"), "generated", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (multiRouteScreens.Contains(screen.Id))
             {
                 continue;
             }
@@ -105,6 +136,14 @@ static class ScreenShellsRenderer
             }
 
             neededArchetypes.Add(archetype);
+
+            if (string.Equals(archetype, "list", StringComparison.Ordinal))
+            {
+                foreach (var (name, priority) in ColumnPrioritiesOf(screen))
+                {
+                    columnPriorities.TryAdd(name, priority);
+                }
+            }
         }
 
         foreach (var archetype in CrudArchetypes)
@@ -115,7 +154,14 @@ static class ScreenShellsRenderer
             }
 
             var fileName = ShellFileName(archetype);
-            var content = RenderShell(archetype, moneyPattern, momentPattern, model.Config.UiPackage, servingFrontend?.Path);
+            var content = RenderShell(
+                archetype,
+                moneyPattern,
+                momentPattern,
+                model.Config.UiPackage,
+                servingFrontend?.Path,
+                target.FloorplanImport,
+                columnPriorities.Count > 0 ? columnPriorities : null);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(targetDir, fileName), content));
         }
     }
@@ -126,18 +172,22 @@ static class ScreenShellsRenderer
     /// <param name="momentPattern">The entry point moment formatting pattern.</param>
     /// <param name="uiPackage">Optional shared UI package declaration resolving external floorplan and primitive imports.</param>
     /// <param name="frontendPath">Optional absolute frontend directory used to detect local block adapters and lib alias.</param>
+    /// <param name="floorplanImport">Optional explicit floorplan module specifier (<c>FloorplanImport</c> of the <c>screen-shells</c> target) whose named floorplan exports the shells wrap directly.</param>
+    /// <param name="columnPriorities">Optional responsive column priorities by column name, in table priority vocabulary, for the list shell default.</param>
     /// <returns>The rendered Svelte 5 component text with LF line endings.</returns>
     internal static string RenderShell(
         string archetype,
         string moneyPattern = DefaultMoneyPattern,
         string momentPattern = DefaultMomentPattern,
         UiPackageConfig? uiPackage = null,
-        string? frontendPath = null)
+        string? frontendPath = null,
+        string? floorplanImport = null,
+        IReadOnlyDictionary<string, string>? columnPriorities = null)
     {
-        var imports = ShellImports.Resolve(uiPackage, frontendPath);
+        var imports = ShellImports.Resolve(uiPackage, frontendPath, floorplanImport);
         return archetype switch
         {
-            "list" => RenderListShell(moneyPattern, momentPattern, imports),
+            "list" => RenderListShell(moneyPattern, momentPattern, imports, columnPriorities),
             "detail" => RenderDetailShell(moneyPattern, momentPattern, imports),
             "form" => RenderFormShell(moneyPattern, momentPattern, imports),
             "settings" => RenderSettingsShell(moneyPattern, momentPattern, imports),
@@ -188,19 +238,21 @@ static class ScreenShellsRenderer
         /// <summary>Resolves shell imports for an optional shared UI package declaration and frontend root.</summary>
         /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter imports.</param>
         /// <param name="frontendPath">Optional absolute frontend directory used to detect local block adapters and lib alias.</param>
+        /// <param name="floorplanImport">Optional explicit floorplan module specifier whose named floorplan exports win over local block adapters and package exports.</param>
         /// <returns>The resolved import specifiers.</returns>
-        public static ShellImports Resolve(UiPackageConfig? uiPackage, string? frontendPath = null)
+        public static ShellImports Resolve(UiPackageConfig? uiPackage, string? frontendPath = null, string? floorplanImport = null)
         {
             var libAlias = ResolveLibAlias(frontendPath);
             var localDefaults = LocalFor(libAlias);
+            var explicitFloorplan = string.IsNullOrWhiteSpace(floorplanImport) ? null : floorplanImport.Trim();
 
-            if (uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name))
+            if ((uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name)) && explicitFloorplan is null)
             {
                 return localDefaults;
             }
 
-            var pkg = uiPackage.Name.Trim();
-            var normalized = NormalizeExports(pkg, uiPackage.PublicExports);
+            var pkg = uiPackage?.Name?.Trim() ?? "";
+            var normalized = NormalizeExports(pkg, uiPackage?.PublicExports ?? []);
 
             bool HasExport(string subpath)
             {
@@ -245,11 +297,11 @@ static class ScreenShellsRenderer
                 || LocalFileExists(frontendPath, "src/lib/utils.js");
 
             string Floorplan(bool isLocal, string localPath, string namedBlock) =>
-                isLocal ? localPath
+                explicitFloorplan ?? (isLocal ? localPath
                 : hasFloorplans ? $"{pkg}/floorplans"
                 : HasExport($"/blocks/{namedBlock}") ? $"{pkg}/blocks/{namedBlock}"
                 : hasRoot ? pkg
-                : localPath;
+                : localPath);
 
             var alert = hasLocalAlert
                 ? localDefaults.Alert
@@ -317,11 +369,11 @@ static class ScreenShellsRenderer
                 Floorplan(hasLocalDetailPage, localDefaults.DetailPage, "DetailPage.svelte"),
                 Floorplan(hasLocalFormPage, localDefaults.FormPage, "FormPage.svelte"),
                 Floorplan(hasLocalSettingsPage, localDefaults.SettingsPage, "SettingsPage.svelte"),
-                ListPageNamed: !hasLocalListPage && packageNamedFloorplan,
-                DetailPageNamed: !hasLocalDetailPage && packageNamedFloorplan,
-                FormPageNamed: !hasLocalFormPage && packageNamedFloorplan,
-                SettingsPageNamed: !hasLocalSettingsPage && packageNamedFloorplan,
-                DetailAsEntityPage: !hasLocalDetailPage && packageNamedFloorplan,
+                ListPageNamed: explicitFloorplan is not null || (!hasLocalListPage && packageNamedFloorplan),
+                DetailPageNamed: explicitFloorplan is not null || (!hasLocalDetailPage && packageNamedFloorplan),
+                FormPageNamed: explicitFloorplan is not null || (!hasLocalFormPage && packageNamedFloorplan),
+                SettingsPageNamed: explicitFloorplan is not null || (!hasLocalSettingsPage && packageNamedFloorplan),
+                DetailAsEntityPage: explicitFloorplan is not null || (!hasLocalDetailPage && packageNamedFloorplan),
                 templateHelpers,
                 tableHelpers,
                 combobox,
@@ -637,16 +689,73 @@ static class ScreenShellsRenderer
         }
     }
 
+    /// <summary>Reads the responsive column priorities a list screen record declares, mapping the record vocabulary to table column priorities.</summary>
+    /// <param name="screen">The list screen record.</param>
+    /// <returns>The column name and table priority pairs in record order; the record value <c>detail</c> maps to the table value <c>optional</c>.</returns>
+    private static List<(string Name, string Priority)> ColumnPrioritiesOf(Record screen)
+    {
+        var pairs = new List<(string Name, string Priority)>();
+
+        if (screen.Raw.ValueKind != JsonValueKind.Object
+            || !screen.Raw.TryGetProperty("columns", out var columns)
+            || columns.ValueKind != JsonValueKind.Array)
+        {
+            return pairs;
+        }
+
+        foreach (var entry in columns.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || !entry.TryGetProperty("name", out var nameElement)
+                || nameElement.ValueKind != JsonValueKind.String
+                || nameElement.GetString() is not { Length: > 0 } name
+                || !entry.TryGetProperty("priority", out var priorityElement)
+                || priorityElement.ValueKind != JsonValueKind.String)
+            {
+                continue;
+            }
+
+            var priority = priorityElement.GetString() switch
+            {
+                "primary" => "primary",
+                "secondary" => "secondary",
+                "detail" => "optional",
+                _ => null,
+            };
+
+            if (priority is not null)
+            {
+                pairs.Add((name, priority));
+            }
+        }
+
+        return pairs;
+    }
+
     /// <summary>Renders <c>ListScreenShell.generated.svelte</c> wrapping <c>ListPage</c> with all shared and list-specific props and snippets.</summary>
     /// <param name="moneyPattern">The entry point money pattern.</param>
     /// <param name="momentPattern">The entry point moment pattern.</param>
     /// <param name="imports">The resolved module import specifiers.</param>
+    /// <param name="columnPriorities">Optional responsive column priorities by column name used as the shell default.</param>
     /// <returns>The Svelte 5 file text.</returns>
-    private static string RenderListShell(string moneyPattern, string momentPattern, ShellImports imports)
+    private static string RenderListShell(
+        string moneyPattern,
+        string momentPattern,
+        ShellImports imports,
+        IReadOnlyDictionary<string, string>? columnPriorities = null)
     {
         var listImportOpen = imports.ListPageNamed
             ? "\timport {\n\t\tListPage,"
             : "\timport ListPage, {";
+        var columnPrioritiesDefault = columnPriorities is { Count: > 0 }
+            ? "{ "
+                + string.Join(
+                    ", ",
+                    columnPriorities
+                        .OrderBy(pair => pair.Key, StringComparer.Ordinal)
+                        .Select(pair => $"\"{SyncNaming.EscapeLiteral(pair.Key)}\": \"{SyncNaming.EscapeLiteral(pair.Value)}\""))
+                + " }"
+            : "undefined";
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
@@ -692,6 +801,20 @@ static class ScreenShellsRenderer
             "\t\tlabel?: string | undefined;",
             "\t\tonExport?: (() => void) | undefined;",
             "\t}",
+            "",
+            "\texport type ScreenColumnPriority = 'primary' | 'secondary' | 'optional';",
+            "",
+            "\texport interface ScreenShellController {",
+            "\t\tform?: unknown;",
+            "\t\tfieldErrors?: Record<string, string> | undefined;",
+            "\t\terrors?: Record<string, string> | undefined;",
+            "\t\trefusal?: { field?: string; text: string } | undefined;",
+            "\t\trefusalCode?: string | null | undefined;",
+            "\t\trefusalCopy?: string | null | undefined;",
+            "\t\tproblem?: unknown;",
+            "\t\tisSubmitting?: boolean | undefined;",
+            "\t\tsubmit?: (() => void | Promise<void>) | undefined;",
+            "\t}",
             "</script>",
             "",
             "<script lang=\"ts\" generics=\"C extends ListContract = ListContract\">",
@@ -733,6 +856,8 @@ static class ScreenShellsRenderer
             "\t\trowKey = undefined,",
             "\t\trowHref = undefined,",
             "\t\tcolumns = undefined,",
+            "\t\tcontrollers = undefined,",
+            $"\t\tcolumnPriorities = {columnPrioritiesDefault},",
             "\t\tpaging = undefined,",
             "\t\tsorting = undefined,",
             "\t\tappliedFilters = {},",
@@ -772,6 +897,8 @@ static class ScreenShellsRenderer
             "\t\trowKey?: ((row: RowFor<C>, index: number) => string) | undefined;",
             "\t\trowHref?: ((row: RowFor<C>) => string | null | undefined) | undefined;",
             "\t\tcolumns?: readonly DataTableColumn<RowFor<C>>[] | undefined;",
+            "\t\tcontrollers?: Record<string, ScreenShellController> | undefined;",
+            "\t\tcolumnPriorities?: Record<string, ScreenColumnPriority> | undefined;",
             "\t\tpaging?: ListPagingProps | undefined;",
             "\t\tsorting?: ListSortingProps | undefined;",
             "\t\tappliedFilters?: Record<string, string | null> | undefined;",
@@ -807,12 +934,23 @@ static class ScreenShellsRenderer
             "\t\t\t? (Object.values(appliedFilters).some((value) => value !== null && value !== '') ? 'no-results' : 'first-use')",
             "\t\t\t: effectiveState",
             "\t);",
-            "\tconst resolvedColumns = $derived(columns ?? contract.columns.map((column) => ({ id: column.name, header: labels.columns[column.name as C['columns'][number]['name']] ?? column.name, kind: column.kind })));",
+            "\tconst resolvedColumns = $derived(columns ?? contract.columns.map((column) => ({ id: column.name, header: labels.columns[column.name as C['columns'][number]['name']] ?? column.name, kind: column.kind, priority: columnPriorities?.[column.name] ?? 'primary' })));",
+            "\tfunction columnPriorityClassOf(priority: DataTableColumn<RowFor<C>>['priority']): string {",
+            "\t\tif (priority === 'secondary') return 'hidden @md:block';",
+            "\t\tif (priority === 'optional') return 'hidden @3xl:block';",
+            "\t\treturn '';",
+            "\t}",
             "\tconst resolvedCommands = $derived<readonly TemplateCommand[]>([",
             "\t\t...commands,",
             "\t\t...(typeof exportable === 'object' && exportable !== null && exportable.onExport",
             "\t\t\t? [{ id: 'export', label: exportable.label ?? 'Export', onclick: exportable.onExport }]",
             "\t\t\t: [])",
+            "\t\t...(controllers === undefined",
+            "\t\t\t? []",
+            "\t\t\t: Object.entries(controllers).flatMap(([commandId, ctrl]) =>",
+            "\t\t\t\tctrl.submit !== undefined && !commands.some((command) => command.id === commandId)",
+            "\t\t\t\t\t? [{ id: commandId, label: commandId, onclick: () => ctrl.submit?.() }]",
+            "\t\t\t\t\t: [])),",
             "\t]);",
             "\tconst hasFilters = $derived(Object.values(appliedFilters).some((value) => value !== null && value !== ''));",
             "\tfunction resolveRowKey(row: RowFor<C>, index: number): string {",
@@ -893,12 +1031,12 @@ static class ScreenShellsRenderer
             "\t\t<div data-region=\"empty\">{@render empty()}</div>",
             "\t{/if}",
             "\t{#if effectiveState === 'ready' && rows.length > 0 && (cells !== undefined || rowActions !== undefined)}",
-            "\t\t<div data-region=\"row-slots\" class=\"flex flex-col gap-2\">",
+            "\t\t<div data-region=\"row-slots\" class=\"flex min-w-0 flex-col gap-2\">",
             "\t\t\t{#each rows as row, index (resolveRowKey(row, index))}",
-            "\t\t\t\t<div data-highlighted={isHighlighted(row) ? 'true' : undefined} class=\"flex flex-wrap items-center justify-between gap-2\">",
+            "\t\t\t\t<div data-highlighted={isHighlighted(row) ? 'true' : undefined} class=\"flex min-w-0 flex-wrap items-center justify-between gap-2\">",
             "\t\t\t\t\t{#if cells !== undefined}",
             "\t\t\t\t\t\t{#each resolvedColumns as col (col.id)}",
-            "\t\t\t\t\t\t\t{@render cells(row, col.id)}",
+            "\t\t\t\t\t\t\t<div class={cn('min-w-0', columnPriorityClassOf(col.priority))}>{@render cells(row, col.id)}</div>",
             "\t\t\t\t\t\t{/each}",
             "\t\t\t\t\t{/if}",
             "\t\t\t\t\t{#if rowActions !== undefined}",
@@ -946,6 +1084,18 @@ static class ScreenShellsRenderer
             "\t\tonRetry?: (() => void) | undefined;",
             "\t\tpermissions?: readonly string[] | undefined;",
             "\t}",
+            "",
+            "\texport interface ScreenShellController {",
+            "\t\tform?: unknown;",
+            "\t\tfieldErrors?: Record<string, string> | undefined;",
+            "\t\terrors?: Record<string, string> | undefined;",
+            "\t\trefusal?: { field?: string; text: string } | undefined;",
+            "\t\trefusalCode?: string | null | undefined;",
+            "\t\trefusalCopy?: string | null | undefined;",
+            "\t\tproblem?: unknown;",
+            "\t\tisSubmitting?: boolean | undefined;",
+            "\t\tsubmit?: (() => void | Promise<void>) | undefined;",
+            "\t}",
             "</script>",
             "",
             "<script lang=\"ts\">",
@@ -988,6 +1138,7 @@ static class ScreenShellsRenderer
             "\t\trefusal = undefined,",
             "\t\tnarrowView = $bindable('list'),",
             "\t\tdetailHref = undefined,",
+            "\t\tcontrollers = undefined,",
             "\t\tnotice = undefined,",
             "\t\theaderActions = undefined,",
             "\t\ttabs = undefined,",
@@ -1017,6 +1168,7 @@ static class ScreenShellsRenderer
             "\t\trefusal?: FormRefusal | undefined;",
             "\t\tnarrowView?: 'list' | 'detail' | undefined;",
             "\t\tdetailHref?: string | undefined;",
+            "\t\tcontrollers?: Record<string, ScreenShellController> | undefined;",
             "\t\tnotice?: Snippet | undefined;",
             "\t\theaderActions?: Snippet | undefined;",
             "\t\ttabs?: Snippet | undefined;",
@@ -1037,6 +1189,15 @@ static class ScreenShellsRenderer
 
         lines.AddRange([
             "\tconst detailRecord = $derived((record ?? null) as DetailRecord | null);",
+            "\tconst controllerRefusal = $derived.by((): FormRefusal | undefined => {",
+            "\t\tif (controllers === undefined) return undefined;",
+            "\t\tfor (const ctrl of Object.values(controllers)) {",
+            "\t\t\tif (ctrl.refusal !== undefined) return ctrl.refusal;",
+            "\t\t\tif (ctrl.refusalCopy) return { text: ctrl.refusalCopy };",
+            "\t\t}",
+            "\t\treturn undefined;",
+            "\t});",
+            "\tconst resolvedRefusal = $derived(refusal ?? controllerRefusal);",
             "\tconst resolvedLabels = $derived<DetailPageLabels>({",
             "\t\t...labels,",
             "\t\ttitleFact: titleFact ?? labels.titleFact,",
@@ -1046,8 +1207,8 @@ static class ScreenShellsRenderer
             "\t\t\t...(problem !== null",
             "\t\t\t\t? { error: { title: labels.states.error?.title ?? problem.title, description: problem.detail ?? labels.states.error?.description } }",
             "\t\t\t\t: {}),",
-            "\t\t\t...(refusal !== undefined",
-            "\t\t\t\t? { refused: { title: labels.states.refused?.title ?? refusal.text, description: refusal.text } }",
+            "\t\t\t...(resolvedRefusal !== undefined",
+            "\t\t\t\t? { refused: { title: labels.states.refused?.title ?? resolvedRefusal.text, description: resolvedRefusal.text } }",
             "\t\t\t\t: {})",
             "\t\t}",
             "\t});",
@@ -1076,9 +1237,9 @@ static class ScreenShellsRenderer
             "\t\t{#if summary !== undefined}",
             "\t\t\t<div data-region=\"summary\">{@render summary(detailRecord)}</div>",
             "\t\t{/if}",
-            "\t\t{#if refusal !== undefined && effectiveState !== 'refused'}",
+            "\t\t{#if resolvedRefusal !== undefined && effectiveState !== 'refused'}",
             "\t\t\t<Alert.Root variant=\"destructive\" data-region=\"refusal\">",
-            "\t\t\t\t<Alert.Description>{refusal.text}</Alert.Description>",
+            "\t\t\t\t<Alert.Description>{resolvedRefusal.text}</Alert.Description>",
             "\t\t\t</Alert.Root>",
             "\t\t{/if}",
             "\t{/if}",
@@ -1100,7 +1261,7 @@ static class ScreenShellsRenderer
             "\t\t\t\t{activity}",
             "\t\t\t/>",
             "\t\t\t{#if facts !== undefined && effectiveState !== 'forbidden'}",
-            "\t\t\t\t<div data-region=\"facts-slot\">{@render facts(detailRecord)}</div>",
+            "\t\t\t\t<div data-region=\"facts-slot\" class=\"min-w-0\">{@render facts(detailRecord)}</div>",
             "\t\t\t{/if}",
             "\t\t</div>",
             "\t\t{#if aside !== undefined && effectiveState !== 'forbidden'}",
@@ -1191,6 +1352,7 @@ static class ScreenShellsRenderer
             "\t\ttrail = undefined,",
             "\t\tentryFormats = defaultEntryFormats,",
             "\t\tcontroller = undefined,",
+            "\t\tcontrollers = undefined,",
             "\t\tvalues = $bindable({}),",
             "\t\terrors = undefined,",
             "\t\trefusal = undefined,",
@@ -1223,6 +1385,7 @@ static class ScreenShellsRenderer
             "\t\ttrail?: readonly TrailCrumb[] | undefined;",
             "\t\tentryFormats?: FormEntryFormats | undefined;",
             "\t\tcontroller?: FormShellController | undefined;",
+            "\t\tcontrollers?: Record<string, FormShellController> | undefined;",
             "\t\tvalues?: FormValues;",
             "\t\terrors?: Record<string, string> | undefined;",
             "\t\trefusal?: FormRefusal | undefined;",
@@ -1257,16 +1420,19 @@ static class ScreenShellsRenderer
             "\tonMount(() => {",
             "\t\tforced = readForcedState(drawableStates);",
             "\t});",
-            "\tconst resolvedErrors = $derived(errors ?? controller?.fieldErrors ?? controller?.errors ?? {});",
-            "\tconst resolvedRefusal = $derived<FormRefusal | undefined>(",
-            "\t\trefusal ?? controller?.refusal ?? (controller?.refusalCopy ? { text: controller.refusalCopy } : undefined)",
+            "\tconst activeController = $derived<FormShellController | undefined>(",
+            "\t\tcontroller ?? (controllers === undefined ? undefined : Object.values(controllers)[0])",
             "\t);",
-            "\tconst effectiveError = $derived(error ?? controller?.problem ?? screen?.error);",
+            "\tconst resolvedErrors = $derived(errors ?? activeController?.fieldErrors ?? activeController?.errors ?? {});",
+            "\tconst resolvedRefusal = $derived<FormRefusal | undefined>(",
+            "\t\trefusal ?? activeController?.refusal ?? (activeController?.refusalCopy ? { text: activeController.refusalCopy } : undefined)",
+            "\t);",
+            "\tconst effectiveError = $derived(error ?? activeController?.problem ?? screen?.error);",
             "\tconst effectiveOnRetry = $derived(onRetry ?? screen?.onRetry);",
             "\tconst effectiveState = $derived<TemplateState>(",
             "\t\tforced ?? (screen?.canRender === false",
             "\t\t\t? 'forbidden'",
-            "\t\t\t: stateProp ?? (controller?.isSubmitting ? 'submitting' : screen?.pageState ?? (resolvedRefusal !== undefined ? 'refused' : 'ready')))",
+            "\t\t\t: stateProp ?? (activeController?.isSubmitting ? 'submitting' : screen?.pageState ?? (resolvedRefusal !== undefined ? 'refused' : 'ready')))",
             "\t);",
             "\tconst problem = $derived(parseProblem(effectiveError));",
             "\tconst widthClass = $derived(",
@@ -1289,9 +1455,9 @@ static class ScreenShellsRenderer
             "\t\t\tawait onSubmit(submitted);",
             "\t\t\treturn;",
             "\t\t}",
-            "\t\tconst submitFn = controller?.submit;",
+            "\t\tconst submitFn = activeController?.submit;",
             "\t\tif (submitFn === undefined) return;",
-            "\t\tif (isControllerSubmit(submitFn, controller?.form !== undefined)) {",
+            "\t\tif (isControllerSubmit(submitFn, activeController?.form !== undefined)) {",
             "\t\t\tawait submitFn();",
             "\t\t\treturn;",
             "\t\t}",

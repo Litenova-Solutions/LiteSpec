@@ -551,7 +551,7 @@ internal static class MessageFieldChecks
     static bool TryNestedDrift(
         MessageSource source,
         string hintFile,
-        List<(string Name, List<(string Name, string Type)> Fields, List<DeclaredObject> Objects)> groups,
+        List<(string Name, List<(string Name, string Type, string? Identifies)> Fields, List<DeclaredObject> Objects)> groups,
         Dictionary<string, string> properties,
         out List<string> drift)
     {
@@ -619,21 +619,21 @@ internal static class MessageFieldChecks
     /// <param name="implied">The property names the record implies through its other sections, never reported as extra.</param>
     /// <returns>The drift clauses, in field then property order.</returns>
     static List<string> Compare(
-        List<(string Name, string Type)> fields, Dictionary<string, string> properties, string label, string part = "", HashSet<string>? implied = null)
+        List<(string Name, string Type, string? Identifies)> fields, Dictionary<string, string> properties, string label, string part = "", HashSet<string>? implied = null)
     {
         var drift = new List<string>();
         var consumed = new HashSet<string>(StringComparer.Ordinal);
         var mistyped = new List<string>();
 
-        foreach (var (name, type) in fields)
+        foreach (var (name, type, identifies) in fields)
         {
             var shown = part.Length == 0 ? name : part + "." + name;
 
-            if (!MatchField(name, type, properties, consumed))
+            if (!MatchField(name, type, identifies, properties, consumed))
             {
                 drift.Add($"no property for {label} '{shown}'");
             }
-            else if (MismatchOf(name, shown, type, properties, consumed, label) is { } mismatch)
+            else if (MismatchOf(name, shown, type, identifies, properties, consumed, label) is { } mismatch)
             {
                 mistyped.Add(mismatch);
             }
@@ -657,10 +657,11 @@ internal static class MessageFieldChecks
     /// <summary>Matches one declared field against the carried properties, consuming what it matches.</summary>
     /// <param name="name">The declared field name.</param>
     /// <param name="type">The declared record type.</param>
+    /// <param name="identifies">The record the field identifies, or null when it identifies none.</param>
     /// <param name="properties">The carried properties by name with their types as written.</param>
     /// <param name="consumed">The property names matched so far.</param>
     /// <returns>True when a property matches the field.</returns>
-    static bool MatchField(string name, string type, Dictionary<string, string> properties, HashSet<string> consumed)
+    static bool MatchField(string name, string type, string? identifies, Dictionary<string, string> properties, HashSet<string> consumed)
     {
         var expected = Naming.Pascal(name);
 
@@ -681,14 +682,18 @@ internal static class MessageFieldChecks
             return true;
         }
 
-        // An id field names its record, while the property names its identity: expense rides as ExpenseId.
-        if (type == "id" && !expected.EndsWith("Id", StringComparison.Ordinal))
+        // The renderer derives the property name from the declared name alone, so an
+        // id field naming its record may also ride as the identity name: expense
+        // rides as ExpenseId, and a field whose declared name is an alias for the
+        // record it identifies rides under that record's name. An identity name
+        // counts only paired with its matching typed identifier type, or Guid for
+        // a plain id, so a text property named ExpenseId never answers the field.
+        foreach (var candidate in IdentityCandidates(name, type, identifies))
         {
-            var identified = expected + "Id";
-
-            if (properties.ContainsKey(identified))
+            if (properties.TryGetValue(candidate, out var carried)
+                && IsMatchingTypedId(candidate, carried, type, identifies))
             {
-                consumed.Add(identified);
+                consumed.Add(candidate);
                 return true;
             }
         }
@@ -696,20 +701,101 @@ internal static class MessageFieldChecks
         return false;
     }
 
+    /// <summary>The identity property names one declared field also matches: its PascalCase name with the identity suffix, and the bare and identity names of the record it identifies.</summary>
+    /// <param name="name">The declared field name.</param>
+    /// <param name="type">The declared record type.</param>
+    /// <param name="identifies">The record the field identifies, or null when it identifies none.</param>
+    /// <returns>The candidate property names, in preference order, without duplicates.</returns>
+    static List<string> IdentityCandidates(string name, string type, string? identifies)
+    {
+        var candidates = new List<string>();
+        var expected = Naming.Pascal(name);
+
+        if (!expected.EndsWith("Id", StringComparison.Ordinal))
+        {
+            candidates.Add(expected + "Id");
+        }
+
+        if (IdentifiedNameOf(identifies) is { } identifiedName)
+        {
+            var bare = Naming.Pascal(identifiedName);
+
+            if (!string.Equals(bare, expected, StringComparison.Ordinal))
+            {
+                candidates.Add(bare);
+            }
+
+            if (!bare.EndsWith("Id", StringComparison.Ordinal) && !candidates.Contains(bare + "Id", StringComparer.Ordinal))
+            {
+                candidates.Add(bare + "Id");
+            }
+        }
+
+        return candidates;
+    }
+
+    /// <summary>Whether a carried property type is the matching typed identifier for one identity candidate name.</summary>
+    /// <param name="candidate">The identity property name under test.</param>
+    /// <param name="carriedType">The carried property type as written.</param>
+    /// <param name="type">The declared record type.</param>
+    /// <param name="identifies">The record the field identifies, or null when it identifies none.</param>
+    /// <returns>True when the carried type is the candidate's typed identifier, or Guid for a plain id field; otherwise false.</returns>
+    static bool IsMatchingTypedId(string candidate, string carriedType, string type, string? identifies)
+    {
+        var actual = SimpleType(carriedType);
+
+        if (candidate.EndsWith("Id", StringComparison.Ordinal))
+        {
+            return string.Equals(actual, candidate, StringComparison.Ordinal)
+                || (actual == "Guid" && (type == "id" || identifies is { Length: > 0 }));
+        }
+
+        // The bare name of the identified record, typed by that record's identity.
+        return string.Equals(actual, candidate + "Id", StringComparison.Ordinal);
+    }
+
+    /// <summary>The name segment of an identifies value: the record name after its module segment, without its entry fragment.</summary>
+    /// <param name="identifies">The identifies value, such as aggregate/lending.loan or aggregate/lending.loan#line-item, or null.</param>
+    /// <returns>The record name in kebab-case, or null when the value names no aggregate or actor.</returns>
+    static string? IdentifiedNameOf(string? identifies)
+    {
+        if (identifies is not { Length: > 0 } value
+            || (!value.StartsWith("aggregate/", StringComparison.Ordinal)
+                && !value.StartsWith("actor/", StringComparison.Ordinal)))
+        {
+            return null;
+        }
+
+        var slash = value.LastIndexOf('/');
+        var tail = slash >= 0 ? value[(slash + 1)..] : value;
+        var fragment = tail.IndexOf('#');
+
+        if (fragment >= 0)
+        {
+            tail = tail[..fragment];
+        }
+
+        var dot = tail.LastIndexOf('.');
+        var name = dot >= 0 ? tail[(dot + 1)..] : tail;
+
+        return name.Length > 0 ? name : null;
+    }
+
     /// <summary>The type clause for a matched field whose property type misses its declared type, or null when the pair is uncertain or matches.</summary>
     /// <param name="name">The declared field name.</param>
     /// <param name="shown">The field name the clause shows, qualified by its group when nested.</param>
     /// <param name="type">The declared record type.</param>
+    /// <param name="identifies">The record the field identifies, or null when it identifies none.</param>
     /// <param name="properties">The carried properties by name with their types as written.</param>
     /// <param name="consumed">The property names matched so far.</param>
     /// <param name="label">The field label the clause names.</param>
     /// <returns>The mistyped clause, or null.</returns>
     static string? MismatchOf(
-        string name, string shown, string type, Dictionary<string, string> properties, HashSet<string> consumed, string label)
+        string name, string shown, string type, string? identifies, Dictionary<string, string> properties, HashSet<string> consumed, string label)
     {
         string? property = null;
 
-        foreach (var candidate in Candidates(name, type))
+        foreach (var candidate in Candidates(name, type, identifies))
         {
             if (consumed.Contains(candidate))
             {
@@ -742,27 +828,24 @@ internal static class MessageFieldChecks
         return $"property '{property}' is '{actual}' for {label} '{shown}' of type '{type}'";
     }
 
-    /// <summary>The property names one declared field matches: its PascalCase name, with the identity suffix for an id.</summary>
+    /// <summary>The property names one declared field matches: its PascalCase name first, then its identity names, as the renderer and the identity pairing derive them.</summary>
     /// <param name="name">The declared field name.</param>
     /// <param name="type">The declared record type.</param>
+    /// <param name="identifies">The record the field identifies, or null when it identifies none.</param>
     /// <returns>The candidate property names.</returns>
-    static List<string> Candidates(string name, string type)
+    static List<string> Candidates(string name, string type, string? identifies)
     {
-        var expected = Naming.Pascal(name);
+        var candidates = new List<string> { Naming.Pascal(name) };
+        candidates.AddRange(IdentityCandidates(name, type, identifies));
 
-        if (type == "id" && !expected.EndsWith("Id", StringComparison.Ordinal))
-        {
-            return [expected, expected + "Id"];
-        }
-
-        return [expected];
+        return candidates;
     }
 
     /// <summary>The declared fields of a contract array: each entry with a name, with its type.</summary>
     /// <param name="record">The record holding the array.</param>
     /// <param name="field">The array field name.</param>
     /// <returns>The declared fields with their record types, in written order.</returns>
-    static List<(string Name, string Type)> ContractFields(Record record, string field)
+    static List<(string Name, string Type, string? Identifies)> ContractFields(Record record, string field)
     {
         if (record.Raw.ValueKind != JsonValueKind.Object
             || !record.Raw.TryGetProperty(field, out var array)
@@ -777,7 +860,7 @@ internal static class MessageFieldChecks
     /// <summary>The declared fields of one output group.</summary>
     /// <param name="group">The output group object.</param>
     /// <returns>The declared fields with their record types, in written order.</returns>
-    static List<(string Name, string Type)> FieldsIn(JsonElement group)
+    static List<(string Name, string Type, string? Identifies)> FieldsIn(JsonElement group)
     {
         if (!group.TryGetProperty(RecordFields.Fields, out var array) || array.ValueKind != JsonValueKind.Array)
         {
@@ -790,9 +873,9 @@ internal static class MessageFieldChecks
     /// <summary>The declared fields of a contract array element.</summary>
     /// <param name="array">The contract array.</param>
     /// <returns>The declared fields with their record types, in written order.</returns>
-    static List<(string Name, string Type)> FieldsOf(JsonElement array)
+    static List<(string Name, string Type, string? Identifies)> FieldsOf(JsonElement array)
     {
-        var fields = new List<(string Name, string Type)>();
+        var fields = new List<(string Name, string Type, string? Identifies)>();
 
         foreach (var entry in array.EnumerateArray())
         {
@@ -808,8 +891,12 @@ internal static class MessageFieldChecks
                 && kind.ValueKind == JsonValueKind.String
                     ? kind.GetString() ?? ""
                     : "";
+            var identifies = entry.TryGetProperty(RecordFields.Identifies, out var identified)
+                && identified.ValueKind == JsonValueKind.String
+                    ? identified.GetString()
+                    : null;
 
-            fields.Add((text, type));
+            fields.Add((text, type, identifies is { Length: > 0 } ? identifies : null));
         }
 
         return fields;
@@ -819,7 +906,7 @@ internal static class MessageFieldChecks
     /// <param name="Name">The object field name as written.</param>
     /// <param name="Required">Whether the group is always present.</param>
     /// <param name="Inner">The inner fields with their record types, in written order.</param>
-    private sealed record DeclaredObject(string Name, bool Required, List<(string Name, string Type)> Inner);
+    private sealed record DeclaredObject(string Name, bool Required, List<(string Name, string Type, string? Identifies)> Inner);
 
     /// <summary>The declared object fields of a use case input array.</summary>
     /// <param name="record">The record holding the input array.</param>

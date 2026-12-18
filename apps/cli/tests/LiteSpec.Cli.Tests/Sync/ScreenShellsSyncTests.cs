@@ -120,6 +120,17 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains("exportable?", list);
         Assert.Contains("compact?", list);
         Assert.Contains("highlight?", list);
+        Assert.Contains("controllers?: Record<string, ScreenShellController> | undefined;", list);
+        Assert.Contains("columnPriorities?: Record<string, ScreenColumnPriority> | undefined;", list);
+        Assert.Contains("export type ScreenColumnPriority = 'primary' | 'secondary' | 'optional';", list);
+        Assert.Contains("priority: columnPriorities?.[column.name] ?? 'primary'", list);
+        Assert.Contains("function columnPriorityClassOf(priority: DataTableColumn<RowFor<C>>['priority']): string {", list);
+        Assert.Contains("if (priority === 'secondary') return 'hidden @md:block';", list);
+        Assert.Contains("if (priority === 'optional') return 'hidden @3xl:block';", list);
+        Assert.Contains("Object.entries(controllers).flatMap(([commandId, ctrl]) =>", list);
+        Assert.Contains("<div class={cn('min-w-0', columnPriorityClassOf(col.priority))}>", list);
+        Assert.Contains("data-region=\"row-slots\" class=\"flex min-w-0 flex-col gap-2\"", list);
+        Assert.Contains("columnPriorities = undefined,", list);
         Assert.Contains("cells?: Snippet<[RowFor<C>, string]>", list);
         Assert.Contains("rowActions?: Snippet<[RowFor<C>]>", list);
         Assert.Contains("bulkBar?: Snippet", list);
@@ -138,6 +149,11 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains("{@render summary(detailRecord)}", detail);
         Assert.Contains("{@render facts(detailRecord)}", detail);
         Assert.Contains("{@render aside(detailRecord)}", detail);
+        Assert.Contains("controllers?: Record<string, ScreenShellController> | undefined;", detail);
+        Assert.Contains("const controllerRefusal = $derived.by((): FormRefusal | undefined => {", detail);
+        Assert.Contains("const resolvedRefusal = $derived(refusal ?? controllerRefusal);", detail);
+        Assert.Contains("{resolvedRefusal.text}", detail);
+        Assert.Contains("data-region=\"facts-slot\" class=\"min-w-0\"", detail);
         Assert.Contains("titleFact?", detail);
         Assert.Contains("statusFact?", detail);
         Assert.Contains("refusal?", detail);
@@ -157,7 +173,10 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains("export function guard(proceed: () => void): void", form);
         Assert.Contains("export function markSaved(): void", form);
         Assert.Contains("fieldErrors?: Record<string, string> | undefined;", form);
-        Assert.Contains("controller?.fieldErrors ?? controller?.errors", form);
+        Assert.Contains("controllers?: Record<string, FormShellController> | undefined;", form);
+        Assert.Contains("const activeController = $derived<FormShellController | undefined>(", form);
+        Assert.Contains("activeController?.fieldErrors ?? activeController?.errors", form);
+        Assert.Contains("const submitFn = activeController?.submit;", form);
         Assert.Contains("((event?: Event) => void | Promise<void>)", form);
         Assert.Contains("await submitFn();", form);
         Assert.Contains("controller?", form);
@@ -189,6 +208,8 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains("await submitFn();", settings);
         Assert.Contains("sections?", settings);
         Assert.Contains("controllers?", settings);
+        Assert.Contains("controllers?: Record<string, SettingsSectionController> | undefined;", settings);
+        Assert.Contains("const ctrl = controllers?.[sectionId];", settings);
         Assert.Contains("values?", settings);
         Assert.Contains("errors?", settings);
         Assert.Contains("refusals?", settings);
@@ -487,11 +508,143 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains($"}} from '{expectedAlias}/components/blocks/SettingsPage.svelte';", shells["SettingsScreenShell.generated.svelte"]);
     }
 
+    /// <summary>An explicit FloorplanImport target option binds every shell floorplan to the consumer package module instead of local block adapters, and a blank value falls back to local imports.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "FloorplanImport binds the consumer floorplan package directly and blank values fall back to local blocks")]
+    public void FloorplanImportBindsConsumerPackageDirectly()
+    {
+        using var temp = PrepareBaseProject(floorplanImport: "@claimwick/ui/floorplans");
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-detail", "/loans/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: "generated");
+
+        var webRoot = Path.Combine(temp.Path, "apps", "web");
+        var blocksDir = Path.Combine(webRoot, "src", "lib", "components", "blocks");
+        Directory.CreateDirectory(blocksDir);
+        File.WriteAllText(Path.Combine(blocksDir, "ListPage.svelte"), "// local adapter\n");
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var shells = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
+            .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(4, shells.Count);
+
+        foreach (var (_, content) in shells)
+        {
+            Assert.Contains("from '@claimwick/ui/floorplans';", content);
+            Assert.DoesNotContain("components/blocks/ListPage.svelte", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("components/blocks/DetailPage.svelte", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("components/blocks/FormPage.svelte", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("components/blocks/SettingsPage.svelte", content, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("ListPage,", shells["ListScreenShell.generated.svelte"]);
+        Assert.Contains("EntityPage as DetailPage,", shells["DetailScreenShell.generated.svelte"]);
+        Assert.Contains("import { FormPage, type FormContract, type FormPageLabels } from '@claimwick/ui/floorplans';", shells["FormScreenShell.generated.svelte"]);
+
+        var direct = ScreenShellsRenderer.RenderShell("list", floorplanImport: "@claimwick/ui/floorplans");
+        Assert.Contains("from '@claimwick/ui/floorplans';", direct);
+        Assert.DoesNotContain("components/blocks/ListPage.svelte", direct, StringComparison.Ordinal);
+
+        var blank = ScreenShellsRenderer.RenderShell("list", floorplanImport: "  ");
+        Assert.Contains("from '#lib/components/blocks/ListPage.svelte';", blank);
+        Assert.DoesNotContain("@claimwick/ui/floorplans", blank, StringComparison.Ordinal);
+    }
+
+    /// <summary>Column priorities declared on a list screen record with priority detail map to the optional table tier in the shell default, priority secondary stays secondary, and undeclared columns default to primary.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Record column priorities map to responsive table tiers in the list shell default")]
+    public void ColumnPrioritiesFromRecordMapToTableTiers()
+    {
+        using var temp = PrepareBaseProject();
+        WriteReadLoanQuery(temp.Path);
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", "loan-list");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "loan-list.yaml"),
+            """
+            type: screen
+            id: screen/library-app.loan-list
+            title: Loans
+            summary: A reader lists loans.
+            route: /loans
+            archetype: list
+            shell: generated
+            offers:
+            - use-case/lending.list-loans
+            columns:
+            - name: title
+              priority: primary
+            - name: status
+              priority: secondary
+            - name: dueDate
+              priority: detail
+            """);
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var list = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "ListScreenShell.generated.svelte");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("columnPriorities = { \"dueDate\": \"optional\", \"status\": \"secondary\", \"title\": \"primary\" },", list.Content);
+        Assert.Contains("priority: columnPriorities?.[column.name] ?? 'primary'", list.Content);
+        Assert.Contains("<div class={cn('min-w-0', columnPriorityClassOf(col.priority))}>", list.Content);
+
+        var direct = ScreenShellsRenderer.RenderShell(
+            "list",
+            columnPriorities: new Dictionary<string, string> { ["status"] = "secondary" });
+        Assert.Contains("columnPriorities = { \"status\": \"secondary\" },", direct);
+
+        var none = ScreenShellsRenderer.RenderShell("list");
+        Assert.Contains("columnPriorities = undefined,", none);
+        Assert.DoesNotContain("\"dueDate\": \"optional\"", none, StringComparison.Ordinal);
+    }
+
+    /// <summary>One screen identifier declaring shell: generated for two route paths records a sync error and emits no shell, so no route file is overwritten.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "A screen id with more than one route path is refused instead of overwriting route files")]
+    public void MultiRouteScreenWithGeneratedShellIsRefused()
+    {
+        using var temp = PrepareBaseProject();
+        WriteReadLoanQuery(temp.Path);
+
+        foreach (var (folderName, route) in new[] { ("dup-loans-a", "/loans"), ("dup-loans-b", "/catalog/loans") })
+        {
+            var folder = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", folderName);
+            Directory.CreateDirectory(folder);
+            File.WriteAllText(
+                Path.Combine(folder, $"{folderName}.yaml"),
+                $$"""
+                type: screen
+                id: screen/library-app.loan-list
+                title: Loans
+                summary: A reader lists loans.
+                route: {{route}}
+                archetype: list
+                shell: generated
+                offers:
+                - use-case/lending.list-loans
+                """);
+        }
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+
+        Assert.Contains(plan.Errors, error =>
+            error.Contains("screen/library-app.loan-list", StringComparison.Ordinal)
+            && error.Contains("more than one route path", StringComparison.Ordinal)
+            && error.Contains("will not overwrite", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
+    }
+
     /// <summary>Prepares the small library fixture configured with a browser entry point, web frontend, formats, and screen-shells sync target.</summary>
     /// <param name="shellsPath">The configured <c>screen-shells</c> target path.</param>
     /// <param name="uiPackageYaml">Optional top-level <c>ui.package</c> YAML block to append.</param>
+    /// <param name="floorplanImport">Optional explicit floorplan module specifier for the <c>screen-shells</c> target.</param>
     /// <returns>The prepared temporary project folder.</returns>
-    private static TempFolder PrepareBaseProject(string shellsPath = "apps/web/src/lib/components/blocks", string? uiPackageYaml = null)
+    private static TempFolder PrepareBaseProject(string shellsPath = "apps/web/src/lib/components/blocks", string? uiPackageYaml = null, string? floorplanImport = null)
     {
         var temp = ModelFixture.Prepare("small");
         SyncCommandTests.ReplaceFrontends(temp.Path);
@@ -522,13 +675,14 @@ public sealed class ScreenShellsSyncTests
               - actor/librarian
             """);
 
+        var floorplanLine = floorplanImport is null ? "" : $"\n  floorplanImport: \"{floorplanImport}\"";
         SyncCommandTests.AppendGenerate(
             temp.Path,
             $"""
             sync:
             - kind: screen-shells
               stack: svelte
-              path: {shellsPath}
+              path: {shellsPath}{floorplanLine}
             """);
 
         return temp;

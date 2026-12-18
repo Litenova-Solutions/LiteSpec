@@ -104,7 +104,7 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Equal("litespec-serve", result["serverInfo"]!["name"]!.GetValue<string>());
     }
 
-    /// <summary>Tools/list names the seven MCP tools.</summary>
+    /// <summary>Tools/list names the eight MCP tools.</summary>
     [Fact]
     public void ToolsListNamesSevenTools()
     {
@@ -120,6 +120,7 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
                 "litespec_plan_waves",
                 "litespec_trace",
                 "litespec_screen_gaps",
+                "litespec_design_review",
             ],
             tools.Select(tool => tool!["name"]!.GetValue<string>()));
     }
