@@ -960,9 +960,9 @@ static partial class SyncPlan
     /// <returns>The scanned <see cref="ModuleTypeIndex" />.</returns>
     private static ModuleTypeIndex GetModuleTypeIndex(ProjectModel? model, string moduleFolder, string? contractsFolder)
     {
-        if (model is null)
+        if (model is null || CurrentOptions.DeletedPaths is { Count: > 0 } || CurrentOptions.BypassSuppression)
         {
-            return BuildModuleTypeIndex(model: null, moduleFolder, contractsFolder);
+            return BuildModuleTypeIndex(model, moduleFolder, contractsFolder);
         }
 
         var cache = ModuleTypeCache.GetOrCreateValue(model);
@@ -1101,7 +1101,7 @@ static partial class SyncPlan
             {
                 var full = Path.GetFullPath(file);
 
-                if (IsBuildOutputUnder(root, full) || !inspectedFiles.Add(full))
+                if (IsBuildOutputUnder(root, full) || IsDeletedPath(full) || !inspectedFiles.Add(full))
                 {
                     continue;
                 }
@@ -1135,7 +1135,12 @@ static partial class SyncPlan
                     ? Path.GetFullPath(file)
                     : file.Replace('/', Path.DirectorySeparatorChar);
 
-                if (!roots.Any(root => IsPathUnderRoot(root, normalized)))
+                if (!roots.Any(root => IsPathUnderRoot(root, normalized)) || IsDeletedPath(normalized))
+                {
+                    continue;
+                }
+
+                if (Path.IsPathFullyQualified(normalized) && !File.Exists(normalized))
                 {
                     continue;
                 }
