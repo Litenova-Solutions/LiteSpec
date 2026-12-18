@@ -663,7 +663,11 @@ public sealed class TightenedApplicationAnalyzersTests
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseDomainException.cs", """
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseDomainException : System.Exception
+                    public abstract class DomainException : System.Exception
+                    {
+                    }
+
+                    public sealed class ExpenseDomainException : DomainException
                     {
                     }
                     """),

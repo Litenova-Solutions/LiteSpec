@@ -17,9 +17,9 @@ describe("recommended config helper", () => {
   });
 
   it("merges ignores", () => {
-    const next = litespec.createRecommendedConfig({ ignores: ["**/*.gen.ts"] });
+    const next = litespec.createRecommendedConfig({ ignores: ["**/*.generated.ts"] });
     const entry = next.find((c) => c.rules?.["@litespec/no-raw-color"]);
-    expect(entry.ignores).toContain("**/*.gen.ts");
+    expect(entry.ignores).toContain("**/*.generated.ts");
   });
 
   it("omits undefined ignores and rules keys for ESLint 10 flat-config validation", () => {

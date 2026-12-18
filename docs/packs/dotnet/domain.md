@@ -817,7 +817,7 @@ internal sealed partial class Expense
 }
 ```
 
-**Reviewed for:** Does any aggregate root pass 500 executable lines or 25 public members summed across its partial files, keep an action outside its `UseCases/{UseCase}/` file past either budget, or hold a loose `{Root}.*.cs` partial outside `UseCases/` once `UseCases/` exists? Count executable lines and public members across the partial files of each root.
+**Checked by:** `dotnet build` reports `LS1028` for an aggregate root exceeding 500 executable lines or 25 public members summed across all of its partial declarations.
 
 ## Conventions
 

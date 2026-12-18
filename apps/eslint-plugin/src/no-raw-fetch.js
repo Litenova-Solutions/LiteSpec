@@ -16,7 +16,7 @@ import { fileNameOf } from "./markup.js";
 function isTransportFile(fileName) {
   return (
     fileName.includes("src/lib/app/api/") ||
-    /(^|\/)[^/]*\.(gen|generated)\.ts$/.test(fileName) ||
+    /(^|\/)[^/]*\.generated\.ts$/.test(fileName) ||
     fileName.endsWith("src/hooks.server.ts") ||
     fileName.endsWith("/hooks.server.ts")
   );

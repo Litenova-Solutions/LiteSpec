@@ -22,7 +22,6 @@ public sealed class MarkCountTests
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
     [Theory(DisplayName = "An exactly-one kind with two marks is violated without a duplicate")]
     [InlineData(CodeKind.Handler)]
-    [InlineData(CodeKind.AggregateMethod)]
     public void ExactlyOneKindWithTwoMarksIsViolated(CodeKind kind)
     {
         var verdict = MarkRules.CheckCount(
@@ -38,7 +37,6 @@ public sealed class MarkCountTests
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
     [Theory(DisplayName = "An exactly-one kind naming one id twice reports the duplicate")]
     [InlineData(CodeKind.Handler)]
-    [InlineData(CodeKind.AggregateMethod)]
     public void ExactlyOneKindNamingOneIdTwiceReportsDuplicate(CodeKind kind)
     {
         var verdict = MarkRules.CheckCount(
@@ -53,6 +51,7 @@ public sealed class MarkCountTests
     /// <param name="kind">The code kind under test.</param>
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
     [Theory(DisplayName = "A multi-mark kind with two different marks is no violation")]
+    [InlineData(CodeKind.AggregateMethod)]
     [InlineData(CodeKind.Port)]
     [InlineData(CodeKind.Adapter)]
     [InlineData(CodeKind.Test)]
@@ -69,6 +68,7 @@ public sealed class MarkCountTests
     /// <param name="kind">The code kind under test.</param>
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
     [Theory(DisplayName = "A multi-mark kind naming one id twice is violated")]
+    [InlineData(CodeKind.AggregateMethod)]
     [InlineData(CodeKind.Port)]
     [InlineData(CodeKind.Adapter)]
     [InlineData(CodeKind.Test)]

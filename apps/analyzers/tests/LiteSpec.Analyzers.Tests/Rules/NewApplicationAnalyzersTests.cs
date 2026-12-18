@@ -1,12 +1,19 @@
+using System.Collections.Immutable;
+using System.Text;
+using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Analyzers.Rules.Domain;
 using LiteSpec.Analyzers.Rules.Layers.Application;
 using LiteSpec.Analyzers.Rules.Style;
 using LiteSpec.Analyzers.Rules.Traceability;
 using LiteSpec.Analyzers.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.Tests.Rules;
 
-/// <summary>Tests for LS1027, LS2073 to LS2077, LS3009, and LS5017.</summary>
+/// <summary>Tests for LS1027, LS2073 to LS2077, LS3009, LS5015, and LS5017.</summary>
 public sealed class NewApplicationAnalyzersTests
 {
     /// <summary>Shared Domain stubs for the aggregate dummy overload tests.</summary>
@@ -17,6 +24,10 @@ public sealed class NewApplicationAnalyzersTests
 
         public readonly record struct ExpenseId(System.Guid Value);
         """;
+
+    /// <summary>The project file that claims an own Implementation and LiteSpec's Proof.</summary>
+    private const string OwnImplementationProject =
+        "schemaVersion: 1\nlayers:\n  intent: litespec\n  behavior: litespec\n  implementation: own\n  proof: litespec\n";
 
     /// <summary>An Application-declared draft type for the dummy overload tests.</summary>
     private const string ExpenseDraft = """
@@ -896,11 +907,11 @@ public sealed class NewApplicationAnalyzersTests
             }
             """, path: "Claimwick.Spending/Application/SubmitExpense/Inputs/ExpenseReportBuilder.cs");
 
-    /// <summary>LS5017 accepts Context and ContextLoader types in a single use-case folder and under Application/Contexts concept subfolders.</summary>
+    /// <summary>LS5017 accepts Context and ContextLoader types in a single use-case folder.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
-    [Fact(DisplayName = "LS5017 accepts Context and ContextLoader in use-case and Contexts concept folders")]
-    public Task AcceptsContextAndContextLoaderInUseCaseAndContextsConceptFolders() =>
+    [Fact(DisplayName = "LS5017 accepts Context and ContextLoader in a use-case folder")]
+    public Task AcceptsContextAndContextLoaderInAUseCaseFolder() =>
         Verify.AnalyzerAsync<UnclassifiedApplicationRoleAnalyzer>(
             [
                 ("Claimwick.Spending/Application/UseCases/Expenses/SubmitExpense/SubmitExpenseContext.cs", """
@@ -917,19 +928,51 @@ public sealed class NewApplicationAnalyzersTests
                     {
                     }
                     """),
-                ("Claimwick.Spending/Application/Contexts/Expenses/ExpenseApprovalSnapshot.cs", """
-                    namespace Claimwick.Spending.Application.Contexts.Expenses;
-
-                    internal sealed class ExpenseApprovalSnapshot
-                    {
-                    }
-                    """),
             ]);
 
-    /// <summary>LS5017 stays silent on Contracts and Platform assemblies and on non-Application Contracts folders.</summary>
+    /// <summary>LS5017 reports a role-less type under a Contexts folder, since Contexts holds no exemption.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
-    [Fact(DisplayName = "LS5017 stays silent on Contracts and Platform assemblies and non-Application Contracts folders")]
+    [Fact(DisplayName = "LS5017 reports a role-less type in the Contexts folder")]
+    public Task ReportsARoleLessTypeInTheContextsFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedApplicationRoleAnalyzer>("""
+            namespace Claimwick.Spending.Application.Contexts.Expenses;
+
+            internal sealed class {|LS5017:ExpenseApprovalSnapshot|}
+            {
+            }
+            """, path: "Claimwick.Spending/Application/Contexts/Expenses/ExpenseApprovalSnapshot.cs");
+
+    /// <summary>LS5017 reports a role-less type in an Application file outside an Application folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5017 reports a role-less type in an Application file outside an Application folder")]
+    public Task ReportsARoleLessTypeInAnApplicationFileOutsideAnApplicationFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedApplicationRoleAnalyzer>("""
+            namespace Claimwick.Spending;
+
+            internal sealed class {|LS5017:ExpenseReportBuilder|}
+            {
+            }
+            """, path: "Claimwick.Spending/Expenses/SubmitExpenseCommandHandler.cs");
+
+    /// <summary>LS5017 reports a role-less type in a Contracts folder of a module assembly.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5017 reports a role-less type in a Contracts folder")]
+    public Task ReportsARoleLessTypeInAContractsFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedApplicationRoleAnalyzer>("""
+            namespace Claimwick.Spending.Contracts.Expenses;
+
+            internal sealed class {|LS5017:ExpenseDetailBuilder|}
+            {
+            }
+            """, assemblyName: "Claimwick.Spending", path: "Claimwick.Spending/Contracts/Expenses/ExpenseDetail.cs");
+
+    /// <summary>LS5017 stays silent on Contracts and Platform assemblies.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5017 stays silent on Contracts and Platform assemblies")]
     public async Task StaysSilentOnContractsAndPlatformAssemblies()
     {
         await Verify.AnalyzerAsync<UnclassifiedApplicationRoleAnalyzer>(
@@ -951,14 +994,214 @@ public sealed class NewApplicationAnalyzersTests
             """,
             assemblyName: "Claimwick.Platform",
             path: "Claimwick.Platform/Access/Contracts/AccessPolicy.cs");
+    }
 
-        await Verify.AnalyzerAsync<UnclassifiedApplicationRoleAnalyzer>(
-            """
-            namespace Claimwick.Spending.Contracts.Expenses;
+    /// <summary>LS5015 reports a file under the src root with no layer folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports a file under the src root with no layer folder")]
+    public Task ReportsAFileUnderTheSrcRootWithNoLayerFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("apps/api/src/Helpers/Expense.cs",
+                "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n")],
+            assemblyName: "Claimwick.Spending");
 
-            public sealed record ExpenseDetailDto(string Title);
-            """,
-            assemblyName: "Claimwick.Spending",
-            path: "Claimwick.Spending/Contracts/Expenses/ExpenseDetailDto.cs");
+    /// <summary>LS5015 reports a file under a Hosts root with no layer folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports a file under a Hosts root with no layer folder")]
+    public Task ReportsAFileUnderAHostsRootWithNoLayerFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Hosts/CustomHost/Expense.cs",
+                "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 reports a file under a Modules root with no layer folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports a file under a Modules root with no layer folder")]
+    public Task ReportsAFileUnderAModulesRootWithNoLayerFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Modules/CustomModule/Expense.cs",
+                "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 reports flat refusal code and permission files at a module root.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports flat refusal codes and permissions at a module root")]
+    public Task ReportsFlatRefusalCodesAndPermissionsAtAModuleRoot() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [
+                ("Claimwick.Spending/RefusalCodes.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal static class RefusalCodes\n{\n}\n"),
+                ("Claimwick.Spending/Permissions.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal static class Permissions\n{\n}\n"),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 reports prefixed decision set, closed set, refusal code, and permission files at a module root.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports prefixed decision set, closed set, refusal codes, and permissions at a module root")]
+    public Task ReportsPrefixedDecisionSetClosedSetRefusalCodesAndPermissionsAtAModuleRoot() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [
+                ("Claimwick.Spending/ExpenseEventDecisions.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal static class ExpenseEventDecisions\n{\n}\n"),
+                ("Claimwick.Spending/ExpenseClosedSets.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal static class ExpenseClosedSets\n{\n}\n"),
+                ("Claimwick.Spending/LendingRefusalCodes.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal static class LendingRefusalCodes\n{\n}\n"),
+                ("Claimwick.Spending/LendingPermissions.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal static class LendingPermissions\n{\n}\n"),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 reports an AssemblyInfo file inside a case-drifted layer folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports an AssemblyInfo file inside a case-drifted layer folder")]
+    public Task ReportsAnAssemblyInfoFileInACaseDriftedLayerFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [
+                ("Claimwick.Spending/domain/AssemblyInfo.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class DomainAssemblyInfoMarker\n{\n}\n"),
+                ("Claimwick.Spending/application/AssemblyInfo.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class ApplicationAssemblyInfoMarker\n{\n}\n"),
+                ("Claimwick.Spending/DOMAIN/AssemblyInfo.cs",
+                    "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class UpperDomainAssemblyInfoMarker\n{\n}\n"),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 stays silent on a src file when Implementation follows the project's own practice.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 stays silent on a src file with an own implementation")]
+    public Task StaysSilentForASrcFileWithAnOwnImplementation() =>
+        Verify.AnalyzerWithRecordsAsync<UnclassifiedCodeFileAnalyzer>(
+            [("apps/api/src/Helpers/Expense.cs",
+                "namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n")],
+            [("Claimwick/.litespec/project.yaml", OwnImplementationProject)],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 reports a file when the declared LiteSpecLayer value names no known layer.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports a file with an unknown declared LiteSpecLayer")]
+    public async Task ReportsAFileWithAnUnknownDeclaredLayer()
+    {
+        const string source = "namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n";
+
+        var outsideClaimedRoot = await AnalyzeWithDeclaredLayerAsync(
+            source,
+            "/shared/Helpers/Expense.cs",
+            "Claimwick.Spending",
+            "Banana");
+
+        var diagnostic = Assert.Single(outsideClaimedRoot);
+        Assert.Equal("LS5015", diagnostic.Id);
+        Assert.Equal(0, diagnostic.Location.SourceSpan.Start);
+        Assert.Equal(0, diagnostic.Location.SourceSpan.Length);
+        Assert.Equal("/shared/Helpers/Expense.cs", diagnostic.Location.SourceTree?.FilePath);
+
+        var generated = await AnalyzeWithDeclaredLayerAsync(
+            source,
+            "Claimwick.Spending/Domain/Expense.generated.cs",
+            "Claimwick.Spending",
+            "Banana");
+
+        Assert.Empty(generated);
+    }
+
+    /// <summary>Runs LS5015 over one source under a declared LiteSpecLayer build property.</summary>
+    /// <param name="source">The C# source text to run the analyzer over.</param>
+    /// <param name="path">The file path, whose layer folder places the file.</param>
+    /// <param name="assemblyName">The assembly name the test source compiles under.</param>
+    /// <param name="declaredLayer">The declared layer the build property states.</param>
+    /// <returns>The diagnostics the analyzer reported.</returns>
+    private static async Task<ImmutableArray<Diagnostic>> AnalyzeWithDeclaredLayerAsync(
+        string source,
+        string path,
+        string assemblyName,
+        string declaredLayer)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest, DocumentationMode.Parse);
+        var tree = CSharpSyntaxTree.ParseText(SourceText.From(source, Encoding.UTF8), parseOptions, path);
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            [tree],
+            LoadReferences(),
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+
+        var errors = compilation.GetDiagnostics().Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error).ToList();
+        Assert.True(errors.Count == 0, "The test source does not compile:\n" + string.Join("\n", errors));
+
+        var build = new Dictionary<string, string> { [ClaimGate.LayerKey] = declaredLayer };
+        var options = new AnalyzerOptions(
+            ImmutableArray<AdditionalText>.Empty,
+            new DeclaredLayerOptionsProvider(build));
+
+        return await compilation
+            .WithAnalyzers([new UnclassifiedCodeFileAnalyzer()], options)
+            .GetAnalyzerDiagnosticsAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>The running .NET assemblies, enough to compile any BCL-only test source.</summary>
+    /// <returns>The metadata references of the running .NET assemblies.</returns>
+    private static ImmutableArray<MetadataReference> LoadReferences()
+    {
+        var paths = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
+        return [.. paths
+            .Where(path => Path.GetFileName(path) is var name
+                && (name.StartsWith("System.", StringComparison.Ordinal) || name is "System.dll" or "netstandard.dll" or "mscorlib.dll"))
+            .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))];
+    }
+
+    /// <summary>Supplies the build properties a test sets; a property the test leaves out is absent.</summary>
+    private sealed class DeclaredLayerOptionsProvider : AnalyzerConfigOptionsProvider
+    {
+        /// <summary>Initializes a new instance of the <see cref="DeclaredLayerOptionsProvider"/> class.</summary>
+        /// <param name="build">The build properties the test sets.</param>
+        public DeclaredLayerOptionsProvider(IReadOnlyDictionary<string, string> build)
+        {
+            GlobalOptions = new BuildOptions(build);
+        }
+
+        /// <inheritdoc />
+        public override AnalyzerConfigOptions GlobalOptions { get; }
+
+        /// <inheritdoc />
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => GlobalOptions;
+
+        /// <inheritdoc />
+        public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => GlobalOptions;
+
+        /// <summary>Reads build properties by key.</summary>
+        private sealed class BuildOptions : AnalyzerConfigOptions
+        {
+            /// <summary>The build properties the test set.</summary>
+            private readonly IReadOnlyDictionary<string, string> build;
+
+            /// <summary>Initializes a new instance of the <see cref="BuildOptions"/> class.</summary>
+            /// <param name="build">The build properties the test sets.</param>
+            public BuildOptions(IReadOnlyDictionary<string, string> build)
+            {
+                this.build = build;
+            }
+
+            /// <inheritdoc />
+            public override bool TryGetValue(string key, out string value)
+            {
+                if (build.TryGetValue(key, out var found))
+                {
+                    value = found;
+                    return true;
+                }
+
+                value = string.Empty;
+                return false;
+            }
+        }
     }
 }

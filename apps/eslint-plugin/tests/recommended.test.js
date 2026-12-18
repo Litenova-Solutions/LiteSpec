@@ -52,10 +52,12 @@ describe("configs.recommended", () => {
     expect(result.messages.map((m) => m.ruleId)).toContain("@litespec/route-imports");
   });
 
-  it("exports all twenty-four rules", () => {
+  it("exports all twenty-seven rules", () => {
     expect(Object.keys(litespec.rules).sort()).toEqual([
       "block-chrome",
       "block-imports",
+      "closed-lib-folders",
+      "component-size-budget",
       "exhaustive-refusal-handling",
       "logical-direction",
       "module-entry-imports",
@@ -71,6 +73,7 @@ describe("configs.recommended", () => {
       "no-state-sync-effect",
       "no-style-element",
       "no-unpaired-overflow-x",
+      "no-vague-names",
       "route-imports",
       "route-layout-vocabulary",
       "route-permission-gate",
@@ -374,5 +377,50 @@ describe("configs.recommended", () => {
     expect(nonColorResult.messages.map((m) => m.ruleId)).not.toContain(
       "@litespec/route-layout-vocabulary",
     );
+  });
+
+  it("enables the closed folder, vague name and size budget rules as errors", () => {
+    const enabled = Object.assign({}, ...litespec.configs.recommended.map((entry) => entry.rules ?? {}));
+    expect(enabled["@litespec/closed-lib-folders"]).toBe("error");
+    expect(enabled["@litespec/no-vague-names"]).toBe("error");
+    expect(enabled["@litespec/component-size-budget"]).toBe("error");
+    const closedEntry = litespec.configs.recommended.find((config) => config.rules?.["@litespec/closed-lib-folders"]);
+    expect(closedEntry.files).toEqual(["src/lib/**"]);
+    const vagueEntry = litespec.configs.recommended.find((config) => config.rules?.["@litespec/no-vague-names"]);
+    expect(vagueEntry.files).toEqual(["src/**/*.svelte", "src/**/*.ts"]);
+    const sizeEntry = litespec.configs.recommended.find((config) => config.rules?.["@litespec/component-size-budget"]);
+    expect(sizeEntry.files).toEqual(["src/**/*.svelte", "src/**/*.ts"]);
+  });
+
+  it("reports flat lib files, vague names and oversized files", async () => {
+    const [flatResult] = await lint(`export const total = 1;\n`, "src/lib/utils.ts");
+    expect(flatResult.messages.map((m) => m.ruleId)).toContain("@litespec/closed-lib-folders");
+    expect(flatResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-vague-names");
+
+    const [folderResult] = await lint(`export const total = 1;\n`, "src/lib/features/total.ts");
+    expect(folderResult.messages.map((m) => m.ruleId)).toContain("@litespec/closed-lib-folders");
+
+    const [cleanFolderResult] = await lint(`export const total = 1;\n`, "src/lib/app/total.ts");
+    expect(cleanFolderResult.messages).toEqual([]);
+
+    const [vagueResult] = await lint(
+      `export const dateUtils = 1;\n`,
+      "src/lib/modules/spending/dates.ts",
+    );
+    expect(vagueResult.messages.map((m) => m.ruleId)).toContain("@litespec/no-vague-names");
+
+    const [sanctionedResult] = await lint(
+      `export const utils = 1;\n`,
+      "src/lib/components/ui/utils.ts",
+    );
+    expect(sanctionedResult.messages.map((m) => m.ruleId)).not.toContain("@litespec/no-vague-names");
+
+    const bigCode = Array.from({ length: 301 }, (_, index) => `export const value${index} = ${index};`).join("\n");
+    const [bigResult] = await lint(bigCode, "src/lib/modules/spending/big.ts");
+    expect(bigResult.messages.map((m) => m.ruleId)).toContain("@litespec/component-size-budget");
+
+    const pageCode = Array.from({ length: 301 }, () => `<p>Amount</p>`).join("\n");
+    const [pageResult] = await lint(pageCode, "src/routes/expenses/+page.svelte");
+    expect(pageResult.messages.map((m) => m.ruleId)).not.toContain("@litespec/component-size-budget");
   });
 });

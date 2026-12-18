@@ -53,15 +53,36 @@ public static class FileClassification
         var slash = normalized.LastIndexOf('/');
         var fileName = slash >= 0 ? normalized.Substring(slash + 1) : normalized;
 
-        return fileName.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
+        if (fileName.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
             || fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            || fileName.EndsWith("RefusalCodes.cs", StringComparison.Ordinal)
-            || fileName.EndsWith("Permissions.cs", StringComparison.Ordinal)
-            || fileName.EndsWith("EventDecisions.cs", StringComparison.Ordinal)
-            || fileName.EndsWith("ClosedSets.cs", StringComparison.Ordinal)
-            || fileName.Equals("AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
             || fileName.Equals("GlobalUsings.cs", StringComparison.OrdinalIgnoreCase)
             || fileName.Equals("ModuleInitializer.cs", StringComparison.OrdinalIgnoreCase)
-            || fileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase);
+            || fileName.Equals("Program.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        if (fileName.Equals("AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            foreach (var segment in normalized.Split('/'))
+            {
+                if (segment.Equals("Domain", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Application", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Ports", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Infrastructure", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("WebApi", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("ReadModels", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Mcp", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Rulebooks", StringComparison.OrdinalIgnoreCase)
+                    || segment.Equals("Contracts", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        return false;
     }
 }

@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Traceability;
 
-/// <summary>LS5017: every top-level type in a claimed Application folder plays a recognized Application role, or lives in an exempt folder.</summary>
+/// <summary>LS5017: every top-level type in a claimed Application file plays a recognized Application role, or lives in an exempt folder.</summary>
 /// <follows>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</follows>
 /// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -17,7 +17,7 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
 {
     /// <summary>Folder segments whose types never need an Application role suffix.</summary>
     private static readonly ImmutableArray<string> ExemptSegments = ImmutableArray.Create(
-        "Inputs", "Outputs", "Definitions", "Notifications", "Startup", "Settings", "Processes", "Contexts");
+        "Inputs", "Outputs", "Definitions", "Notifications", "Startup", "Settings", "Processes");
 
     /// <summary>Name endings that name a recognized Application role.</summary>
     private static readonly ImmutableArray<string> RoleEndings = ImmutableArray.Create(
@@ -66,7 +66,6 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
         if (type.IsImplicitlyDeclared
             || type.ContainingType is not null
             || type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
-            || !InApplicationFolder(type)
             || IsGenerated(type)
             || InExemptFolder(type)
             || HasRoleEnding(type.Name)
@@ -83,23 +82,6 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
     /// <returns>True when one role ending closes the name.</returns>
     private static bool HasRoleEnding(string name) =>
         RoleEndings.Any(ending => name.EndsWith(ending, StringComparison.Ordinal));
-
-    /// <summary>Returns true when any declaring file sits inside an Application folder; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>True when one declaring path contains an Application folder segment.</returns>
-    private static bool InApplicationFolder(INamedTypeSymbol type)
-    {
-        foreach (var reference in type.DeclaringSyntaxReferences)
-        {
-            var path = reference.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty;
-            if (path.Contains("/Application/", StringComparison.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
 
     /// <summary>Returns true when any declaring file sits under an exempt folder segment; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

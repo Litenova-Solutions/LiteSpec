@@ -57,11 +57,11 @@ public sealed class MarkCountTests
                 """)],
             [ProjectFile(), UseCase()]);
 
-    /// <summary>LS5003 reports a root method carrying two use-case marks.</summary>
+    /// <summary>LS5003 accepts a root method carrying two distinct use-case marks.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-domain#give-each-use-case-its-own-act</proves>
-    [Fact(DisplayName = "LS5003 reports a root method carrying two use-case marks")]
-    public Task ReportsARootMethodCarryingTwoMarks() =>
+    [Fact(DisplayName = "LS5003 accepts a root method carrying two distinct use-case marks")]
+    public Task AcceptsARootMethodCarryingTwoDistinctMarks() =>
         Verify.AnalyzerWithRecordsAsync<MarkCountAnalyzer>(
             [("Shop.Spending/Domain/Source.cs", """
                 namespace Claimwick.Spending;
@@ -81,7 +81,7 @@ public sealed class MarkCountTests
                 {
                     /// <implements>use-case/spending.submit-expense</implements>
                     /// <implements>use-case/spending.approve-expense</implements>
-                    public void {|LS5003:Submit|}()
+                    public void Submit()
                     {
                         RaiseDomainEvent(new ExpenseSubmittedEvent());
                     }

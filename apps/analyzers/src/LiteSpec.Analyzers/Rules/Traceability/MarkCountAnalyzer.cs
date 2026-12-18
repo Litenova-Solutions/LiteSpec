@@ -10,7 +10,8 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 
 /// <summary>
 ///     LS5003: an element carries more marks than its kind takes, or names one
-///     record twice.
+///     record twice. A state-changing aggregate root method takes one or more
+///     implements marks, so several use cases may invoke the same canonical act.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -78,7 +79,7 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
         Analyze(context, state, method, KindReader.KindOf(method, state.Kinds));
     }
 
-    /// <summary>Analyzes the void.</summary>
+    /// <summary>Analyzes the marks of one element and reports a count violation.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="state">The traceability context that carries the records and shared lookups for the compilation.</param>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
@@ -106,7 +107,16 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
             }
         }
 
-        if (MarkRules.CheckCount(kind.Value, counted).Violated)
+        var verdict = MarkRules.CheckCount(kind.Value, counted);
+
+        // A state-changing aggregate root method carries one or more implements marks:
+        // several use cases may invoke the same canonical act, so distinct marks never
+        // violate; naming one record twice still does.
+        var violated = kind.Value == CodeKind.AggregateMethod
+            ? verdict.Duplicate is not null
+            : verdict.Violated;
+
+        if (violated)
         {
             TraceabilityReporter.Report(
                 state,

@@ -113,13 +113,13 @@ Recorded inside the 30-day span before that date, the waiver covers the `use-cas
 
 **Applies to:** artifact: record:waiver
 
-**Statement:** A project MUST record a waiver for every analyzer rule it lowers or switches off beyond one file, for every raise of an `LS2043` or `LS2074` budget in an `.editorconfig`, for every aggregate-root or handler size budget raise in an `.editorconfig` or `.globalconfig`, and for every `LiteSpecImplementation`, `LiteSpecProof`, or `LiteSpecLayer` property it sets in a `.csproj` file, naming the exact lowered rule identifier or property and the exact file path that states it.
+**Statement:** A project MUST record a waiver for every analyzer rule it lowers or switches off beyond one file, for every raise of an `LS1028`, `LS2043`, `LS2074`, or `LS2078` budget in an `.editorconfig` or `.globalconfig`, and for every `LiteSpecImplementation`, `LiteSpecProof`, or `LiteSpecLayer` property it sets in a `.csproj` file, naming the exact lowered rule identifier or property and the exact file path that states it.
 
 **Rationale:** A lowering, a raised budget, or an MSBuild layer-claim override sets the standard aside outside the compiler. Recording it as a waiver names the exact rule or property, the exact file, the reason, and the expiry date inside the 30-day gap span, so the exception stays dated and ends on its date instead of staying without notice. A waiver naming a provision, a page, or the finding code alone sets aside every lowering of every rule, so it holds nothing.
 
 **Example:** A project lowering LS5003 to a suggestion in its root `.editorconfig` records a gap waiver whose `waives` holds `LS5003` and whose `paths` holds `.editorconfig`, with an `expiresOn` date inside the 30-day span. The same waiver naming `src/.editorconfig`, or naming a different rule on `.editorconfig`, holds nothing.
 
-**Checked by:** `litespec model check` reports `analyzer-lowering-unrecorded` (level S) for a lowering in `.editorconfig`, `.globalconfig`, `<NoWarn>`, `#pragma warning disable`, or `[SuppressMessage]`, for a raised `LS2043` or `LS2074` budget in `.editorconfig` or `.globalconfig`, and for a `LiteSpecImplementation`, `LiteSpecProof`, or `LiteSpecLayer` property set in a `.csproj` file, when no live waiver names the exact rule or property on the exact path.
+**Checked by:** `litespec model check` reports `analyzer-lowering-unrecorded` (level S) for a lowering in `.editorconfig`, `.globalconfig`, `<NoWarn>`, `#pragma warning disable`, or `[SuppressMessage]`, for a raised `LS1028`, `LS2043`, `LS2074`, or `LS2078` budget in `.editorconfig` or `.globalconfig`, and for a `LiteSpecImplementation`, `LiteSpecProof`, or `LiteSpecLayer` property set in a `.csproj` file, when no live waiver names the exact rule or property on the exact path.
 
 ### State the Kind of Every Waiver
 

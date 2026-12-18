@@ -182,32 +182,6 @@ public sealed class MarkCodeFixTests
             [ProjectFile(), UseCase()],
             "Shop.Spending", path: "Shop.Spending/Application/Source.cs");
 
-    /// <summary>Add partial declares the type partial.</summary>
-    /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
-    [Fact(DisplayName = "Add partial declares the type partial")]
-    public Task AddPartialDeclaresTheTypePartial() =>
-        Verify.CodeFixAsync<PartialTypeAnalyzer, AddPartialCodeFixProvider>(
-            """
-            namespace Claimwick.Spending;
-
-            public interface IDomainEvent;
-
-            /// <implements>domain-event/expense.submitted</implements>
-            public sealed record ExpenseSubmittedEvent : IDomainEvent;
-            """,
-            """
-            namespace Claimwick.Spending;
-
-            public interface IDomainEvent;
-
-            /// <implements>domain-event/expense.submitted</implements>
-            public sealed partial record ExpenseSubmittedEvent : IDomainEvent;
-            """,
-            "Declare type partial",
-            [ProjectFile(), DomainEvent()],
-            "Shop.Spending", path: "Shop.Spending/Domain/Source.cs");
-
     /// <summary>Delete value removes the drifting hand-written Classification.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</proves>
@@ -236,37 +210,6 @@ public sealed class MarkCodeFixTests
             }
             """,
             "Delete hand-written 'Classification' (the record states 'domain-event/expense.submitted')",
-            [ProjectFile(), DomainEvent()],
-            "Shop.Spending", path: "Shop.Spending/Domain/Source.cs");
-
-    /// <summary>Delete value removes the hand-written value equal to the record.</summary>
-    /// <returns>A task that completes when the assertion finishes.</returns>
-    /// <proves>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</proves>
-    [Fact(DisplayName = "Delete value removes the hand-written value equal to the record")]
-    public Task DeleteValueRemovesTheValueEqualToTheRecord() =>
-        Verify.CodeFixAsync<PartialTypeAnalyzer, DeleteHandWrittenValueCodeFixProvider>(
-            """
-            namespace Claimwick.Spending;
-
-            public interface IDomainEvent;
-
-            /// <implements>domain-event/expense.submitted</implements>
-            public sealed record ExpenseSubmittedEvent : IDomainEvent
-            {
-                public const string Classification = "domain-event/expense.submitted";
-            }
-            """,
-            """
-            namespace Claimwick.Spending;
-
-            public interface IDomainEvent;
-
-            /// <implements>domain-event/expense.submitted</implements>
-            public sealed record ExpenseSubmittedEvent : IDomainEvent
-            {
-            }
-            """,
-            "Delete hand-written 'Classification' equal to the record",
             [ProjectFile(), DomainEvent()],
             "Shop.Spending", path: "Shop.Spending/Domain/Source.cs");
 
@@ -350,14 +293,13 @@ public sealed class MarkCodeFixTests
             "ConvertMarkStyle",
             "Shop.Spending");
 
-    /// <summary>Convert mark, add partial and delete value offer Fix All.</summary>
+    /// <summary>Convert mark and delete value offer Fix All.</summary>
     /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
     /// <proves>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</proves>
-    [Fact(DisplayName = "Convert mark, add partial and delete value offer Fix All")]
-    public void ConvertAddPartialAndDeleteOfferFixAll()
+    [Fact(DisplayName = "Convert mark and delete value offer Fix All")]
+    public void ConvertAndDeleteOfferFixAll()
     {
         Assert.NotNull(new ConvertMarkStyleCodeFixProvider().GetFixAllProvider());
-        Assert.NotNull(new AddPartialCodeFixProvider().GetFixAllProvider());
         Assert.NotNull(new DeleteHandWrittenValueCodeFixProvider().GetFixAllProvider());
     }
 

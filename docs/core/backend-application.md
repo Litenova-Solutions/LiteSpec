@@ -253,7 +253,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick submit-expense command handler injects only its repository and parsed message, delegates invariants to `Expense.Submit`, and relies on `WithTargetFromResult` on `SubmitExpenseCommandAuditDefinition` instead of calling `IAuditScope.WithTarget`.
 
-**Checked by:** `dotnet build` reports `LS2074` for a handler exceeding its size budget, `LS2075` for a large inline mapping in a handler, `LS2076` for an Application service locator or imperative leak, and `LS2077` for a command handler taking a read context or a list query paging in memory.
+**Checked by:** `dotnet build` reports `LS2074` for a handler exceeding its size budget, `LS2075` for a large inline mapping in a handler, `LS2076` for an Application service locator or imperative leak, `LS2077` for a command handler taking a read context or a list query paging in memory, and `LS2078` for a non-generated outer-layer repository, read-model reader, port adapter, or endpoint exceeding its size budget.
 
 ### Write Only Aggregates the Record Names
 

@@ -237,6 +237,70 @@ public sealed class UnclassifiedCodeFileAnalyzerTests
         Assert.Equal(ArchitectureLayer.Unknown, FileScope.For(compilation, options, _ => true).LayerOf(tree));
     }
 
+    /// <summary>LS5015 reports an AssemblyInfo file in a lowercase domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 reports an AssemblyInfo file in a lowercase domain folder")]
+    public Task ReportsAnAssemblyInfoFileInALowercaseDomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/domain/AssemblyInfo.cs",
+                "{|LS5015:|}namespace Claimwick.Spending;\n\ninternal sealed class AssemblyInfoMarker\n{\n}\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>An AssemblyInfo file inside any layer folder, in any case, is not exempt, while one outside every layer folder stays exempt.</summary>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact]
+    public void AssemblyInfoInALayerFolderIsNotExempt()
+    {
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Domain/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/domain/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Application/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/application/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Ports/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Infrastructure/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/WebApi/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/ReadModels/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Mcp/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Rulebooks/AssemblyInfo.cs"));
+        Assert.False(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Contracts/AssemblyInfo.cs"));
+        Assert.True(FileClassification.IsExemptGeneratedOrRootFile("Claimwick.Spending/Helpers/AssemblyInfo.cs"));
+        Assert.True(FileClassification.IsExemptGeneratedOrRootFile("AssemblyInfo.cs"));
+        Assert.Equal(
+            ArchitectureLayer.Unknown,
+            MapFor("Claimwick.Spending", "Claimwick.Spending/domain/AssemblyInfo.cs").LayerOf("Claimwick.Spending/domain/AssemblyInfo.cs"));
+    }
+
+    /// <summary>Files under src, Hosts, and Modules roots with no layer folder map to Unknown in both the code map and the file scope.</summary>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact]
+    public void SrcHostsAndModulesRootsMapToUnknown()
+    {
+        const string srcPath = "apps/api/src/Helpers/Expense.cs";
+        const string hostsPath = "Hosts/CustomHost/Expense.cs";
+        const string modulesPath = "Modules/CustomModule/Expense.cs";
+
+        Assert.Equal(ArchitectureLayer.Unknown, MapFor("Claimwick.Spending", srcPath).LayerOf(srcPath));
+        Assert.Equal(ArchitectureLayer.Unknown, MapFor("Claimwick.Spending", hostsPath).LayerOf(hostsPath));
+        Assert.Equal(ArchitectureLayer.Unknown, MapFor("Claimwick.Spending", modulesPath).LayerOf(modulesPath));
+
+        var tree = CSharpSyntaxTree.ParseText(SourceText.From("namespace Fixture;\n", Encoding.UTF8), path: srcPath, cancellationToken: TestContext.Current.CancellationToken);
+        var compilation = CSharpCompilation.Create("Claimwick.Spending", [tree]);
+        var options = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty);
+
+        Assert.Equal(ArchitectureLayer.Unknown, FileScope.For(compilation, options, _ => true).LayerOf(tree));
+    }
+
+    /// <summary>LS5015 stays silent on a src file when Implementation follows the project's own practice.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 stays silent on a src file with an own implementation")]
+    public Task StaysSilentForASrcFileWithAnOwnImplementationInTraceabilityTests() =>
+        Verify.AnalyzerWithRecordsAsync<UnclassifiedCodeFileAnalyzer>(
+            [("apps/api/src/Helpers/Expense.cs",
+                "namespace Claimwick.Spending;\n\ninternal sealed class Expense\n{\n}\n")],
+            [("Claimwick/.litespec/project.yaml", OwnImplementationProject)],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>The declared LiteSpecLayer property decides the layer of a lowercase domain file.</summary>
     /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
     [Fact]

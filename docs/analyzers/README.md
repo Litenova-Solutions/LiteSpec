@@ -1,6 +1,6 @@
 # Overview
 
-The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with ten proof rules for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 132 rules, each with its own reference page.
+The `LiteSpec.Analyzers` package checks .NET server code against the LiteSpec standard while the compiler runs, and reports each break in the editor and the build. The package checks layer boundaries, modeling in Domain (the layer that holds business rules), naming across the Kernel, Platform, and module projects, and traceability from code to records in every layer, with ten proof rules for test projects. Every diagnostic links to the provision it enforces, and the [Analyzer rules overview](rules/README.md) lists all 133 rules, each with its own reference page.
 
 ## How the Pages Fit Together
 
@@ -14,7 +14,7 @@ Whether a rule runs on a file comes down to four facts.
 
 The record layers the project claims in `layers` in `.litespec/project.yaml` decide which rules run at all. The build props read that block into the `LiteSpecImplementation` and `LiteSpecProof` properties and make them visible to the compiler, and a project can also set either property itself to name another practice.
 
-A project that claims neither layer runs no rule, and the generator writes no source and reports no diagnostic. A claim of Implementation with either practice runs the traceability rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5017`, and `LiteSpecImplementation` set to `litespec` also runs every architecture rule. A claim of Proof runs `LS4001` to `LS4010`. An absent property reads as `litespec`, which matches what a project with no `layers` block claims.
+A project that claims neither layer runs no rule, and the generator writes no source and reports no diagnostic. A claim of Implementation with either practice runs the traceability rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5017`, and `LiteSpecImplementation` set to `litespec` also runs every architecture rule. A claim of Proof runs `LS4001` to `LS4010`. An absent property reads as `litespec`, which matches what a project with no `layers` block claims.
 
 ### File Layers
 
@@ -28,7 +28,7 @@ A rulebook model project under a `Rulebooks/` folder named `<Product>.<Area>` re
 
 Each rule runs only in the layers its provision covers:
 
-- Domain rules (`LS1001` to `LS1027`) run on Domain files, except `LS1014`, which runs in every production layer, `LS1020`, which runs in Domain and Application, and `LS1023` and `LS1026`, which run in every production layer.
+- Domain rules (`LS1001` to `LS1028`) run on Domain files, except `LS1014`, which runs in every production layer, `LS1020`, which runs in Domain and Application, and `LS1023` and `LS1026`, which run in every production layer.
 - `LS2001` runs on Application, Infrastructure, WebApi, and Worker files.
 - `LS2004`, `LS2005`, `LS2007`, `LS2009` to `LS2016`, `LS2032` to `LS2034`, `LS2037`, `LS2042`, `LS2043`, `LS2046`, `LS2047`, and `LS2053` run on Application, Infrastructure, and Worker files.
 - `LS2035` runs on Application and Infrastructure files. `LS2036` runs on Application, Ports, Infrastructure, WebApi, and Worker files.
@@ -39,17 +39,16 @@ Each rule runs only in the layers its provision covers:
 - `LS2039` runs on variant set files.
 - `LS2021` runs on Domain, Application, and Infrastructure files of the modules project, and `LS2022` on every layer except Test.
 - `LS2023`, `LS2024`, and `LS2026` run on every layer except Test. `LS2025` runs on Infrastructure files inside a port adapter folder, and `LS2027` on Application files. `LS2028` runs in one-project-per-module compilations on every layer except Test. `LS2029` runs on every module layer except Test and on the Platform, and `LS2030` on Contracts projects. `LS2031` runs on Domain files and Contracts projects.
-- Style rules (`LS3001` to `LS3008`) run in every production layer, with `LS3006` to `LS3008` reporting at warning severity; `LS3009` runs on Application files.
+- Style rules (`LS3001` to `LS3010`) run in every production layer (`LS3009` runs on Application files; `LS3010` runs outside the declared Kernel).
 - `LS4001` to `LS4010` run in test projects.
 - `LS5003` and `LS5004` run in every layer, checking the kinds each layer holds.
-- `LS5005` and `LS5006` run in Domain.
+- `LS5005` runs in Domain.
 - `LS5009` runs in Domain, Application, Infrastructure, and WebApi, where the generator writes permission constants.
 - `LS5011` runs in every layer, where the generator writes the registry.
 - `LS5012` runs in Domain, Application, Infrastructure, and WebApi, where the generator writes role entries.
-- `LS5013` runs where the generator writes exception parts.
 - `LS5014` runs in every layer, including Test, on each type a file declares with a development-shortcut tag.
-- `LS5015` runs in every claimed compilation, on each source file that resolves to no architecture layer.
-- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS2072` runs in every claimed production layer outside the owning module, as the [LS2072](rules/ls2072.md) page states. `LS2073`, `LS2074`, `LS2075`, and `LS2077` run on Application and Worker files, and `LS2076` runs on Application files. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states, and `LS5017` runs on claimed Application files, as the [LS5017](rules/ls5017.md) page states.
+- `LS5015` runs in every claimed compilation, on each source file that resolves to no architecture layer or declares an unknown `LiteSpecLayer`.
+- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS2072` runs in every claimed production layer outside the owning module, as the [LS2072](rules/ls2072.md) page states. `LS2073`, `LS2074`, `LS2075`, and `LS2077` run on Application and Worker files, `LS2076` runs on Application files, and `LS2078` runs on Infrastructure, ReadModels, WebApi, and Mcp files. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states, and `LS5017` runs on claimed Application files, as the [LS5017](rules/ls5017.md) page states.
 
 The analyzers skip generated code.
 
@@ -67,7 +66,7 @@ An `.editorconfig` entry for the rule id overrides the computed severity, and lo
 
 ## Severity and Compiler Support
 
-Every rule reports an error and is enabled by default, so a finding fails the build. `LS3005` reports at info severity instead, because the primary-constructor advice is advisory: it never fails the build on its own. `LS1011` and `LS3006` to `LS3008` report at warning severity as review signals. The package keeps them and the traceability rules out of a project's warnings-as-errors promotion, so a parameter budget finding and a severity the project lowered stay warnings instead of failing the build. A project lowers a rule's severity in `.editorconfig`:
+Every rule reports an error and is enabled by default, so every finding fails the build. A project lowers a rule's severity in `.editorconfig` only beside a recorded exact-rule, exact-path waiver:
 
 ```ini
 [*.cs]

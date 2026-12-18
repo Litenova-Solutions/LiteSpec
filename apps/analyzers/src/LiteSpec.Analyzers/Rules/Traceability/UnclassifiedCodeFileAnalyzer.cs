@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -11,7 +12,9 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 ///     LS5015: a non-generated C# file inside a claimed source or test root resolves to no
 ///     architecture layer, so every layer rule would silently skip it. The file fails loud
 ///     instead: when Implementation or Proof follows LiteSpec's practice, the file reports
-///     an error at its first character.
+///     an error at its first character. A declared <c>LiteSpecLayer</c> value no known layer
+///     names reports the same way, so an unknown declared layer fails the build instead of
+///     resolving to no layer.
 /// </summary>
 /// <follows>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</follows>
 /// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
@@ -34,14 +37,16 @@ public sealed class UnclassifiedCodeFileAnalyzer : LayerAnalyzer
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         var claims = ClaimGate.Declared(context.Options);
-        context.RegisterSyntaxTreeAction(tree => Analyze(tree, scope, claims));
+        var unknownDeclaredLayer = ClaimGate.HasUnknownDeclaredLayer(context.Options.AnalyzerConfigOptionsProvider);
+        context.RegisterSyntaxTreeAction(tree => Analyze(tree, scope, claims, unknownDeclaredLayer));
     }
 
     /// <summary>Reports a file inside a claimed root that resolves to no architecture layer.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="claims">The record layers the project claims.</param>
-    private static void Analyze(SyntaxTreeAnalysisContext context, FileScope scope, LayerClaims claims)
+    /// <param name="unknownDeclaredLayer">Whether the declared LiteSpecLayer value names no known layer.</param>
+    private static void Analyze(SyntaxTreeAnalysisContext context, FileScope scope, LayerClaims claims, bool unknownDeclaredLayer)
     {
         var path = context.Tree.FilePath;
         if (string.IsNullOrEmpty(path) || FileClassification.IsExemptGeneratedOrRootFile(path))
@@ -50,7 +55,8 @@ public sealed class UnclassifiedCodeFileAnalyzer : LayerAnalyzer
         }
 
         var layer = scope.LayerOf(context.Tree);
-        var unclassified = layer == ArchitectureLayer.Unknown
+        var unclassified = unknownDeclaredLayer
+            || layer == ArchitectureLayer.Unknown
             || (layer == ArchitectureLayer.None && ClaimsCoverFile(claims, path, scope.AssemblyName));
         if (!unclassified)
         {
@@ -65,7 +71,30 @@ public sealed class UnclassifiedCodeFileAnalyzer : LayerAnalyzer
     /// <param name="claims">The record layers the project claims.</param>
     /// <param name="path">The file path as the host reports it.</param>
     /// <param name="assemblyName">The assembly name that names the application project.</param>
-    /// <returns>True when a test file's Proof claim or a source file's Implementation claim follows LiteSpec's practice; otherwise false.</returns>
-    private static bool ClaimsCoverFile(LayerClaims claims, string path, string assemblyName) =>
-        CodeMap.IsInClaimedRoot(path, assemblyName, claims);
+    /// <returns>True when a test file's Proof claim or a source file's Implementation claim follows LiteSpec's practice and a claimed root holds the file; otherwise false.</returns>
+    private static bool ClaimsCoverFile(LayerClaims claims, string path, string assemblyName)
+    {
+        if (CodeMap.IsInClaimedRoot(path, assemblyName, claims))
+        {
+            return true;
+        }
+
+        var layer = CodeMap.IsTestFile(path, assemblyName) ? RecordLayer.Proof : RecordLayer.Implementation;
+        if (!claims.Covers(layer, trace: false))
+        {
+            return false;
+        }
+
+        foreach (var segment in path.Split('/', '\\'))
+        {
+            if (segment.Equals("src", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Hosts", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Modules", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

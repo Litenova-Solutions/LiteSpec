@@ -74,6 +74,13 @@ internal static class ClaimGate
             ? value.Trim()
             : null;
 
+    /// <summary>Whether the build declares a non-empty LiteSpecLayer property whose value maps to no known architecture layer.</summary>
+    /// <param name="provider">The analyzer configuration options.</param>
+    /// <returns>True when LiteSpecLayer holds an unrecognized value; otherwise false.</returns>
+    public static bool HasUnknownDeclaredLayer(AnalyzerConfigOptionsProvider provider) =>
+        DeclaredLayer(provider) is { Length: > 0 } declared
+        && ArchitectureLayerResolver.Parse(declared) == ArchitectureLayer.Unknown;
+
     /// <summary>Whether the traceability rules run: Implementation is claimed with either practice.</summary>
     /// <param name="claims">The claim.</param>
     /// <returns>True when the traceability rules run; otherwise false.</returns>

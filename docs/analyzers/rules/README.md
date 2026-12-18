@@ -1,10 +1,10 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 132 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 133 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
-Rules `LS1001` to `LS1027` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, `LS1026` runs in every production layer, and the rest run in Domain only.
+Rules `LS1001` to `LS1028` check Domain modeling. `LS1014` runs in every production layer, `LS1020` runs in Domain and Application, `LS1023` and `LS1026` run in every production layer, and the rest run in Domain only.
 
 - [LS1001: Domain References an Outer-Layer Concern](ls1001.md): reports a Domain use of an outer-layer namespace.
 - [LS1002: Domain Declares an Enum](ls1002.md): reports any enum declared in Domain.
@@ -33,10 +33,11 @@ Rules `LS1001` to `LS1027` check Domain modeling. `LS1014` runs in every product
 - [LS1025: Closed Set Record Lacks Code or Code Factory](ls1025.md): reports an abstract closed-set record with no string `Code` property or no `FromCode` or `TryFromCode` factory.
 - [LS1026: Shared Kernel Contract Redeclared Outside Kernel](ls1026.md): reports a shared Kernel contract named `AggregateRoot`, `Entity`, `IDomainEvent`, `DomainException`, or `Money` declared outside the Kernel assembly and outside a `Kernel` folder.
 - [LS1027: Aggregate Declares a Dummy Overload](ls1027.md): reports a public aggregate root method that only forwards by casting or wrapping an argument or takes an Application type.
+- [LS1028: Aggregate Root Exceeds Cohesion Budget](ls1028.md): reports an aggregate root exceeding 500 executable lines or 25 public members across all partial declarations.
 
 ## Outer-Layer Rules
 
-Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2077` run across layers, as each page states.
+Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2078` run across layers, as each page states.
 
 - [LS2001: Implementation Type Is Not Internal Sealed](ls2001.md): reports an implementation type visible outside its assembly or open to extension.
 - [LS2003: WebApi Uses an MVC Controller](ls2003.md): reports a class derived from `ControllerBase` or carrying `ApiController`.
@@ -95,7 +96,7 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2077` run across layers
 - [LS2058: Endpoint Reads the Session by Hand](ls2058.md): reports an endpoint reading the session or claims by hand.
 - [LS2059: Endpoint Returns an Untyped Result](ls2059.md): reports an endpoint handler returning an untyped result.
 - [LS2060: WebApi Binding Mixes Route and Query Sources](ls2060.md): reports a `*Route` binding with `[FromQuery]` or a `*QueryString` binding with `[FromRoute]`, or a GET query string named `*Request` or `*Filter`.
-- [LS2061: Port Interface or Adapter Lacks Its Suffix](ls2061.md): reports a driven port interface not named `I{Port}Port` or an adapter class not ending in `Adapter`.
+- [LS2061: Architectural Suffix Placed in the Wrong Folder](ls2061.md): reports a type whose architectural suffix sits in the wrong folder, a driven port interface whose role is off the closed table (`Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, `Provider`), or a name ending in `Port`.
 - [LS2062: Handler or Repository Commits Directly](ls2062.md): reports a handler or repository calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work.
 - [LS2063: Tenant-Scoped Query Omits Tenant Filter](ls2063.md): reports a tenant-scoped query handler calling a Marten `Query` call with no tenant filter.
 - [LS2064: Input Validator Holds Outer Dependency or Declares No Rule](ls2064.md): reports a validator holding a repository, session, mediator, rulebook, or port, a validator declaring no rules, and a paged or filtered query with no validator.
@@ -112,10 +113,11 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2077` run across layers
 - [LS2075: Handler Builds a Large Inline Mapping](ls2075.md): reports a handler constructing a ten-or-more-member or three-level-nested object inline instead of in `{UseCase}Mappings`.
 - [LS2076: Imperative Leak in Application](ls2076.md): reports service-provider resolution, literal GUID parsing, direct `TimeZoneInfo` or `RandomNumberGenerator` reads, `permission/` literals outside `*Permissions`, or `InvalidOperationException` throws in Application.
 - [LS2077: Command Handler Uses a Read Context or List Query Pages in Memory](ls2077.md): reports a command handler taking `IReadDbContext` or `IQuerySession`, or a list query paging in memory after `LoadListAsync` or `ToListAsync`.
+- [LS2078: Outer-Layer Type Exceeds Size Budget](ls2078.md): reports a non-generated repository, read-model reader, port adapter, or endpoint exceeding 250 executable lines or 12 methods.
 
 ## Naming and Style Rules
 
-Rules `LS3001` to `LS3009` run in every production layer (`LS3009` runs in Application).
+Rules `LS3001` to `LS3010` run in every production layer (`LS3009` runs in Application; `LS3010` runs outside the declared Kernel).
 
 - [LS3001: Asynchronous Method Name Lacks Async](ls3001.md): reports an async method whose name does not end in `Async`.
 - [LS3002: CancellationToken Is Not the Last Parameter](ls3002.md): reports a cancellation token that is misplaced or misnamed.
@@ -126,6 +128,7 @@ Rules `LS3001` to `LS3009` run in every production layer (`LS3009` runs in Appli
 - [LS3007: Member Exceeds Nullable Parameter Budget](ls3007.md): reports a member past its nullable parameter budget.
 - [LS3008: Member Declares Boolean Trap Parameters](ls3008.md): reports a member declaring more than one boolean parameter.
 - [LS3009: Message Part Record Declares Behavior or Injected Services](ls3009.md): reports a type under Application `Inputs/` or `Outputs/` that declares non-trivial methods or injects services.
+- [LS3010: Production Type or Folder Uses a Banned Vague Name](ls3010.md): reports a production type or folder outside the Kernel using a banned vague name such as `Helper`, `Manager`, `Util`, `Common`, `Shared`, `Coordinator`, or `*Factory`.
 
 ## Test Rules
 
@@ -144,16 +147,14 @@ Rules `LS4001` to `LS4010` run in test projects only, and only in a project that
 
 ## Traceability Rules
 
-Rules `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5017` run across layers, as each page states.
+Rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5017` run across layers, as each page states.
 
 - [LS5003: Code Element Carries the Wrong Number of Marks](ls5003.md): reports an element whose mark count differs from what its kind takes.
 - [LS5004: Mark Uses the Undeclared Style](ls5004.md): reports a mark in the style the project did not declare.
 - [LS5005: Runtime Value Differs from Its Record](ls5005.md): reports a hand-written event `Classification` or exception `Code` differing from its record.
-- [LS5006: Marked Event or Exception Is Not Partial](ls5006.md): reports a marked event or exception not declared `partial`.
 - [LS5009: Two Permissions Generate One Constant Name](ls5009.md): reports two permissions generating one constant name.
 - [LS5011: One Message Maps to Two Use Cases](ls5011.md): reports one message mapped to two use cases.
 - [LS5012: Permission Grants an Undeclared Role](ls5012.md): reports a permission granting a role no record declares.
-- [LS5013: Base Declares a Non-Virtual Code](ls5013.md): reports a marked exception inheriting a non-virtual `Code`.
 - [LS5014: Development Shortcut Compiled Without DEBUG](ls5014.md): reports a development shortcut compiled into a build without `DEBUG`, or tagged with no reason.
 - [LS5015: Code File Inside Claimed Root Resolves to No Layer](ls5015.md): reports a non-generated C# file inside a claimed source or test root that resolves to no architecture layer.
 - [LS5016: Mark Uses Invalid or Missing Facet](ls5016.md): reports a supporting artifact mark with a missing or invalid facet, or a primary mark with a facet.

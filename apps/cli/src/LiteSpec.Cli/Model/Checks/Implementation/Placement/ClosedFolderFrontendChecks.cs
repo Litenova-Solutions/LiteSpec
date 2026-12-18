@@ -37,6 +37,7 @@ internal static partial class ClosedFolderChecks
         var devGalleryScreens = DevGalleryScreens(frontend);
         CheckLibFolders(config, frontend, devGalleryScreens, findings);
         CheckAppShared(config, frontend, findings);
+        CheckFrontendFilesOutsideSrc(config, frontend, findings);
 
         if (modules.Count == 0 || !Directory.Exists(frontend.ModulesRoot))
         {
@@ -97,6 +98,72 @@ internal static partial class ClosedFolderChecks
 
         // lib/components/product/ is the recognized home of product components, and lib/app/ is checked as the shared frame, so neither reports here.
     }
+
+    /// <summary>Reports every TypeScript or Svelte file of one frontend outside its src folder, which the lint rules covering <c>src/**/*.ts</c> and <c>src/**/*.svelte</c> never read. Tool config files directly at the frontend root and the tests folder at the frontend root hold their files by design.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="frontend">The frontend whose files are checked.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckFrontendFilesOutsideSrc(ConsumerConfig config, FrontendConfig frontend, List<Finding> findings)
+    {
+        if (frontend.Path.Length == 0 || !Directory.Exists(frontend.Path))
+        {
+            return;
+        }
+
+        var root = Path.GetFullPath(frontend.Path);
+        var src = Path.GetFullPath(Path.Combine(root, "src"));
+        var tests = Path.GetFullPath(Path.Combine(root, "tests"));
+        var outside = new List<string>();
+        var pending = new Stack<string>([root]);
+
+        while (pending.Count > 0)
+        {
+            var folder = pending.Pop();
+
+            foreach (var child in ChildFolders(folder))
+            {
+                pending.Push(child);
+            }
+
+            foreach (var file in ChildFiles(folder))
+            {
+                var fileName = Path.GetFileName(file);
+
+                if (!fileName.EndsWith(".ts", StringComparison.OrdinalIgnoreCase)
+                    && !fileName.EndsWith(".svelte", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (IsUnderFolder(src, file) || IsUnderFolder(tests, file))
+                {
+                    continue;
+                }
+
+                if (string.Equals(Path.GetDirectoryName(file), root, StringComparison.OrdinalIgnoreCase)
+                    && fileName.EndsWith(".config.ts", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                outside.Add(file);
+            }
+        }
+
+        outside.Sort(StringComparer.Ordinal);
+
+        foreach (var file in outside)
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits outside 'src/', so the lint rules that cover 'src/**/*.ts' and 'src/**/*.svelte' never read it; move it under 'src/'.", file, 1, null));
+        }
+    }
+
+    /// <summary>Whether a file sits under one folder, with the folder separator kept as the boundary so a sibling folder with the same prefix never counts.</summary>
+    /// <param name="folder">The absolute folder, already resolved.</param>
+    /// <param name="file">The absolute file path as enumerated.</param>
+    /// <returns>True when the file sits under the folder; otherwise false.</returns>
+    private static bool IsUnderFolder(string folder, string file) =>
+        Path.GetFullPath(file).StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Reports every aggregate folder under one frontend module outside its use case shape and every screens folder outside its screen shape: aggregates hold one folder per use case, and screens holds one folder per screen.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>

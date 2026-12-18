@@ -11,9 +11,11 @@
 // from a date-only literal, blocks never import module internals or
 // routes, reads go through the generated client with its query keys,
 // state derives instead of syncing in effects, forms build on the shared
-// creator, refusals dispatch with a fallback, gated screens check their
+// creator, refusals dispatch exhaustively, gated screens check their
 // permission, module readers enter through entry points, and route
-// scripts stay thin, so the recommended flat config applies each rule to the app files
+// scripts stay thin, lib folders stay closed, names stay specific, and
+// files stay within their line budget, so the recommended flat config applies each
+// rule to the app files
 // it covers. A consumer enables the set with one spread:
 //
 // import litespec from "@litespec/eslint-plugin";
@@ -23,6 +25,8 @@ import * as svelteParser from "svelte-eslint-parser";
 import tseslint from "typescript-eslint";
 import blockChrome from "./src/block-chrome.js";
 import blockImports from "./src/block-imports.js";
+import closedLibFolders from "./src/closed-lib-folders.js";
+import componentSizeBudget from "./src/component-size-budget.js";
 import logicalDirection from "./src/logical-direction.js";
 import noBlockOuterMargin from "./src/no-block-outer-margin.js";
 import noIsoDateConstructor from "./src/no-iso-date-constructor.js";
@@ -38,6 +42,7 @@ import moduleEntryImports from "./src/module-entry-imports.js";
 import noLegacySvelteStores from "./src/no-legacy-svelte-stores.js";
 import noManualQueryKeys from "./src/no-manual-query-keys.js";
 import noRawFetch from "./src/no-raw-fetch.js";
+import noVagueNames from "./src/no-vague-names.js";
 import noStateSyncEffect from "./src/no-state-sync-effect.js";
 import routeImports from "./src/route-imports.js";
 import routeLayoutVocabulary from "./src/route-layout-vocabulary.js";
@@ -76,6 +81,9 @@ const rules = {
   "exhaustive-refusal-handling": exhaustiveRefusalHandling,
   "route-permission-gate": routePermissionGate,
   "thin-route-script": thinRouteScript,
+  "closed-lib-folders": closedLibFolders,
+  "no-vague-names": noVagueNames,
+  "component-size-budget": componentSizeBudget,
 };
 
 /** @type {Plugin} */
@@ -100,8 +108,9 @@ const plugin = {
  * contracts and the app API client keep their assertions. The coding
  * discipline rules refuse raw fetch outside transport glue, hand-written
  * query keys, legacy stores, state-sync effects, imports past a module
- * entry point, forms beside the shared creator, refusal dispatches with
- * no fallback, ungated permission screens, and thick route scripts, each
+ * entry point, forms beside the shared creator, refusal dispatches without exhaustive
+ * coverage, ungated permission screens, thick route scripts, closed lib folders,
+ * vague names, and oversized files, each
  * on the files it covers. Generated contracts keep their keys.
  * @type {FlatConfig[]}
  */
@@ -205,7 +214,7 @@ const recommended = [
   },
   {
     files: ["src/**/*.svelte", "src/**/*.ts"],
-    ignores: ["src/lib/app/api/**", "**/*.gen.ts"],
+    ignores: ["src/lib/app/api/**", "**/*.generated.ts"],
     plugins: { "@litespec": plugin },
     rules: {
       "@litespec/no-raw-fetch": "error",
@@ -282,11 +291,34 @@ const recommended = [
       "@litespec/single-screen-tree": "error",
     },
   },
+  {
+    files: ["src/lib/**"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/closed-lib-folders": "error",
+    },
+  },
+  {
+    files: ["src/**/*.svelte", "src/**/*.ts"],
+    ignores: ["**/*.generated.ts", "**/*.generated.svelte", "**/*.generated.svelte.ts"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/no-vague-names": "error",
+    },
+  },
+  {
+    files: ["src/**/*.svelte", "src/**/*.ts"],
+    ignores: ["**/+page.svelte", "**/*.generated.svelte", "**/*.generated.ts", "**/*.generated.svelte.ts"],
+    plugins: { "@litespec": plugin },
+    rules: {
+      "@litespec/component-size-budget": "error",
+    },
+  },
 ];
 
 /**
  * Clone the recommended flat config and apply consumer overrides without
- * restating all twenty-two @litespec/* rules. Overrides may set `allowFiles`
+ * restating all twenty-seven @litespec/* rules. Overrides may set `allowFiles`
  * (no-raw-color), `allow` (route-imports), `ignores` (merged into every
  * entry that carries ignores or all entries), and `rules` (per-rule
  * severity or options, merged by rule id). Any other key that names a

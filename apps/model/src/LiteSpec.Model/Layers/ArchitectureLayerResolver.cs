@@ -82,11 +82,16 @@ public static class ArchitectureLayerResolver
         return null;
     }
 
-    /// <summary>Reads a declared layer name; an unknown name opts the project out.</summary>
+    /// <summary>Reads a declared layer name; an unknown non-empty name resolves to Unknown so analyzers fail loud.</summary>
     /// <param name="value">The declared layer name text, with or without dots.</param>
     /// <returns>The layer.</returns>
     public static ArchitectureLayer Parse(string value)
     {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return ArchitectureLayer.None;
+        }
+
         switch (value.Replace(".", string.Empty).ToUpperInvariant())
         {
             case "DOMAIN": return ArchitectureLayer.Domain;
@@ -102,7 +107,7 @@ public static class ArchitectureLayerResolver
             case "TEST": return ArchitectureLayer.Test;
             case "TESTS": return ArchitectureLayer.Test;
             case "UNKNOWN": return ArchitectureLayer.Unknown;
-            default: return ArchitectureLayer.None;
+            default: return ArchitectureLayer.Unknown;
         }
     }
 

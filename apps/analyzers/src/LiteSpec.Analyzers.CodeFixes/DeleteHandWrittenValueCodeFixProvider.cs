@@ -25,7 +25,7 @@ public sealed class DeleteHandWrittenValueCodeFixProvider : CodeFixProvider
 {
     /// <inheritdoc />
     public sealed override ImmutableArray<string> FixableDiagnosticIds { get; } =
-        ImmutableArray.Create("LS5005", "LS5006");
+        ImmutableArray.Create("LS5005");
 
     /// <inheritdoc />
     public sealed override FixAllProvider GetFixAllProvider() => WellKnownFixAllProviders.BatchFixer;

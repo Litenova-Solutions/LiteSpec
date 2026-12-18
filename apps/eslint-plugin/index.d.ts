@@ -2,7 +2,8 @@
 // live only in app.css, route files keep clean imports, assertions stay
 // const, blocks carry no style element, scroll sideways only as keyboard
 // regions, switch at the medium or large container width, dates never come
-// from a date-only literal, and blocks never import module internals or
+// from a date-only literal, lib folders stay closed, names stay specific,
+// files stay within their line budget, and blocks never import module internals or
 // routes, so the recommended flat config applies each rule to the app files
 // it covers. A consumer enables the set with one spread:
 //

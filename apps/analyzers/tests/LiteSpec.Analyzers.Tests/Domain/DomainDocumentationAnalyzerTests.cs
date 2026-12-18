@@ -252,13 +252,13 @@ public sealed class DomainDocumentationAnalyzerTests
             }
             """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRates.cs");
 
-/// <summary>LS1011 defaults to warning severity.</summary>
+    /// <summary>LS1011 defaults to error severity.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-domain#document-every-public-domain-contract</proves>
-    [Fact(DisplayName = "LS1011 defaults to warning severity")]
-    public Task LS1011DefaultsToWarningSeverity()
+    [Fact(DisplayName = "LS1011 defaults to error severity")]
+    public Task LS1011DefaultsToErrorSeverity()
     {
-        Assert.Equal(DiagnosticSeverity.Warning, Descriptors.LS1011.DefaultSeverity);
+        Assert.Equal(DiagnosticSeverity.Error, Descriptors.LS1011.DefaultSeverity);
         return Task.CompletedTask;
     }
 }

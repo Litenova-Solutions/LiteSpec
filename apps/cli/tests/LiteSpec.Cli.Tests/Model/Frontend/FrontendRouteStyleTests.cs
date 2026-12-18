@@ -45,20 +45,20 @@ public sealed class FrontendRouteStyleTests
         Assert.Equal(MarkStyle.Attribute, Assert.Single(element.Marks).Style);
     }
 
-    /// <summary>Dotnet Route Marks Without A Recorded Style Fall Back To The Declared Style.</summary>
+    /// <summary>Dotnet Route Marks Without A Recorded Style Fall Back To Xml.</summary>
     /// <proves>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</proves>
     [Fact]
     public void DotnetRouteMarksWithoutARecordedStyleFallBackToTheDeclaredStyle()
     {
         using var temp = TestCli.Temp("route-style");
-        WriteProject(temp.Path, "blazor", "attribute");
+        WriteProject(temp.Path, "blazor", "xml");
         var config = ConsumerConfig.Load(temp.Path);
         var code = new CodeFacts();
 
         FrontendReadBuilder.Build(config, Frontend(temp.Path), FactsWithRoute("screen/app.expense-list", null), code);
 
         var element = Assert.Single(code.Elements);
-        Assert.Equal(MarkStyle.Attribute, Assert.Single(element.Marks).Style);
+        Assert.Equal(MarkStyle.Xml, Assert.Single(element.Marks).Style);
     }
 
     static FrontendFacts FactsWithRoute(string mark, IReadOnlyList<MarkStyle>? styles, string reader = Finding.RoslynReader) =>

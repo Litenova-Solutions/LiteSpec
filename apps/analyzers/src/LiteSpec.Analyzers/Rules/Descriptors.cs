@@ -45,6 +45,12 @@ internal static class Descriptors
     private static readonly Provision NonThrowingParse = Provision.Of("packs/dotnet/domain", "offer-a-non-throwing-parse-on-validated-value-types");
     /// <summary>The provision the related descriptors enforce: keep static helper classes out of domain (litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain).</summary>
     private static readonly Provision StaticHelpers = Provision.Of("packs/dotnet/domain", "keep-static-helper-classes-out-of-domain");
+    /// <summary>The provision the related descriptors enforce: split a large root into one file per action (litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action).</summary>
+    private static readonly Provision AggregateCohesion = Provision.Of("packs/dotnet/domain", "split-a-large-root-into-one-file-per-action");
+    /// <summary>The provision the related descriptors enforce: bound handlers to thin orchestration budgets (litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets).</summary>
+    private static readonly Provision OuterLayerSrp = Provision.Of("core/backend-application", "bound-handlers-to-thin-orchestration-budgets");
+    /// <summary>The provision the related descriptors enforce: name every folder and type for its reason (litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason).</summary>
+    private static readonly Provision BannedProductionNames = Provision.Of("packs/dotnet/naming", "name-every-folder-and-type-for-its-reason");
     /// <summary>The provision the related descriptors enforce: keep asynchronous reads out of domain (litespec/packs/dotnet/domain#keep-asynchronous-reads-out-of-domain).</summary>
     private static readonly Provision AsynchronousReads = Provision.Of("packs/dotnet/domain", "keep-asynchronous-reads-out-of-domain");
     /// <summary>The provision the related descriptors enforce: name every result after its use case and message kind (litespec/workspace/naming#name-every-result-after-its-use-case-and-message-kind).</summary>
@@ -163,12 +169,10 @@ internal static class Descriptors
     private static readonly Provision TypedEndpointResults = Provision.Of("packs/dotnet/api", "return-typed-results-from-each-endpoint");
     /// <summary>The provision the related descriptors enforce: avoid primary constructors on classes and structs (litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs).</summary>
     private static readonly Provision NoPrimaryConstructors = Provision.Of("workspace/naming", "avoid-primary-constructors-on-classes-and-structs");
-    /// <summary>The provision the related descriptors enforce: write each mark in the declared style (litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader).</summary>
-    private static readonly Provision DeclaredStyle = Provision.Of("packs/dotnet/stack", "write-each-mark-in-the-declared-style");
+    /// <summary>The provision the related descriptors enforce: read .NET code through the stack reader (litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader).</summary>
+    private static readonly Provision DeclaredStyle = Provision.Of("packs/dotnet/stack", "read-net-code-through-the-stack-reader");
     /// <summary>The provision the related descriptors enforce: generate runtime values from the records (litespec/packs/dotnet/stack#generate-runtime-values-from-the-records).</summary>
     private static readonly Provision RuntimeValues = Provision.Of("packs/dotnet/stack", "generate-runtime-values-from-the-records");
-    /// <summary>The provision the related descriptors enforce: declare marked events and exceptions as partial types (litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader).</summary>
-    private static readonly Provision PartialTypes = Provision.Of("packs/dotnet/stack", "declare-marked-events-and-exceptions-as-partial-types");
     /// <summary>The provision the related descriptors enforce: name aggregate parts after their root (litespec/packs/dotnet/domain#name-aggregate-parts-after-their-root).</summary>
     private static readonly Provision AggregateRootPrefixes = Provision.Of("packs/dotnet/domain", "name-aggregate-parts-after-their-root");
     /// <summary>The provision the related descriptors enforce: declare shared domain contracts once in the kernel (litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel).</summary>
@@ -247,8 +251,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS1011 = Create("LS1011", DomainCategory, DomainDocumentation,
         "Public Domain contract is undocumented",
         "Public Domain member '{0}' has no XML documentation",
-        "Every public Domain type and member carries XML documentation stating the business constraint, result, or failure it represents.",
-        severity: DiagnosticSeverity.Warning);
+        "Every public Domain type and member carries XML documentation stating the business constraint, result, or failure it represents.");
 
     /// <summary>The LS1012 descriptor: Identifier is not a strongly typed value.</summary>
     public static readonly DiagnosticDescriptor LS1012 = Create("LS1012", DomainCategory, TypedIdentifiers,
@@ -266,7 +269,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS1014 = Create("LS1014", DomainCategory, AggregateConstruction,
         "Aggregate part constructed outside its Domain folder",
         "'{0}' belongs to the '{1}' aggregate; construct it through the root instead of here",
-        "Application, WebApi, reactions and jobs call only the root's named factories and methods with plain inputs. They never construct an entity or value object that belongs to an aggregate.");
+        "Outside the aggregate's Domain folder, callers reach the aggregate only through the root's named factories and methods with plain inputs and never construct its AggregateRoot or Entity types. A same-module Application handler, validator, or context loader may construct and throw a declared DomainException type from the aggregate's Exceptions folder, and the aggregate's own repository may throw its not-found refusal. No Domain/Services/Models folder supplies an allowed input type.");
 
     /// <summary>The LS1015 descriptor: Aggregate type exposes public mutation.</summary>
     public static readonly DiagnosticDescriptor LS1015 = Create("LS1015", DomainCategory, ChildEntities,
@@ -320,7 +323,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS1023 = Create("LS1023", DomainCategory, RoleSuffixes,
         "Domain service name or placement is wrong",
         "'{0}' {1}",
-        "Every domain service class in Domain/Services/ ends in DomainService, is sealed, holds no mutable instance state, and injects no outer-layer dependency; no type outside Domain/Services/ ends in DomainService.");
+        "Every domain service class in Domain/Services/ ends in DomainService with no stacked ServiceDomainService suffix, is sealed and not static, holds no mutable instance state, injects no I*Repository interface and no Ports interface and no other outer-layer dependency, takes at most 3 Domain-only constructor dependencies, declares at most 3 public methods, and holds at most 150 executable lines; no type outside Domain/Services/ ends in DomainService.");
 
     /// <summary>The LS1024 descriptor: Domain exception lacks DomainException suffix.</summary>
     public static readonly DiagnosticDescriptor LS1024 = Create("LS1024", DomainCategory, DomainExceptions,
@@ -345,6 +348,13 @@ internal static class Descriptors
         "Aggregate declares a dummy overload",
         "'{0}' declares dummy overload '{1}': {2}",
         "An aggregate root declares no public pass-through overload that only forwards to another overload by casting or wrapping an argument, and no public method that takes a type from an Application namespace. Callers use the underlying overload with plain Domain inputs.");
+
+    /// <summary>The LS1028 descriptor: Aggregate root exceeds cohesion budget.</summary>
+    public static readonly DiagnosticDescriptor LS1028 = Create("LS1028", DomainCategory, AggregateCohesion,
+        "Aggregate root exceeds cohesion budget",
+        "Aggregate root '{0}' {1}",
+        "An aggregate root stays within 500 executable lines and 25 public members summed across all partial declarations. Extract domain policies, value objects, or a separate aggregate boundary when a root outgrows its cohesion budget.",
+        compilationEnd: true);
 
     /// <summary>The LS2001 descriptor: Implementation type is not internal sealed.</summary>
     public static readonly DiagnosticDescriptor LS2001 = Create("LS2001", LayersCategory, InternalImplementations,
@@ -693,7 +703,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS2061 = Create("LS2061", LayersCategory, RoleSuffixes,
         "Architectural suffix placed in the wrong folder",
         "'{0}' uses architectural suffix '{1}' and must live under '{2}'",
-        "Every architectural suffix belongs to one fixed folder: I*Port in Ports/{Port}/, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *Configuration, *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/.");
+        "Every architectural suffix belongs to one fixed folder: a driven port interface I{Capability}{Role} in Ports/{Capability}{Role}/ with Role from the closed singular table Gateway, Client, Store, Reader, Writer, Sender, Parser, Renderer, Scanner, Registry, Provider, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *Configuration, *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/. A *Port name is rejected, the Ports folder name equals the interface stem, concrete classes in Ports belong only in the port Models folder, and no Ports type takes an AggregateRoot parameter.");
 
     /// <summary>The LS2062 descriptor: Handler or repository calls SaveChanges directly.</summary>
     public static readonly DiagnosticDescriptor LS2062 = Create("LS2062", LayersCategory, SingleCommit,
@@ -803,6 +813,15 @@ internal static class Descriptors
     /// <summary>The LS2077 descriptor under its semantic name: Command handler uses a read context, or a list query pages in memory.</summary>
     public static readonly DiagnosticDescriptor CommandHandlerReadContext = LS2077;
 
+    /// <summary>The LS2078 descriptor: Outer-layer type exceeds size budget.</summary>
+    public static readonly DiagnosticDescriptor LS2078 = Create("LS2078", LayersCategory, OuterLayerSrp,
+        "Outer-layer type exceeds size budget",
+        "Outer-layer type '{0}' {1}",
+        "Non-generated repositories, read-model readers, port adapters, and endpoints stay within 250 executable lines and 12 methods so business rules and complex orchestration do not leak into outer layers.");
+
+    /// <summary>The LS2078 descriptor under its semantic name: Outer-layer type exceeds size budget.</summary>
+    public static readonly DiagnosticDescriptor OuterLayerSrpBudget = LS2078;
+
     /// <summary>The LS3001 descriptor: Asynchronous method name lacks Async.</summary>
     public static readonly DiagnosticDescriptor LS3001 = Create("LS3001", StyleCategory, AsyncNames,
         "Asynchronous method name lacks Async",
@@ -832,35 +851,37 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS3005 = Create("LS3005", StyleCategory, NoPrimaryConstructors,
         "Class or struct declares a primary constructor",
         "'{0}' declares a primary constructor; declare private readonly fields and an explicit constructor",
-        "Classes and structs state their state with private readonly fields and an explicit constructor. Positional records stay allowed for immutable data.",
-        severity: DiagnosticSeverity.Info);
+        "Classes and structs state their state with private readonly fields and an explicit constructor. Positional records stay allowed for immutable data.");
 
     /// <summary>The LS3006 descriptor: Member or record exceeds parameter budget.</summary>
     public static readonly DiagnosticDescriptor LS3006 = Create("LS3006", StyleCategory, ImplementationStyle,
         "Member or record exceeds parameter budget",
         "'{0}' declares {1} parameters, exceeding the maximum of {2}; group related values into cohesive sub-records or value objects",
-        "Methods and non-DI constructors take at most 5 parameters (excluding CancellationToken) and positional records take at most 6 parameters.",
-        severity: DiagnosticSeverity.Warning);
+        "Methods and non-DI constructors take at most 5 parameters (excluding CancellationToken) and positional records take at most 6 parameters.");
 
     /// <summary>The LS3007 descriptor: Member exceeds nullable parameter budget.</summary>
     public static readonly DiagnosticDescriptor LS3007 = Create("LS3007", StyleCategory, ImplementationStyle,
         "Member exceeds nullable parameter budget",
         "'{0}' declares {1} nullable parameters, exceeding the maximum of 2; group optional fields into a cohesive optional record or closed set",
-        "Avoid flat bags of nullable parameters by grouping optional inputs into cohesive records or closed-set unions.",
-        severity: DiagnosticSeverity.Warning);
+        "Avoid flat bags of nullable parameters by grouping optional inputs into cohesive records or closed-set unions.");
 
     /// <summary>The LS3008 descriptor: Member declares boolean trap parameters.</summary>
     public static readonly DiagnosticDescriptor LS3008 = Create("LS3008", StyleCategory, ImplementationStyle,
         "Member declares boolean trap parameters",
         "'{0}' declares {1} boolean parameters; use a closed set, enum, or distinct named methods",
-        "Avoid passing multiple boolean flags into one method or constructor; name the modes explicitly.",
-        severity: DiagnosticSeverity.Warning);
+        "Avoid passing multiple boolean flags into one method or constructor; name the modes explicitly.");
 
     /// <summary>The LS3009 descriptor: Message part record declares behavior or injected services.</summary>
     public static readonly DiagnosticDescriptor LS3009 = Create("LS3009", StyleCategory, ImplementationStyle,
         "Message part record declares behavior or injected services",
         "'{0}' {1}",
         "A type under an Application Inputs or Outputs folder stays a pure record: it declares no method with more than one statement, no loop, throw or async method, and injects no service. Behavior belongs on the Domain aggregate or in the handler, and services arrive through the handler constructor.");
+
+    /// <summary>The LS3010 descriptor: Production type or folder uses a banned vague name.</summary>
+    public static readonly DiagnosticDescriptor LS3010 = Create("LS3010", StyleCategory, BannedProductionNames,
+        "Production type or folder uses a banned vague name",
+        "'{0}' uses banned vague name '{1}'; name the type or folder for its domain or architectural role",
+        "Production classes, interfaces, records, and folders outside the Kernel avoid vague names such as Helper, Manager, Util, Utility, Common, Shared, Misc, Coordinator, Engine, Facade, Wrapper, BaseService, DataService, and Factory suffixes.");
 
     /// <summary>The LS4001 descriptor: Test contains no assertion.</summary>
     public static readonly DiagnosticDescriptor LS4001 = Create("LS4001", TestsCategory, ScenarioProof,
@@ -926,7 +947,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS5003 = Create("LS5003", TraceabilityCategory, PointToRecords,
         "Code element carries the wrong number of marks",
         "'{0}' carries {1} marks but takes exactly one",
-        "A code element carries exactly the marks its kind takes: one mark for most kinds, one or more for ports, adapters and tests.");
+        "A code element carries exactly the marks its kind takes: one mark for most kinds, one or more for ports, adapters and tests. An aggregate root method carries at least one distinct <implements> mark for each use case act it performs; several use cases may share one act, but naming one record twice still reports.");
 
     /// <summary>The LS5004 descriptor: Mark uses the undeclared style.</summary>
     public static readonly DiagnosticDescriptor LS5004 = Create("LS5004", TraceabilityCategory, DeclaredStyle,
@@ -938,13 +959,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS5005 = Create("LS5005", TraceabilityCategory, RuntimeValues,
         "Runtime value differs from its record",
         "'{0}' declares '{1}' as '{2}', but its record states '{3}'",
-        "A domain event declares Classification only with its event identifier, and a rule exception declares Code only with its rule's refusal code; otherwise the generator writes the value from the record.");
-
-    /// <summary>The LS5006 descriptor: Marked event or exception is not partial.</summary>
-    public static readonly DiagnosticDescriptor LS5006 = Create("LS5006", TraceabilityCategory, PartialTypes,
-        "Marked event or exception is not partial",
-        "'{0}' carries a mark and must be declared partial",
-        "A marked domain event or rule exception is declared partial, so the generator can add the runtime value as a second part.");
+        "A domain event declares Classification only with its event identifier, and a rule exception declares Code only with its rule's refusal code.");
 
     /// <summary>The LS5011 descriptor: Message maps to two use cases.</summary>
     public static readonly DiagnosticDescriptor LS5011 = Create("LS5011", TraceabilityCategory, PointToRecords,
@@ -970,7 +985,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS5015 = Create("LS5015", TraceabilityCategory, FailLoudClassification,
         "Source file could not be classified to an architecture layer",
         "File '{0}' in assembly '{1}' resolved to no architecture layer; place it under a declared layer folder, name the assembly by convention, or declare LiteSpecLayer",
-        "Every non-generated C# file inside a claimed codebase root must resolve to a concrete architecture layer so analyzers never silently skip it.");
+        "Every non-generated C# file inside a claimed codebase root must resolve to a concrete architecture layer so analyzers never silently skip it. A non-empty LiteSpecLayer value that names no known layer reports as an error, the src folder, the Hosts folder, and module roots count as claimed roots, and no flat module-root sync file is exempt.");
 
     /// <summary>The LS5016 descriptor: Code element carries a mark whose facet the record does not declare.</summary>
     public static readonly DiagnosticDescriptor LS5016 = Create("LS5016", TraceabilityCategory, PointToRecords,
@@ -985,7 +1000,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS5017 = Create("LS5017", TraceabilityCategory, FailLoudClassification,
         "Application type has no recognized role",
         "'{0}' has no recognized Application role; name it with a role suffix or move it into an exempt folder",
-        "Every top-level type in a claimed Application folder plays a recognized role: a command, query or event handler, a job, a schedule, a selection, a validator, a parser, a mappings class, a cursor, a context loader, a projection, an orchestrator, a state, options, an options validator, or a startup check. Message parts live in Inputs and Outputs, definitions in Definitions, notifications in Notifications, and host wiring in Startup.");
+        "Every top-level type in a claimed Application-classified file plays a recognized role: a command, query or event handler, a job, a schedule, a selection, a validator, a parser, a mappings class, a cursor, a context loader, a projection, an orchestrator, a state, options, an options validator, or a startup check. The rule follows the classified layer, not an Application path segment, and Contexts is not an exempt folder. Message parts live in Inputs and Outputs, definitions in Definitions, notifications in Notifications, and host wiring in Startup.");
 
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>

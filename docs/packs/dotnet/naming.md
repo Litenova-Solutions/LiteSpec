@@ -117,7 +117,7 @@ Every driven port lives in `Ports/{Port}/` as the single sealed generated interf
 
 **Example:** The declared kernel project passes; `Billing/Helpers/` and `OrderManager` outside it are reported, as are a `Providers/` project folder and an `ExpenseQueries` type in `Domain/`.
 
-**Reviewed for:** Does any folder or type outside the declared kernel named in `stackConfig.dotnet.kernel` carry a banned vague name? Look at the folder and type names in each project.
+**Checked by:** `dotnet build` reports `LS3010` for any production class, interface, record, or folder outside the declared kernel carrying a banned vague name.
 
 ## Conventions
 

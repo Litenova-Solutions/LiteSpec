@@ -13,6 +13,10 @@ public sealed class AggregateAccessAnalyzerTests
 
         public abstract class Entity<TId>;
 
+        public abstract class DomainException : System.Exception
+        {
+        }
+
         public interface IStronglyTypedId;
 
         public interface ITypedId;
@@ -215,9 +219,12 @@ public sealed class AggregateAccessAnalyzerTests
                     }
                     """),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseClosedException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses;
 
-                    public sealed class ExpenseClosedException : System.Exception
+                    public sealed class ExpenseClosedException : DomainException
                     {
                     }
                     """),
@@ -691,9 +698,12 @@ public sealed class AggregateAccessAnalyzerTests
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseNotFoundException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseNotFoundException : System.Exception
+                    public sealed class ExpenseNotFoundException : DomainException
                     {
                     }
                     """),
@@ -733,9 +743,12 @@ public sealed class AggregateAccessAnalyzerTests
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseNotFoundException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseNotFoundException : System.Exception
+                    public sealed class ExpenseNotFoundException : DomainException
                     {
                     }
                     """),
@@ -773,9 +786,12 @@ public sealed class AggregateAccessAnalyzerTests
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseOverLimitException : System.Exception
+                    public sealed class ExpenseOverLimitException : DomainException
                     {
                     }
                     """),
@@ -808,9 +824,12 @@ public sealed class AggregateAccessAnalyzerTests
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseOverLimitException : System.Exception
+                    public sealed class ExpenseOverLimitException : DomainException
                     {
                     }
                     """),
@@ -843,9 +862,12 @@ public sealed class AggregateAccessAnalyzerTests
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseOverLimitException : System.Exception
+                    public sealed class ExpenseOverLimitException : DomainException
                     {
                     }
                     """),
@@ -878,9 +900,12 @@ public sealed class AggregateAccessAnalyzerTests
                 ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
                 ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
                 ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    using Claimwick.Spending.Domain;
+
+
                     namespace Claimwick.Spending.Domain.Expenses.Exceptions;
 
-                    public sealed class ExpenseOverLimitException : System.Exception
+                    public sealed class ExpenseOverLimitException : DomainException
                     {
                     }
                     """),
@@ -1103,6 +1128,439 @@ public sealed class AggregateAccessAnalyzerTests
                         public ExpenseLine Open(ExpenseLineId id)
                         {
                             return new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    private const string OverLimitRefusal = """
+        using Claimwick.Spending.Domain;
+
+        namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+        public sealed class ExpenseOverLimitDomainException : DomainException
+        {
+        }
+        """;
+
+    /// <summary>LS1014 accepts an Application command handler throwing a DomainException refusal of the aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler throwing a DomainException refusal")]
+    public Task AcceptsAHandlerThrowingADomainException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitDomainException.cs", OverLimitRefusal),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitDomainException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts an Application validator throwing a DomainException refusal of the aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a validator throwing a DomainException refusal")]
+    public Task AcceptsAValidatorThrowingADomainException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitDomainException.cs", OverLimitRefusal),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseValidator.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseValidator
+                    {
+                        internal void Validate(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitDomainException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts an Application context loader throwing a DomainException refusal of the aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a context loader throwing a DomainException refusal")]
+    public Task AcceptsAContextLoaderThrowingADomainException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitDomainException.cs", OverLimitRefusal),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseContextLoader.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseContextLoader
+                    {
+                        internal void Load(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new ExpenseOverLimitDomainException();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a mappings class throwing a DomainException refusal of an aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a mappings class throwing a DomainException refusal")]
+    public Task ReportsAMappingsThrowingADomainException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitDomainException.cs", OverLimitRefusal),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseMappings.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseMappings
+                    {
+                        internal void Map()
+                        {
+                            throw new {|LS1014:ExpenseOverLimitDomainException|}();
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports another Application class throwing a DomainException refusal of an aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports another Application class throwing a DomainException refusal")]
+    public Task ReportsAnotherApplicationClassThrowingADomainException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitDomainException.cs", OverLimitRefusal),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/OverLimitGuard.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class OverLimitGuard
+                    {
+                        internal void Guard(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new {|LS1014:ExpenseOverLimitDomainException|}();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a non-Application handler throwing a DomainException refusal of an aggregate.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a non-Application handler throwing a DomainException refusal")]
+    public Task ReportsANonApplicationHandlerThrowingADomainException() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitDomainException.cs", OverLimitRefusal),
+                ("Claimwick.Spending/Infrastructure/Persistence/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new {|LS1014:ExpenseOverLimitDomainException|}();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports an Application handler throwing an exception that does not derive from DomainException.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler throwing a non-DomainException refusal")]
+    public Task ReportsAHandlerThrowingANonDomainExceptionRefusal() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Exceptions/ExpenseOverLimitException.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    public sealed class ExpenseOverLimitException : System.Exception
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Exceptions;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new {|LS1014:ExpenseOverLimitException|}();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports an Application handler throwing a DomainException declared outside the aggregate Exceptions folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler throwing a DomainException outside the Exceptions folder")]
+    public Task ReportsAHandlerThrowingADomainExceptionOutsideTheExceptionsFolder() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseOverLimitDomainException.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class ExpenseOverLimitDomainException : DomainException
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(decimal claimed, decimal limit)
+                        {
+                            if (claimed > limit)
+                            {
+                                throw new {|LS1014:ExpenseOverLimitDomainException|}();
+                            }
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler constructing an entity the root takes as a method input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports an entity reached as a root method input")]
+    public Task ReportsAnEntityReachedAsARootMethodInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, ExpenseLine line)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseLineId id)
+                        {
+                            var line = new {|LS1014:ExpenseLine|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler constructing the root the root takes as a method input.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a root reached as a root method input")]
+    public Task ReportsARootReachedAsARootMethodInput() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public Expense(ExpenseId id)
+                        {
+                        }
+
+                        public static Expense Submit(ExpenseId id, Expense other)
+                        {
+                            return new Expense(id);
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal void Handle(ExpenseId id)
+                        {
+                            var expense = new {|LS1014:Expense|}(id);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a repository constructing an entity its interface returns.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a repository constructing an entity its interface returns")]
+    public Task ReportsARepositoryConstructingAnEntityItsInterfaceReturns() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseLine.cs", Line),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public interface IExpenseRepository
+                    {
+                        System.Threading.Tasks.Task<ExpenseLine> GetLineAsync(ExpenseLineId id);
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseRepository.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseRepository : IExpenseRepository
+                    {
+                        public System.Threading.Tasks.Task<ExpenseLine> GetLineAsync(ExpenseLineId id)
+                        {
+                            return System.Threading.Tasks.Task.FromResult(new {|LS1014:ExpenseLine|}(id));
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a repository constructing the root its interface returns.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a repository constructing the root its interface returns")]
+    public Task ReportsARepositoryConstructingTheRootItsInterfaceReturns() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/IExpenseRepository.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public interface IExpenseRepository
+                    {
+                        System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id);
+                    }
+                    """),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseRepository.cs", """
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseRepository : IExpenseRepository
+                    {
+                        public System.Threading.Tasks.Task<Expense> GetByIdAsync(ExpenseId id)
+                        {
+                            return System.Threading.Tasks.Task.FromResult(new {|LS1014:Expense|}(id));
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a file under Domain Services Models constructing an aggregate value.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a Domain Services Models file constructing an aggregate value")]
+    public Task ReportsADomainServicesModelsFileConstructingAnAggregateValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed record ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Domain/Services/Models/ClaimTotalService.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Domain.Services.Models;
+
+                    public sealed class ClaimTotalService
+                    {
+                        public ClaimedAmount Total(decimal first)
+                        {
+                            return new {|LS1014:ClaimedAmount|}(first);
                         }
                     }
                     """),

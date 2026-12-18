@@ -87,18 +87,11 @@ internal static class GeneratedSourceWriter
             else if (type.Kind == CodeKind.RuleException
                 && type.IsPartial
                 && !type.HasCode
+                && !type.BaseHasNonVirtualCode
                 && type.FirstBareWithPrefix("rule/") is string ruleId
                 && codes.TryGetValue(ruleId, out var code))
             {
-                if (type.BaseHasNonVirtualCode)
-                {
-                    context.ReportDiagnostic(Diagnostic.Create(
-                        GeneratorDiagnostics.NonVirtualBaseCode, type.MarkLocation() ?? Location.None, type.Name, type.BaseCodeOwner));
-                }
-                else
-                {
-                    context.AddSource(HintName("LiteSpecException", type), ExceptionText(type, code));
-                }
+                context.AddSource(HintName("LiteSpecException", type), ExceptionText(type, code));
             }
         }
 

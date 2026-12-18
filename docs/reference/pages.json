@@ -385,6 +385,18 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls1028.md",
+      "path": "analyzers/rules/ls1028",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS1028: Aggregate Root Exceeds Cohesion Budget",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls2001.md",
       "path": "analyzers/rules/ls2001",
       "style": "reference",
@@ -1273,6 +1285,18 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls2078.md",
+      "path": "analyzers/rules/ls2078",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS2078: Outer-Layer Type Exceeds Size Budget",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/analyzers/rules/ls3001.md",
       "path": "analyzers/rules/ls3001",
       "style": "reference",
@@ -1374,6 +1398,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS3009: Message Part Record Declares Behavior or Injected Services",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls3010.md",
+      "path": "analyzers/rules/ls3010",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS3010: Production Type or Folder Uses a Banned Vague Name",
       "intent": "",
       "sections": [
         "Reference",
@@ -1537,18 +1573,6 @@
       ]
     },
     {
-      "file": "docs/analyzers/rules/ls5006.md",
-      "path": "analyzers/rules/ls5006",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5006: Marked Event or Exception Is Not Partial",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
       "file": "docs/analyzers/rules/ls5009.md",
       "path": "analyzers/rules/ls5009",
       "style": "reference",
@@ -1578,18 +1602,6 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS5012: Permission Grants an Undeclared Role",
-      "intent": "",
-      "sections": [
-        "Reference",
-        "Notes"
-      ]
-    },
-    {
-      "file": "docs/analyzers/rules/ls5013.md",
-      "path": "analyzers/rules/ls5013",
-      "style": "reference",
-      "area": "analyzers",
-      "title": "LS5013: Base Declares a Non-Virtual Code",
       "intent": "",
       "sections": [
         "Reference",

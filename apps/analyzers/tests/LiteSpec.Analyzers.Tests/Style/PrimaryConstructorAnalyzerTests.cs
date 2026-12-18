@@ -6,10 +6,10 @@ namespace LiteSpec.Analyzers.Tests.Style;
 /// <summary>Tests for LS3005, primary constructors on classes and structs.</summary>
 public sealed class PrimaryConstructorAnalyzerTests
 {
-    /// <summary>LS3005 reports a class primary constructor at info severity.</summary>
+    /// <summary>LS3005 reports a class primary constructor at error severity.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs</proves>
-    [Fact(DisplayName = "LS3005 reports a class primary constructor at info severity")]
+    [Fact(DisplayName = "LS3005 reports a class primary constructor at error severity")]
     public Task ReportsAClassPrimaryConstructor() =>
         Verify.AnalyzerAsync<PrimaryConstructorAnalyzer>(
             [
@@ -18,24 +18,24 @@ public sealed class PrimaryConstructorAnalyzerTests
 
                     public interface IExpenseRepository;
 
-                    internal sealed class SubmitExpenseCommandHandler{|LS3005:Info:(IExpenseRepository expenses)|}
+                    internal sealed class SubmitExpenseCommandHandler{|LS3005:(IExpenseRepository expenses)|}
                     {
                     }
                     """),
             ],
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS3005 reports a struct primary constructor at info severity.</summary>
+    /// <summary>LS3005 reports a struct primary constructor at error severity.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs</proves>
-    [Fact(DisplayName = "LS3005 reports a struct primary constructor at info severity")]
+    [Fact(DisplayName = "LS3005 reports a struct primary constructor at error severity")]
     public Task ReportsAStructPrimaryConstructor() =>
         Verify.AnalyzerAsync<PrimaryConstructorAnalyzer>(
             [
                 ("Claimwick.Spending/Domain/Money.cs", """
                     namespace Claimwick.Spending.Domain;
 
-                    internal struct Money{|LS3005:Info:(decimal Amount)|}
+                    internal struct Money{|LS3005:(decimal Amount)|}
                     {
                         public decimal Value => Amount;
                     }

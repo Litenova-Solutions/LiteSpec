@@ -558,7 +558,7 @@ public static class MarkRules
             case CodeKind.AggregateRoot:
                 return new KindRule(AggregateTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.AggregateMethod:
-                return new KindRule(UseCaseTypes, true, MarkVerb.Implements, NoFacets, true, true);
+                return new KindRule(UseCaseTypes, false, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.DomainEvent:
                 return new KindRule(EventTypes, true, MarkVerb.Implements, NoFacets, true, true);
             case CodeKind.RuleException:

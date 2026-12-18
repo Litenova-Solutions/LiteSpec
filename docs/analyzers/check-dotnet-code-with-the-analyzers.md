@@ -40,7 +40,7 @@ The analyzers read the layer from the file's top folder in the module, as the [A
 
 #### Check the Record Layer Claims
 
-The package also follows the record layers the project claims. A project that claims the record model alone gets no findings from this package, and the generator writes no source. A claim of Implementation with `own` runs only the traceability findings `LS5003` to `LS5006`, `LS5009`, and `LS5011` to `LS5014`, so a project can mark its code in its own layout before taking on the layer rules. A claim of Implementation with `litespec` runs every rule. To name a practice for one project without changing `.litespec/project.yaml`, set the property in that project's file:
+The package also follows the record layers the project claims. A project that claims the record model alone gets no findings from this package, and the generator writes no source. A claim of Implementation with `own` runs only the traceability findings `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014`, so a project can mark its code in its own layout before taking on the layer rules. A claim of Implementation with `litespec` runs every rule. To name a practice for one project without changing `.litespec/project.yaml`, set the property in that project's file:
 
 ```xml
 <PropertyGroup>
@@ -58,7 +58,7 @@ Build the solution:
 dotnet build apps/api/Claimwick.slnx
 ```
 
-Each finding is an error by default and fails the build, except `LS3005`, which reports at info severity because the primary-constructor advice is advisory. Each finding points at the provision it enforces. A typical first line looks like this:
+Each finding is an error by default and fails the build, `LS1011` and `LS3005` to `LS3008` included. Each finding points at the provision it enforces. The newer rules `LS1028` (aggregate root cohesion budget), `LS2078` (outer-layer size budget), and `LS3010` (banned vague production names) report the same way. A typical first line looks like this:
 
 ```text
 error LS1002: Enum 'OrderStatus' models a closed set; use an abstract record with sealed cases and a stable Code (https://litespec.dev/7.0.0/backend/dotnet/domain/#model-every-closed-set-of-domain-values-without-enums)
@@ -141,7 +141,7 @@ The caller in Application supplies `publishedAt` from its own clock, and tests p
 
 ### 5. Let the Build Fail on Findings in CI
 
-No further setup is needed: every rule is an error by default, except `LS3005` at info, so `dotnet build` already fails on a finding. The `build` job compiles the solution with `dotnet build <solution>`, which means a finding fails the pull request under `litespec/quality/ci#run-applicable-gates-on-every-pull-request`. [The continuous integration page](../quality/ci.md#run-applicable-gates-on-every-pull-request) lists the jobs each change selects. Lower a severity only where a waiver allows it, as the next step describes.
+No further setup is needed: every rule is an error by default, so `dotnet build` already fails on a finding. The `build` job compiles the solution with `dotnet build <solution>`, which means a finding fails the pull request under `litespec/quality/ci#run-applicable-gates-on-every-pull-request`. [The continuous integration page](../quality/ci.md#run-applicable-gates-on-every-pull-request) lists the jobs each change selects. Lower a severity only where a waiver allows it, as the next step describes.
 
 ### 6. Record a Deliberate Waiver
 

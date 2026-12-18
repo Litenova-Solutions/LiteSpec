@@ -230,7 +230,10 @@ internal sealed class CodeMap
                 || segment.Equals("Mcp", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Contracts", StringComparison.OrdinalIgnoreCase)
                 || segment.Equals("Rulebooks", StringComparison.OrdinalIgnoreCase)
-                || segment.Equals("ReadModels", StringComparison.OrdinalIgnoreCase))
+                || segment.Equals("ReadModels", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("src", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Hosts", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("Modules", StringComparison.OrdinalIgnoreCase))
             {
                 return true;
             }

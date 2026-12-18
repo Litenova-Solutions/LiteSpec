@@ -11,7 +11,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1014: a file outside an aggregate's Domain folder constructs no type from that folder, the root's input types and typed ids aside.</summary>
+/// <summary>LS1014: a file outside an aggregate's Domain folder constructs no type from that folder, the root's input types, typed ids, and the DomainException refusals an Application handler, validator, or context loader throws aside.</summary>
 /// <follows>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class AggregateAccessAnalyzer : LayerAnalyzer
@@ -74,18 +74,21 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         }
 
         // A repository or an adapter builds what the interface it implements returns: a repository query
-        // result declared beside the aggregate, a port result the module Domain defines.
+        // result declared beside the aggregate, a port result the module Domain defines. A root or an
+        // entity stays blocked even when a contract names it, because only the root builds those.
         if (context.ContainingSymbol?.ContainingType is INamedTypeSymbol builder
+            && !Aggregates.IsRoot(created)
+            && !Aggregates.IsEntity(created)
             && contracts.GetOrAdd(builder, type => ContractTypesOf(type, context.Compilation)).Contains(created.OriginalDefinition))
         {
             return;
         }
 
-        // The aggregate's own repository, and any same-module message handler, may throw the
-        // not-found refusal the aggregate declares: the handler cannot ask a repository to
-        // refuse for it, and the repository is the one other place that load lives.
+        // The aggregate's own repository, and any same-module Application message handler, validator, or
+        // context loader, may throw the refusal the aggregate declares: the handler cannot ask
+        // a repository to refuse for it, and the repository is the one other place that load lives.
         if (context.ContainingSymbol?.ContainingType is INamedTypeSymbol thrower
-            && IsRefusalThrowAllowed(thrower, created, aggregate, context.Compilation))
+            && IsRefusalThrowAllowed(thrower, created, aggregate, context.Compilation, scope))
         {
             return;
         }
@@ -122,13 +125,24 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return SignatureReach.Of(interfaces, compilation);
     }
 
-    /// <summary>Returns true when the file sits in a module's Domain/Services/ folder; otherwise false.</summary>
+    /// <summary>Returns true when the file sits in a module's Domain/Services/ folder outside any Models/ folder under it; otherwise false.</summary>
     /// <param name="file">The path of the constructing file.</param>
     /// <returns>True for a Domain service file.</returns>
-    private static bool IsServiceFile(string file) =>
-        file.Replace('\\', '/').IndexOf("/Domain/Services/", StringComparison.Ordinal) >= 0;
+    private static bool IsServiceFile(string file)
+    {
+        var normalized = file.Replace('\\', '/');
+        var at = normalized.IndexOf("/Domain/Services/", StringComparison.Ordinal);
+        if (at < 0)
+        {
+            return false;
+        }
 
-    /// <summary>Returns true when the created type is a Domain exception declared in the aggregate's Exceptions folder; otherwise false.</summary>
+        var rest = normalized.Substring(at + "/Domain/Services/".Length);
+        return !rest.StartsWith("Models/", StringComparison.Ordinal)
+            && rest.IndexOf("/Models/", StringComparison.Ordinal) < 0;
+    }
+
+    /// <summary>Returns true when the created type derives from DomainException and is declared in the aggregate's Exceptions folder; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the check reads.</param>
@@ -136,32 +150,50 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
     private static bool IsAggregateRefusal(INamedTypeSymbol created, string aggregate, Compilation compilation) =>
         CodeMap.SourceFileOf(created, compilation) is string declared
         && declared.Replace('\\', '/').StartsWith(aggregate + "/Exceptions/", StringComparison.Ordinal)
-        && Aggregates.IsException(created);
+        && DerivesFromDomainException(created);
 
-    /// <summary>Returns true when the constructing type may throw the aggregate refusal: it is the aggregate's own repository, or a same-module message handler; otherwise false.</summary>
+    /// <summary>Returns true when the type derives from DomainException through its base chain; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <returns>True when a base type is named DomainException.</returns>
+    private static bool DerivesFromDomainException(INamedTypeSymbol created)
+    {
+        for (var current = created.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name.Equals("DomainException", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the constructing type may throw the aggregate refusal: it is the aggregate's own repository, or a same-module Application message handler, validator, or context loader; otherwise false.</summary>
     /// <param name="builder">The type that constructs.</param>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the refusal check reads.</param>
-    /// <returns>True when a repository of the aggregate or a same-module handler builds its refusal.</returns>
-    private static bool IsRefusalThrowAllowed(INamedTypeSymbol builder, INamedTypeSymbol created, string aggregate, Compilation compilation)
+    /// <param name="scope">Whether the rule applies to each file, and the layer reader for the constructing type.</param>
+    /// <returns>True when a repository of the aggregate or a same-module Application handler, validator, or context loader builds its refusal.</returns>
+    private static bool IsRefusalThrowAllowed(INamedTypeSymbol builder, INamedTypeSymbol created, string aggregate, Compilation compilation, FileScope scope)
     {
         if (!IsAggregateRefusal(created, aggregate, compilation))
         {
             return false;
         }
 
-        // An Application handler or a mappings class never constructs a DomainException refusal
-        // itself: the aggregate act or the repository refuses. A repository of the aggregate
-        // keeps throwing its not-found refusal below.
-        if (created.Name.IndexOf("DomainException", StringComparison.Ordinal) >= 0
-            && (builder.Name.EndsWith("Mappings", StringComparison.Ordinal)
-                || (IsMessageHandler(builder) && IsApplicationType(builder, compilation))))
+        // A mappings class never constructs a DomainException refusal itself: the handler,
+        // validator, or context loader that owns the refusal throws it. A repository of the
+        // aggregate keeps throwing its not-found refusal below.
+        if (IsDomainExceptionType(created)
+            && builder.Name.EndsWith("Mappings", StringComparison.Ordinal))
         {
             return false;
         }
 
-        if (IsMessageHandler(builder) && IsSameModule(builder, aggregate, compilation))
+        if (scope.LayerOf(builder) == ArchitectureLayer.Application
+            && IsSameModule(builder, aggregate, compilation)
+            && (IsMessageHandler(builder) || IsValidatorType(builder) || IsContextLoaderType(builder)))
         {
             return true;
         }
@@ -228,13 +260,48 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
             && declared.Replace('\\', '/').StartsWith(module + "/", StringComparison.Ordinal);
     }
 
-    /// <summary>Returns true when the constructing type sits in an Application folder; otherwise false.</summary>
+    /// <summary>Returns true when the created type is a DomainException: it derives from DomainException or its name ends in DomainException; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <returns>True for a DomainException refusal type.</returns>
+    private static bool IsDomainExceptionType(INamedTypeSymbol created)
+    {
+        for (var current = created.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name.Equals("DomainException", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return created.Name.EndsWith("DomainException", StringComparison.Ordinal);
+    }
+
+    /// <summary>Returns true when the type is a validator: its name ends in Validator or it implements a validator contract; otherwise false.</summary>
     /// <param name="builder">The type that constructs.</param>
-    /// <param name="compilation">The compilation whose source files place the type.</param>
-    /// <returns>True when a declaring file sits under an Application folder.</returns>
-    private static bool IsApplicationType(INamedTypeSymbol builder, Compilation compilation) =>
-        CodeMap.SourceFileOf(builder, compilation) is string declared
-        && IsApplicationFile(declared);
+    /// <returns>True for a validator type.</returns>
+    private static bool IsValidatorType(INamedTypeSymbol builder)
+    {
+        if (builder.Name.EndsWith("Validator", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var face in builder.AllInterfaces)
+        {
+            if (face.Name is "IValidator" or "IMessageValidator" or "ICommandValidator" or "IQueryValidator")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a context loader: its name ends in ContextLoader; otherwise false.</summary>
+    /// <param name="builder">The type that constructs.</param>
+    /// <returns>True for a context loader type.</returns>
+    private static bool IsContextLoaderType(INamedTypeSymbol builder) =>
+        builder.Name.EndsWith("ContextLoader", StringComparison.Ordinal);
 
     /// <summary>Returns true when the file sits under an Application folder; otherwise false.</summary>
     /// <param name="file">The path of the constructing file.</param>
@@ -254,6 +321,11 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
     /// <returns>True for an input type, a value record an Application file builds, or a typed id.</returns>
     private static bool IsAllowed(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
     {
+        if (Aggregates.IsRoot(created) || Aggregates.IsEntity(created))
+        {
+            return false;
+        }
+
         if (created.Name.EndsWith("Id", StringComparison.Ordinal) || ImplementsStronglyTypedId(created))
         {
             return true;
@@ -267,12 +339,12 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return IsInputType(created, aggregate, compilation);
     }
 
-    /// <summary>Returns true when an Application handler, parser, or mapping constructs an immutable Domain value record or a Domain service model record; otherwise false.</summary>
+    /// <summary>Returns true when an Application handler, parser, or mapping constructs an immutable Domain value record; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the check reads.</param>
     /// <param name="file">The path of the constructing file.</param>
-    /// <returns>True for an immutable record under the aggregate Values folder or a Domain service Models folder, built from Application.</returns>
+    /// <returns>True for an immutable record under the aggregate Values folder, built from Application.</returns>
     private static bool IsApplicationValueConstruction(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
     {
         if (!IsApplicationFile(file)
@@ -285,13 +357,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         }
 
         var normalized = declared.Replace('\\', '/');
-        if (normalized.StartsWith(aggregate + "/Values/", StringComparison.Ordinal))
-        {
-            return true;
-        }
-
-        var servicesAt = normalized.IndexOf("/Domain/Services/", StringComparison.Ordinal);
-        return servicesAt >= 0 && normalized.IndexOf("/Models/", servicesAt, StringComparison.Ordinal) >= 0;
+        return normalized.StartsWith(aggregate + "/Values/", StringComparison.Ordinal);
     }
 
     /// <summary>Returns true when the type is a record whose data a caller cannot mutate after construction; otherwise false.</summary>

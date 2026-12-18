@@ -14,10 +14,6 @@ internal static class GeneratorDiagnostics
     private static readonly Provision RegistryPermissionsAndRoles =
         Provision.Of("packs/dotnet/stack", "generate-the-registry-permissions-and-roles-from-the-records");
 
-    /// <summary>The provision the exception descriptor enforces: define the shared domain contracts once (litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel).</summary>
-    private static readonly Provision SharedDomainContracts =
-        Provision.Of("packs/dotnet/domain", "define-the-shared-domain-contracts-once");
-
     /// <summary>LS5009: two permission records produce one constant name.</summary>
     public static readonly DiagnosticDescriptor PermissionCollision = new(
         "LS5009",
@@ -53,16 +49,4 @@ internal static class GeneratorDiagnostics
         description: "A permission grants only roles the role records declare. Provision: " + RegistryPermissionsAndRoles.Id,
         helpLinkUri: RegistryPermissionsAndRoles.HelpLink,
         customTags: [RegistryPermissionsAndRoles.Id]);
-
-    /// <summary>LS5013: a marked exception inherits a non-virtual Code, so the generator writes no part.</summary>
-    public static readonly DiagnosticDescriptor NonVirtualBaseCode = new(
-        "LS5013",
-        "Base declares a non-virtual Code",
-        "'{0}' inherits non-virtual 'Code' from '{1}'; declare the base member 'public abstract string Code { get; }' so generated exceptions override it",
-        "LiteSpec.Traceability",
-        DiagnosticSeverity.Error,
-        isEnabledByDefault: true,
-        description: "A marked rule exception takes its Code from its record through a generated override. Its base declares the member abstract or virtual, never non-virtual. Provision: " + SharedDomainContracts.Id,
-        helpLinkUri: SharedDomainContracts.HelpLink,
-        customTags: [SharedDomainContracts.Id]);
 }

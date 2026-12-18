@@ -18,7 +18,7 @@ public sealed class BooleanTrapParameterAnalyzerTests
 
                     internal sealed class ExpensePolicies
                     {
-                        public void {|LS3008:Warning:ApproveExpense|}(string employee, bool urgent, bool receipted)
+                        public void {|LS3008:ApproveExpense|}(string employee, bool urgent, bool receipted)
                         {
                         }
                     }
@@ -38,7 +38,7 @@ public sealed class BooleanTrapParameterAnalyzerTests
 
                     internal sealed class ExpenseDrafts
                     {
-                        public void {|LS3008:Warning:SaveDraft|}(string employee, bool urgent, bool receipted)
+                        public void {|LS3008:SaveDraft|}(string employee, bool urgent, bool receipted)
                         {
                         }
                     }
@@ -78,7 +78,7 @@ public sealed class BooleanTrapParameterAnalyzerTests
 
                     internal sealed class ExpensePolicies
                     {
-                        public void {|LS3008:Warning:ApproveExpense|}(string employee, bool urgent, bool? receipted)
+                        public void {|LS3008:ApproveExpense|}(string employee, bool urgent, bool? receipted)
                         {
                         }
                     }
@@ -98,7 +98,7 @@ public sealed class BooleanTrapParameterAnalyzerTests
 
                     internal sealed class ExpenseReport
                     {
-                        public {|LS3008:Warning:ExpenseReport|}(string employee, bool urgent, bool receipted)
+                        public {|LS3008:ExpenseReport|}(string employee, bool urgent, bool receipted)
                         {
                         }
                     }

@@ -41,8 +41,8 @@ public sealed class LayerResolverTests
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
     [Theory]
     [InlineData("Domain", ArchitectureLayer.Domain)]
-    [InlineData("Application.Abstractions", ArchitectureLayer.None)]
-    [InlineData("applicationabstractions", ArchitectureLayer.None)]
+    [InlineData("Application.Abstractions", ArchitectureLayer.Unknown)]
+    [InlineData("applicationabstractions", ArchitectureLayer.Unknown)]
     [InlineData("Ports", ArchitectureLayer.Ports)]
     [InlineData("ports", ArchitectureLayer.Ports)]
     [InlineData("ReadModels", ArchitectureLayer.ReadModels)]
@@ -50,9 +50,9 @@ public sealed class LayerResolverTests
     [InlineData("WebApi", ArchitectureLayer.WebApi)]
     [InlineData("Test", ArchitectureLayer.Test)]
     [InlineData("Tests", ArchitectureLayer.Test)]
-    [InlineData("None", ArchitectureLayer.None)]
+    [InlineData("None", ArchitectureLayer.Unknown)]
     [InlineData("Worker", ArchitectureLayer.Worker)]
-    [InlineData("Staging", ArchitectureLayer.None)]
+    [InlineData("Staging", ArchitectureLayer.Unknown)]
     public void ParsesADeclaredLayer(string value, ArchitectureLayer expected) =>
         Assert.Equal(expected, ArchitectureLayerResolver.Parse(value));
 
