@@ -18,8 +18,8 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     its entry points declare beside the default.
 /// </summary>
 /// <follows>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</follows>
-/// <follows>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</follows>
-/// <follows>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</follows>
+/// <follows>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</follows>
+/// <follows>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</follows>
 internal static class UiBlueprintChecks
 {
     /// <summary>The field naming the screens a person reaches from a screen in one step.</summary>

@@ -14,7 +14,7 @@ namespace LiteSpec.Cli.Tests.Model.Builder;
 public sealed class CallsLinkTests
 {
     /// <summary>Screen Reaching Two Use Cases Through Two Operations Names Each Operation.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ScreenReachingTwoUseCasesThroughTwoOperationsNamesEachOperation()
     {
@@ -78,7 +78,7 @@ public sealed class CallsLinkTests
     }
 
     /// <summary>Use Case Reached Through Two Operations Gets One Link Per Operation.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void UseCaseReachedThroughTwoOperationsGetsOneLinkPerOperation()
     {
@@ -103,7 +103,7 @@ public sealed class CallsLinkTests
     }
 
     /// <summary>Use Case With Unknown Operation Keeps An Empty Operation.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void UseCaseWithUnknownOperationKeepsAnEmptyOperation()
     {

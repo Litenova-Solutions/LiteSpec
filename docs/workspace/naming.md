@@ -33,7 +33,7 @@ Each architectural role carries a fixed suffix: a command handler ends in `Comma
 | Aggregate state case, flat | `{Aggregate}{State}State` | `PostPublishedState` |
 | Aggregate state case, nested | `{Aggregate}State.{State}` | `PostState.Published` |
 | Domain event | `{Aggregate}{PastFact}DomainEvent` | `PostPublishedDomainEvent` |
-| Module event | `{Fact}ModuleEvent` | `ExpenseReimbursedModuleEvent` |
+| Module event | `{Aggregate}{Fact}ModuleEvent` | `ExpenseReimbursedModuleEvent` |
 | Integration event | `{Fact}IntegrationEvent` | `ExpenseSubmittedIntegrationEvent` |
 | Event handler | `{Action}On{Fact}EventHandler` | `NotifySubscribersOnPostPublishedEventHandler` |
 | Read model projection | `{ReadModel}On{Fact}Projection` | `ReimbursedExpenseOnExpenseReimbursedProjection` |
@@ -52,7 +52,7 @@ Full suffixes keep coordination apart from projection, and boundary data apart f
 
 ### Test Role Suffixes
 
-Each test role carries a fixed suffix and a fixed folder. The folder states which plane the test proves, and the suffix states that role in the type name. The table lists each role with its folder, pattern, and one example:
+Each test role carries a fixed suffix and a fixed folder. The folder states which plane the test proves, and the suffix states that role in the type name. This table owns suffix patterns only: test project names, closed folder sets, and library stacks live on the stack testing page for the stack in use, such as the [.NET Testing](../packs/dotnet/testing.md) page. The table lists each role with its folder, pattern, and one example:
 
 | Role | Folder | Pattern | Example |
 |:---|:---|:---|:---|
@@ -69,12 +69,13 @@ Each test role carries a fixed suffix and a fixed folder. The folder states whic
 | Cross-module seam contract | `Seams/{Producer}To{Consumer}/` | `{Event}SeamContractTests` | `ExpenseApprovedSeamContractTests` |
 | External adapter tests | `{Module}/Adapters/{ExternalSystem}/` | `{ExternalSystem}AdapterTests` | `PayoutGatewayAdapterTests` |
 | Single-use-case HTTP contract | `{Module}/{Aggregates}/{UseCase}/` | `{UseCase}HttpTests` | `SubmitExpenseHttpTests` |
-| Multi-step HTTP flow | `Flows/{Flow}/` | `{Flow}HttpTests` or `{Flow}FlowFeatureTests` | `SubmitAndApproveExpenseHttpTests` |
+| Multi-step HTTP flow | `Flows/{Flow}/` | `{Flow}FlowFeatureTests` | `SubmitAndApproveExpenseFlowFeatureTests` |
 | HTTP security contract | `Security/` | `{Topic}HttpTests` | `AuthorizationMatrixHttpTests` |
 | HTTP or MCP surface contract | `Surface/` | `{Topic}HttpTests` | `ProblemDetailsHttpTests` |
 | Schema parity plumbing | `Plumbing/` | `{Topic}ParityTests` | `MigrationSchemaParityTests` |
-| Concurrency plumbing | `Plumbing/` | `{Topic}ConcurrencyPlumbingTests` | `PersistenceConcurrencyPlumbingTests` |
+| Concurrency plumbing | `Plumbing/` | `{Topic}ConcurrencyTests` | `PersistenceConcurrencyTests` |
 | Host or persistence plumbing | `Plumbing/` | `{Topic}PlumbingTests` | `TenantIsolationPlumbingTests` |
+| Architecture rules | Project root | `{Topic}ArchitectureTests` | `LayerBoundaryArchitectureTests` |
 | Withheld money-risk runner | `{Withheld}/{Module}/` | `{Aggregate}WithheldTests` or `{Module}WithheldTests` | `ExpenseWithheldTests` |
 
 ### Test Support Suffixes
@@ -95,9 +96,8 @@ Each test support type carries the suffix its role assigns and holds zero `[Fact
 | Fault injection decorator | `Support/Ports/` | `{Aspect}Faults` | `CommandDispatchFaults` |
 | Integration world builder | Lowest common `Support/` | `{Scope}WorldBuilder` | `ExpenseWorldBuilder` |
 | Pure domain test data factory | Lowest common `Support/` | `{Aggregate}TestData` | `ExpenseTestData` |
-| Typed HTTP test driver | `WebApi.Tests/Support/Drivers/` | `{Module}HttpDriver` | `ExpensesHttpDriver` |
-| Optional LightBDD step partial | `Flows/{Flow}/` | `{Flow}FlowSteps` | `SubmitAndApproveExpenseFlowSteps` |
-| Withheld YAML loader or spec model | `Withheld.Tests/Support/` | `WithheldYamlLoader`, `WithheldCaseSpec` | `WithheldYamlLoader` |
+| Typed HTTP test driver | `Support/Drivers/` | `{Module}HttpDriver` | `ExpensesHttpDriver` |
+| Withheld YAML loader or spec model | `Support/` | `WithheldYamlLoader`, `WithheldCaseSpec` | `WithheldYamlLoader` |
 
 Batch sharding artifacts (`Part1`, `CoreScenario`, `EntriesA`, `Batch1`, `Slice1`, `Wave1`, `Temp`, `V2`, `Old`) and vague bucket names (`Helpers`, `Helper`, `Utils`, `Utility`, `Common`, `Shared`, `Misc`, `Other`, `General`, `Base`, `TestBase`, `Manager`, `Stuff`) are not used in test and support type names.
 
@@ -109,7 +109,7 @@ A boolean answers a yes-or-no question, so its name asks one. The prefixes `Is`,
 
 Production code targets the pinned language version and uses its current construct over an older equivalent. In the dotnet stack that means collection expressions and pattern matching, which express the same intent with less incidental code. A generic name invites unrelated responsibility, because nothing in it excludes the next addition.
 
-The listed names stay out of class names where a narrower name exists: `Manager`, `Helper`, `Processor`, `Common`, `Utility`, `BaseService`, `DataService`, `MessageBus`, `Engine`, `Facade`, `Wrapper`, and `Factory`. `Factory` stays exact on a named static aggregate factory method, so the default covers the class and not the method.
+Vague bucket names stay out of class names where a narrower name exists, because a name that excludes nothing invites unrelated responsibility. The .NET stack page binds the exact banned list as a build error outside its kernel; this page states the naming reason only. `Factory` stays exact on a named static aggregate factory method in stacks that allow the method, so the ban covers the class and not the method where it applies.
 
 ### Frontend and Boundary Names
 
@@ -143,7 +143,7 @@ HTTP transport types keep their full use-case name too. `{UseCase}Request` and `
 
 A polymorphic transport model mirrors a Domain discriminated union. Its abstract base names the concept and each sealed case names its case, with both ending in `Model`: `FulfillmentOutcomeModel` and `ShippedFulfillmentOutcomeModel`. The transport name drops the aggregate prefix of the Domain union, such as `OrderFulfillmentOutcome`, while its discriminator string keeps the stable case code of the Domain union unchanged.
 
-**Reviewed for:** Does each type name and each frontend file name carry the suffix its role assigns in the Role Suffixes table? Read the names beside the table.
+**Checked by:** `dotnet build` reports `LS2061` for an architectural suffix type outside the folder its role assigns.
 
 ### Name Result Parts After Their Result
 
@@ -221,25 +221,23 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Rationale:** A caller decides from the signature whether to await and what to cancel, so both answers belong in the signature: the name reveals the asynchrony and a cancelable operation accepts cancellation explicitly. An operation is cancelable when it performs I/O or awaits, and anything else has nothing to cancel.
 
-**Reviewed for:** Does each asynchronous operation name reveal asynchrony, with each cancelable operation signature taking cancellation explicitly? Read the public signatures in `apps/api/src`.
+**Checked by:** `dotnet build` reports `LS3001` for an asynchronous method whose name does not end in `Async`.
 
 ### Avoid Primary Constructors on Classes and Structs
 
 **ID:** `litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: aggregate, state-record, value-object, domain-event, use-case, command-handler, query-handler, validator, reaction, port, repository, endpoint, migration, job
 
-**Statement:** A class or struct SHOULD NOT declare a primary constructor.
-
-**Deviation:** A positional record keeps its positional parameters, which define immutable data instead of captured state.
+**Statement:** A class or struct MUST NOT declare a primary constructor, except a positional record, which keeps its positional parameters for immutable data instead of captured state.
 
 **Rationale:** A primary constructor parameter is captured, mutable, and visible in the whole class body. Nothing marks it read-only, so a method reassigns it and each later call sees the new value. Inside the body, the parameter name reads the same as a local, so you lose the cue that something is class state.
 
 Copying a parameter into a property while using the parameter elsewhere stores it twice. Validation, guard clauses, and derived fields have no home: they need either field initializers with side effects or a second constructor that chains to the primary one. Documentation for the parameters moves to the type, where tools show it less well than on a constructor.
 
-A type with several dependencies puts them all on the type line, which wraps badly and hides the type name and role. Positional records look the same but behave differently, with generated read-only properties, which misleads readers who know records. An explicit constructor with private read-only fields avoids each one of these. Settled by decision/0106-state-class-design-rules.
+A type with several dependencies puts them all on the type line, which wraps badly and hides the type name and role. Positional records look the same but behave differently, with generated read-only properties, which misleads readers who know records. An explicit constructor with private read-only fields avoids each one of these.
 
 **Example:**
 
@@ -257,7 +255,7 @@ internal sealed class ApproveExpenseCommandHandler : ICommandHandler<ApproveExpe
 
 Positional records keep their positional form.
 
-**Reviewed for:** Does any class or struct declare a primary constructor? Look at the type declarations in `apps/api/src`.
+**Checked by:** `dotnet build` reports `LS3005` for a class or struct that declares a primary constructor.
 
 ## Conventions
 

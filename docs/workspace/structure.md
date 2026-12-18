@@ -29,8 +29,6 @@ Each consumer workspace uses the canonical tree below:
 
 ```text
 {repo}/
-  .config/
-    dotnet-tools.json
   .litespec/
     project.yaml
     glossary.yaml
@@ -104,7 +102,7 @@ Each consumer workspace uses the canonical tree below:
   pnpm-workspace.yaml                   when a frontend or TypeScript package exists
 ```
 
-A backend stack binding names the files for the entries in angle brackets. No backend application or frontend application sits at the workspace root. Under `behavior/modules/`, each module folder holds its typed folders, and `aggregates/` holds one folder per aggregate in plural kebab-case form.
+A backend stack binding names the files for the entries in angle brackets. No backend application or frontend application sits at the workspace root. Under `behavior/modules/`, each module folder holds its typed folders, and `aggregates/` holds one folder per aggregate in plural kebab-case form. This tree names folder purposes only: stack pages such as [.NET Workspace](../packs/dotnet/workspace.md) name the exact project files inside `src/` and `tests/` for their stack.
 
 ### Project Selection and Code Separation
 

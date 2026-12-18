@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     The application import checks of the UI validator: an application
 ///     composes the shared package's exported entry points only.
 /// </summary>
-/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</follows>
 sealed class ApplicationImportChecks
 {
     /// <summary>The state of the run.</summary>
@@ -86,7 +86,7 @@ sealed class ApplicationImportChecks
                 var target = string.IsNullOrWhiteSpace(packageName) || packageName == "(undeclared)"
                     ? "src/lib/components/ui/"
                     : $"shared package '{packageName}'";
-                session.Add("ui-import-invalid", $"[litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks] {boundary.Message} from {target}", source);
+                session.Add("ui-import-invalid", $"[litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items] {boundary.Message} from {target}", source);
             }
         }
     }

@@ -38,6 +38,12 @@ Delegation names the permissions it delegates, with no pairing opened to all per
 
 An action under delegation records the delegation grant used, putting the acting party on the record beside the delegator. Inside one tenant, delegation lives on a role assignment with a validity window plus the bound scope instance, granted and revoked by its own use cases. Scenarios prove an allowed call and a refused call for each pairing.
 
+### Plans and Tiers Beside Tenancy
+
+Tenancy isolates each tenant's data, while a plan states what each tenant tier allows. Each priced tier lives in its own requirement record stating the behavior it unlocks and the amounts it allows, as `litespec/core/access#declare-each-tier-through-one-requirement-record` states.
+
+The acting plan resolves from verified subscription state, the same trusted source tenant identity resolves from, in the authorization pipeline where actor and target are already present. A plan value arriving from caller input stays out of the decision. Each screen lists only the actions the acting plan entitles, mirroring the named refusal the server answers past the plan, so the person sees the choices the server accepts.
+
 ## Standards
 
 ### Define Tenant Isolation

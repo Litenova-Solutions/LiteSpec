@@ -35,10 +35,6 @@
     "name": "litespec-chart-card",
     "ownsChrome": true
   },
-  "CheckInPanel.svelte": {
-    "name": "litespec-check-in-panel",
-    "ownsChrome": false
-  },
   "Cluster.svelte": {
     "name": "litespec-cluster",
     "ownsChrome": false
@@ -125,10 +121,6 @@
   },
   "Grid.svelte": {
     "name": "litespec-grid",
-    "ownsChrome": false
-  },
-  "HoldTimer.svelte": {
-    "name": "litespec-hold-timer",
     "ownsChrome": false
   },
   "HomePage.svelte": {
@@ -247,10 +239,6 @@
     "name": "litespec-status-badge",
     "ownsChrome": false
   },
-  "SyncStatus.svelte": {
-    "name": "litespec-sync-status",
-    "ownsChrome": false
-  },
   "TableToolbar.svelte": {
     "name": "litespec-table-toolbar",
     "ownsChrome": false
@@ -258,10 +246,6 @@
   "TableViewControls.svelte": {
     "name": "litespec-table-toolbar",
     "ownsChrome": false
-  },
-  "TicketView.svelte": {
-    "name": "litespec-ticket-view",
-    "ownsChrome": true
   },
   "TimeInput.svelte": {
     "name": "litespec-time-input",

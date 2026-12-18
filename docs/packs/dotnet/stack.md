@@ -10,11 +10,11 @@ This page states what the .NET 11 `dotnet` backend stack applies and how its rea
 
 ### Marks and Their Lookup
 
-A mark is the link between a code element and the record it implements, proves, or follows. A handler, an endpoint, an aggregate root and its methods, a domain event, a refusal type, and a test each name what they serve through a mark. The reader reads a mark in either declared style and reports the style the project did not declare.
+A mark is the link between a code element and the record it implements, proves, or follows. A handler, an endpoint, an aggregate root and its methods, a domain event, a refusal type, and a test each name what they serve through a mark. Marks have one closed form: the `implements`, `proves`, or `follows` XML documentation tag on the marked element. There is no attribute mark form and no setting that selects a mark style.
 
 Claimwick's reimburse-expense handler carries `/// <implements>use-case/spending.reimburse-expense</implements>`. Its approver-reminder event handler carries `/// <implements>reaction/spending.send-approver-reminder-on-expense-submitted</implements>`.
 
-Decision 0139 specifies facet-qualified marks for supporting artifacts. A primary implementation mark stays bare and asserts proof. A supporting artifact names the facet it implements with a closed facet vocabulary, so reverse traceability reaches definitions, validators, message parts, persistence parts, event translators (`IDomainEventTranslator<T>` with `domain-event/<id>#translation`), module contexts (`ModulePart` with `module/<id>#context`), and module entries (`IModule` with bare `module/<id>`) without tripping `use-case-unimplemented`: `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#validation`, `#translation`, `#context`, and the rest of the closed facet set. Process step methods carry `process/<id>#step-<act>`, SQL migrations carry `-- <follows>migration/<id></follows>`, and `dotnet build` reports `LS5016` for an invalid facet or proof plane and `LS2072` for raw cross-module command construction outside generated dispatch factories.
+Supporting artifacts carry facet-qualified marks. A primary implementation mark stays bare and asserts proof. A supporting artifact names the facet it implements with a closed facet vocabulary, so reverse traceability reaches definitions, validators, message parts, persistence parts, event translators (`IDomainEventTranslator<T>` with `domain-event/<id>#translation`), module contexts (`ModulePart` with `module/<id>#context`), and module entries (`IModule` with bare `module/<id>`) without tripping `use-case-unimplemented`: `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#validation`, `#translation`, `#context`, and the rest of the closed facet set. Process step methods carry `process/<id>#step-<act>`, SQL migrations carry `-- <follows>migration/<id></follows>`, and `dotnet build` reports `LS5016` for an invalid facet or proof plane and `LS2072` for raw cross-module command construction outside generated dispatch factories.
 
 A `proves` mark on a test proving `scenario/*` or `rule/*` accepts an optional closed proof-plane facet (`#domain`, `#integration`, `#http`, or `#live`), enforcing `minPlane` when the scenario declares one, while keeping `#` intact on `litespec/<page>#<slug>` and `<project>/conventions#<slug>` targets.
 
@@ -24,27 +24,23 @@ Injected repositories prove `writes`: a repository serves the aggregate its impl
 
 ### Hosts and Roots
 
-A backend can serve its use cases from more than one WebApi host, run background work in a separate Worker host, or run recurring jobs and outbox processing inside the WebApi host. Each host holds endpoints or jobs absent from the other hosts, so the reader reads every project that `stackConfig.dotnet.webapi` and `stackConfig.dotnet.worker` name, whether each field holds one glob string or a list of glob strings. A host that is not a WebApi or worker project, such as a command-line host, is not a stack root.
+A backend serves its use cases from the closed WebApi host project at `apps/api/src/Hosts/{Product}.WebApi/`, and runs background work from the closed Worker host project at `apps/api/src/Hosts/{Product}.Worker/` when the product has background work, or inside the WebApi host when it does not. The reader reads those closed host projects by product name, with no glob or list setting naming them. A host project outside those closed roots, such as a command-line host, is not a stack root.
 
-A root matching no folder reads no source, so the builder reports `reader-missing` beside the unimplemented findings instead of letting them read as product gaps. A library project keeping its code under a product folder with no stack root configured reports `reader-missing` for the default modules root instead of reporting every aggregate and use case as unimplemented. The WebApi, worker, and shared kernel defaults name hosts and a kernel a valid project omits, so a missing default for those roots stays silent.
+A closed root matching no folder reads no source, so the builder reports `reader-missing` beside the unimplemented findings instead of letting them read as product gaps. The required closed roots are the modules root `apps/api/src/Modules/`, the Kernel project `apps/api/src/{Product}.Kernel/`, and the WebApi host. The Worker host is the one optional closed root: when its folder exists the reader reads its jobs, and a product with no Worker folder has no Worker root to report. No other closed root is skipped silently.
 
 ### Persistence Providers and Read Contexts
 
-The .NET 11 stack supports PostgreSQL through Marten and embedded SQLite through EF Core 11. `stackConfig.dotnet.persistence` names the selected `provider` and `orm`, defaulting to `postgresql` and `marten`. A Marten query handler reads through `IQuerySession`; an EF Core query handler reads through the project's `IReadDbContext`, backed by `DbContext`, with typed identifiers and values translated by EF Core value converters.
-
-### Aggregate Roots Without the Base Type
-
-A project claiming Implementation with its own layout and its own aggregate base keeps roots the LiteSpec base type does not describe. The reader still finds them: a type carrying an `aggregate` mark and a `State` property backed by an abstract state record is an aggregate root. A type with only the mark, or only the state record, does not state both facts, so it stays unrecognized. The library loan type carries `/// <implements>aggregate/lending.loan</implements>` with a `LoanState State` property backed by the abstract `LoanState` record, so the reader treats it as the loan root and reads its public methods as aggregate methods.
+The .NET 11 stack supports exactly two closed persistence bindings: `postgresql` with `marten`, and embedded `sqlite` with `efcore`. `stackConfig.dotnet.persistence` names the selected `provider` and `orm` as one of those two pairings. No other pairing is valid, and no pairing is supplied by default when the project omits it. A Marten query handler reads through `IQuerySession`; an EF Core query handler reads through the project's `IReadDbContext`, backed by `DbContext`, with typed identifiers and values translated by EF Core value converters.
 
 ### Generated Values and Tables
 
-The record states each identifier and refusal code once, and the analyzer package writes the value into the `partial` type from the mark and the record. The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names. Without the analyzer package, the value stays hand-written, and the check compares it with the record.
+The record states each identifier and refusal code once. Generated domain events and rule exceptions are sealed non-partial `*.generated.cs` types, and the generator writes the value into the generated type from the mark and the record, so no hand-written partial companion and no hand-written copy of the value exists beside it. The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names.
 
 Each generated table has one source: `LiteSpecRegistry` answers a message type's use case, a marked type's use case, a message type's grant, and an operation name's use case, while compile-time `LiteSpecHostOperations` gives host assemblies `OperationUseCases`, `OperationPermissions`, `OperationRefusals`, and `DomainEventTranslations` without runtime assembly scanning. `LiteSpecPermissions` holds one constant and one entry per `permission/` record, and `LiteSpecRoles` holds each role's scope and the permissions its record allows. When the team adds a permission to Claimwick's `role/finance` record, `LiteSpecRoles.Of("role/finance").Permissions` carries it at the next build with no hand-written table to update.
 
 ### Test Runners and the Mutation Gate
 
-Every .NET test project references `xunit.v3` 4.x and runs on `Microsoft.Testing.Platform`, with the root `global.json` naming that host; no test project runs on a separate older host. LightBDD stays optional for projects that select it. Each test package resolves at the version `litespec.manifest.yaml` pins: `xunit.v3`, `Microsoft.Testing.Platform` extensions (`Microsoft.Testing.Extensions.TrxReport` and `Microsoft.Testing.Extensions.CodeCoverage`), the property-test and mock libraries, and the selected database provider.
+Every .NET test project references `xunit.v3` 4.x on `Microsoft.Testing.Platform`, with the root `global.json` naming that host and no separate older host. The locked test stack also includes `AwesomeAssertions` always in `AssertionScope` (`AwesomeAssertions.Execution.AssertionScope`), `FakeTimeProvider` from `Microsoft.Extensions.TimeProvider.Testing`, `LiteBus.Testing.*` at `8.3.0` or later, `Microsoft.AspNetCore.Mvc.Testing`, and `NetArchTest`. A `postgresql` project adds `Testcontainers.PostgreSql`, and a project with HTTP external systems adds `WireMock.Net`. No test project references LightBDD or NSubstitute. Each test package resolves at the version `litespec.manifest.yaml` pins, including `Microsoft.Testing.Extensions.TrxReport` and `Microsoft.Testing.Extensions.CodeCoverage`.
 
 A PostgreSQL integration test project starts the pinned PostgreSQL in a Testcontainers container that starts and stops with the test run. A SQLite integration test project uses an isolated file-backed database and the real EF Core provider, so it needs no database container. The mutation gate runs the Stryker.NET runner pinned in the root tool manifest, so a developer and CI run the same mutants against the same tool.
 
@@ -56,13 +52,13 @@ A PostgreSQL integration test project starts the pinned PostgreSQL in a Testcont
 
 **Strength:** required
 
-**Statement:** The .NET stack reader MUST read marks in both styles, injected repositories, returned codes, dispatch calls, aggregate method calls, raised events, and test results.
+**Statement:** The .NET stack reader MUST read marks as XML documentation tags (`implements`, `proves`, and `follows`), injected repositories, returned codes, dispatch calls, aggregate method calls, raised events, and test results.
 
-**Rationale:** Each check at level S reads one of those shapes. The mark links a code element to its record: a handler, an event handler, an endpoint, an aggregate root and its methods, a domain event, a refusal type, and a test each name what they serve. The reader reads a mark in either style and reports the style the project did not declare.
+**Rationale:** Each check at level S reads one of those shapes. The mark links a code element to its record: a handler, an event handler, an endpoint, an aggregate root and its methods, a domain event, a refusal type, and a test each name what they serve. Marks have one closed form, the XML documentation tag, so every reader and analyzer reads the same shape from the documentation the project already generates. An attribute form is not read as a mark.
 
 Injected repositories prove `writes`: a repository serves the aggregate its implementing class names in an `implements` mark, or, with no such mark, the aggregate its interface names. Returned codes prove declared results and refusals, and dispatch calls prove declared effects. The reader reports `behavior-unrecorded`, `use-case-unimplemented`, `write-undeclared`, `result-undeclared`, `effect-undeclared`, and `refusal-unimplemented` from code.
 
-Test marks with the latest test run prove each scenario, and the reader reports `proves-unreached` and `use-case-scenario-missing` from tests. The reader also reads the options classes binding keyed settings, through each class's `SectionName` constant and properties. It reads the template store `stackConfig.dotnet.templateStore` names: one C# file whose top-level dictionary initializer keys are the template keys and whose texts write each parameter as `{{PascalCaseName}}`. Checks at level S block where this reader is qualified and report elsewhere.
+Test marks with the latest test run prove each scenario, and the reader reports `proves-unreached` and `use-case-scenario-missing` from tests. The reader also reads the options classes binding keyed settings, through each class's `SectionName` constant and properties. Checks at level S block where this reader is qualified and report elsewhere.
 
 **Example:** Claimwick's reimburse-expense handler carries `/// <implements>use-case/spending.reimburse-expense</implements>`, and its approver-reminder event handler carries `/// <implements>reaction/spending.send-approver-reminder-on-expense-submitted</implements>`.
 
@@ -74,15 +70,15 @@ Test marks with the latest test run prove each scenario, and the reader reports 
 
 **Strength:** required
 
-**Statement:** The .NET stack reader MUST read every project that `stackConfig.dotnet.webapi` and `stackConfig.dotnet.worker` name, whether each field holds one glob string or a list of glob strings.
+**Statement:** The .NET stack reader MUST read every closed host project for the product: the WebApi host at `apps/api/src/Hosts/{Product}.WebApi/` and the Worker host at `apps/api/src/Hosts/{Product}.Worker/` when that folder exists.
 
-**Rationale:** A backend can serve its use cases from more than one WebApi host, run a separate Worker host, or run background work inside the WebApi host. Each host holds endpoints or jobs the others do not. Reading only the first host leaves the use cases that only the other hosts serve looking unimplemented.
+**Rationale:** A backend serves its use cases from the WebApi host and runs background work from the Worker host or inside the WebApi host. Each host holds the endpoints or jobs it serves. Reading only one host leaves the use cases that only the other host serves looking unimplemented. The closed host folders derive from the product name, so no glob or list setting names a host and no host is read through a second shape.
 
-Each named host is therefore a source root of the read. A host that is not a WebApi or worker project, such as a command-line host, is not a stack root.
+Each closed host is therefore a source root of the read. A host project outside those closed folders, such as a command-line host, is not a stack root.
 
-**Example:** Claimwick serves member requests from one web host and partner requests from a second, so `webapi` lists both host projects and the reader reads the endpoints of each.
+**Example:** Claimwick serves member requests from its WebApi host and approver-reminder jobs from its Worker host, so the reader reads the endpoints of the first and the jobs of the second.
 
-**Checked by:** `litespec model check` reports `reader-missing` (level S) for a named host folder that does not exist, and reads the handlers, endpoints and jobs of each named host that does.
+**Checked by:** `litespec model check` reports `reader-missing` (level S) for the closed WebApi host folder when it does not exist, and reads the handlers, endpoints and jobs of each closed host folder that exists.
 
 ### Report a Stack Root That Matches No Folder
 
@@ -90,62 +86,13 @@ Each named host is therefore a source root of the read. A host that is not a Web
 
 **Strength:** required
 
-**Statement:** The model builder MUST report `reader-missing` for a configured .NET stack root that matches no folder, and for the default modules root, when that default matches no folder in a project that selects the .NET reader.
+**Statement:** The model builder MUST report `reader-missing` for each required closed .NET stack root that matches no folder: the modules root, the Kernel project, and the WebApi host.
 
-**Rationale:** A root matching no folder reads no source, so the records that source would implement are not gaps in the product. The tool read nothing where it expected code. Reporting the missing root beside the unimplemented findings lets a reader tell a reader gap from a product gap. The WebApi, worker, and shared kernel defaults name hosts and a kernel a valid project omits, so a missing default for those roots stays silent. Only a configured host or kernel path reports a finding.
+**Rationale:** A root matching no folder reads no source, so the records that source would implement are not gaps in the product. The tool read nothing where it expected code. Reporting the missing root beside the unimplemented findings lets a reader tell a reader gap from a product gap. The closed roots derive from the product name, so no root is supplied by a silent default and no required root is skipped silently. Only the Worker host folder is optional, because a product may run its jobs inside the WebApi host.
 
-**Example:** A library project keeping its code under a product folder with no stack root configured reports `reader-missing` for the default modules root instead of reporting every aggregate and use case as unimplemented.
+**Example:** A library project with no `apps/api/src/Modules/` folder reports `reader-missing` for that closed modules root instead of reporting every aggregate and use case as unimplemented.
 
-**Checked by:** `litespec model check` reports `reader-missing` (level S) naming the field, the written pattern and the resolved folder that does not exist.
-
-### Identify an Aggregate Root by Its Mark and State Record
-
-**ID:** `litespec/packs/dotnet/stack#identify-an-aggregate-root-by-its-mark-and-state-record`
-
-**Strength:** required
-
-**Applies to:** trace: yes
-
-**Statement:** The .NET stack reader MUST recognize a type that carries an `aggregate` mark and a `State` property backed by an abstract state record as an aggregate root.
-
-**Rationale:** A project claiming Implementation with its own layout and its own aggregate base keeps roots the LiteSpec base type does not describe. The aggregate mark names the record the type implements, and the state record states its lifecycle. Together they identify the root without the base type.
-
-A type with only the mark, or only the state record, does not state both facts, so it stays unrecognized. This provision states the `trace: yes` reading of the aggregate root beside the full contract the [domain page](domain.md) states.
-
-**Example:** The library loan type carries `/// <implements>aggregate/lending.loan</implements>` with a `LoanState State` property backed by the abstract `LoanState` record, so the reader treats it as the loan aggregate root and reads its public methods as aggregate methods.
-
-**Checked by:** `litespec model check` reports `aggregate-unimplemented` (level S) for an aggregate record that no type with its mark and its state record, and no type deriving the aggregate root base, implements.
-
-### Write Each Mark in the Declared Style
-
-**ID:** `litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style`
-
-**Strength:** required
-
-**Statement:** A .NET mark MUST be an `implements`, `proves`, or `follows` documentation tag when `marks` is `xml`, and an `Implements`, `Proves`, or `Follows` attribute when `marks` is `attribute`.
-
-**Rationale:** The `xml` style keeps business code free of attributes that are not of the business. The mark is a documentation tag read by the stack reader and the analyzers, which need the documentation file every LiteSpec project already generates. The `attribute` style carries the mark into metadata, so compilation keeps it and reflection reads it.
-
-Its attribute types are generated into each project as internal types by the analyzer package, so no runtime package is referenced. Domain stays free of outer-layer dependencies. A code element takes one mark per record, and a code fix converts a mark between the styles.
-
-**Example:** In the `xml` style, Claimwick's reimbursement handler carries its marks as documentation tags:
-
-```csharp
-/// <summary>Reimburses an approved expense.</summary>
-/// <implements>use-case/spending.reimburse-expense</implements>
-/// <follows>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</follows>
-internal sealed class ReimburseExpenseCommandHandler
-```
-
-In the `attribute` style, the same handler carries them as attributes:
-
-```csharp
-[Implements("use-case/spending.reimburse-expense")]
-[Follows("litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage")]
-internal sealed class ReimburseExpenseCommandHandler
-```
-
-**Checked by:** `litespec model check` reports `mark-style-invalid` (level S), and `dotnet build` reports `LS5004`, for a mark written in the style the project did not declare.
+**Checked by:** `litespec model check` reports `reader-missing` (level S) naming the closed root and the folder that does not exist.
 
 ### Generate Runtime Values from the Records
 
@@ -155,20 +102,21 @@ internal sealed class ReimburseExpenseCommandHandler
 
 **Statement:** A domain event `Classification` and a domain exception `Code` MUST equal the values their records state.
 
-**Rationale:** The record states each identifier and refusal code once. A second hand-written copy in code is a second source that drifts. With the analyzer package installed, its source generator writes the value into the `partial` type from the mark and the record.
+**Rationale:** The record states each identifier and refusal code once. A second hand-written copy in code is a second source that drifts. Generated domain events and rule exceptions are sealed non-partial `*.generated.cs` types, and the generator writes the value into the generated type from the mark and the record, so no hand-written partial companion and no hand-written copy exists beside it.
 
-The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names. Without the analyzer package, the value stays hand-written, and the check compares it with the record.
+The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names.
 
-**Example:** Claimwick's submitted-expense event carries its mark, and the generator writes its classification:
+**Example:** Claimwick's submitted-expense event is the sealed generated type in `Events/ExpenseSubmittedDomainEvent.generated.cs`, and the generator writes its classification into that type:
 
 ```csharp
 /// <implements>domain-event/expense.submitted</implements>
-internal sealed partial record ExpenseSubmittedDomainEvent(ExpenseId ExpenseId, Money Amount) : IDomainEvent;
+internal sealed record ExpenseSubmittedDomainEvent(ExpenseId ExpenseId, Money Amount) : IDomainEvent
+{
+    public const string Classification = "domain-event/expense.submitted";
+}
 ```
 
-The generated part holds `public const string Classification = "domain-event/expense.submitted";`.
-
-**Checked by:** `litespec model check` reports `runtime-value-drift` (level S) for a hand-written value that differs from its record, and `dotnet build` reports `LS5005` for the same value.
+**Checked by:** `litespec model check` reports `runtime-value-drift` (level S) when the generated `Classification` or `Code` differs from its record, and `dotnet build` reports `LS5005` for the same value.
 
 ### Generate the Registry, Permissions, and Roles from the Records
 
@@ -185,20 +133,6 @@ The generated part holds `public const string Classification = "domain-event/exp
 **Example:** When the team adds a permission to Claimwick's `role/finance` record, `LiteSpecRoles.Of("role/finance").Permissions` carries it at the next build with no hand-written table to update, and `LiteSpecRegistry.GrantOf(typeof(ReimburseExpenseCommand))` answers the reimbursement grant.
 
 **Checked by:** `dotnet build` reports `LS5009` for two records generating one constant name, `LS5011` for a message two marked handlers serve with different use cases, and `LS5012` for a role allowing a permission no record declares.
-
-### Declare Marked Events and Exceptions as Partial Types
-
-**ID:** `litespec/packs/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types`
-
-**Strength:** required
-
-**Statement:** A project that references the analyzer package MUST declare every marked domain event and rule exception as a `partial` type.
-
-**Rationale:** The source generator adds the runtime value as a second part of the type. A type that is not `partial` takes no second part. The generator writes a value only where no member of that name is declared in source, so a hand-written value is compared with the record rather than duplicated. A code fix adds `partial` and deletes a hand-written value equaling the record.
-
-**Example:** The declaration `internal sealed partial record ExpenseSubmittedDomainEvent(...)` takes its generated `Classification`, while the same record without `partial` is reported.
-
-**Checked by:** `dotnet build` reports `LS5006` for a marked domain event or rule exception that is not `partial`, in every project that references the analyzer package.
 
 ## Conventions
 

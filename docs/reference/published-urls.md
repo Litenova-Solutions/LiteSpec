@@ -33,15 +33,15 @@ Each index answers with `Content-Type: text/plain`. The root index explains how 
 
 A selection key joins the shape and the stacks with dots: `server.dotnet.svelte` names a server project using the `dotnet` backend stack and the `svelte` frontend stack. A server selection names one backend stack and zero or one frontend stack, while a client-only selection carries no backend stack and one frontend stack, such as `client-only.svelte`.
 
-A selection index answers with `Content-Type: text/plain`. It groups the pages that apply to the selection by layer, each linking its raw Markdown. A Tools and Reference group lists the `rules`, `model`, `new`, and `skill` tool pages with the Published URLs page. A By Artifact group names, for each artifact kind the release provisions state, the pages of the selection carrying provisions for it, for the selection stacks. The index then lists the extensions for the selection and, when the selection holds a frontend stack, the UI pattern groups, each as a bare link, and ends with a note to fetch only the pages a task touches.
+A selection index answers with `Content-Type: text/plain`. It groups the pages that apply to the selection by layer, each linking its raw Markdown. A Tools and Reference group lists the `record`, `sync`, `check`, and `verify` tool pages with the Published URLs page. A By Artifact group names, for each artifact kind the release provisions state, the pages of the selection carrying provisions for it, for the selection stacks. The index then lists the extensions for the selection and, when the selection holds a frontend stack, the UI pattern groups, each as a bare link, and ends with a note to fetch only the pages a task touches.
 
-The selection page renders the `AGENTS.md` block from the consumer protocol template: the generated agent protocol region, with each placeholder filled for the chosen answers. `litespec init` writes the same region into a new consumer, and an owner pastes the page's block when adopting an existing project. With size `small`, shape `server`, stacks `dotnet` and `svelte`, and no extensions, the block opens with the region fence and the precedence sentence, carries the protocol lines with the selection's values, and closes with the region fence:
+The selection page renders the `AGENTS.md` block written by `litespec sync`: the single generated `<!-- generated:litespec -->` region under 60 lines, with each placeholder filled for the chosen answers. `litespec init` writes the same region into a new consumer, and `litespec sync` keeps it current alongside `.agents/rules/`. With size `small`, shape `server`, stacks `dotnet` and `svelte`, and no extensions, the block opens with the region fence and the precedence sentence, carries the protocol lines with the selection's values, and closes with the region fence:
 
 ```text
-<!-- generated:agent-protocol -->
-When this file disagrees with `dotnet litespec rules`, `dotnet litespec model query` or a record, the tool output and the record win; this file only points to them. Between a record and its explanation file, the record wins; a disagreement is a defect in the explanation.
+<!-- generated:litespec -->
+When this file disagrees with `litespec check`, `litespec record query` or a record, the tool output and the record win; this file only points to them. Between a record and its explanation file, the record wins; a disagreement is a defect in the explanation.
 ...
-<!-- /generated:agent-protocol -->
+<!-- /generated:litespec -->
 ```
 
 The middle lines state the protocol with the answers' release, size, shape, stacks, extensions, layers, selection key, and command. [Work with agents](../learn/working-with-agents.md) shows the same block in use.
@@ -66,7 +66,7 @@ The layers that apply to a selection decide the groups of its selection index, t
 |:---|:---|:---|
 | `https://litespec.dev/7.0.0/schemas/<file>` | `https://litespec.dev/7.0.0/schemas/record.schema.yaml` | The schema as YAML |
 
-The eight files are the ones the [Formats](formats.md) page lists. Each answers with `Content-Type: application/yaml`, and each schema `$id` equals its published URL.
+The five files are the ones the [Formats](formats.md) page lists (`litespec-manifest.schema.yaml`, `litespec-project.schema.yaml`, `record.schema.yaml`, `glossary.schema.yaml`, and `check-result.schema.yaml`). Each answers with `Content-Type: application/yaml`, and each schema `$id` equals its published URL.
 
 ### Provision Index
 
@@ -74,7 +74,7 @@ The eight files are the ones the [Formats](formats.md) page lists. Each answers 
 |:---|:---|:---|
 | `https://litespec.dev/7.0.0/provisions.json` | `https://litespec.dev/7.0.0/provisions.json` | Every provision of the release |
 
-The provision index answers with `Content-Type: application/json` and stays out of search results. It carries one object per provision, with its ID, heading, owning page, anchor, kind, mark, evidence, and strength, so an agent resolves any provision with one fetch instead of reading every page.
+The provision index answers with `Content-Type: application/json` and stays out of search results. It carries one object per provision with 16 fields (`id`, `heading`, `page`, `anchor`, `kind`, `mark`, `evidence`, `strength`, `statement`, `rationale`, `example`, `layer`, `trace`, `stack`, `artifact`, and `concern`), so an agent resolves any provision with one fetch instead of reading every page.
 
 Each provision ID resolves to its page: `litespec/<page>#<slug>` is `https://litespec.dev/<release>/<page>/#<slug>` as HTML and `https://litespec.dev/<release>/<page>.md` as Markdown. For example, `litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage` is `https://litespec.dev/7.0.0/core/backend-application/#keep-command-handlers-to-load-call-and-stage` as HTML and `https://litespec.dev/7.0.0/core/backend-application.md` as Markdown.
 

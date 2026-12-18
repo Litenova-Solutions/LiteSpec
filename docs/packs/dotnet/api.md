@@ -10,7 +10,7 @@ This page states how a .NET backend serves its use cases over HTTP. It is for de
 
 ### Endpoint Classes
 
-Each WebApi endpoint is a small class serving one route operation. It converts HTTP input to an Application command or query, sends that message through the mediator, and maps the result back to HTTP. Each endpoint implements the platform-owned `IEndpoint` contract, which has one method mapping the route on the route builder.
+Each WebApi endpoint is a small class serving one route operation. It converts HTTP input to an Application command or query, sends that message through the mediator, and maps the result back to HTTP. Each endpoint implements the platform-owned `IEndpoint` contract, which has one method mapping the route on the route builder. Endpoints, requests, responses, MCP tools, and refusal catalogs are sealed non-partial `*.generated.cs` types with no hand-written companion beside them.
 
 At startup, the platform finds every endpoint in the module assemblies the host adds, and the host maps each one exactly once, in type-name order. The scan uses framework reflection and dependency injection, so no extra scanning package is needed. One global handler maps each thrown failure to its HTTP status and Problem Details body, and endpoints carry no error mapping of their own. A use case run by a provider callback is the exception: its pipeline handler in the module `Infrastructure/Pipeline/` folder carries the use case mark as its endpoint.
 
@@ -31,7 +31,7 @@ services.AddSingleton<IRefusalProblemCatalog>(catalog);
 services.AddLiteBusExceptionHandler();
 ```
 
-The default catalog answers a single `validation.*` code with 422, so a project keeping validation failures at 400 replaces that mapping. A domain exception becomes a refusal through the translator registered with `UseRefusalExceptionTranslator<TTranslator>()`, and `IProblemDetailsEnricher` adds members to each problem.
+The default catalog answers a single `validation.*` code with 422, so a project keeping validation failures at 400 replaces that mapping. A domain exception becomes a refusal through the translator registered with `UseRefusalExceptionTranslator<TTranslator>()`, and `IProblemDetailsEnricher` adds members to each problem. The catalog type itself is a sealed generated `*.generated.cs` type built from the refusal records; a host replaces mappings through the catalog API and hand-writes no catalog type.
 
 ### BFF Authentication and Sessions
 
@@ -47,15 +47,15 @@ Each host composes its process in `Program.cs`: the `AddPlatform` call, then the
 
 A .NET endpoint binds route and query identifiers directly to their typed identifiers through `IParsable<TId>` with `{param:guid}` route constraints, so the Claimwick expense route binds `expenseId` to `ExpenseId` with no `Guid` parameter in the signature. On `GET` and `DELETE` operations, `[AsParameters]` binds `{Stem}Route` (`[FromRoute]`) and `{Stem}QueryString` (`[FromQuery]`) separately instead of packing query inputs into a JSON body. Body operations enable `RequiredBodyMembers` on `DefaultJsonTypeInfoResolver` so omitted non-nullable constructor fields return 400 instead of 500.
 
-The verified session and workspace arrive through the configurable `sessionBinder` parameter type (default `VerifiedSession`), and `webapi-transport` supports both `map` and `map-endpoint` (`endpointStyle`) shapes. Each endpoint returns compile-time `TypedResults` (`Results<...>` unions when short-circuiting) and substitutes `{field}` placeholders in `http.created` templates from response fields on `201 Created`.
+The verified session and workspace arrive through the one shared Minimal API parameter binder as `VerifiedSession` and its workspace value. There is no configurable session binder type and no second endpoint mapping shape: the host maps endpoints through the one closed endpoint mapping in `Program.cs`. Each endpoint returns compile-time `TypedResults` (`Results<...>` unions when short-circuiting) and substitutes `{field}` placeholders in `http.created` templates from response fields on `201 Created`.
 
 ### Transport Files Sit with Their Use Case
 
-Each `WebApi/{Aggregates}/{UseCase}/` folder holds only its endpoint with its optional request and response, so the Claimwick submit folder holds its endpoint with its transport sub-models in the `Requests/` and `Responses/` subfolders when it holds them, with one top-level type per file. A tool adapter lives in the sibling `Mcp/{Aggregates}/{UseCase}/` folder with its optional `Inputs/` and `Outputs/` subfolders and shared plumbing in `Platform/Mcp/`, so the Claimwick reimburse tool adapter sits beside its HTTP endpoint with no tool code in `WebApi/`. No endpoint carries an empty per-endpoint marker interface for discovery, and `WebApi/` lists no `Domain/` or `Rulebooks/` type.
+Each `WebApi/{Aggregates}/{UseCase}/` folder holds only its sealed generated endpoint, `{UseCase}Endpoint.generated.cs`, with its sealed generated transport sub-models in `Requests/*.generated.cs` and `Responses/*.generated.cs` subfolders when it holds them, one top-level type per file. A generated MCP tool adapter is a sealed `{UseCase}McpTool.generated.cs` type in the sibling `Mcp/{Aggregates}/{UseCase}/` folder with its optional `Inputs/` and `Outputs/` subfolders and shared plumbing in `Platform/Mcp/`, so the Claimwick reimburse tool adapter sits beside its HTTP endpoint with no tool code in `WebApi/`. No endpoint carries an empty per-endpoint marker interface for discovery, and `WebApi/` lists no `Domain/` or `Rulebooks/` type.
 
 ### OpenAPI Transformers Publish Strict Schemas
 
-The Platform registers OpenAPI transformers that derive wire shapes and vendor extensions from `LiteSpecEndpointMetadata` and `LiteSpecHostOperations`: `UseCaseOperationTransformer` emits `x-litespec-use-case`, `x-litespec-kind`, `x-litespec-permissions`, and per-operation `x-litespec-refusals`; `PublishedCodesDocumentTransformer` emits named `<Set>Code` components (module-prefixed on collision), nullable `oneOf` references, and the `RefusalCode` enum; `TypedIdSchemaTransformer` emits `format: uuid` with `x-litespec-id`; `NumberSchemaTransformer` strips `string` from numeric schemas; `MoneySchemaTransformer` emits the configured `moneyWireAmount` (`string` by default, or `number`); and `ProblemDetailsSchemaTransformer` models structured failure bodies. `litespec model check` checks `x-litespec-refusals` and `x-litespec-permissions` parity against the YAML records.
+The Platform registers OpenAPI transformers that derive wire shapes and vendor extensions from `LiteSpecEndpointMetadata` and `LiteSpecHostOperations`: `UseCaseOperationTransformer` emits `x-litespec-use-case`, `x-litespec-kind`, `x-litespec-permissions`, and per-operation `x-litespec-refusals`; `PublishedCodesDocumentTransformer` emits named `<Set>Code` components (module-prefixed on collision), nullable `oneOf` references, and the `RefusalCode` enum; `TypedIdSchemaTransformer` emits `format: uuid` with `x-litespec-id`; `NumberSchemaTransformer` strips `string` from numeric schemas; `MoneySchemaTransformer` emits the one closed money shape, a string `amount` with a three-letter `currency` and no numeric amount form; and `ProblemDetailsSchemaTransformer` models structured failure bodies. `litespec model check` checks `x-litespec-refusals` and `x-litespec-permissions` parity against the YAML records.
 
 ## Standards
 
@@ -202,7 +202,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Applies to:** artifact: port
 
-**Statement:** An MCP tool adapter MUST live in `Mcp/{Aggregates}/{UseCase}/` beside `WebApi/` with shared plumbing in `Platform/Mcp/` and no tool code in `WebApi/`.
+**Statement:** A generated MCP tool adapter, a sealed non-partial `{UseCase}McpTool.generated.cs` type, MUST live in `Mcp/{Aggregates}/{UseCase}/` beside `WebApi/` with shared plumbing in `Platform/Mcp/` and no tool code in `WebApi/`.
 
 **Rationale:** An HTTP endpoint and a tool adapter map through different models, so one folder holding both forces a reviewer to check two contracts together. A sibling folder keeps each transport beside the use case it serves, so the HTTP contract stays clean and tool discovery reads one place.
 
@@ -218,13 +218,13 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Applies to:** artifact: endpoint
 
-**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` folder MUST hold only `{UseCase}Endpoint.cs` at its root, keeping every `{UseCase}Route.cs` (with `[FromRoute]` properties only), `{UseCase}QueryString.cs` (with `[FromQuery(Name = "camelCase")]` properties only, never `*Filter` or GET `*Request`), `{UseCase}Request.cs`, and `{UseCase}Request<Part>.cs` in `Requests/` and every `{UseCase}Response.cs` and `{UseCase}Response<Part>.cs` in `Responses/`, with one top-level type per file and each subfolder created only when it holds a part.
+**Statement:** Each `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` folder MUST hold only the sealed generated `{UseCase}Endpoint.generated.cs` at its root, keeping every sealed generated `{UseCase}Route.generated.cs` (with `[FromRoute]` properties only), `{UseCase}QueryString.generated.cs` (with `[FromQuery(Name = "camelCase")]` properties only, never `*Filter` or GET `*Request`), `{UseCase}Request.generated.cs`, and `{UseCase}Request<Part>.generated.cs` in `Requests/` and every sealed generated `{UseCase}Response.generated.cs` and `{UseCase}Response<Part>.generated.cs` in `Responses/`, with one top-level type per file, no hand-written companion beside a generated type, and each subfolder created only when it holds a part.
 
-**Rationale:** A loose model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Requests/` and `Responses/` pair shows what the endpoint carries, so each file holds one type and the namespace tracks its folder. The route and query-string shapes separate routing from filtering at the file level, so a mixed binding reads as a defect before the request reaches the handler.
+**Rationale:** A loose model beside the endpoint hides its owner, so two use cases grow same-named files that collide in review. A `Requests/` and `Responses/` pair shows what the endpoint carries, so each file holds one type and the namespace tracks its folder. The route and query-string shapes separate routing from filtering at the file level, so a mixed binding reads as a defect before the request reaches the handler. Sealed generated transport types keep the contract derived from the records, so no hand-written copy drifts from the endpoint it serves.
 
-**Example:** The Claimwick submit folder holds only its endpoint at its root, its route, query string, request, and request parts in `Requests/` under the submit use case `Requests` namespace, and its response with its response parts in `Responses/`. Each file holds one top-level type.
+**Example:** The Claimwick submit folder holds only `SubmitExpenseEndpoint.generated.cs` at its root, its sealed generated route, query string, request, and request parts in `Requests/` under the submit use case `Requests` namespace, and its sealed generated response with its response parts in `Responses/`. Each file holds one top-level type.
 
-**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` folder hold only its endpoint at its root with typed models in `Requests/` and `Responses/` with one top-level type per file, route properties bound from the route only, query-string properties bound from the query only, and no `*Filter` or GET `*Request`? Look at each use case WebApi folder.
+**Reviewed for:** Does every `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` folder hold only its sealed generated endpoint at its root with sealed generated typed models in `Requests/` and `Responses/` with one top-level type per file and no hand-written companion, route properties bound from the route only, query-string properties bound from the query only, and no `*Filter` or GET `*Request`? Look at each use case WebApi folder.
 
 ### Refuse Empty Endpoint Marker Interfaces
 

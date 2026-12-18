@@ -39,9 +39,9 @@ Waiting stays deterministic. A reaction or job effect appears through one synchr
 
 ### Protected Proofs
 
-Proofs stay protected from casual edits: an agent that changes code leaves each proving test unchanged unless its scenario changed in the same change. A scenario with no proving test is recorded as a gap waiver with its reason, exit, closing records, and expiry date. Project size decides how much scenario coverage the project owes: at large, each use case carries at least one scenario, and at either size each recorded scenario carries a passing proof at the narrowest fitting tier, from Domain inputs for a rule or refusal to a played browser journey for a screen. LightBDD-style acceptance classes stay optional at both sizes, and each stack testing page names the test projects its tiers run in.
+Proofs stay protected from casual edits: an agent that changes code leaves each proving test unchanged unless its scenario changed in the same change. A scenario with no proving test is recorded as a gap waiver with its reason, exit, closing records, and expiry date. Project size decides how much scenario coverage the project owes: at large, each use case carries at least one scenario, and at either size each recorded scenario carries a passing proof at the narrowest fitting tier, from Domain inputs for a rule or refusal to a played browser journey for a screen, and each stack testing page names the test projects its tiers run in.
 
-Line and branch numbers serve as review input, with no value treated as sufficient. Mutation results on changed lines form the gate instead, as the convention below states.
+Line and branch numbers serve as review input, with no value treated as sufficient. Mutation results on changed lines form the gate instead, as the standard below states.
 
 A scenario whose expectations changed beside implementation code with no Intent or decision change in the same change is `scenario-expectation-drift`, and `litespec model check` reports it instead of confirming the weakened proof. Restoring the expectation, or recording the specification change in Intent first, closes the finding.
 
@@ -59,7 +59,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Example:** A Domain test for submitting an expense without a receipt carries the mark for `scenario/submit-expense.submitting-without-a-receipt-is-refused` and asserts `spending.receipt-missing` from explicit inputs alone. An integration test for submitting with a receipt builds the submit-expense message, sends it through the mediator against the real database, drains the outbox, and asserts the submitted expense. A browser test for the same scenario opens the submit route and asserts the refusal the scenario names. In each case the mark names the scenario, and the model builder confirms the claim from the test body at its tier.
 
-**Reviewed for:** Does every scenario have a proving test with its mark, a call at its fitting tier, and a passing run? Look at the book beside the test bodies.
+**Checked by:** `dotnet build` reports `LS4001` for a test with no assertion, `LS4002` for a scenario phase doing work its role excludes, `LS4003` for a `When` phase executing more than one proved act, `LS4004` for a test constructing or resolving a handler or repository directly, `LS4005` for a scenario test accessing a persistence context directly, `LS4006` for a test polling or sleeping instead of draining deterministically, and `LS4007` for a tautological or negated refusal assertion.
 
 ### Use One Mock Rule for Every Stack
 
@@ -69,7 +69,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Statement:** A test MUST substitute only what the code under test does not own and what is not deterministic, and never the code's own repositories, handlers, or modules.
 
-**Rationale:** Each substitute replaces behavior the test runs nowhere with its author guess. A test that stubs its own repositories, handlers, or modules proves the guess instead of the code. A substitute belongs only where the code under test reaches nothing real: an outside provider it controls nowhere, another deployable it calls over the network such as the API a frontend calls, or a value that changes between runs such as the clock or randomness. Settled by decision/0032-one-mock-rule-for-every-stack.
+**Rationale:** Each substitute replaces behavior the test runs nowhere with its author guess. A test that stubs its own repositories, handlers, or modules proves the guess instead of the code. A substitute belongs only where the code under test reaches nothing real: an outside provider it controls nowhere, another deployable it calls over the network such as the API a frontend calls, or a value that changes between runs such as the clock or randomness.
 
 **Example:** To test payment, the test substitutes the card provider and a fixed clock, and runs the expense handler against the real expense repository. A Claimwick web component test answers its API calls with network mocks generated from the published API document.
 
@@ -117,20 +117,20 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Checked by:** `dotnet build` reports `LS4006` for a test that polls or sleeps instead of draining the outbox deterministically.
 
-## Conventions
-
 ### Refuse Surviving Mutants on Changed Lines
 
 **ID:** `litespec/quality/testing#refuse-surviving-mutants-on-changed-lines`
 
-**Strength:** default
+**Strength:** required
 
-**Default:** Gate each change on the project's recorded mutation threshold over its changed lines, starting at zero surviving mutants; each equivalent mutant is recorded as a lasting waiver covering the mutation finding.
-
-**Replacement:** A project records its own mutation threshold and gate in its testing documentation.
+**Statement:** Each change MUST pass the recorded mutation threshold over its changed lines, starting at zero surviving mutants, with each equivalent mutant recorded as a lasting waiver covering the mutation finding.
 
 **Rationale:** Mutation testing seeds small faults into the changed lines and runs the suite against them. Each killed mutant is a fault the tests catch, and each survivor is a fault they miss. The gate counts survivors on changed lines only, so each change arrives proven.
 
 **Example:** A change touching the receipt check runs mutation over those lines with the scenario suite. Survivors at or below the recorded threshold let the change land, and the rest send the change back for a stronger assertion, or into a waiver when the mutant is equivalent.
 
 **Reviewed for:** Did any change land with survivors above the recorded threshold and no covering waiver? Look at the mutation report beside the waiver records.
+
+## Conventions
+
+None.

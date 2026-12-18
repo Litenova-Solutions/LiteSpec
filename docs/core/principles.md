@@ -68,6 +68,14 @@ Proof runs on four planes. The Domain plane proves a rule or refusal from explic
 
 Each plane proves only the boundary it runs at. A Domain pass shows the rule, and only a higher plane shows that the rule survives wiring, persistence, delivery, and the offered route. The [testing page](../quality/testing.md) states which plane each scenario uses, and each stack testing page states its harness. Claimwick proves the missing-receipt refusal on the Domain plane and the submitted expense on the Integration plane, then proves the submit route on the Live plane. Plane choice covers where proof runs, and prose claims cover no plane.
 
+### Proof Provisions in One Place
+
+The binding proof provisions live in one home, the [testing page](../quality/testing.md), so each rule is authored once:
+
+- `litespec/quality/testing#guarantee-the-spec-with-a-green-proof-layer`
+- `litespec/quality/testing#separate-the-author-from-the-oracle`
+- `litespec/quality/testing#bound-proof-execution-to-the-host`
+
 ### Author and Oracle Stay Separate
 
 The author of the code is not the oracle for its proof. The oracle is the record above the code under test: the scenario ending, the rule and its examples table, the transitions table, or a withheld case held apart from the implementation. Expected values come from that oracle and never from the code under test or from values copied out of its output, so a change in the code cannot quietly change what counts as correct.
@@ -120,7 +128,7 @@ Claimwick's book marks a use case complete when its handler exists and its scena
 
 The specification model is strict: a record follows its schema, links resolve, and code and tests mark the records they serve, so a violation is a defect. Each provision beside the model says whether it is required, a default, or advisory, and where it applies. A check is an aid where one is cheap and sure, not the condition for a provision to exist.
 
-Claimwick treats an unmarked handler as a defect, while an advisory naming suggestion stays guidance with or without a check. Stated strength covers provisions only, and grades no check result by itself.
+Claimwick treats an unmarked handler as a defect, while an advisory naming suggestion stays guidance with or without a check. A default covers only a narrow micro-default that cannot cause structural drift, and an advisory covers only a maintainer tip. Neither carries an open-ended `Replacement:` hatch. Stated strength covers provisions only, and grades no check result by itself.
 
 ### Tools Stay Small
 
@@ -138,19 +146,43 @@ A Claimwick use case with no endpoint yet stays on its branch until the endpoint
 
 A code artifact whose shape the records fully determine has one source in the records and one writer in the tool. `litespec sync` or compile-time generation writes it continuously and a drift check compares the output with the records, so a hand edit or a stale copy fails the check instead of shipping beside its source.
 
-Hand-written files hold only what the records leave open: business behavior, a non-trivial query or projection, external wire translation, and host composition. Claimwick's EF Core configurations, read models and contract events come from records through `litespec sync`, while its submit-expense handler stays hand-written because the reimbursement behavior lives in code the records cite but do not spell out. Generation covers record-determined shape only, and hand-writes no behavior the records state.
+Hand-written files hold only the eight closed slots: business behavior in a partial hook, a complex projection, external wire translation, and host composition. Claimwick's EF Core configurations, read models and contract events come from records through `litespec sync`, while its submit-expense handler stays hand-written because the reimbursement behavior lives in code the records cite but do not spell out. Generation covers record-determined shape only, and hand-writes no behavior the records state.
 
 ### Every Claimed Layer Enforced to Equal Depth
 
-A project claims its layers in `.litespec/project.yaml`, and each claimed layer carries the same two kinds of mechanical check: placement, where a file or type belongs, and invariants, what holds inside it. Domain, Application, Infrastructure, Transport, Frontend Code and Proof each carry both kinds. Folder order and visual styling never stand in for a persistence, contract, client-data or runtime behavior check.
+A live project claims each record layer as `litespec` in `.litespec/project.yaml`, and each claimed layer carries the same two kinds of mechanical check: placement, where a file or type belongs, and invariants, what holds inside it. Domain, Application, Infrastructure, Transport, Frontend Code and Proof each carry both kinds. Folder order and visual styling never stand in for a persistence, contract, client-data or runtime behavior check.
 
-The library enforces loan placement and loan invariants in Domain, persistence mapping and store constraints in Infrastructure, route contracts in Transport, and query keys and refusal handling in Frontend Code, with the same blocking strength in each layer. Equal depth covers claimed layers only, and an unclaimed layer carries no LiteSpec check.
+The library enforces loan placement and loan invariants in Domain, persistence mapping and store constraints in Infrastructure, route contracts in Transport, and query keys and refusal handling in Frontend Code, with the same blocking strength in each layer. Equal depth covers claimed layers only. A live project claims every layer as `litespec`; only a records-only project carries no Implementation or Proof layer.
 
 ### Proof Across Every Stack and Boundary
 
 A stack or boundary that executes business behavior carries executable proof of that behavior, not only proof of the layer below it. Backend domain rules prove on the Domain plane, persistence proves the stored ending through the real store, HTTP transport proves routing and refusal through the real host, background delivery proves the follow-on effect after one drain, and frontend client logic proves the rendered or queried ending in the browser. Each proof takes its expected ending from the record above the code it runs.
 
 Claimwick proves a submitted expense through the handler, repository and outbox drain and asserts the stored expense, then proves the submit route with a mutating probe on its declared route. The library proves a loan fine from the scenario examples table and a borrow screen from its rendered refusal. Proof across stacks covers executed behavior only, and a prose citation with no executable check proves no boundary.
+
+### Agentic-Driven Software Factory
+
+LiteSpec is an agentic-driven software factory. Humans own business research, Intent records, product decisions, and factory standards. Parallel AI agents produce Behavior, Implementation, and Proof artifacts from those decisions.
+
+Explicit folder trees, verbose semantic suffixes, and single-responsibility files are deliberate navigation surfaces for agents, not human bureaucracy. A reader finds the one file for one role by its folder and suffix, without opening neighboring files to learn a local habit.
+
+### Closed-World Whitelist by Default
+
+Each solution project, module folder, layer folder, file suffix, port role, and test plane sits in a closed whitelist. Only the listed projects, folders, suffixes, roles, and planes are allowed.
+
+Anything outside the whitelist fails `dotnet build` or `litespec check` at once, with zero silent skips and zero fallback to `None`. An unrecognized shape inside a claimed root is a blocking finding, never an unclassified pass.
+
+### Sealed Generation and Eight Hand-Written Slots
+
+Generated structural code is sealed, non-partial `*.generated.*` code. Nobody hand-edits it, suppresses it, or extends it through an unauthorized partial class.
+
+Hand-written consumer code lives only inside the eight closed slots: four explicit partial hooks (Aggregate Root Behavior, Custom Cross-Field Validation, Custom Non-Declarative Handler, and Custom Module Adapter Wiring) and four pure hand-written slots (Domain Entities, Values, Policies, and Rare Domain Services; Complex Read-Model Projections and SQL Readers; External Adapters, Migrations, and Schema Upcasters; and Custom UI Domain Widgets and Non-Declarative Proofs).
+
+### One Canonical Shape per Role
+
+Each architectural role has one canonical shape. Two coexisting ways to express one role are a defect in the factory, not flexibility.
+
+That defect covers XML marks beside attribute marks for one role, multiple persistence modes for one project, competing test frameworks, self-declared UI generation opt-outs, and open-ended `Replacement:` hatches on default rules. The factory keeps one shape, removes the other in the same change, and adds a check so the old shape cannot return.
 
 ## Standards
 
@@ -164,7 +196,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** Every layer below a record MUST carry the name that record gives an act, a name chosen for what the act does in the business.
 
-**Rationale:** A name states what happens, so the right name comes from asking what the act really does, including how it ends. The record that states the act decides the name, and the use case, the aggregate method, the event, the permission, the route, and the screen label repeat it. A check that reports two names for one act reports drift, not the answer: the fix brings each layer to the name the intent states, and the intent changes first when its own word is wrong. A rename that only clears the check finding leaves one act with two names, as does a name kept in one layer while the others move. Settled by [decision/0026-one-name-for-each-concept](decision/0026-one-name-for-each-concept).
+**Rationale:** A name states what happens, so the right name comes from asking what the act really does, including how it ends. The record that states the act decides the name, and the use case, the aggregate method, the event, the permission, the route, and the screen label repeat it. A check that reports two names for one act reports drift, not the answer: the fix brings each layer to the name the intent states, and the intent changes first when its own word is wrong. A rename that only clears the check finding leaves one act with two names, as does a name kept in one layer while the others move.
 
 **Example:** In Claimwick, finance staff send an approved expense's payout to the bank, and the bank refuses it when the company account falls short. The act is a submission, not a payment, so the use case is `submit-payout`, the method `SubmitPayout`, the event `PayoutSubmitted`, the permission `submit-payout`, and the screen button reads "Submit payout". A later command records whether the bank paid or refused.
 
@@ -194,7 +226,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** An edge between records MUST NOT share a transaction, so each use case commits only its own writes.
 
-**Rationale:** An edge that shares its caller's transaction makes two use cases one unit of work: the called use case depends on a commit it never owns, a failure in either rolls back both, and neither use-case record says what it commits anymore. Running each follow-on act from a reaction to the fact the first act raised gives each use case its own commit, its own failure handling, and its own record. The schema offers no field for transaction sharing, so a record declares no shared transaction. Settled by [decision/0064-raise-facts-and-send-nothing-from-handlers](decision/0064-raise-facts-and-send-nothing-from-handlers).
+**Rationale:** An edge that shares its caller's transaction makes two use cases one unit of work: the called use case depends on a commit it never owns, a failure in either rolls back both, and neither use-case record says what it commits anymore. Running each follow-on act from a reaction to the fact the first act raised gives each use case its own commit, its own failure handling, and its own record. The schema offers no field for transaction sharing, so a record declares no shared transaction.
 
 **Example:** Claimwick's reimbursement commits the expense and raises its reimbursed fact, and a reaction in the reporting module answers the published fact in its own transaction.
 
@@ -226,7 +258,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** A consumer MUST author each fact once as its source and state it elsewhere only under a check that compares the copy with the source.
 
-**Rationale:** One source behind each fact lands each change in one place: the source changes once, and each stated copy follows under its check. A record repeats a fact from another record only when a reader needs it there, and the check reports a copy that drifts from its source. Judgments stay computed: completion derives from the model, and nobody types it by hand. Settled by [decision/0069-state-each-copy-under-a-check](decision/0069-state-each-copy-under-a-check).
+**Rationale:** One source behind each fact lands each change in one place: the source changes once, and each stated copy follows under its check. A record repeats a fact from another record only when a reader needs it there, and the check reports a copy that drifts from its source. Judgments stay computed: completion derives from the model, and nobody types it by hand.
 
 **Reviewed for:** Does every fact on the changed pages trace to one authored source, with every stated copy equal to its source under its check? Check the changed pages against their sources and checks.
 
@@ -260,54 +292,6 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Reviewed for:** Does any record state its own completion? Compare the record fields with the completion the model computes.
 
-### Guarantee the Spec with a Green Proof Layer
-
-**ID:** `litespec/core/principles#guarantee-the-spec-with-a-green-proof-layer`
-
-**Strength:** required
-
-**Applies to:** artifact: any; layer: proof; trace: yes
-
-**Statement:** A green proof layer MUST mechanically guarantee that the built product satisfies the specification, with each proof driving real behavior at its fitting boundary and asserting the ending its scenario states.
-
-**Rationale:** A suite where the author of the code also supplies the expected values proves only self-agreement. When expected values come from the scenario and the test runs the real handler, repository, host, or delivery the claim needs, a pass fails the day the product stops meeting the record. Skipping outbox delivery, stubbing own repositories or handlers, asserting a constant tautology, probing a mutating command read-only, or citing a rule identifier in prose without an executable check leaves that guarantee unmade, so each shortcut fails a check instead of confirming the suite.
-
-**Example:** Claimwick proves a submitted expense by sending the command through the real handler and repository, draining the outbox where the staged event is the claim, and asserting the stored expense and event the scenario names. A Claimwick proof asserting only HTTP 200, or probing the submit route with a read-only request, confirms nothing and fails the check.
-
-**Checked by:** `litespec model check` reports `then-assertion-vague` for a success proof asserting only a status code, `probe-verb-drift` and `probe-path-unknown` for a probe that does not invoke the declared use case on its declared route, and `scenario-expectation-drift` for expectations changed beside code with no Intent or decision change; `dotnet build` reports `LS4001` for a test with no real assertion and `LS4007` for a tautological assertion.
-
-### Separate the Author from the Oracle
-
-**ID:** `litespec/core/principles#separate-the-author-from-the-oracle`
-
-**Strength:** required
-
-**Applies to:** artifact: any; layer: proof; trace: yes
-
-**Statement:** A proof MUST take its expected values from the record above the code under test, never from that code or from values copied out of its output.
-
-**Rationale:** Code under test and a test copied from it bend together, so either change keeps the other green. An oracle above the code, the scenario ending, a rule examples table, the transitions table, or a withheld case, stays fixed while the code moves, so a pass means the product still meets the record and a failure names the drift. Changing the oracle beside a code change is a specification change, and it carries its Intent or decision record instead of passing as test maintenance.
-
-**Example:** The library takes each expected loan fine from the scenario examples table its lending rules state. A changed fine formula fails the proof until the examples change with the rule and its decision record, and the test never records the formula output as its own expected value.
-
-**Checked by:** `litespec model check` reports `scenario-expectation-drift` for expectations changed beside implementation code with no Intent or decision change; `dotnet build` reports `LS4007` for a tautological or negated refusal assertion.
-
-### Bound Proof Execution to the Host
-
-**ID:** `litespec/core/principles#bound-proof-execution-to-the-host`
-
-**Strength:** required
-
-**Applies to:** artifact: any; layer: proof
-
-**Statement:** Proof execution MUST stay fast and bounded to the host CPU and memory available, with isolation bought by cloned state instead of fresh heavyweight infrastructure per test.
-
-**Rationale:** A suite that starts a container, host, or database per test teaches agents to run less of it, and proof nobody runs guarantees nothing. One migrated template database cloned per test class or test, with `Pooling=False` on SQLite or template clones on PostgreSQL, background processors disabled during deterministic runs, one synchronous outbox drain in place of polling, and single-hop isolation on use-case tests keep each proof at the cost of the cheapest state it needs. Parallel execution stays within the CPU and memory the host actually has, so a green run on a loaded machine means the same as a green run on an idle one.
-
-**Example:** Claimwick clones one migrated SQLite template per integration test class with `Pooling=False` and runs its reaction proofs with background processors off and one drain, so the submit-expense suite finishes in seconds on a developer machine with no container per test.
-
-**Reviewed for:** Does any proof run start a container, host, or database per test, poll or sleep for an effect, or run parallel past the host CPU and memory? Look at the test fixtures, connection strings, and suite configuration.
-
 ### State the Strength of Every Provision
 
 **ID:** `litespec/core/principles#state-the-strength-of-every-provision`
@@ -316,9 +300,9 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Applies to:** artifact: any
 
-**Statement:** Every provision MUST state whether it is required, a default, or advisory, and where it applies.
+**Statement:** Every provision MUST state whether it is required, a default, or advisory and where it applies, with a default covering only a narrow micro-default that cannot cause structural drift and an advisory covering only a maintainer or reviewer tip.
 
-**Rationale:** Strength words work only when each one means exactly one thing. With the strength stated, an agent tells binding from advisory without a check existing, and a check stays an aid where one is cheap and sure, not the condition for a provision to exist.
+**Rationale:** Strength words work only when each one means exactly one thing. An open-ended `Replacement:` hatch on a default lets each project restate a structural rule locally, so the baseline stops deciding the shape. With the strength stated, an agent tells binding from advisory without a check existing, and a check stays an aid where one is cheap and sure, not the condition for a provision to exist.
 
 **Reviewed for:** Does every added provision state its strength and scope? Check the provisions the change adds.
 
@@ -348,7 +332,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** A consumer MUST add packages, projects, wrappers, background processes, caches, queues, or distributed patterns only for a current documented requirement, and never for a direction alone.
 
-**Rationale:** Each package, project, wrapper, background process, cache, queue, or distributed pattern adds maintenance, failure modes, and concepts each later reader learns. A current use case, decision, or requirement justifies that cost by naming the activation criterion. Preference and possible future need justify nothing, so speculative machinery stays out. A direction justifies the shape of a record or a model, such as a field that keeps a later way of growing reachable, but it activates no machinery: that cost waits for the requirement that cites the direction. Unwired or unmeasured machinery leaves the repository instead of staying as guidance, by [decision/0029-delete-the-unwired-language-checker](decision/0029-delete-the-unwired-language-checker), [decision/0031-remove-only-the-timing-variable](decision/0031-remove-only-the-timing-variable), and [decision/0034-measure-mutation-before-gating](decision/0034-measure-mutation-before-gating).
+**Rationale:** Each package, project, wrapper, background process, cache, queue, or distributed pattern adds maintenance, failure modes, and concepts each later reader learns. A current use case, decision, or requirement justifies that cost by naming the activation criterion. Preference and possible future need justify nothing, so speculative machinery stays out. A direction justifies the shape of a record or a model, such as a field that keeps a later way of growing reachable, but it activates no machinery: that cost waits for the requirement that cites the direction.
 
 **Reviewed for:** Does each added package, project, wrapper, process, cache, queue, or pattern cite a current use case, decision, or requirement? Check the added machinery beside the use cases, decisions, and requirements it cites.
 
@@ -362,7 +346,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** Before adding or changing a core aggregate, stored document, contract, rulebook, or decision, an author MUST weigh the product's declared directions in `.litespec/intent/directions/` so the chosen shape still holds when each touched direction arrives, or record a decision naming the limit, what reopens it, and that direction in `basedOn`.
 
-**Rationale:** `litespec/core/intent#build-nothing-from-a-direction` and `litespec/core/principles#add-new-machinery-only-for-a-current-requirement` keep unpromised features and speculative infrastructure out of the codebase, while this rule keeps core shapes open for declared growth. Weighing directions before fixing a stored shape or contract avoids costly data migrations later without adding unrequested behavior today. When keeping a direction open is not worth its cost, recording the limit with that direction in `basedOn` (as `litespec/core/intent#cite-the-direction-a-decision-keeps-open` requires) makes the trade-off explicit and revisitable. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).
+**Rationale:** `litespec/core/intent#build-nothing-from-a-direction` and `litespec/core/principles#add-new-machinery-only-for-a-current-requirement` keep unpromised features and speculative infrastructure out of the codebase, while this rule keeps core shapes open for declared growth. Weighing directions before fixing a stored shape or contract avoids costly data migrations later without adding unrequested behavior today. When keeping a direction open is not worth its cost, recording the limit with that direction in `basedOn` (as `litespec/core/intent#cite-the-direction-a-decision-keeps-open` requires) makes the trade-off explicit and revisitable.
 
 **Example:** Claimwick weighs `direction/contractor-expenses` when modeling expenses and stores `SubmittedBy` as a `PersonId` instead of an employee number, while adding no contractor onboarding flow until a requirement cites that direction.
 
@@ -378,7 +362,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** A core model, stored record, or contract MUST store and read facts that vary across tenants, locales, jurisdictions, currencies, time zones, or declared directions as explicit data or rulebook lookups, never as implicit single-value constants in code.
 
-**Rationale:** Hardcoding one country, one currency, one time zone, one language, or one actor kind into code, or omitting it from stored records because the first release serves only one value, forces a stored-data migration and code rewrites when a second variant arrives. Carrying the value in a typed field, tenant property, or dated rulebook lookup (under `litespec/core/rulebooks#read-rules-by-role-and-date`) keeps stored history self-contained and lets each later variant arrive as data. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).
+**Rationale:** Hardcoding one country, one currency, one time zone, one language, or one actor kind into code, or omitting it from stored records because the first release serves only one value, forces a stored-data migration and code rewrites when a second variant arrives. Carrying the value in a typed field, tenant property, or dated rulebook lookup (under `litespec/core/rulebooks#read-rules-by-role-and-date`) keeps stored history self-contained and lets each later variant arrive as data.
 
 **Example:** Claimwick stores every expense amount as `Money` (minor units plus currency code) and resolves per-diem rules by country and date from `Claimwick.Travel` even while its first release operates in one country; the library records the branch identifier on each loan even when only one branch is open.
 
@@ -394,9 +378,9 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** Every code artifact whose shape the records fully determine MUST be continuously generated and drift-checked by `litespec sync` or compile-time generation, never hand-written or scaffolded once and left to drift.
 
-**Rationale:** A record-determined artifact written by hand drifts from the record that determines it with the next record change, and nothing reports the drift. Continuous generation keeps the record as the one authored source under `litespec/core/principles#keep-one-authored-source`, and a drift check fails the build the day the copy and the record disagree. Hand-written files hold only business behavior, a non-trivial query or projection, external wire translation, and host composition, because the records cite that behavior without spelling out its shape. Settled by [decision/0138-software-factory-completeness](decision/0138-software-factory-completeness).
+**Rationale:** A record-determined artifact written by hand drifts from the record that determines it with the next record change, and nothing reports the drift. Continuous generation keeps the record as the one authored source under `litespec/core/principles#keep-one-authored-source`, and a drift check fails the build the day the copy and the record disagree. Hand-written files hold only the eight closed slots, because the records cite that behavior without spelling out its shape.
 
-**Example:** Claimwick generates its EF Core configurations, read models, contract events and rule tables from records through `litespec sync --check`, while the submit-expense handler stays hand-written. The library generates its loan contract events the same way and hand-writes only the lending behavior its rules state.
+**Example:** Claimwick generates its EF Core configurations, read models, contract events and rule tables from records through `litespec sync --check`, while the submit-expense handler is hand-written only because its record sets `customHandler: true`. The library generates its loan contract events the same way and hand-writes only the lending behavior its rules state.
 
 **Reviewed for:** Does any hand-written file hold a shape the records fully determine, or does any generated file lack a drift check? List hand-written files beside the records that determine them and run `litespec sync --check`.
 
@@ -410,7 +394,7 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** Every claimed layer MUST enforce both placement and layer invariants mechanically, covering Domain, Application, Infrastructure, Transport, Frontend Code, and Proof.
 
-**Rationale:** A layer checked only by folder order or visual styling holds until the first change that ignores it. Placement without invariants lets a correctly placed file break its layer contract, and invariants without placement let the right code live where no check expects it. Mechanical checks in each claimed layer fail the build at the boundary that broke instead of at a later layer that inherited the defect. Settled by [decision/0138-software-factory-completeness](decision/0138-software-factory-completeness).
+**Rationale:** A layer checked only by folder order or visual styling holds until the first change that ignores it. Placement without invariants lets a correctly placed file break its layer contract, and invariants without placement let the right code live where no check expects it. Mechanical checks in each claimed layer fail the build at the boundary that broke instead of at a later layer that inherited the defect.
 
 **Example:** The library checks loan placement and rule invariants in Domain, store mapping and uniqueness in Infrastructure, route and refusal contracts in Transport, and query invalidation and refusal handling in Frontend Code. Claimwick checks reimbursement placement and invariants in Application with the same blocking strength.
 
@@ -426,11 +410,75 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 **Statement:** Every stack and boundary that executes business behavior MUST prove its behavior against record-derived oracles with executable checks that verify both the act and the persisted or rendered outcome.
 
-**Rationale:** Proof of a lower layer shows that layer only: a Domain pass leaves wiring, persistence, delivery and rendering unproven, and a status-only probe leaves the stored or rendered ending unasserted. Record-derived oracles keep expected endings fixed while code moves, under `litespec/core/principles#separate-the-author-from-the-oracle`. Verifying the act and the ending at each executed boundary - backend domain, persistence, HTTP transport, background delivery, and frontend client logic - fails the build the day any boundary stops keeping the record. Settled by [decision/0138-software-factory-completeness](decision/0138-software-factory-completeness).
+**Rationale:** Proof of a lower layer shows that layer only: a Domain pass leaves wiring, persistence, delivery and rendering unproven, and a status-only probe leaves the stored or rendered ending unasserted. Record-derived oracles keep expected endings fixed while code moves, under `litespec/quality/testing#separate-the-author-from-the-oracle`. Verifying the act and the ending at each executed boundary - backend domain, persistence, HTTP transport, background delivery, and frontend client logic - fails the build the day any boundary stops keeping the record.
 
 **Example:** Claimwick proves submit-expense through the real handler and repository with one outbox drain, asserts the stored expense and staged event, and probes the submit route with its declared mutating method. The library proves the loan fine from its scenario examples table and the borrow screen refusal from the rendered page.
 
 **Checked by:** `litespec model check` reports `probe-assertion-vague` for a success proof that asserts only HTTP status, and `dotnet build` reports `LS4001` for a test with no real assertion.
+
+### Run an Agentic-Driven Software Factory
+
+**ID:** `litespec/core/principles#run-an-agentic-driven-software-factory`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Humans MUST own business research, Intent records, product decisions, and factory standards, while AI agents produce Behavior, Implementation, and Proof artifacts from those decisions.
+
+**Rationale:** An agent that decides Intent spends authority nobody gave it, and a human hand-writing record-determined structure pays for work the factory generates. The split puts product judgment with the owner and production volume with parallel agents. Explicit folder trees, verbose semantic suffixes, and single-responsibility files are deliberate navigation surfaces for agents: a folder and suffix name the one file for one role, so a parallel agent finds its home without reading neighboring habits. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+
+**Example:** Claimwick owners decide the reimbursement promise and the receipt threshold in Intent. Agents then write the submit-expense Behavior records, handler, endpoint, and scenario proofs from that decision. The library product follows the same split for its loan promise.
+
+**Reviewed for:** Does each Behavior, Implementation, and Proof artifact trace to a human-owned Intent record or decision, with no agent deciding a promise, figure, or limit? Trace the changed artifacts to their Intent records.
+
+### Close Every Whitelist by Default
+
+**ID:** `litespec/core/principles#close-every-whitelist-by-default`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Every solution project, module folder, layer folder, file suffix, port role, and test plane MUST sit in a closed whitelist, with anything outside the whitelist failing `dotnet build` or `litespec check`.
+
+**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+
+**Example:** Claimwick adds a folder outside its module whitelist. `dotnet build` and `litespec check` fail on that folder at once, and the fix names the folder in the whitelist with its reason or moves the file into a listed folder.
+
+**Reviewed for:** Does every project, folder, suffix, port role, and test plane in the change appear in its whitelist, with each whitelist addition naming its reason? Compare the changed paths with the whitelist each page states.
+
+### Keep Generated Code Sealed Outside the Eight Hand-Written Slots
+
+**ID:** `litespec/core/principles#keep-generated-code-sealed-outside-the-eight-hand-written-slots`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: implementation
+
+**Statement:** Generated structural code MUST be emitted as non-partial sealed `*.generated.*` files, with hand-written consumer code living only inside the eight closed slots.
+
+**Rationale:** A hand-edited generated file drifts from the record that determines it, and an unauthorized partial class extends a sealed type the factory owns. The eight slots hold everything the records leave open: four explicit partial hooks (Aggregate Root Behavior, Custom Cross-Field Validation, Custom Non-Declarative Handler, and Custom Module Adapter Wiring) and four pure hand-written slots (Domain Entities, Values, Policies, and Rare Domain Services; Complex Read-Model Projections and SQL Readers; External Adapters, Migrations, and Schema Upcasters; and Custom UI Domain Widgets and Non-Declarative Proofs). Every other generated type stays sealed and non-partial, so a hand-written companion fails the build. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+
+**Example:** Claimwick sets `customHandler: true` on submit-expense, so its generated handler exposes the Custom Non-Declarative Handler hook and the hand-written handler implements that hook. Its endpoint, result, and persistence types stay sealed generated files with no companion.
+
+**Reviewed for:** Does each hand-written file sit in one of the eight closed slots, and does each generated type outside the four partial hooks stay sealed with no hand-written companion? List hand-written files beside the eight slots.
+
+### Allow One Canonical Shape per Role
+
+**ID:** `litespec/core/principles#allow-one-canonical-shape-per-role`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Each architectural role MUST have one canonical shape, with any second coexisting shape for the same role removed in the same change.
+
+**Rationale:** Two shapes for one role force each reader to learn both and each agent to guess which one applies. The second shape also splits every check into two paths, so one path drifts past the other. The defect covers XML marks beside attribute marks for one role, multiple persistence modes in one project, competing test frameworks, self-declared UI generation opt-outs, and open-ended `Replacement:` hatches on default rules. One shape everywhere lets one check cover the role. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+
+**Example:** The library keeps XML doc marks for its locked persistence marks and no attribute marks for the same role. A change adding a second mark shape waits until the change removes one shape and updates every instance in docs, schemas, templates, CLI, and analyzers.
+
+**Reviewed for:** Does any role in the change have two coexisting shapes? List roles beside their shapes across docs, schemas, templates, CLI, and analyzers.
 
 ## Conventions
 

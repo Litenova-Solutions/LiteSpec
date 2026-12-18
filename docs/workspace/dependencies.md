@@ -23,7 +23,7 @@ A new package belongs in the narrowest layer that needs it. Business rules outli
 
 ### Pins and the Manifest
 
-Each version resolves in one owned place. `litespec.manifest.yaml` pins the baseline stack the standards name, the consumer own central file or lockfile pins the product own packages, and no version sits inline in a module file. Marten version resolves from the central file within the manifest `9.x` major. An inline version in one module file stays invisible to the file that owns it, so two modules drift to two versions of the same package.
+Each version resolves in one owned place. `litespec.manifest.yaml` pins the baseline stack the standards name, the consumer own central file or lockfile pins the product own packages, and no version sits inline in a module file. A baseline package version resolves from the central file within the manifest major its stack page pins. An inline version in one module file stays invisible to the file that owns it, so two modules drift to two versions of the same package. The .NET stack page owns the exact package list and versions for .NET projects; this page owns only the ownership rule.
 
 ### Approving a New Package
 
@@ -49,9 +49,9 @@ Assertion, substitution, host, container, and architecture-test packages exist t
 
 **Statement:** Every dependency version MUST resolve through central management or the committed lockfile, within the major `litespec.manifest.yaml` pins where it pins one.
 
-**Rationale:** An inline version in one module file stays invisible to the file that owns it, so two modules drift to two versions of the same package. Central management or the committed lockfile resolves each version in one owned place. The manifest pins the major of each baseline package, so a consumer takes a patch without waiting for a LiteSpec release, and it pins an exact version only where a check depends on exact output. Settled by decision/0036-pin-third-party-packages-to-their-major.
+**Rationale:** An inline version in one module file stays invisible to the file that owns it, so two modules drift to two versions of the same package. Central management or the committed lockfile resolves each version in one owned place. The manifest pins the major of each baseline package, so a consumer takes a patch without waiting for a LiteSpec release, and it pins an exact version only where a check depends on exact output.
 
-**Example:** The Claimwick central version file holds Marten at 9.50.2 while the manifest pins `9.x`, so the project takes a patch without waiting for a LiteSpec release. Its receipt PDF library is pinned exact in the same file with a decision record, because the manifest names only the baseline stack.
+**Example:** The Claimwick central version file holds one baseline package at a patch past the major the manifest pins, so the project takes a patch without waiting for a LiteSpec release. Its receipt PDF library is pinned exact in the same file with a decision record, because the manifest names only the baseline stack.
 
 **Reviewed for:** Does every version resolve through central management or the committed lockfile within the manifest major where one exists, with no version inline in a module file? Read the central version files and the module files.
 

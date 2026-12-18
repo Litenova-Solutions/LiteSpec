@@ -26,7 +26,7 @@ An aggregate or module name is no reason for a route.
 Claimwick's expense list serves "Find one expense among many and open it." Its expense form serves "Submit one expense with its receipt." The list leaves workspace settings alone, and the form leaves reports alone. A patron's borrow screen serves "Borrow one book with a hold," and the holds screen serves "Find a waiting hold and collect it."
 
 On a phone the same discipline holds, and each screen serves one job.
-A settings hub list opens one focused drill-down screen per configuration facet.
+A settings list opens one focused drill-down screen per configuration facet.
 
 ### The Sitemap and Jobs Table
 
@@ -81,6 +81,7 @@ The schema allows 4 navigation groups in total: 3 groups at the default level an
 Each job shape names an advisory `archetype` or a shared surface.
 The agent assigns use cases to screens by this table; `archetype` states intent, and each stack pack maps it to its own default page template.
 The advisory `archetype` values are `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, and `custom`.
+No `hub` archetype exists: a multi-part orienting surface that joins an overview with a queue names `home`, and a multi-part surface that resolves one decision across mutually exclusive branches names `workbench`.
 A shape the table misses is a gap in this page, with no free choice behind it.
 
 | User Job Shape | Structure | Example |
@@ -136,7 +137,7 @@ The agent reads the record type first and assigns the surface from this table.
 
 Each route fills the page template its stack pack maps its `archetype` to, and the record states no template, component, or layout.
 The [Screen Archetypes page](ui-page-types.md) states the intent taxonomy.
-Generated `screen-contracts.generated.ts` contracts bind screen identifiers, routes, archetypes, route-parameter href builders, offered use-case identifiers, required permissions, the display states each screen declares, and for a list screen its columns and list facts while routes render through the shared frame with one `h1` per state from upstream primitives, registry blocks, and domain pieces.
+Generated `screen-contracts.generated.ts` contracts bind screen identifiers, routes, archetypes, route-parameter href builders, offered use-case identifiers, required permissions, the display states each screen declares, and for a list screen its columns and list facts while routes render through the shared frame with one `h1` per state from upstream primitives, UI Registry items, and domain pieces.
 
 ### Breadcrumb Configuration
 
@@ -179,7 +180,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Statement:** Navigation groups, route paths, and screen titles MUST derive from user jobs and work cadences rather than mirroring backend modules or aggregates one to one.
 
-**Rationale:** A person looks for the job they do, not the stored record a write touches. An employee opens `Expenses` and `Approvals`, not separate routes per backend aggregate such as `Receipts`, `PayoutBatches`, and `AuditLogs`; a patron opens `Borrow` and `Holds`, not `HoldRequests` and `LoanRecords`. The rule holds for a single-user app with no organization and for a client-only app with no hosted sign-in, where the same jobs still drive the routes. Settled by [decision/0129-job-first-ui-ia-disclosure-and-dashboards](../intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards.md).
+**Rationale:** A person looks for the job they do, not the stored record a write touches. An employee opens `Expenses` and `Approvals`, not separate routes per backend aggregate such as `Receipts`, `PayoutBatches`, and `AuditLogs`; a patron opens `Borrow` and `Holds`, not `HoldRequests` and `LoanRecords`. The rule holds for a single-user app with no organization and for a client-only app with no hosted sign-in, where the same jobs still drive the routes.
 
 **Example:** Claimwick's expense list serves "Find one expense among many and open it," so its route is `/expenses`; its approval workbench serves "Clear one flagged expense," so its route is `/approvals/{id}` rather than `/receipts/{id}`.
 
@@ -265,9 +266,9 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Checked by:** The record schema holds the nine tokens as an enum on each state name, so `litespec model check` reports `record-invalid` for any other name.
 
-### Limit Each Non-Hub Screen to Four Offered Commands
+### Limit Each Screen to Four Offered Commands
 
-**ID:** `litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands`
+**ID:** `litespec/core/ui-ia#limit-each-screen-to-four-offered-commands`
 
 **Strength:** required
 
@@ -361,25 +362,119 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Reviewed for:** Does every record carrying a document show it beside the facts with the same document-and-facts layout in every state? Open each such record and check both content and layout.
 
-## Conventions
+### Give Every Page Its Screen Record
+
+**ID:** `litespec/core/ui-ia#give-every-page-its-screen-record`
+
+**Strength:** required
+
+**Applies to:** artifact: route, record:screen; trace: yes
+
+**Statement:** Every route a browser or device entry point serves MUST be the implementation of exactly one screen record.
+
+**Rationale:** A page is where a person meets the product. An unrecorded page offers use cases nobody reviewed as a page: what it lets someone start, which flow step it carries, and which refusal it shows. One record per page, with one mark on the route, makes the page a reviewable promise, and lets every other link (calls, results, and flow coverage) follow from it.
+
+**Example:** Claimwick's web route `/expenses` carries `implements: "screen/claimwick-app.expense-list"`, and the screen record at `behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml` offers `use-case/spending.list-expenses`.
+
+**Checked by:** `litespec model check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
+
+### Give Every Screen a Route or a Host
+
+**ID:** `litespec/core/ui-ia#give-every-screen-a-route-or-a-host`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Each screen MUST carry exactly one of `route` and `host`.
+
+**Rationale:** A route screen without a route is unreachable, and an overlay with one is two pages fighting over a route. A route places a screen on its route, while a host places an overlay on the screen it opens on. Exactly one of the two places every page once.
+
+**Example:** The Claimwick expense list carries the route `/expenses`, and its confirm overlay names the expense list in `host` instead.
+
+**Checked by:** `litespec model check` reports `record-invalid` for a screen without exactly one of `route` and `host`.
+
+### Match a Screen's Offers to Its Calls
+
+**ID:** `litespec/core/ui-ia#match-a-screens-offers-to-its-calls`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** A screen's `offers` MUST name every use case the route's own calls reach, by client call or by navigation to a marked endpoint route, and no use case that neither the route, its layouts, nor a screen the route links to reaches.
+
+**Rationale:** `offers` is the recorded promise of what a person starts on the page, and the calls are what the page actually does. Where the two differ, the page gained a capability nobody recorded or the record promises one the page dropped, and comparing them on every run catches it without anyone re-reading the page. A layout call counts as reached for every screen under the layout, so the entry point use cases stay covered without repeating the frame read on each screen record. A link to another screen reaches the use cases that screen offers: a list offers the command its primary action opens on a form screen, and the form screen runs it.
+
+**Example:** Claimwick's expense list offers `use-case/spending.list-expenses`, and its route calls `ListExpenses` through the generated client. Its primary action links to `/expenses/new`, whose screen offers `use-case/spending.submit-expense`, so the list offers that use case too. The expense erasure screen's back link calls `contract.leadsTo["screen/claimwick-app.expense-record"]?.({ expenseId })`, which names its target screen by id and links to the expense record screen as a path would, so what that screen offers counts as reached. The root layout's session read counts as reached for every screen under it, but no screen offers it.
+
+**Checked by:** `litespec model check` reports `screen-offers-drift` (level S) for a screen whose `offers` miss a use case its route's own calls reach, or name a use case that neither its route, its layouts, nor a screen its route links to reaches, naming each use case on one side only.
+
+### Limit Each Screen to Steps Its Use Cases Serve
+
+**ID:** `litespec/core/ui-ia#limit-each-screen-to-steps-its-use-cases-serve`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** A screen's `serves` MUST name only flow steps that a use case it offers serves through a browser or device entry point.
+
+**Rationale:** A person achieves a flow step through use cases, and reaches those use cases on a screen. Naming the step on the screen lets the book say where each step happens. Checking it against the offered use cases catches a screen claiming a step its use cases carry poorly.
+
+**Example:** Claimwick's expense form serves `step/submit-and-reimburse.submit-expense` because it offers `use-case/spending.submit-expense`, which serves that step.
+
+**Checked by:** `litespec model check` reports `screen-serves-drift` (level G) for a served step no offered use case serves.
+
+### Give Every Browser Step a Screen
+
+**ID:** `litespec/core/ui-ia#give-every-browser-step-a-screen`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Every flow step a use case serves through a browser or device entry point MUST be served by at least one screen.
+
+**Rationale:** A step a person achieves in a browser happens on some page. A step no screen serves is either carried by a page nobody recorded or not reachable at all, and then the book tells the reader nothing about where it happens. Two findings sit side by side: `step-use-case-missing` names a step no use case serves, and `step-screen-missing` names a step that a browser or device use case serves and no screen serves.
+
+**Example:** Claimwick's `step/submit-and-reimburse.submit-expense` is served by the expense form.
+
+**Checked by:** `litespec model check` reports `step-screen-missing` (level G) for a step a browser or device use case serves that no screen serves.
+
+### Write the Sentence a Person Reads on Each Refusal
+
+**ID:** `litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen, record:result
+
+**Statement:** Every refusal result of a use case a screen offers MUST carry the sentence a person reads in `sentence`.
+
+**Rationale:** A refusal a person triggers on a page is part of what the page says to them. Without a sentence, the person sees a code or a generic error. The sentence sits on the result in the product language, with one sentence per language beside it in `sentences`, the way glossary terms carry `labels`. That makes the wording a person reads record data the check reads beside the refusal. The sentence is needed only where a screen reaches the refusal, so refusals no person meets need none.
+
+**Example:** Claimwick's expense form offers `use-case/spending.submit-expense`, whose `spending.receipt-missing` refusal result carries "Attach the receipt for this expense, then submit again." in `sentence`.
+
+**Checked by:** `litespec model check` reports `refusal-sentence-missing` for a refusal result of a use case a screen offers that carries no `sentence`.
 
 ### Store the Detail Level with the Person
 
 **ID:** `litespec/core/ui-ia#store-the-detail-level-with-the-person`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: record:entry-point
 
-**Default:** Store the detail-level choice with the person (`detailLevelStorage: person`), so the choice follows the reader to every device.
-
-**Replacement:** A product that must keep detail choices on one device stores them in the browser (`detailLevelStorage: browser`) and states the device boundary in its entry-point explanation.
+**Statement:** An entry point MUST store the detail-level choice with the person (`detailLevelStorage: person`), so the choice follows the reader to every device.
 
 **Rationale:** A reader who turns on finance detail on a desktop and opens the phone expects the same sidebar. Person storage keeps one choice across devices; browser storage restarts the choice on each device, which suits a shared workstation better than a personal phone.
 
 **Example:** Claimwick stores the finance choice with the person, so an auditor who turns on finance detail on a desktop keeps it on a phone.
 
 **Reviewed for:** Does the entry point keep the choice where the audience works: with the person, or in the browser with the device boundary stated? Check the storage beside the audience's devices.
+
+## Conventions
 
 ### Offer Detail in Place
 

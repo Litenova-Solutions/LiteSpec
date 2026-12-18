@@ -74,6 +74,36 @@ The name follows `<verb>-<what>`, using the verb of the use case it runs, or its
 
 Scenarios sit under the job as child entries, and each one ends in a result of a use case the job runs or in one of the job's own outcomes. The job host marks itself with `implements job/<module>.<name>`.
 
+### How Job Occurrences Run Once
+
+Each planned occurrence takes its identity from the schedule identifier plus the scheduled instant, so retries and replicas recognize the same planned work. The store keeps the last scheduled, started, and completed time per occurrence, and each occurrence carries scheduled, processing, completed, or dead-letter state, so a restarted host tells finished work from work in flight and work not yet started. The cursor marks where a batch stopped, and the next run resumes from it instead of restarting.
+
+Each occurrence carries a lease with its owner, expiry, and fencing value, and the fencing value rises with each claim. A replica renews the lease it holds and stops when renewal fails, while a live replica picks up a claim whose lease expired. Completion lands only with a current fencing value, and the occurrence identity scopes the command idempotency key, so overlapping replicas complete each occurrence once. In a product that isolates tenants, each occurrence and its lease scope to one tenant.
+
+The WebApi host can run scheduled work outside request handling with a hosted scheduler, and a separate Worker host can run the same scheduler with its own process lifetime. Each host drains running occurrences before schedule polling stops. Each job dispatches an Application command or a declared Application port and enters through the use case message like every other caller. Handler code sits in the `Application/` folder of the use case it runs, beside the notification it sends or the outside system it calls when it runs none. No job mutates a session directly or calls WebApi endpoints.
+
+A lease or process failure replays a job whose completion stayed uncertain, so the command and its side effects absorb the repeat. Each job watches cancellation and ends its current step when it fires, and each job carries a bounded duration so its host stops without leaving running work it monitors. Manual replay opens a new attempt under the same occurrence identity, recorded in the audit trail where audit is selected. Occurrences older than the retention setting leave the store, keeping the key space bounded: a daily schedule retained for 90 days holds 90 rows, while a per-minute schedule with the same retention holds over 100,000.
+
+### Job Failure and Schedule Timing
+
+Bounded attempts with cancellation-aware backoff cap what one failed occurrence consumes, and a poison state parks the occurrence that fails permanently instead of retrying it forever. A dead scheduler store reads as an outage of the dependency, with backed-off and rate-limited logging and no poisoned occurrence, and retry and poison handling touch only claimed occurrences.
+
+Each schedule states whether a missed occurrence is skipped, replayed once, or replayed per interval. Schedules use UTC unless the specification names a business-local time need with its IANA zone, and the business-local record defines the skipped and repeated hour around each daylight-saving transition. Tests move time with an injected clock across representative transitions, and production code reads time from that clock instead of the machine clock.
+
+Runbook records carry inspection, manual replay, and disable, each naming the command, endpoint, or configuration value that performs it. Claimwick's disable procedure names the configuration value that stops the close and states what happens to an occurrence already claimed. Operators recover through those records instead of editing the store directly. Each occurrence resolves its scoped dependencies inside one execution scope, disposed after the command completes, and schedule definitions stay apart from command behavior, keeping timing changes separate from business code.
+
+### How Reports Reach Storage
+
+A report covers one documented query or export the normal request path fails to serve, with the use case page carrying the measurements that prove the gap. Each report or export justifies its execution host, storage, and operating attention with a current cost boundary, and speculative systems wait until an accepted query needs them. The report meaning lives in Application under its module, while SQL, row mappings, and storage calls live in Infrastructure, and scheduling, chunking, and progress tracking live in host code apart from the report rules.
+
+Report SQL binds every actor, tenant, filter, range, sort, and pagination value as a parameter, keeping tenant isolation intact and injection holes closed. The export query states its `paging` with `mode` of `pages` or `none` with the reason behind reading all rows at once. Each report declares its bounds as setting records for date range, rows, execution time, concurrent jobs, output size, and storage lifetime, and query plans pass review against representative data before the report ships.
+
+An export past its request budget runs on its declared execution host, and its output lands in approved object storage under a tenant-scoped path with a named contact, an expiry, and a short-lived authorized download. Each export states its audit reason and target kind, honors cancellation, and drops expired output. Values starting with `=`, `+`, `-`, or `@` go out escaped outside formula fields, and each format states its character encoding with stable columns.
+
+A report that reads ten thousand rows crosses the same actor, role, ownership, tenant, and sensitive-field boundaries as ten thousand single reads. The bulk path enforces the item-read rules, so the report exposes only rows its reader opens one by one.
+
+Delivery that survives a process failure travels through [Durable Delivery](outbox.md). Report and object-storage packages each need a decision and a manifest pin.
+
 ### Read Models
 
 A read model is a module's own copy of facts it needs from another module's aggregate or from its own module's domain events. The owning module publishes module events, and the reading module keeps its copy current from them instead of calling the owning module. The record carries the identifier `read-model/<module>.<name>` and lives at `.litespec/behavior/modules/<module>/read-models/<name>/<name>.yaml`. It is filed with the reading module.
@@ -199,7 +229,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** `job/lending.expire-lapsed-holds` runs every six hours over open holds past their window.
 
-**Checked by:** `litespec model check` reports `schedule-invalid` (level G) for a schedule neither an `every` duration, a `cron` expression, nor `at: startup`, and fails a job without its `kind` or a scheduled job without `schedule`.
+**Checked by:** `litespec model check` reports `schedule-invalid` (level G) for a schedule neither an `every` duration, a `cron` expression, nor `at: startup`, and fails a job without its `kind` or a scheduled job without `schedule` in structured form; each scheduled job record states its timezone, so tools read `every` or `cron` directly and measure misfire behavior against the recorded time.
 
 ### Declare Every Reaction and Job Edge in Effects
 
@@ -225,7 +255,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Statement:** Each reaction and each job MUST declare its run endings in `outcomes` from the closed set.
 
-**Rationale:** A run without declared endings leaves each reader guessing: a skipped item reads as a failure, and a suppressed send reads as a bug. Declaring each ending with its meaning states what a run produces: `completed` for work done, `skipped` for work set aside by its skip condition, `suppressed` for a send held by suppression, `failed` for work ending in refusal or error, `retry-scheduled` for work waiting on another attempt, and `nothing-selected` for a run finding no item. Scenarios end in one of these endings or in a run use case result, so every run has a proof. Settled by [decision/0081-own-scenarios-and-declare-outcomes](decision/0081-own-scenarios-and-declare-outcomes).
+**Rationale:** A run without declared endings leaves each reader guessing: a skipped item reads as a failure, and a suppressed send reads as a bug. Declaring each ending with its meaning states what a run produces: `completed` for work done, `skipped` for work set aside by its skip condition, `suppressed` for a send held by suppression, `failed` for work ending in refusal or error, `retry-scheduled` for work waiting on another attempt, and `nothing-selected` for a run finding no item. Scenarios end in one of these endings or in a run use case result, so every run has a proof.
 
 **Example:** The send-due-notice reaction declares `completed` for a sent notice and `suppressed` for a notice held because the reader opted out.
 
@@ -255,7 +285,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Statement:** A reaction or job MUST run at most one use case, a job running it once per selected item.
 
-**Rationale:** A reaction or job is an entry point: it turns one fact or one selected item into one message, as an endpoint turns one request into one message. A reaction running two use cases decides their order and their joint failure in code no record states, and the second fails after the first committed. Two follow-on acts are two reactions to the same fact, each with its own failure handling. A use case named in `onRefusal` does not count, since it runs only after a refusal that committed nothing; settled by decision/0127-record-a-refused-run-on-the-reacting-side. A reaction or job only sending or calling runs no use case.
+**Rationale:** A reaction or job is an entry point: it turns one fact or one selected item into one message, as an endpoint turns one request into one message. A job runs one command per item in its `selection` within its `batchSize`, each in its own unit of work, so a failed item replays alone instead of replaying its finished batch neighbors. A reaction running two use cases decides their order and their joint failure in code no record states, and the second fails after the first committed. Two follow-on acts are two reactions to the same fact, each with its own failure handling. A reaction or job only sending or calling runs no use case.
 
 **Example:** The erase-expired-personal-data job selects decided expenses past retention and runs `use-case/spending.erase-personal-data` once for each.
 
@@ -285,7 +315,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Applies to:** artifact: record:reaction, record:job
 
-**Statement:** Each reaction and each job whose outcome a reader waits on MUST name in `settles` the aggregate it writes with its pending state and its done state, and its refused state except where another attempt returns the run to pending.
+**Statement:** Each reaction and each job whose outcome a reader waits on MUST name in `tracksState` the aggregate it writes with its pending state and its done state, and its refused state except where another attempt returns the run to pending.
 
 **Rationale:** A result produced after the commit arrives later: the command commits, and a reaction or job settles the outcome afterwards. A reader meeting the record meanwhile sees neither done nor refused, and reads the absence as whichever ending fits the screen.
 
@@ -293,7 +323,7 @@ Naming the pending state the run leaves, the done state it enters, and the refus
 
 **Example:** Claimwick's erase job runs the erase-personal-data command over decided expenses past retention. It settles the expense from pending Reimbursed to done Erased, and lists no refused state: its retry returns each failed expense to Reimbursed for the next nightly run.
 
-**Checked by:** `litespec model check` reports `async-pending-missing` (level G) for a `settles` with a pending or done state that names no state or names one state twice, or with a pending state that no earlier transition reaches, `async-refused-unrecorded` (level G) for a run with no refused state and no declared retry, or a refused state that repeats pending or done, and `reference-unknown` (level G) for a `settles` naming no written aggregate or state. A run with no `settles` states nothing, because the model tells poorly whether a reader waits on it. A reviewer confirms each query reading the settled aggregate returns its state.
+**Checked by:** `litespec model check` reports `async-pending-missing` (level G) for a `tracksState` with a pending or done state that names no state or names one state twice, or with a pending state that no earlier transition reaches, `async-refused-unrecorded` (level G) for a run with no refused state and no declared retry, or a refused state that repeats pending or done, and `reference-unknown` (level G) for a `tracksState` naming no written aggregate or state. A run with no `tracksState` states nothing, because the model tells poorly whether a reader waits on it. A reviewer confirms each query reading the settled aggregate returns its state.
 
 ### Declare Each Read Model Field from a Published Field
 
@@ -309,7 +339,7 @@ Naming the pending state the run leaves, the done state it enters, and the refus
 
 A domain event of another module is never a source, because domain events stay inside their module: that module publishes a module event for the fact instead. A read model built from its own module's domain events needs no reaction record, because the projection implements the read model.
 
-A use case names the read model in `reads`, and a read model no use case reads is kept current for no reader. Settled by [decision/0065-read-another-module-through-a-read-model](decision/0065-read-another-module-through-a-read-model) and [decision/0084-give-read-models-their-semantics](decision/0084-give-read-models-their-semantics).
+A use case names the read model in `reads`, and a read model no use case reads is kept current for no reader.
 
 **Example:** In the library, `read-model/lending.loan-list-item` keeps one row per loan so the loans list reads without loading every loan aggregate. Its `dueDate` field comes from `domain-event/loan.loan-borrowed#dueDate`, and the `loan-extended` and `loan-returned` events update the same row. No reaction record stands beside the projection: the projection implements the read model.
 
@@ -325,7 +355,7 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Statement:** Each `personal` or `sensitive` read model field MUST name in `erasedBy` the module event, the outbound integration event, or a domain event of the read model's own module whose arrival erases it.
 
-**Rationale:** A read model copies data out of the module owning its erasure. A copy without an erasure trigger outlives the owner erasure and keeps personal data the product promised to remove. Naming the erasing event ties the copy to the owner erasure position, and the projection for that event clears the field. The erased key keeps a tombstone that a rebuild applies, so no rebuild restores the erased field. Settled by [decision/0065-read-another-module-through-a-read-model](decision/0065-read-another-module-through-a-read-model).
+**Rationale:** A read model copies data out of the module owning its erasure. A copy without an erasure trigger outlives the owner erasure and keeps personal data the product promised to remove. Naming the erasing event ties the copy to the owner erasure position, and the projection for that event clears the field. The erased key keeps a tombstone that a rebuild applies, so no rebuild restores the erased field.
 
 **Example:** The `employeeId` field of `read-model/reporting.reimbursed-expense` is personal, so it names `module-event/spending.expense-personal-data-erased` in `erasedBy`, and the projection for that event clears it.
 
@@ -357,7 +387,7 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Statement:** Each transition that time moves MUST name its duration from entering its source state in `after` and the moving job in `movedBy`.
 
-**Rationale:** A deadline with no stated duration and no moving job has no defined moment to expire: holds linger, and reservations release nowhere. Naming the duration and the job states the timed move beside the lifecycle. The job selects instances past their window and runs the moving command once per instance. States, reactions, and timed transitions cover long-running work with no process record. Settled by decision/0074-declare-access-settings-and-deadlines.
+**Rationale:** A deadline with no stated duration and no moving job has no defined moment to expire: holds linger, and reservations release nowhere. Naming the duration and the job states the timed move beside the lifecycle. The job selects instances past their window and runs the moving command once per instance. States, reactions, and timed transitions cover long-running work with no process record.
 
 **Example:** The hold transition from Ready to Expired carries `after: P7D` and `movedBy: job/lending.expire-lapsed-holds`, and the job runs the expire-holds command once per lapsed hold.
 
@@ -373,7 +403,7 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Statement:** Work that spans modules MUST raise its completion fact only after every module reports its part done.
 
-**Rationale:** A completion raised early declares done while parts remain: erased data returns, and closed work reopens. Each module's reaction erases or closes its part and reports done, and the completion is raised only where every report arrived. A report to an upstream module travels as its public command that the reporting module calls. Progress lives in a record outliving the deleted data, and the requesting state blocks new writes until completion. Settled by decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** A completion raised early declares done while parts remain: erased data returns, and closed work reopens. Each module's reaction erases or closes its part and reports done, and the completion is raised only where every report arrived. A report to an upstream module travels as its public command that the reporting module calls. Progress lives in a record outliving the deleted data, and the requesting state blocks new writes until completion.
 
 **Example:** Erasing a departed employee personal data enters Erasing, which blocks new writes. The spending reaction erases expenses and the access reaction erases sessions, each reporting done. The employee turns Erased only where both report, and the erasure record keeps the fact and date outside the erased data.
 
@@ -423,7 +453,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Statement:** Each expiring credential or session MUST refuse its use from its expiry and be removed by a cleanup job within a stated interval.
 
-**Rationale:** An expiry only deleting leaves a window where an expired credential still works, and a check without cleanup leaves dead rows in place. Refusing the use from the expiry keeps validity at the moment of use, and a cleanup job removing expired records within a stated interval reclaims storage. The two stay separate: the check refuses, and the job removes. Settled by decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** An expiry only deleting leaves a window where an expired credential still works, and a check without cleanup leaves dead rows in place. Refusing the use from the expiry keeps validity at the moment of use, and a cleanup job removing expired records within a stated interval reclaims storage. The two stay separate: the check refuses, and the job removes.
 
 **Example:** A library session past its expiry is refused at its next use, and the expire-sessions job removes expired sessions within one day.
 
@@ -515,7 +545,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Statement:** A reaction MUST NOT carry `kind`, `schedule`, `runbook`, `runsWhen`, `cursor`, `selection`, `lease`, `batchSize`, `serviceLevel`, or `evidence`.
 
-**Rationale:** Run fields describe work over time: the kind, the schedule, what each run selects, how many items per batch, the lock, where resume state lives, the condition it runs under, the promised service level, and the evidence the run leaves. A reaction answers one event and carries none of that. A run field on it claims a schedule the trigger states nowhere. Settled by [decision/0015-automations-and-sagas](decision/0015-automations-and-sagas).
+**Rationale:** Run fields describe work over time: the kind, the schedule, what each run selects, how many items per batch, the lock, where resume state lives, the condition it runs under, the promised service level, and the evidence the run leaves. A reaction answers one event and carries none of that. A run field on it claims a schedule the trigger states nowhere.
 
 **Example:** The send-due-notice reaction answers its event with no `selection` and no `schedule`.
 
@@ -536,6 +566,126 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 **Example:** The clear-stuck-reimbursements runbook states its impact on waiting expenses, its prerequisites, its procedure, its verification query, its recovery, and its escalation to the spending team.
 
 **Checked by:** `litespec model check` reports `record-invalid` for a runbook page without `impact`, `prerequisites`, `procedure`, `verification`, `recovery`, or `escalation`.
+
+### Name a Varying Time Zone by Its Source
+
+**ID:** `litespec/core/automation#name-a-varying-time-zone-by-its-source`
+
+**Strength:** required
+
+**Applies to:** artifact: job
+
+**Statement:** A scheduled job MUST state its time zone as a literal IANA zone or as the setting or aggregate field holding the zone.
+
+**Rationale:** One schedule serves tenants in many zones. A literal zone freezes one country into every run, while a setting or tenant field lets each run read its own zone.
+
+**Example:** Claimwick's nightly close names `setting/reporting.close-time-zone` instead of a literal zone, so the operator moves the close with one setting.
+
+**Checked by:** `litespec model check` reports `record-invalid` for a schedule timezone that is neither a zone name nor a setting or field reference.
+
+### Resume Batch Work from Its Cursor
+
+**ID:** `litespec/core/automation#resume-batch-work-from-its-cursor`
+
+**Strength:** required
+
+**Applies to:** artifact: job
+
+**Statement:** A job that works through items in batches MUST name where resume state lives in its `cursor`.
+
+**Rationale:** A batch that fails halfway resumes instead of restarting. The cursor holds where the run stopped, so the next run continues past finished items instead of replaying them or skipping unfinished ones.
+
+**Reviewed for:** Does every batch job name its resume position in its cursor, with a scenario for the remainder after a halfway failure? Check the job records and the scenario tests.
+
+### Tolerate Duplicate Execution
+
+**ID:** `litespec/core/automation#tolerate-duplicate-execution`
+
+**Strength:** required
+
+**Applies to:** artifact: job
+
+**Statement:** A scheduled job Command and side effect MUST tolerate duplicate execution after lease or process failure.
+
+**Rationale:** A lease or process failure replays a job whose completion stayed uncertain. A command that absorbs the repeat keeps one accepted effect, while work assuming exactly-once execution breaks on the first uncertain failure.
+
+**Example:** Claimwick's nightly close replays the close command for the same scheduled instant after a WebApi or Worker restart, and the second run records no second close.
+
+**Reviewed for:** Does any job Command or side effect record more than one accepted effect after a replayed occurrence? Check the replay tests.
+
+### Scope Command Idempotency by Occurrence
+
+**ID:** `litespec/core/automation#scope-command-idempotency-by-occurrence`
+
+**Strength:** required
+
+**Applies to:** artifact: job
+
+**Statement:** A scheduled job MUST use its occurrence identity as the command idempotency key scope.
+
+**Rationale:** Every retry of one occurrence replays the same scheduled business action. The occurrence identity scopes the key to that action, while a wider key merges separate occurrences into one.
+
+**Reviewed for:** Does every retry of one occurrence use its occurrence identity as the idempotency key scope? Check the command idempotency keys.
+
+### Allow Completion Only with a Current Fencing Value
+
+**ID:** `litespec/core/automation#allow-completion-only-with-a-current-fencing-value`
+
+**Strength:** required
+
+**Applies to:** artifact: job
+
+**Statement:** A job host MUST mark completion only while its fencing value remains current.
+
+**Rationale:** A stale fencing value marks ownership that moved to another replica. The WebApi or Worker host marks completion while its value stays current, so one result lands per occurrence.
+
+**Reviewed for:** Does any completion write succeed on a stale fencing value? Check the store write path and its fencing tests.
+
+### State Clock Behavior for Business-Local Schedules
+
+**ID:** `litespec/core/automation#state-clock-behavior-for-business-local-schedules`
+
+**Strength:** required
+
+**Applies to:** artifact: job
+
+**Statement:** A business-local schedule MUST record an IANA time-zone identifier and define skipped and repeated local-time behavior.
+
+**Rationale:** Daylight-saving transitions omit one local hour and repeat another. The record names the zone and both behaviors, so no transition drops or doubles the local work.
+
+**Reviewed for:** Does every business-local schedule record its IANA zone and the skipped and repeated local-time behavior? Check each schedule record.
+
+### Scope Export Output to the Tenant
+
+**ID:** `litespec/core/automation#scope-export-output-to-the-tenant`
+
+**Strength:** required
+
+**Applies to:** artifact: record:use-case
+
+**Statement:** An export MUST store its output under a tenant-scoped object-storage path.
+
+**Rationale:** Export addresses follow a pattern callers guess. A tenant-scoped path keeps each tenant's exports under its own prefix, so a guessed address stays inside the guesser's own data.
+
+**Example:** Claimwick stores each tenant's expense export under that tenant's prefix, so one tenant opens only its own files.
+
+**Reviewed for:** Does every export store output under a tenant-scoped path in object storage? Check the export storage paths.
+
+### Escape Formula-Leading Export Values
+
+**ID:** `litespec/core/automation#escape-formula-leading-export-values`
+
+**Strength:** required
+
+**Applies to:** artifact: record:use-case
+
+**Statement:** A CSV or spreadsheet export MUST escape formula-leading values unless the team intentionally fills a field with a formula.
+
+**Rationale:** A value starting with `=`, `+`, `-`, or `@` turns into a live formula in the opener's spreadsheet, running with the opener's data. Escaping keeps data as data, except in a field the team fills with a formula on purpose.
+
+**Example:** The library product escapes a member note starting with `+` in its CSV export, while its total column keeps its formula.
+
+**Reviewed for:** Does every exported value starting with a formula character go out escaped, outside the formula fields the team fills on purpose? Check the CSV and spreadsheet writers.
 
 ## Conventions
 

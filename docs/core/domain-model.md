@@ -168,7 +168,7 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Statement:** State that exists only because of a technical mechanism MUST NOT be written as a Behavior record.
 
-**Rationale:** State the business cares about is an aggregate with its invariants. State that exists only because of a technical mechanism, such as outbox rows, idempotency keys, caches, sessions, leases, or provider delivery logs, is infrastructure: a Behavior record for it promises business meaning nothing guards, and it drifts with each mechanism change. The stack and extension pages and technical decisions govern such state instead. When such state holds personal data, its retention is stated where the mechanism is stated. Settled by [decision/0092-module-events-and-business-state](decision/0092-module-events-and-business-state).
+**Rationale:** State the business cares about is an aggregate with its invariants. State that exists only because of a technical mechanism, such as outbox rows, idempotency keys, caches, sessions, leases, or provider delivery logs, is infrastructure: a Behavior record for it promises business meaning nothing guards, and it drifts with each mechanism change. The stack and extension pages and technical decisions govern such state instead. When such state holds personal data, its retention is stated where the mechanism is stated.
 
 **Example:** Claimwick records each manager's reminder choice as `aggregate/spending.reminder-preference`, one per manager with the single state `Active`: a rule states that only the manager or an admin holding the named permission changes it, a use case changes it with its refusals, access, and audit, and its data classes carry an erasure position. The outbox rows carrying the reminder facts are mechanism state, so no Behavior record states them and the outbox extension governs them.
 
@@ -248,7 +248,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Statement:** Each rule MUST state one condition: one thing that holds, guards, or is derived, whose first sentence states it and whose further sentences only narrow its scope, its unit, or an exception without a refusal of its own.
 
-**Rationale:** A rule is what refusals, scenario steps, and code marks cite. A rule that holds several conditions makes each of those citations vague: a scenario step that cites it says which condition it proves nowhere, a code mark says which branch it carries nowhere, and a change to one condition reopens each record that cites the others. A case with its own refusal, its own derived value, its own dates, or its own scenario is a condition of its own, and one rule for it lets each citation name exactly what it rests on. Proposed by [decision/0114-one-condition-per-rule](../intent/decisions/0114-one-condition-per-rule/0114-one-condition-per-rule.md).
+**Rationale:** A rule is what refusals, scenario steps, and code marks cite. A rule that holds several conditions makes each of those citations vague: a scenario step that cites it says which condition it proves nowhere, a code mark says which branch it carries nowhere, and a change to one condition reopens each record that cites the others. A case with its own refusal, its own derived value, its own dates, or its own scenario is a condition of its own, and one rule for it lets each citation name exactly what it rests on.
 
 **Example:** Claimwick states `rule/expense.reimbursed-once` ("an expense is reimbursed at most once") and `rule/expense.approved-before-reimbursement` ("an expense is reimbursed only after approval") as two rules with two refusals, not as one paragraph about reimbursement.
 
@@ -258,13 +258,11 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **ID:** `litespec/core/domain-model#keep-each-rule-statement-short`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:rule
 
-**Statement:** A rule statement SHOULD stay within 600 characters.
-
-**Deviation:** A statement that states one condition over a closed list of cases, such as one calculation, stays whole past 600 characters.
+**Statement:** A rule statement MUST stay within 600 characters, unless it states one condition over a closed list of cases, such as one calculation.
 
 **Rationale:** A statement past a few sentences holds several conditions in most cases, or a list of values that a rule table or a calculation's examples hold better. The length is only the signal: a long statement that states one condition, such as one calculation over a closed list of cases, stays whole, and the finding blocks nothing.
 
@@ -276,19 +274,17 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **ID:** `litespec/core/domain-model#cite-varying-values-from-rule-tables`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:rule
 
-**Statement:** A rule SHOULD cite the rule table that holds a value varying by date, jurisdiction, or tenant, such as a rate, threshold, or deadline, instead of writing the value into its statement.
+**Statement:** A rule MUST cite the rule table that holds a value varying by date, jurisdiction, or tenant, such as a rate, threshold, or deadline, instead of writing the value into its statement.
 
-**Deviation:** A value that no rule table holds yet stays in the statement, scoped to the date, jurisdiction, or tenant where it holds.
-
-**Rationale:** A value written into a statement is true only until its law, contract, or tenant changes it, and then the rule, its scenarios, and its code drift apart with no dated row to show when the value changed. A cited table holds each value with its effective dates and source, so the rule states the condition once and stays true across each period and jurisdiction the table covers. A value with no table yet stays in the statement, scoped to where it holds.
+**Rationale:** A value written into a statement is true only until its law, contract, or tenant changes it, and then the rule, its scenarios, and its code drift apart with no dated row to show when the value changed. A cited table holds each value with its effective dates and source, so the rule states the condition once and stays true across each period and jurisdiction the table covers. A value no table holds yet gets a table first, so the statement cites it from the start.
 
 **Example:** Claimwick's receipt rule says "an expense above the policy threshold needs a receipt" and leaves the amount to the policy, so a new threshold changes a row, not the rule.
 
-**Reviewed for:** Does a rule statement write a rate, threshold, deadline, or other value that varies by date, jurisdiction, or tenant? Check that it cites the rule table holding the value, or scopes the value to where it holds when no table exists yet.
+**Reviewed for:** Does a rule statement write a rate, threshold, deadline, or other value that varies by date, jurisdiction, or tenant? Check that it cites the rule table holding the value.
 
 ### Govern Every Atomic Write Group in Its Rule
 
@@ -342,15 +338,13 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **ID:** `litespec/core/domain-model#state-each-rules-source`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:rule
 
-**Statement:** Each rule SHOULD state in `source` whether it restates the law, a contract, or a product choice.
+**Statement:** Each rule MUST state in `source` whether it restates the law, a contract, or a product choice.
 
-**Deviation:** A rule whose statement already states its origin keeps no `source`.
-
-**Rationale:** A product simplification later gets mistaken for law: a future maintainer reads a rule that claims legal backing and changes nothing, even when the product owner could, or changes a real legal rule believing it is a product choice. Stating the source keeps each kind changeable on its own terms: the law changes with the statute, and a product choice changes with the owner. Settled by [decision/0099-rule-sources](decision/0099-rule-sources).
+**Rationale:** A product simplification later gets mistaken for law: a future maintainer reads a rule that claims legal backing and changes nothing, even when the product owner could, or changes a real legal rule believing it is a product choice. Stating the source keeps each kind changeable on its own terms: the law changes with the statute, and a product choice changes with the owner.
 
 **Example:** Claimwick's erased-after-retention rule states `law` and cites the tax constraint. A rule making a product choice states `product-choice` with no `cites`.
 
@@ -366,7 +360,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Statement:** A rule with `source: law` MUST name the restated constraint or research record in `cites`.
 
-**Rationale:** A law claim without its record checks nowhere: no reader tells which outside rule the statement restates, so a change to the outside rule reaches the rule nowhere. Naming the restated record ties each law rule to the constraint or research it carries, and the model checks the link resolves. Settled by [decision/0099-rule-sources](decision/0099-rule-sources).
+**Rationale:** A law claim without its record checks nowhere: no reader tells which outside rule the statement restates, so a change to the outside rule reaches the rule nowhere. Naming the restated record ties each law rule to the constraint or research it carries, and the model checks the link resolves.
 
 **Example:** Claimwick's erased-after-retention rule cites `constraint/tax-receipt-retention`, the tax rule its seven years restate.
 

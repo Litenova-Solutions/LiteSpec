@@ -52,7 +52,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Statement:** Each data class MUST declare its classification, its `fields`, its purpose, its erasure position, its `basedOn` authority, its retention period with the date it counts from, and the enforcement that carries it out.
 
-**Rationale:** Erasure declared per field drifts: one field keeps a new position while another field in the same class keeps the old one. Declaring the position once per class, with per-field exceptions beside it, keeps one decision in one place. The `basedOn` names the authority behind the retention, and the enforcement names the job or use case carrying it out. Settled by decision/0016-typed-contracts-and-privacy.
+**Rationale:** Erasure declared per field drifts: one field keeps a new position while another field in the same class keeps the old one. Declaring the position once per class, with per-field exceptions beside it, keeps one decision in one place. The `basedOn` names the authority behind the retention, and the enforcement names the job or use case carrying it out.
 
 **Example:** In Claimwick, the submitter-contact class declares `personal` with `pseudonymize`, its purpose, and its accepting requirement. The expense-ledger class declares `internal` with `retain`, a statutory seven years from the financial year end, and the finance expiry job.
 
@@ -82,13 +82,13 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Applies to:** artifact: aggregate
 
-**Statement:** A data class MUST pause deletion while a retention hold stands, with each hold's reason and the date the hold starts on record.
+**Statement:** A data class MUST pause deletion while a retention hold stands, so a retention job preserves held data past its retention date until the hold releases, with each hold's reason and the date the hold starts on record.
 
-**Rationale:** A tax audit, an objection, or a dispute stops deletion. A product deleting records during an audit breaks the law even while following its retention period exactly. The hold carries its reason with its start date in `heldOn`, and deletion resumes with the lift date in `liftedOn`. This follows decision/0100-retention-holds-and-rounded-starts.
+**Rationale:** A tax audit, an objection, or a dispute stops deletion. A product deleting records during an audit breaks the law even while following its retention period exactly. A hold suspends the duty to delete, and the named data stays until the hold releases, even past its retention date; a job that ignores the hold destroys evidence the organization had a duty to keep. The hold carries its reason with its start date in `heldOn`, and deletion resumes with the lift date in `liftedOn`.
 
-**Example:** Claimwick finance team places a hold on the expense ledger while the tax office audits the year. The expiry job leaves held rows until the hold lifts.
+**Example:** Claimwick finance team places a hold on the expense ledger while the tax office audits the year. The expiry job leaves held rows until the hold lifts. Claimwick retention skips receipts under a tax hold and deletes them once the release record resumes their retention.
 
-**Reviewed for:** Does every data class under audit, objection, or dispute carry its hold with its reason and start date, with deletion paused until the hold lifts? Check `retentionHolds` on each data class beside the enforcement runs.
+**Reviewed for:** Does every data class under audit, objection, or dispute carry its hold with its reason and start date, with deletion paused until the hold lifts and every retention run preserving held data past its retention date? Check `retentionHolds` on each data class beside the retention runs.
 
 ### Round an Event Start to a Calendar End
 
@@ -100,7 +100,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Statement:** A retention period that rounds an event start up to a calendar end MUST name its event and its rounding in `periodStartsAt`.
 
-**Rationale:** The law starts counting where a record stops being current. The start then rounds up to the end of the year, so each record of one year shares one expiry. Naming the event with its rounding states both halves: the event starting the count and the calendar end it rounds to. This follows decision/0100-retention-holds-and-rounded-starts.
+**Rationale:** The law starts counting where a record stops being current. The start then rounds up to the end of the year, so each record of one year shares one expiry. Naming the event with its rounding states both halves: the event starting the count and the calendar end it rounds to.
 
 **Example:** Claimwick keeps a receipt seven years from the end of the year its expense was reimbursed. `periodStartsAt` names `domain-event/expense.reimbursed` with `rounding: financial-year-end`.
 
@@ -148,7 +148,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Statement:** A module that holds tenant data MUST erase it in one idempotent command that takes the tenant and orders its own aggregates itself, never by chaining one reaction per aggregate.
 
-**Rationale:** One command keeps the teardown inside the module that owns the data, with one access check, one idempotency, and one failure policy. One reaction per aggregate spreads one erasure over many reactions with many orderings, and a new aggregate joins no teardown until its reaction is written. Ordering the aggregates inside the command clears child rows before the parent rows they point to. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
+**Rationale:** One command keeps the teardown inside the module that owns the data, with one access check, one idempotency, and one failure policy. One reaction per aggregate spreads one erasure over many reactions with many orderings, and a new aggregate joins no teardown until its reaction is written. Ordering the aggregates inside the command clears child rows before the parent rows they point to.
 
 **Example:** In Claimwick, the spending module erases one company's data with one idempotent erase-company-data command taking the tenant, clearing expense rows before the policy rows they point to itself instead of chaining one reaction per aggregate. A second run finds nothing to erase.
 
@@ -164,7 +164,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Statement:** Every module that erases tenant-scoped data MUST take part in the tenant-erasure process.
 
-**Rationale:** A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under `litespec/core/automation#raise-completion-only-when-every-module-is-done`. An aggregate with `dataScope: account` holds one person or caller account across tenants and erases on a data-subject request; tenant erasure never touches it, so the check counts only `tenant`-scoped aggregates, with an absent scope reading as `tenant`. Settled by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
+**Rationale:** A module outside the process keeps its rows after the process raises completion, so erased data returns and the closure reopens. Naming every erasing module in the process keeps the completion honest: the process raises its completion fact only after every participant reports its part done, under `litespec/core/automation#raise-completion-only-when-every-module-is-done`. An aggregate with `dataScope: account` holds one person or caller account across tenants and erases on a data-subject request; tenant erasure never touches it, so the check counts only `tenant`-scoped aggregates, with an absent scope reading as `tenant`.
 
 **Example:** In Claimwick, spending and reporting each erase company data, so the account-closure process names both. Without reporting, report rows stay behind after closure. The spending reminder-preference carries `dataScope: account`, so closure leaves one manager's choice in place while the company data goes.
 

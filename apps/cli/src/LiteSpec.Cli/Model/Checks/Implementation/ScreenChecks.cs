@@ -19,7 +19,7 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     every browser or device step has a screen, browser proofs confirm and are not duplicated, and a use case is
 ///     reached on each frontend that serves its entry point.
 /// </summary>
-/// <follows>litespec/core/edges#give-every-page-its-screen-record</follows>
+/// <follows>litespec/core/ui-ia#give-every-page-its-screen-record</follows>
 internal static class ScreenChecks
 {
     /// <summary>Reports screen-unimplemented, screen-offers-drift, screen-serves-drift, step-screen-missing, reader-missing, proves-duplicate, a route outside its stack's routes root, frontend-refusal-unknown and frontend-permission-unknown.</summary>

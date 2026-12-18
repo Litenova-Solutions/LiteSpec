@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     Walks the consumer's files for the UI checks: existence, containment,
 ///     and every file under a directory that matches, in a stable order.
 /// </summary>
-/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</follows>
+/// <follows>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</follows>
 /// <follows>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</follows>
 static class FileWalk
 {

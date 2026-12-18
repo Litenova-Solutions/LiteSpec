@@ -120,6 +120,8 @@ It follows neither route folders from a layout nor shared packages from either. 
 
 A flow step is exercised when a passing test proved a scenario of a use case serving the step.
 
+The screen routing provisions for screen records, routes, offers, served steps, and refusal sentences stand on the [Information Architecture page](ui-ia.md).
+
 ### External Systems
 
 An external system is one system outside the bounded context that the product exchanges messages with. It is named for the role the system plays, not for its vendor, and it states the vendor in `vendor`, so changing vendors changes one field and one adapter folder. It names the actor it represents in `represents`: an outside system acting in a flow is an actor of kind `system`, and the system record names that actor.
@@ -140,6 +142,28 @@ Its `summary` states what the system does for the product and who operates it. I
 | `erasure` | `{ "mode": "call", "operation": "external-system/<name>#<operation>" }`, `{ "mode": "event", "event": "integration-event/<name>" }`, or `{ "mode": "unsupported" \| "manual" \| "not-applicable", "reason": "..." }` with `basedOn`. `unsupported` means the operator removes the data without product help, `manual` means people remove it outside the product, and `not-applicable` means the system keeps no personal data after the product sends it. |
 | `processes` | The aggregates and data classes the system carries, as `{ aggregate, dataClass }` entries. |
 
+### Where Providers Meet the Product
+
+Each provider is recorded as an external system with its operations and its erasure path. A use case reaches the outside through a `calls` effect that names one operation the system declares. The module owns a port named for the business action, such as sending a payout, while Infrastructure holds the client, the SDK, the authentication, and the transport models.
+
+One adapter folder groups the options class, the client, the transport models, the mappings, and the registration module. A provider change then lands in one place. The Claimwick payout provider groups its options, client, transport models, and mappings in its adapter folder.
+
+### How Calls Leave the Product
+
+A provider call runs from an event handler or a job after the outbox delivers the fact, with one delivery per handler. A command records its intent first and answers; the handler calls the provider after the commit, so a provider failure retries with the accepted change intact. A query changes nothing, so an inline call that fails fails that read alone.
+
+Each client binds its base address, credentials, timeout, and policy through options validated at startup. HTTP integrations build on `HttpClientFactory` with service discovery, with no client constructed per request. Retries cover transient failures with a bound and jitter, spreading repeated calls over time.
+
+Each provider error maps to a rejected, accepted, or unknown outcome with a project-owned result and stable diagnostics from the project catalog. Each unknown case names its `onUnknown` handling: `dedupe-key` reuses the provider key on retry, `reconcile` settles the effect out of band, and `retry-safe` repeats a call the receiver tolerates twice. API responses carry the mapped outcome, with provider bodies, credentials, headers, exception types, and account identifiers left out.
+
+### How Messages Enter the Product
+
+Each inbound integration event declares its trust: trigger-only wakes a read of the source, while payload is fit to act on, with the correlation that matches it. The record names the entry point or external system it travels in `via`.
+
+A webhook arrival carries a per-message signature over the raw body, checked first, before parsing or any other check. A subscription arrival authenticates at the subscription, so the handler checks event identity, schema, size, and replay protection on each message.
+
+Spreadsheet imports treat formula-leading values at the boundary, as the provision below states. Integration tests run against WireMock.Net or a protocol-specific local endpoint. The suite covers timeout, connection failure, transient and permanent responses, malformed payloads, rate limits, duplicate delivery, and unexpected shapes, with the timeout case exercising the unknown outcome and its `onUnknown` handling.
+
 ## Standards
 
 ### Describe Every Integration Event the Product Sends or Receives
@@ -150,11 +174,11 @@ Its `summary` states what the system does for the product and who operates it. I
 
 **Applies to:** artifact: record:integration-event
 
-**Statement:** Each integration event MUST declare its action, its CloudEvents identity, its typed payload, the trust its readers place in it, and the external system it travels through in `through`.
+**Statement:** Each integration event MUST declare its action, its CloudEvents identity, its typed payload, the trust its readers place in it, and the entry point or external system it travels in `via`.
 
-**Rationale:** Without a stated action, a published fact reads both ways: an outbound notice is answered as an order, and an inbound claim is taken as authoritative. The action, the CloudEvents identity, the typed payload, the trust level, and the external system in `through` state what the fact is, how far readers follow it, and what it travels through. Each payload field carries the field types use-case inputs use, and a money field carries an amount with an ISO 4217 currency. An event names the `dataschema` URL its payload follows where one exists. An inbound event also declares its `correlation` and its arrival, while an outbound event declares its translated domain event and its optional `requires`. Settled by decision/0016-typed-contracts-and-privacy.
+**Rationale:** Without a stated action, a published fact reads both ways: an outbound notice is answered as an order, and an inbound claim is taken as authoritative. The action, the CloudEvents identity, the typed payload, the trust level, and the entry point or external system in `via` state what the fact is, how far readers follow it, and what it travels through. Each payload field carries the field types use-case inputs use, and a money field carries an amount with an ISO 4217 currency. An event names the `dataschema` URL its payload follows where one exists. An inbound event also declares its `correlation` and its arrival, while an outbound event declares its translated domain event and its optional `requires`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an integration event without action, CloudEvents identity, typed payload, trust, or `through`.
+**Checked by:** `litespec model check` reports `record-invalid` for an integration event without action, CloudEvents identity, typed payload, trust, or `via`.
 
 ### Publish Every Outbound Integration Event from the Event It Translates
 
@@ -176,13 +200,11 @@ Its `summary` states what the system does for the product and who operates it. I
 
 **ID:** `litespec/core/edges#name-published-events-in-the-domains-words`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:integration-event
 
-**Statement:** Each outbound integration event SHOULD be named for the business fact, without internal words.
-
-**Deviation:** An event kept for an internal outbox fact its readers already consume keeps its name until its readers move.
+**Statement:** Each outbound integration event MUST be named for the business fact, without internal words.
 
 **Rationale:** An integrator reads the published name as the business fact. Words such as `staged`, `dispatch`, or `outbox` describe the machinery delivering it instead of the fact itself. A name carrying the fact travels across the boundary unchanged.
 
@@ -198,13 +220,13 @@ Its `summary` states what the system does for the product and who operates it. I
 
 **Applies to:** artifact: record:integration-event
 
-**Statement:** Each inbound integration event MUST name how it arrives in `arrivesThrough`.
+**Statement:** Each inbound integration event MUST name how it arrives in `via`.
 
-**Rationale:** An inbound fact with no stated arrival is accepted anywhere: each handler invents its own intake, with its own trust decision. Naming the arrival gives each inbound fact one entry point with one authentication, where trust and correlation hold. That is either the `webhook` entry point a provider calls or the external system whose broker or stream the module subscribes to. Settled by [decision/0075-draw-the-boundary-around-outside-traffic](decision/0075-draw-the-boundary-around-outside-traffic).
+**Rationale:** An inbound fact with no stated arrival is accepted anywhere: each handler invents its own intake, with its own trust decision. Naming the arrival gives each inbound fact one entry point with one authentication, where trust and correlation hold. That is either the `webhook` entry point a provider calls or the external system whose broker or stream the module subscribes to.
 
-**Example:** Claimwick's receipt-scan-available event names the scanning provider webhook entry point in `arrivesThrough`, and the payout-settled event names the payout bank stream the spending module subscribes to.
+**Example:** Claimwick's receipt-scan-available event names the scanning provider webhook entry point in `via`, and the payout-settled event names the payout bank stream the spending module subscribes to.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an inbound integration event without `arrivesThrough` naming a webhook entry point or a subscribed external system.
+**Checked by:** `litespec model check` reports `record-invalid` for an inbound integration event without `via` naming a webhook entry point or a subscribed external system.
 
 ### Describe Every Notification with Audience Channel and Consent
 
@@ -292,107 +314,11 @@ Its `summary` states what the system does for the product and who operates it. I
 
 **Statement:** Each browser or device entry point MUST state its density in `density` and how the product addresses its audience in `voice`.
 
-**Rationale:** Each audience reads its own screens: a public page shows little, an application screen balances work and guidance, and an admin screen packs dense rows. One density per entry point keeps every screen of one audience at the same weight, and one voice keeps the product addressing that audience the same way on each screen. Both sit on the entry point record, because the audience is what an entry point models. Settled by [decision/0089-specify-the-ui-as-a-blueprint](decision/0089-specify-the-ui-as-a-blueprint).
+**Rationale:** Each audience reads its own screens: a public page shows little, an application screen balances work and guidance, and an admin screen packs dense rows. One density per entry point keeps every screen of one audience at the same weight, and one voice keeps the product addressing that audience the same way on each screen. Both sit on the entry point record, because the audience is what an entry point models.
 
 **Example:** The Claimwick employee app entry point states `application-balanced` in `density`, with the `voice` "Claimwick addresses the employee plainly and names the next step on every screen."
 
 **Checked by:** `litespec model check` reports `record-invalid` for a browser or device entry point without `density` or `voice`, and `record-invalid` for a `density` outside public-light, application-balanced, and admin-dense.
-
-### Give Every Page Its Screen Record
-
-**ID:** `litespec/core/edges#give-every-page-its-screen-record`
-
-**Strength:** required
-
-**Applies to:** artifact: route, record:screen; layer: implementation; trace: yes
-
-**Statement:** Every route a browser or device entry point serves MUST be the implementation of exactly one screen record.
-
-**Rationale:** A page is where a person meets the product. An unrecorded page offers use cases nobody reviewed as a page: what it lets someone start, which flow step it carries, and which refusal it shows. One record per page, with one mark on the route, makes the page a reviewable promise, and lets every other link (calls, results, and flow coverage) follow from it.
-
-**Example:** Claimwick's web route `/expenses` carries `implements: "screen/claimwick-app.expense-list"`, and the screen record at `behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml` offers `use-case/spending.list-expenses`.
-
-**Checked by:** `litespec model check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
-
-### Give Every Screen a Route or a Host
-
-**ID:** `litespec/core/edges#give-every-screen-a-route-or-a-host`
-
-**Strength:** required
-
-**Applies to:** artifact: record:screen
-
-**Statement:** Each screen MUST carry exactly one of `route` and `host`.
-
-**Rationale:** A route screen without a route is unreachable, and an overlay with one is two pages fighting over a route. A route places a screen on its route, while a host places an overlay on the screen it opens on. Exactly one of the two places every page once.
-
-**Example:** The Claimwick expense list carries the route `/expenses`, and its confirm overlay names the expense list in `host` instead.
-
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without exactly one of `route` and `host`.
-
-### Match a Screen's Offers to Its Calls
-
-**ID:** `litespec/core/edges#match-a-screens-offers-to-its-calls`
-
-**Strength:** required
-
-**Applies to:** artifact: record:screen
-
-**Statement:** A screen's `offers` MUST name every use case the route's own calls reach, by client call or by navigation to a marked endpoint route, and no use case that neither the route, its layouts, nor a screen the route links to reaches.
-
-**Rationale:** `offers` is the recorded promise of what a person starts on the page, and the calls are what the page actually does. Where the two differ, the page gained a capability nobody recorded or the record promises one the page dropped, and comparing them on every run catches it without anyone re-reading the page. A layout call counts as reached for every screen under the layout, so the entry point use cases stay covered without repeating the frame read on each screen record. A link to another screen reaches the use cases that screen offers: a list offers the command its primary action opens on a form screen, and the form screen runs it.
-
-**Example:** Claimwick's expense list offers `use-case/spending.list-expenses`, and its route calls `ListExpenses` through the generated client. Its primary action links to `/expenses/new`, whose screen offers `use-case/spending.submit-expense`, so the list offers that use case too. The expense erasure screen's back link calls `contract.leadsTo["screen/claimwick-app.expense-record"]?.({ expenseId })`, which names its target screen by id and links to the expense record screen as a path would, so what that screen offers counts as reached. The root layout's session read counts as reached for every screen under it, but no screen offers it.
-
-**Checked by:** `litespec model check` reports `screen-offers-drift` (level S) for a screen whose `offers` miss a use case its route's own calls reach, or name a use case that neither its route, its layouts, nor a screen its route links to reaches, naming each use case on one side only.
-
-### Limit Each Screen to Steps Its Use Cases Serve
-
-**ID:** `litespec/core/edges#limit-each-screen-to-steps-its-use-cases-serve`
-
-**Strength:** required
-
-**Applies to:** artifact: record:screen
-
-**Statement:** A screen's `serves` MUST name only flow steps that a use case it offers serves through a browser or device entry point.
-
-**Rationale:** A person achieves a flow step through use cases, and reaches those use cases on a screen. Naming the step on the screen lets the book say where each step happens. Checking it against the offered use cases catches a screen claiming a step its use cases carry poorly.
-
-**Example:** Claimwick's expense form serves `step/submit-and-reimburse.submit-expense` because it offers `use-case/spending.submit-expense`, which serves that step.
-
-**Checked by:** `litespec model check` reports `screen-serves-drift` (level G) for a served step no offered use case serves.
-
-### Give Every Browser Step a Screen
-
-**ID:** `litespec/core/edges#give-every-browser-step-a-screen`
-
-**Strength:** required
-
-**Applies to:** artifact: record:screen
-
-**Statement:** Every flow step a use case serves through a browser or device entry point MUST be served by at least one screen.
-
-**Rationale:** A step a person achieves in a browser happens on some page. A step no screen serves is either carried by a page nobody recorded or not reachable at all, and then the book tells the reader nothing about where it happens. Two findings sit side by side: `step-use-case-missing` names a step no use case serves, and `step-screen-missing` names a step that a browser or device use case serves and no screen serves.
-
-**Example:** Claimwick's `step/submit-and-reimburse.submit-expense` is served by the expense form.
-
-**Checked by:** `litespec model check` reports `step-screen-missing` (level G) for a step a browser or device use case serves that no screen serves.
-
-### Write the Sentence a Person Reads on Each Refusal
-
-**ID:** `litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal`
-
-**Strength:** required
-
-**Applies to:** artifact: record:screen, record:result
-
-**Statement:** Every refusal result of a use case a screen offers MUST carry the sentence a person reads in `sentence`.
-
-**Rationale:** A refusal a person triggers on a page is part of what the page says to them. Without a sentence, the person sees a code or a generic error. The sentence sits on the result in the product language, with one sentence per language beside it in `sentences`, the way glossary terms carry `labels`. That makes the wording a person reads record data the check reads beside the refusal. The sentence is needed only where a screen reaches the refusal, so refusals no person meets need none. Settled by [decision/0089-specify-the-ui-as-a-blueprint](decision/0089-specify-the-ui-as-a-blueprint).
-
-**Example:** Claimwick's expense form offers `use-case/spending.submit-expense`, whose `spending.receipt-missing` refusal result carries "Attach the receipt for this expense, then submit again." in `sentence`.
-
-**Checked by:** `litespec model check` reports `refusal-sentence-missing` for a refusal result of a use case a screen offers that carries no `sentence`.
 
 ### Name Each External System for Its Role
 
@@ -466,11 +392,75 @@ Its `summary` states what the system does for the product and who operates it. I
 
 **Statement:** Each external-system operation MUST separate its `rejected`, `accepted`, and `unknown` outcomes, with the `unknown` case naming its handling in `onUnknown`.
 
-**Rationale:** An outside call ending unknown is neither done nor safe to repeat: a timeout after the provider charged double-charges on retry, while a drop after no charge loses the act. Separating the three outcomes states what each ending means, and naming the unknown handling in `onUnknown` states how the product recovers: `dedupe-key` for a provider idempotency key, `reconcile` for a later comparison, or `retry-safe` for a call the receiver tolerates twice. Settled by decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** An outside call ending unknown is neither done nor safe to repeat: a timeout after the provider charged double-charges on retry, while a drop after no charge loses the act. Separating the three outcomes states what each ending means, and naming the unknown handling in `onUnknown` states how the product recovers: `dedupe-key` for a provider idempotency key, `reconcile` for a later comparison, or `retry-safe` for a call the receiver tolerates twice.
 
 **Example:** Claimwick's payout-bank charge operation names `rejected` for a refused charge, `accepted` for a queued payout, and `unknown` with `onUnknown: dedupe-key` for a timeout retried with the provider key.
 
 **Checked by:** `litespec model check` reports `record-invalid` for an external-system operation without separated `rejected`, `accepted`, and `unknown` outcomes or with an `unknown` case naming no `onUnknown` handling.
+
+### Protect Non-Idempotent Calls
+
+**ID:** `litespec/core/edges#protect-non-idempotent-calls`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** An external client MUST NOT retry a non-idempotent provider call without provider idempotency and documented replay behavior.
+
+**Rationale:** A payout, a shipment, or any irreversible call performed twice charges twice or ships twice. Provider idempotency plus documented replay behavior turns the retry into a repeat the provider absorbs.
+
+**Example:** The Claimwick payout retry reuses the provider deduplication key, and the replay notes state that a repeated send-batch settles once.
+
+**Reviewed for:** Does every retried non-idempotent provider call rest on provider idempotency and documented replay behavior? Check the retry paths.
+
+### Verify Inbound Provider Messages
+
+**ID:** `litespec/core/edges#verify-inbound-provider-messages`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** An inbound provider handler MUST verify signature, timestamp tolerance, replay protection, content type, size, schema, and event identity before processing on a webhook arrival, and event identity, schema, size, and replay protection on a subscribed broker or stream arrival.
+
+**Rationale:** Inbound bytes arrive from the network, where any sender reaches the endpoint. Each check guards one part of that boundary: the signature proves the sender, the timestamp and replay protection stop old copies, and content type, size, schema, and event identity stop malformed or oversized bodies. The signature runs over the raw body first, since parsing first hands an unauthenticated caller the parser.
+
+**Example:** A Claimwick payout-bank webhook with a failed signature returns `401` with no body.
+
+**Reviewed for:** Does every webhook inbound handler run the checks its arrival requires, and does every subscription inbound handler verify event identity, schema, size, and replay protection? Check the inbound handlers.
+
+### Process Duplicate Messages Safely
+
+**ID:** `litespec/core/edges#process-duplicate-messages-safely`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** An inbound provider handler MUST store or process duplicate events idempotently.
+
+**Rationale:** Providers repeat delivery after a timeout or a lost acknowledgement, so the same event arrives twice. Storage or processing that absorbs the repeat leaves one accepted effect, while a handler without that protection pays or notifies twice.
+
+**Example:** Claimwick stores the processed event identity for each payout-bank notification and drops the second copy.
+
+**Reviewed for:** Does every inbound provider handler leave exactly one accepted effect for a duplicate event? Check the duplicate-delivery paths.
+
+### Reject Formula-Leading Import Values
+
+**ID:** `litespec/core/edges#reject-formula-leading-import-values`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A CSV or spreadsheet import MUST reject or neutralize a value that begins with a formula-leading character.
+
+**Rationale:** The formula-leading characters are the equals sign, the plus sign, the minus sign, the at sign, the tab, and the carriage return. A value that opens with one evaluates as a formula in the next tool that opens it, and the value travels through the store into later exports. [CSV injection](https://owasp.org/www-community/attacks/CSV_Injection) stops at the boundary that admits the value.
+
+**Example:** A Claimwick member import rejects the row and names the row and the field. An import that neutralizes the value records what it changed.
+
+**Reviewed for:** Does every CSV or spreadsheet import reject or neutralize each formula-leading value? Check the import boundaries.
 
 ## Conventions
 

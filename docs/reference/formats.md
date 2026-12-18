@@ -14,11 +14,12 @@ Every schema lives in `schemas/` at the repository root, written as YAML in JSON
 
 | File | Written by | Syntax | Envelope | Schema |
 |:---|:---|:---|:---|:---|
-| `.litespec/project.yaml` | a person, first by `litespec init` | YAML | `schemaVersion: 1` | `litespec-project.schema.yaml` |
+| `.litespec/project.yaml` | a person, first by `litespec init` | YAML | `schemaVersion: 2` | `litespec-project.schema.yaml` |
 | Record files under `.litespec/` | a person | YAML | `type` | `record.schema.yaml` |
 | `.litespec/glossary.yaml` | a person | YAML | `schemaVersion: 2` | `glossary.schema.yaml` |
 | `litespec.manifest.yaml` in the LiteSpec repository | a LiteSpec maintainer | YAML | `schemaVersion: 6` | `litespec-manifest.schema.yaml` |
 | `.litespec/proof/checks/*.json` | a drill or harness | JSON | one check result | `check-result.schema.yaml` |
+| Generated backend and frontend files (`*.generated.cs`, `*.generated.ts`, `*.generated.svelte`) | `litespec sync` | C#, TypeScript, Svelte | sealed generated file header | none |
 | `--format json` output, the book data, `docs/reference/provisions.json` and `docs/reference/pages.json` | the tools | JSON | the command's own shape | none |
 
 ### Manifest Schema
@@ -38,7 +39,7 @@ The schema states every field, and the table above names the file, the target, t
 |:---|:---|
 | File | `schemas/litespec-project.schema.yaml` |
 | Validates | `.litespec/project.yaml` in a consumer repository |
-| Checked by | `litespec model check`, and `litespec-maintain validate` for the template copy |
+| Checked by | `litespec check`, and `litespec-maintain validate` for the template copy |
 | Published URL | `https://litespec.dev/<version>/schemas/litespec-project.schema.yaml` |
 
 The schema states every field, and the table above names the file, the target, the checker, and the URL. Read the full shape at [litespec-project.schema.yaml](../../schemas/litespec-project.schema.yaml). The [project file](project-file.md) shows how the file is written and validated, with a complete example and the validation messages.
@@ -49,7 +50,7 @@ The schema states every field, and the table above names the file, the target, t
 |:---|:---|
 | File | `schemas/record.schema.yaml` |
 | Validates | The record file of each consumer record page and the frontmatter of each document |
-| Checked by | `litespec model check` |
+| Checked by | `litespec check` |
 | Published URL | `https://litespec.dev/<version>/schemas/record.schema.yaml` |
 
 The schema carries one page variant per record type and page style, with the identifier patterns and shared shapes beside the variants in `$defs`. Read the full shape at [record.schema.yaml](../../schemas/record.schema.yaml). The [record folders](folders.md) list where each record type lives, and the [consumer templates](../../templates/consumer/README.md) show every field of each type.
@@ -60,7 +61,7 @@ The schema carries one page variant per record type and page style, with the ide
 |:---|:---|
 | File | `schemas/glossary.schema.yaml` |
 | Validates | The project glossary, by default `.litespec/glossary.yaml` |
-| Checked by | `litespec model check` |
+| Checked by | `litespec check` |
 | Published URL | `https://litespec.dev/<version>/schemas/glossary.schema.yaml` |
 
 The schema states every field, and the table above names the file, the target, the checker, and the URL. Read the full shape at [glossary.schema.yaml](../../schemas/glossary.schema.yaml).
@@ -71,7 +72,7 @@ The schema states every field, and the table above names the file, the target, t
 |:---|:---|
 | File | `schemas/check-result.schema.yaml` |
 | Validates | Each JSON file a drill or harness writes under `.litespec/proof/checks/`, or under `paths.checkResults` |
-| Checked by | `litespec model check`, which reports `proof-invalid` for a file that fails it |
+| Checked by | `litespec check`, which reports `proof-invalid` for a file that fails it |
 | Published URL | `https://litespec.dev/<version>/schemas/check-result.schema.yaml` |
 
 A check result is program output, so it stays JSON, while the schema is YAML like every other schema. The [model](../tools/model.md) page shows how a result proves the record it names.

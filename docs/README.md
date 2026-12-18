@@ -16,7 +16,7 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 
 - [Core overview](core/README.md): the system all projects share, and how its pages fit together.
 - [LiteSpec](core/system.md): what LiteSpec coordinates and the parts it combines.
-- [Supported Scope](core/scope.md): the size, shape, and stacks each project selects, the extensions and constraints it declares, the record layers it claims in `layers`, and what claiming conformance means.
+- [Supported Scope](core/scope.md): the size, shape, and stacks each project selects, the extensions and constraints it declares, the closed record layers in `layers`, and what conformance means.
 - [Technology Stacks](core/stacks.md): what selecting a stack applies, and what each stack folder holds.
 - [Provision Scopes](core/scopes.md): the stack, layer, artifact, and strength each provision carries, and the scope block each page declares.
 - [Engineering Principles](core/principles.md): the rules of thumb for choices no narrower rule covers.
@@ -40,10 +40,7 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 - [Access](core/access.md): the actors, roles, permissions, access each use case declares, entry points, and external systems.
 - [Audit Trail](core/audit.md): tamper-resistant evidence of who attempted what in data another party owns.
 - [Multitenancy](core/tenancy.md): tenant isolation across authorization, storage, jobs, and recovery for one shared deployment.
-- [Concurrency and Idempotency](core/concurrency.md): conflicting writes, caller versions, client keys, and fingerprints.
-- [External Integrations](core/integrations.md): provider isolation, failure mapping, and boundary tests for use cases that call outside systems.
 - [Durable Delivery](core/outbox.md): one-transaction commits with dispatched messages where delivery must survive process failure.
-- [Scheduled Jobs and Reports](core/jobs.md): recurring, delayed, and heavy work, and the reports too heavy for a request.
 - [Data Lifecycle](core/lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](core/locale.md): locales, catalogs, and formatting for a product that ships in more than one locale.
 - [User Interface Information Architecture](core/ui-ia.md): the sitemap, the route decomposition table, the screen budgets, navigation, and the audience-scoped detail levels.
@@ -70,8 +67,8 @@ The Standard group holds the `core`, `packs`, `quality`, `workspace`, and `ext` 
 
 Each pack binds one stack to its technology: the .NET pack for the backend, and the Svelte pack for the frontend. A project applies only the packs its stacks select. See the [Packs overview](packs/README.md) for the list.
 
-- [.NET Stack](packs/dotnet/stack.md): what the .NET backend binding covers and what the builder reads.
-- [Svelte Stack](packs/svelte/stack.md): what the Svelte web binding covers and what the builder reads.
+- [.NET Stack](packs/dotnet/stack.md): what the .NET backend binding covers and what `litespec sync` writes.
+- [Svelte Stack](packs/svelte/stack.md): what the Svelte web binding covers and what `litespec sync` writes.
 
 ### Implementation
 
@@ -81,7 +78,6 @@ Implementation holds code only, so the `.litespec/implementation/` folder with i
 
 - [Quality overview](quality/README.md): what every release proves beyond behavior, and how its pages fit together.
 - [Security](quality/security.md): identity, permissions, data classification, and trust transitions.
-- [Operations](quality/operations.md): observability, diagnostics, and support by one maintainer.
 - [Continuous Integration](quality/ci.md): the gates each pull request runs for its changed areas.
 - [Testing](quality/testing.md): the cross-stack rules that prove each scenario through the public boundary.
 
@@ -91,9 +87,7 @@ This folder holds extensions any stack can select. An extension for one stack si
 
 - [Extensions overview](ext/README.md): activation criteria and how a consumer selects an extension.
 - [AI and Model Context Protocol](ext/ai-mcp.md): model-mediated queries with a closed tools set, structure-only scenarios, and a pinned stub, plus the server a product ships so an outside model can call its public API.
-- [API Compatibility](ext/compat.md): versioning and retirement for APIs with public, partner, mobile, or independently deployed consumers.
 - [Delivery](ext/delivery.md): release readiness gates, image build and rollout, deployment and rollback, backup and restore, alerting and the supply-chain gate for a product operated in production.
-- [Plans and Entitlements](ext/plans.md): plans, entitlements, and feature gating for a product that sells tiers.
 - [Live Delivery](ext/realtime.md): server-sent events and interactive messaging where measured polling cannot meet the update target.
 
 ## Reference
@@ -102,35 +96,22 @@ The Reference group holds the `analyzers`, `reference`, `tools`, and `maintain` 
 
 ### CLI
 
+LiteSpec ships eight user commands plus the internal `hook` command. The pages below document each one.
+
 - [CLI overview](tools/README.md): every shipped command with its arguments, options, and exit codes.
 - [Initialize Consumer](tools/init.md): writes `.litespec/project.yaml` for a new consumer from a preset.
-- [Scaffold Record](tools/new.md): creates a record file and reserves its identifier, allocates the next decision number, or appends a result, scenario, or list entry to its owning file.
-- [Rename Record](tools/rename.md): renames a record identifier and rewrites every link.
-- [Model Builder](tools/model.md): checks the project model, formats record files, renders generated regions, answers record queries, and reports module edges.
-- [Design Check](tools/design.md): runs the pre-code design gate over the consumer's records: specification-smell checks, split candidates, and projected sync readiness.
-- [Scaffold](tools/scaffold.md): writes the normal per-use-case code files for one use case record, and never overwrites an existing file.
-- [Sync](tools/sync.md): writes, audits, diffs, or adopts the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration.
-- [Fix](tools/fix.md): applies deterministic Roslyn cutover codemods to consumer C# files.
-- [Serve](tools/serve.md): keeps the project model warm and answers the eight MCP tools an agent calls, including `litespec_plan_waves` and `litespec_design_review`.
-- [Agent Sync](tools/agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
-- [Hook](tools/hook.md): runs the agent harness hooks for one edit or the stop.
-- [Plan Waves](tools/plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.
-- [Upgrade](tools/upgrade.md): reports the release changes the project has not applied yet.
-- [Docs Review and Render](tools/docs.md): lints changed docs and records and writes a review packet, or re-renders the book pages of changed records.
+- [Record](tools/new.md): creates, renames, and queries records, reports module edges, and lists the provisions that govern a path or record identifier, with `new`, `rename`, `query`, `edges`, and `rules`.
+- [Sync](tools/sync.md): formats record files, renders derived artifacts and generated regions, generates the sealed backend and frontend code the records determine, writes the per-use-case files with `--scaffold`, and writes the `AGENTS.md` block and `.agents/rules/` folder.
+- [Check](tools/model.md): runs the closed-world static gate over the consumer's records and code, with `--since` for a change set and `--review` for prose findings; it lists every finding code.
+- [Verify](tools/verify.md): runs the full factory proof against the running product, with `--probes`, `--adversarial`, `--persistence`, `--production`, `--ui`, and `--explore` stages.
+- [UI Registry](tools/ui-audit.md): lists, shows, adds, diffs, and upgrades UI Registry items with `ui registry`.
 - [Book](tools/book.md): serves the project book live on localhost, or writes the static book with `--out`.
-- [Rules Query](tools/rules.md): lists the provisions that govern a path or record identifier, grouped by strength.
-- [Skill](tools/skill.md): installs or removes the litespec skill.
-- [Context](tools/context.md): writes the specification as one plain-text file for an AI chat.
-- [Api Explore](tools/api-explore.md): walks a running API from its OpenAPI document and reports server faults.
-- [Verify](tools/verify.md): runs the scenario probes against the running product, and with `--adversarial` replays them through the access, race and input matrices.
-- [Verify Persistence Compat](tools/verify-persistence-compat.md): records stored snapshots through the consumer harness, or checks that every earlier snapshot still reads.
-- [Verify Production Smoke](tools/verify-production-smoke.md): boots the production containers, waits for readiness, and requests the smoke paths behind a forwarded https scheme.
-- [Audit Semantic](tools/audit-semantic.md): writes one review packet per changed use case and reports stub markers on changed lines.
-- [UI Audit](tools/ui-audit.md): runs the runtime health sweep over each route of a running application in a browser and reports exceptions, failed requests, accessibility violations, and structural defects.
+- [Serve](tools/serve.md): keeps the project model warm and answers the four MCP tools an agent calls: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.
+- [Hook](tools/hook.md): runs the agent harness hooks for one edit or the stop.
 
 ### Maintain
 
-- [Maintain overview](maintain/README.md): the four maintainer commands.
+- [Maintain overview](maintain/README.md): the maintainer commands for the LiteSpec release itself.
 - [Validate Standards](maintain/validate.md): checks the standards pages, templates, and identifiers against the authoring contract.
 - [Generate Provisions](maintain/provisions.md): rebuilds the provision index from the active standards.
 - [Generate Provision Changelog](maintain/changelog.md): writes the provision changes since a git ref into the changelog.
@@ -174,7 +155,6 @@ Readers who are new to LiteSpec start with the [Learn overview](learn/README.md)
 - [How LiteSpec Compares](learn/how-litespec-compares.md): LiteSpec beside fourteen other approaches to spec-driven development, and when each fits.
 - [Lineage](learn/lineage.md): the practices LiteSpec borrows from, the words it takes from each, and what it does differently.
 - [Work with Agents](learn/working-with-agents.md): how an agent finds the rules, what it decides alone, and what it brings back.
-- [Adopt LiteSpec in Steps](learn/adopting-litespec.md): which record layers a team claims first and how it adds the rest.
 
 ### Guides
 
@@ -182,9 +162,8 @@ Tutorials take you to a first working result; how-to guides solve one stated pro
 
 - [Guides overview](guide/README.md): tutorials for a first result, how-to guides for one goal in a running project.
 - [Start a Consumer Repository](tutorial/getting-started.md): start a small consumer repository through one coded use case.
-- [Model a Behavior Module](tutorial/model-domain.md): specify one spending module the builder reads.
+- [Model a Behavior Module](tutorial/model-domain.md): specify one spending module that `litespec check` reads.
 - [Install the CLI](guide/install-the-cli.md): install the command line for a consumer repository or a machine, by every method a release ships.
-- [Start with Records Only](guide/start-with-records-only.md): claim the Intent and Behavior records alone, and check them with the model check and the book.
 - [Add a Svelte Frontend](guide/add-a-svelte-frontend.md): declare a Svelte frontend on the web stack.
 - [Write a Problem](guide/write-a-problem.md): write one problem with its failure cases, evidence and resolution criteria.
 - [Write a Feature](guide/write-a-feature.md): write one feature with its requirements and the problem it answers.
@@ -193,7 +172,6 @@ Tutorials take you to a first working result; how-to guides solve one stated pro
 - [Write a Research Record](guide/write-a-research-record.md): write one question's findings, each tied to its source and marked as stated or inferred.
 - [Write Code for a Use Case](guide/write-code-for-a-use-case.md): where each element goes, the mark it carries, and what checks it.
 - [Build an Audit Trail](guide/audit-trail.md): the Core audit trail on the .NET LiteBus pipeline, step by step.
-- [Agent Hooks and MCP](guide/agent-hooks-and-mcp.md): run `rules` on each file after it is edited, and check the change set before the agent stops.
 - [Add a Stack or an Extension](guide/add-a-stack-or-extension.md): add a stack folder or an extension page to the release manifest.
 
 ## LiteSpec's Own Records

@@ -86,7 +86,7 @@ The checks below report a manifest or schema defect that blocks the release, so 
 
 **Rationale:** A git tag is the single durable artifact naming a release: branches move and files change, but the tag stays. Reading the current release from the highest tag gives maintainers, consumers, and tools one shared answer. Writing that version into the manifest, the changelog, the template, and the tool package in the same release keeps the four consistent.
 
-A candidate lets a consumer test the packages a release publishes before the release branch merges. Its suffix keeps its packages apart from the release's, and the committed files keep the plain version, so a candidate changes nothing `main` names. Candidates publish from release branches by [decision/0059-publish-candidates-from-release-branches](decision/0059-publish-candidates-from-release-branches), so a consumer tests the release packages before the release branch merges. Each release publishes the CLI as one native executable per platform, in the tool packages and in standalone archives, so the version reaches a consumer with or without .NET, settled by [decision/0021-native-command-line](decision/0021-native-command-line) on the evidence in [research/native-command-line-evidence](research/native-command-line-evidence).
+A candidate lets a consumer test the packages a release publishes before the release branch merges. Its suffix keeps its packages apart from the release's, and the committed files keep the plain version, so a candidate changes nothing `main` names.
 
 **Checked by:** `dotnet test --solution LiteSpec.slnx` fails `ReleaseVersionTests` when the changelog, the template, or either package version differs from the manifest version, and `.github/workflows/release.yml` refuses a tag that does not name the manifest version, a release tag whose commit is not on `main`, and a candidate tag whose commit is not on `release/<version>`.
 
@@ -126,7 +126,7 @@ A candidate lets a consumer test the packages a release publishes before the rel
 
 **Statement:** A maintainer MUST keep the research and decisions behind each release as records under `docs/intent/`.
 
-**Rationale:** Provisions state obligations without the questions, sources, or conclusions behind them. Without that reasoning on record, a later change tells nothing about why a rule reads as it does. Settled by [decision/0001-keep-release-reasoning-as-records](decision/0001-keep-release-reasoning-as-records) on the evidence in [research/comparable-rationale-practice](research/comparable-rationale-practice).
+**Rationale:** Provisions state obligations without the questions, sources, or conclusions behind them. Without that reasoning on record, a later change tells nothing about why a rule reads as it does.
 
 **Example:** Claimwick states its five-day reimbursement target in a provision, with the benchmark behind the number in a research record beside it.
 

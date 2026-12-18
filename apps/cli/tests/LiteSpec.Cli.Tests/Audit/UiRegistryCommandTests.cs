@@ -220,7 +220,7 @@ public sealed class UiRegistryCommandTests
     static string At(string root, string target) => Path.Combine(root, target.Replace('/', Path.DirectorySeparatorChar));
 
     /// <summary>Add copies the whole closure of an item: its library helpers and the items it depends on, in dependency order.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add copies the whole closure of an item in dependency order")]
     public void AddCopiesTheClosureInDependencyOrder()
     {
@@ -241,7 +241,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>A second add of a closure reports every file unchanged and exits zero.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "a second add of a closure reports every file unchanged")]
     public void SecondAddOfClosureReportsUnchanged()
     {
@@ -259,7 +259,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>An edited dependency file does not stop the install: the rest of the closure is written, the edited file stays, and the summary names the skip.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "an edited dependency file is skipped and the rest of the closure is installed")]
     public void EditedDependencyIsSkippedAndTheRestIsInstalled()
     {
@@ -281,7 +281,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>In JSON, a non-blocking add lists the skipped locally modified dependency files and the installed files.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add in JSON lists skipped locally modified dependency files")]
     public void AddJsonListsSkippedLocallyModifiedDependencies()
     {
@@ -300,7 +300,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>With --force, add overwrites an edited dependency file instead of skipping it.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add --force overwrites an edited dependency file")]
     public void AddForceOverwritesEditedDependency()
     {
@@ -319,7 +319,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>An edited file of the named item itself still refuses the whole add before any file is written.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "an edited file of the named item refuses the whole add")]
     public void EditedRequestedItemFileRefusesWholeClosure()
     {
@@ -337,7 +337,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>A closure lists each upstream primitive and npm package the consumer lacks, and exits zero.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add lists the primitives and packages the consumer still lacks")]
     public void AddListsMissingPrimitivesAndPackages()
     {
@@ -360,7 +360,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>Without a package.json every package of the closure is reported as needed.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add without a package.json reports every package as needed")]
     public void AddWithoutPackageJsonNeedsEveryPackage()
     {
@@ -374,7 +374,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>JSON add carries the added, unchanged, needsPrimitives and needsPackages arrays.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add in JSON carries the four arrays")]
     public void AddJsonCarriesFourArrays()
     {
@@ -904,7 +904,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>In a monorepo layout, add writes the copied files under the declared Svelte frontend folder and keeps the lock file at the consumer root.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add in a monorepo writes under the declared Svelte frontend and locks at the root")]
     public void AddInMonorepoWritesUnderDeclaredFrontend()
     {
@@ -921,7 +921,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>When the project file declares no Svelte frontend, add falls back to the consumer root.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add falls back to the consumer root when no Svelte frontend is declared")]
     public void AddFallsBackToRootWhenNoFrontendDeclared()
     {
@@ -936,7 +936,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>With several Svelte frontends, --frontend selects the named frontend; without it, the first declared frontend receives the files.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "--frontend selects the named Svelte frontend")]
     public void FrontendFlagSelectsTheNamedFrontend()
     {
@@ -970,7 +970,7 @@ public sealed class UiRegistryCommandTests
     }
 
     /// <summary>In a monorepo layout, add reads package.json and the ui primitives folder from the declared Svelte frontend folder.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source</proves>
+    /// <proves>litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source</proves>
     [Fact(DisplayName = "add in a monorepo reads package.json and primitives from the Svelte frontend")]
     public void AddInMonorepoReadsFrontendPackageJsonAndPrimitives()
     {

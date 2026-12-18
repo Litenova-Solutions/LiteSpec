@@ -12,12 +12,12 @@ LiteSpec has four parts, and each answers one question.
 |:---|:---|:---|
 | The standard | The pages of one LiteSpec release, carried by the installed tool | How do we build? |
 | Records | Short YAML record files in your project, each with an optional Markdown explanation beside it | What do we build, and why? |
-| The model | What `litespec model check` and `litespec model query` compute from the records and the marks in code and tests | Does what we built match what we wrote? |
+| The model | What `litespec check` and `litespec record query` compute from the records and the marks in code and tests | Does what we built match what we wrote? |
 | The tools | The `litespec` command line, the analyzers, and the published site | Is everything consistent, and what is missing? |
 
 You install one LiteSpec release, as a local .NET tool or as a standalone binary, and that release stays fixed until your team moves it.
 
-Each rule in the standard is called a provision. It carries one ID and states how binding it is, as [Read the Standard](reading-the-standard.md) explains. Before you edit a file, run `dotnet litespec rules <path>` to list the provisions that govern it.
+Each rule in the standard is called a provision. It carries one ID and states how binding it is, as [Read the Standard](reading-the-standard.md) explains. Before you edit a file, run `dotnet litespec record rules <path>` to list the provisions that govern it.
 
 ## The Four Layers
 
@@ -30,7 +30,7 @@ Every record belongs to the layer that owns it, and each layer answers one quest
 | Implementation | How is it built and operated? | Code, technical decisions, runbooks, operating procedures |
 | Proof | How do we know it holds? | Tests, check results, the computed completion, the rendered book |
 
-Above the four layers stands the product record at `.litespec/product.yaml`: what you build, for whom, and where it stops. Your project claims the layers it uses in `layers` in `.litespec/project.yaml`, as [Supported Scope](../core/scope.md#layer-claims) states. Intent and Behavior also use glossary terms, which live in the one glossary file at the top of `.litespec/` rather than as record files of their own.
+Above the four layers stands the product record at `.litespec/product.yaml`: what you build, for whom, and where it stops. A factory project, with shape `server` or `client-only`, declares all four layers as `litespec` in `layers` in `.litespec/project.yaml`. The only exception is a project with shape `records-only`, which holds records and no `apps/` source directory, as [Supported Scope](../core/scope.md#layer-claims) states. Intent and Behavior also use glossary terms, which live in the one glossary file at the top of `.litespec/` rather than as record files of their own.
 
 Three rules join the layers:
 
@@ -100,13 +100,13 @@ access:
 
 Claimwick lets employees submit work expenses with receipts. The use case record at `.litespec/behavior/modules/spending/aggregates/expenses/use-cases/submit-expense/submit-expense.yaml` states its access grant, the requirement it fulfills, and the results and scenarios that end and prove it.
 
-The handler `SubmitExpenseCommandHandler.cs` sits in the module's own project, in a folder ordered by module, `Application/`, aggregate, and use case, beside its command, validator, result, and definitions. It carries the mark `<implements>use-case/spending.submit-expense</implements>`, which names the record it serves.
+The handler sits in the module's own project, in a folder ordered by module, `Application/`, aggregate, and use case, beside its command, validator, result, and definitions. `litespec sync` emits the handler as a sealed generated file for a declarative use case; when the use-case record sets `customHandler: true`, the generated handler exposes a partial hook and the hand-written handler implements it. Either form carries the mark `<implements>use-case/spending.submit-expense</implements>`, which names the record it serves.
 
-From the project root, `dotnet litespec model check` reports each gap as a finding, and `dotnet litespec model query use-case/spending.submit-expense` shows the record with its links. To narrow the work, `model query --search <text>` finds records by words, `model query --list <type>` lists every record of a type, and `model check --module <module>` limits a run to one module.
+From the project root, `dotnet litespec check` reports each gap as a finding, and `dotnet litespec record query use-case/spending.submit-expense` shows the record with its links. To narrow the work, `record query --search <text>` finds records by words, and `record query --list <type>` lists every record of a type.
 
 The model computes one completion stage for the use case from the marks: `coded` when the handler exists, `verified` only when every scenario has a passing proof.
 
-Each finding carries a level. Level G findings read records only and always block. Level S findings read code through a stack reader and block where the reader is qualified, and level R findings are prose quality a person weighs through `litespec model review`, which never blocks. A finding about a missing, unknown, or unused link always blocks: level G on records, level S on code. The [Model Builder](../tools/model.md) states the levels.
+Each finding carries a level. Level G findings read records only and always block. Level S findings read code through a stack reader and block where the reader is qualified, and level R findings are prose quality a person weighs through `litespec check --review`, which never blocks. A finding about a missing, unknown, or unused link always blocks: level G on records, level S on code. The [Check](../tools/model.md) page states the levels.
 
 ## How to Read a Specification
 
@@ -137,18 +137,19 @@ The `litespec` command line reads a consumer project and reports what it finds. 
 | Command | Repository | Reads | Writes |
 |:---|:---|:---|:---|
 | `litespec init` | Consumer | Release template and preset | `.litespec/project.yaml` |
-| `litespec new` | Consumer | Templates and folder rules | One record file, with its identifier |
-| `litespec scaffold` | Consumer | Records and stack templates | Explicit per-use-case code files |
-| `litespec sync` | Consumer | Records and synced contracts | Pure generated data files |
-| `litespec rename` | Consumer | Records, marks and citations | Rewritten citations |
-| `litespec rules` | Consumer | One path or record ID | The provisions that apply |
-| `litespec verify` | Consumer | Code, snapshots, routes and proofs | Pass or fail per suite |
-| `litespec model check` | Consumer | Records, code marks, routes and test runs | Findings with levels |
-| `litespec model query` | Consumer | One record with its links | The record and its links |
-| `litespec model edges` | Consumer | Record links between modules | Link counts per kind and module |
-| `litespec model render` | Consumer | The model | The generated regions in your pages |
+| `litespec record new` | Consumer | Templates and folder rules | One record file, with its identifier |
+| `litespec record rename` | Consumer | Records, marks and citations | Rewritten citations |
+| `litespec record query` | Consumer | One record with its links | The record and its links |
+| `litespec record edges` | Consumer | Record links between modules | Link counts per kind and module |
+| `litespec record rules` | Consumer | One path or record ID | The provisions that apply |
+| `litespec sync` | Consumer | Records and synced contracts | Sealed generated files, generated regions, `AGENTS.md`, `.agents/rules/` |
+| `litespec sync --scaffold <id>` | Consumer | Records and stack templates | Explicit per-use-case code files |
+| `litespec check` | Consumer | Records, code marks, routes and test runs | Findings with levels |
+| `litespec verify` | Consumer | Code, snapshots, routes and proofs | Pass or fail per stage |
+| `litespec ui registry ...` | Consumer | The UI Registry | Listed, shown, added, and upgraded UI Registry items |
 | `litespec book` | Consumer | Records, marks and findings | A live book on localhost, or one static site with `--out` |
-| `litespec context` | Consumer | Records and explanation files | One plain-text file for an AI chat |
+| `litespec serve` | Consumer | The project model | The four MCP tools an agent calls |
+| `litespec hook` | Consumer | One edit or the stop | Provisions for the edited file, or blocking findings on the change set |
 | `litespec-maintain validate` | LiteSpec | Pages, templates, manifest and links | Diagnostics |
 | `litespec-maintain provisions` | LiteSpec | The active standards | The provision index |
 

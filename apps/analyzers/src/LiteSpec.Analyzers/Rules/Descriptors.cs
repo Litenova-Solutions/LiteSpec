@@ -163,11 +163,11 @@ internal static class Descriptors
     private static readonly Provision TypedEndpointResults = Provision.Of("packs/dotnet/api", "return-typed-results-from-each-endpoint");
     /// <summary>The provision the related descriptors enforce: avoid primary constructors on classes and structs (litespec/workspace/naming#avoid-primary-constructors-on-classes-and-structs).</summary>
     private static readonly Provision NoPrimaryConstructors = Provision.Of("workspace/naming", "avoid-primary-constructors-on-classes-and-structs");
-    /// <summary>The provision the related descriptors enforce: write each mark in the declared style (litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style).</summary>
+    /// <summary>The provision the related descriptors enforce: write each mark in the declared style (litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader).</summary>
     private static readonly Provision DeclaredStyle = Provision.Of("packs/dotnet/stack", "write-each-mark-in-the-declared-style");
     /// <summary>The provision the related descriptors enforce: generate runtime values from the records (litespec/packs/dotnet/stack#generate-runtime-values-from-the-records).</summary>
     private static readonly Provision RuntimeValues = Provision.Of("packs/dotnet/stack", "generate-runtime-values-from-the-records");
-    /// <summary>The provision the related descriptors enforce: declare marked events and exceptions as partial types (litespec/packs/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types).</summary>
+    /// <summary>The provision the related descriptors enforce: declare marked events and exceptions as partial types (litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader).</summary>
     private static readonly Provision PartialTypes = Provision.Of("packs/dotnet/stack", "declare-marked-events-and-exceptions-as-partial-types");
     /// <summary>The provision the related descriptors enforce: name aggregate parts after their root (litespec/packs/dotnet/domain#name-aggregate-parts-after-their-root).</summary>
     private static readonly Provision AggregateRootPrefixes = Provision.Of("packs/dotnet/domain", "name-aggregate-parts-after-their-root");

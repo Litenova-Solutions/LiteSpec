@@ -84,16 +84,16 @@ Following that model at design time adds no extra work, and it lets a project ma
 | Identify the affected resource | AU-3, PCI 10.2.2 | `litespec/core/audit#declare-which-commands-are-audited` |
 | Indicate success or failure | AU-3, PCI 10.2.2 | `litespec/core/audit#record-every-attempt-outcome` |
 | Record invalid access attempts | PCI 10.2.1.4, OWASP | `litespec/core/audit#record-refused-authorization` |
-| Record the origination of the event | AU-3, PCI 10.2.2, ISO 8.15 | [Audit Trail](../core/audit.md) |
+| Record the origination of the event | AU-3, PCI 10.2.2, ISO 8.15 | `litespec/core/audit#record-every-attempt-outcome`, `litespec/core/audit#scope-every-record-to-its-tenant` |
 | Record credential and privilege change | PCI 10.2.1.5, ISO 8.15 | `litespec/core/audit#record-the-audit-adoption-decision` |
 | Record access to the audit records | PCI 10.2.1.3 | `litespec/core/audit#declare-which-commands-are-audited` |
 | Record sensitive data access and export | OWASP, GDPR Art. 30 | `litespec/core/audit#record-the-audit-adoption-decision` |
 | Exclude secrets and payment data | OWASP, PCI | `litespec/core/audit#keep-secrets-and-payment-data-from-the-trail` |
-| Exclude sensitive personal data | OWASP, GDPR Art. 17 | [Audit Trail](../core/audit.md) |
+| Exclude sensitive personal data | OWASP, GDPR Art. 17 | `litespec/core/audit#keep-secrets-and-payment-data-from-the-trail`, `litespec/core/audit#delete-expired-records-through-a-separate-operator-account` |
 | Protect records from change and deletion | AU-9, ISO 8.15, GDPR Art. 32 | `litespec/core/audit#enforce-append-only-through-storage-privilege`, `litespec/core/audit#correct-mistakes-with-a-new-record` |
 | Retain for a defined period | AU-11 | `litespec/core/audit#delete-expired-records-through-a-separate-operator-account` |
 | Satisfy erasure without destroying evidence | GDPR Art. 17 | `litespec/core/audit#delete-expired-records-through-a-separate-operator-account` |
-| Review and analyze the records | AU-6, ISO 8.15 | [Audit Trail](../core/audit.md) |
+| Review and analyze the records | AU-6, ISO 8.15 | `litespec/core/audit#segment-the-audit-chain-by-category-and-calendar-year`, `litespec/core/audit#record-each-segment-deletion-in-the-following-segment` |
 
 ## Notes
 

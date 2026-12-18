@@ -10,7 +10,7 @@ Developers use domain-driven design to keep code aligned with the business: one 
 
 **Words:** aggregate, module, glossary, domain event.
 
-**Differs:** LiteSpec fixes one bounded context per product, so there is no context map to maintain. Child entities and value objects live in code and the glossary, never as records: the specification names only what carries business meaning. Each aggregate declares its states with their meanings, its transitions, its data classes with their erasure positions, and its classified data, and the builder checks each declaration.
+**Differs:** LiteSpec fixes one bounded context per product, so there is no context map to maintain. Child entities and value objects live in code and the glossary, never as records: the specification names only what carries business meaning. Each aggregate declares its states with their meanings, its transitions, its data classes with their erasure positions, and its classified data, and `litespec check` checks each declaration.
 
 ## Event Storming
 
@@ -20,7 +20,7 @@ Event storming finds behavior with one question: whenever something happens, wha
 
 **Words:** reaction, with `triggeredBy`, `runs`, `sends` or `calls` in `effects`, and `onFailure`; job, with `kind`, `schedule`, and `runs`, `sends` or `calls` in `effects`.
 
-**Differs:** A reaction is its own record rather than a use case kind: it names the domain events, module events, and integration events it answers in `triggeredBy`, runs at most one use case through `effects`, and never writes an aggregate directly. A job carries scheduled work the same way, with its `kind` and `schedule`. Both are proven by scenarios like any other record, and the builder reads the fields that name their triggers.
+**Differs:** A reaction is its own record rather than a use case kind: it names the domain events, module events, and integration events it answers in `triggeredBy`, runs at most one use case through `effects`, and never writes an aggregate directly. A job carries scheduled work the same way, with its `kind` and `schedule`. Both are proven by scenarios like any other record, and `litespec sync` reads the fields that name their triggers.
 
 ## CQRS
 
@@ -60,7 +60,7 @@ Impact mapping reasons outward from a goal through actors and impacts to deliver
 
 **Words:** goal, problem, feature, flow.
 
-**Differs:** LiteSpec fixes the map as typed records and links: a feature answers one problem from that problem's folder and advances goals, and a flow holds product sentences with ids that point toward the record the flow exists for. Use cases point up to the steps they serve; a step never names a use case. There is no map to draw: the record tree carries the links, and the builder checks them.
+**Differs:** LiteSpec fixes the map as typed records and links: a feature answers one problem from that problem's folder and advances goals, and a flow holds product sentences with ids that point toward the record the flow exists for. Use cases point up to the steps they serve; a step never names a use case. There is no map to draw: the record tree carries the links, and `litespec check` checks them.
 
 ## Decision Records
 
@@ -98,9 +98,9 @@ A .NET backend groups code into a small shared Kernel, a technical Platform, and
 
 **Takes:** the shared kernel from Eric Evans's *Domain-Driven Design* (2003): a small part of the model that each part of the system shares and changes together; the microservice chassis from Chris Richardson (microservices.io): the technical base that handles the cross-cutting work each service repeats, such as persistence setup, messaging, and security; and the port from Alistair Cockburn's "Hexagonal Architecture" (2005) ([alistair.cockburn.us](https://alistair.cockburn.us/hexagonal-architecture/)): the application talks outward only through named ports, and adapters convert between a port and a technology.
 
-**Words:** kernel, for the business values every module uses; platform, for the technical capabilities every module reuses; port, with `Ports/{Port}/` holding `I{Port}` and `Infrastructure/{Port}/` holding the adapters that implement it.
+**Words:** kernel, for the business values every module uses; platform, for the technical capabilities every module reuses; port, with `Ports/{Port}/` holding the sealed generated interface `I{Port}.generated.cs` and its DTOs in `Models/`, and `Infrastructure/{Port}/` holding the hand-written adapters that implement it.
 
-**Differs:** LiteSpec builds one bounded context per product, so the kernel drops Shared and holds vocabulary, not an agreement between contexts. The platform uses a plain word for the chassis, and modules plug into it by adding data to its registries instead of calling services. Ports cover external systems, file formats, and the clock alike, and the same idea appears as Fowler's Gateway ([martinfowler.com](https://martinfowler.com/eaaCatalog/gateway.html)), Palermo's Onion Architecture ([jeffreypalermo.com](https://jeffreypalermo.com/2008/07/the-onion-architecture-part-1/)), and Clean Architecture gateways ([blog.cleancoder.com](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)): the inner code owns the interface and the outer code implements it. No interface crosses between modules: a module reaches another module through published data and the mediator.
+**Differs:** LiteSpec builds one bounded context per product, so the kernel drops Shared and holds vocabulary, not a cross-context agreement. The platform uses a plain word for the chassis, and modules add data to its registries instead of calling services. Ports cover external systems, file formats, and the clock alike, matching Fowler's Gateway ([martinfowler.com](https://martinfowler.com/eaaCatalog/gateway.html)), Palermo's Onion Architecture ([jeffreypalermo.com](https://jeffreypalermo.com/2008/07/the-onion-architecture-part-1/)), and Clean Architecture gateways ([blog.cleancoder.com](https://blog.cleancoder.com/uncle-bob/2012/08/13/the-clean-architecture.html)): inner code owns the interface and outer code implements it. Every port ends in a closed role suffix (`Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`), and no interface crosses modules.
 
 Names set aside when the three words were picked:
 

@@ -4,7 +4,7 @@
 
 **Concern:** frontend-ui
 
-A new Svelte frontend starts from small working blueprints that cover every screen shape with real data and proof. This page is for teams who clone the matching blueprint for each new job instead of inventing a second structure. A route outside the shared blocks splits the product before it grows.
+A new Svelte frontend starts from small working blueprints that cover every screen shape with real data and proof. This page is for teams who clone the matching blueprint for each new job instead of inventing a second structure. A route outside the shared UI Registry items splits the product before it grows.
 
 ## Concepts
 
@@ -17,7 +17,7 @@ Six blueprints cover every recurring screen shape with real routes, real data, a
 | Home and Landing | home, landing |
 | List Detail and Form | list, detail, form |
 | Workbench | workbench |
-| Multi-Tab Hub | hub with tabbed views |
+| Tabbed Home and Workbench | home and workbench with tabbed views |
 | Report and Chart | report with chart and table fallback |
 | Settings Auth and Error | settings, auth, outcome |
 
@@ -31,7 +31,7 @@ A submit on the record invalidates the list key, so the list shows the new state
 
 ### How the Slice Is Proved
 
-Static gates run first with strict types, model checks, contract drift checks, dead export reports, and the thirteen lint rules, so broken identifiers and boundaries fail before a browser opens. A structural sweep then loads key routes with seeded data and a frozen clock, checking for page errors, failed requests, serious accessibility violations, the seven DOM invariants covering headings, overflow, nested cards, leaked raw text, locale, overlay dismissal, and unintended inner vertical scrollbar, and the eleven route-health codes.
+Static gates run first with strict types, model checks, contract drift checks, dead export reports, and the twenty-two lint rules, so broken identifiers and boundaries fail before a browser opens. A structural sweep then loads key routes with seeded data and a frozen clock, checking for page errors, failed requests, serious accessibility violations, the seven DOM invariants covering headings, overflow, nested cards, leaked raw text, locale, overlay dismissal, and unintended inner vertical scrollbar, and the eleven route-health codes.
 
 A filmstrip renders changed routes for rapid human review while flow journeys drive complete tasks such as submitting an expense and updating settings, so people judge the look and the suite proves the work.
 

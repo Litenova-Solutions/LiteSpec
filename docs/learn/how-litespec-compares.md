@@ -16,7 +16,7 @@ Each section below summarizes one approach from its own official pages, linked a
 
 LiteSpec ([Why LiteSpec Exists](why-litespec.md)) is a standard for building one bounded-context business application. It has three parts: versioned rules, project records written top down through Intent, Behavior, Implementation, and Proof, and a model with tools. The tools follow the marks by which code and tests point up to records, and render the book that product people read.
 
-Your project selects one size, one shape, and its stacks from .NET and Svelte, and the standard states concrete rules for that selection. Every rule carries a stable provision ID, as [Read the Standard](reading-the-standard.md#page-sections-and-provisions) shows. Your project also declares the record layers it claims, as [Supported Scope](../core/scope.md#layer-claims) states, and the tools report only the claimed part. The `litespec` CLI, the Roslyn analyzers, and model findings check that claimed part. Your project pins one release, as [How LiteSpec Works](how-litespec-works.md) describes. The Svelte stack also publishes the Svelte UI Registry: copy-in UI Registry items with live previews in the UI Registry Preview, installed offline with `litespec ui registry add <name>`.
+Your project selects one size, one shape, and its stacks from .NET and Svelte, and the standard states concrete rules for that selection. Every rule carries a stable provision ID, as [Read the Standard](reading-the-standard.md#page-sections-and-provisions) shows. A factory project declares every record layer as `litespec`, as [Supported Scope](../core/scope.md#layer-claims) states; a project with shape `records-only` is the one exception and holds no code. The `litespec` CLI, the Roslyn analyzers, and `litespec check` findings check the whole declared shape. Your project pins one release, as [How LiteSpec Works](how-litespec-works.md) describes. The Svelte stack also publishes the Svelte UI Registry: copy-in UI Registry items with live previews in the UI Registry Preview, installed offline with `litespec ui registry add <name>`.
 
 ### GitHub Spec Kit
 
@@ -56,11 +56,11 @@ Standards live as plain Markdown files any tool can read, complementing assistan
 
 ### Agent Instruction Files
 
-Agent instruction files ([AGENTS.md](https://agents.md/), [CLAUDE.md memory](https://code.claude.com/docs/en/memory), [Copilot instructions](https://docs.github.com/en/copilot/customizing-copilot/adding-repository-custom-instructions-for-github-copilot)) are plain Markdown files in the repository that carry whole-repository conventions: build commands, layout, standards, and workflows.
+Agent instruction files ([AGENTS.md](https://agents.md/)) are plain Markdown files in the repository that carry whole-repository conventions: build commands, layout, standards, and workflows.
 
-AGENTS.md is a simple, open format for guiding coding agents, stewarded by the Agentic AI Foundation under the Linux Foundation, and GitHub treats `AGENTS.md`, `CLAUDE.md`, and `GEMINI.md` as agent instructions. Teams write whatever they need as free text in nested `AGENTS.md` files, `CLAUDE.md` with `.claude/rules/`, and `.github/copilot-instructions.md` with `.github/instructions/`.
+AGENTS.md is a simple, open format for guiding coding agents, stewarded by the Agentic AI Foundation under the Linux Foundation. Coding agents read the nearest `AGENTS.md`, and teams write nested files for path-scoped guidance. LiteSpec uses this one universal entry file: `litespec sync` writes one generated block in the root `AGENTS.md` and one `.agents/rules/` folder, and writes no per-agent entry files.
 
-Nothing enforces the format: Claude treats these files as context, not configuration, so an agent follows them on a best-effort basis. Cursor publishes its own rules page ([Cursor rules](https://cursor.com/docs)).
+Nothing enforces the format by itself: an agent treats these files as context, not configuration, so an agent follows them on a best-effort basis. LiteSpec adds checks around its own block: `litespec check` reports drift in the generated block and fails when the file exceeds 120 lines.
 
 ### Behavior-Driven Development with Gherkin
 
@@ -96,7 +96,7 @@ Like LiteSpec, it keeps each requirement citable by ID and derives traceability 
 
 Sphinx-Needs ([sphinx-needs.readthedocs.io](https://sphinx-needs.readthedocs.io/en/latest/)) is a Sphinx extension that adds needs and requirements to Sphinx documentation, with an ID and links for each need, and renders lists, tables, and traceability views at documentation build time.
 
-Like LiteSpec, it gives each stated need a stable ID, links it to other needs, and computes its views from the source on every build. It does not provide a record model for a whole application, CLI model checks, stack provisions, or analyzers; it works inside a Sphinx documentation project.
+Like LiteSpec, it gives each stated need a stable ID, links it to other needs, and computes its views from the source on every build. It does not provide a record model for a whole application, CLI checks, stack provisions, or analyzers; it works inside a Sphinx documentation project.
 
 ### Doorstop
 
@@ -136,10 +136,10 @@ Each property below names the page that states it. Together they answer when Lit
 
 - A standing product standard. LiteSpec ships the whole rulebook for one bounded-context application, while per-feature approaches ship a workflow your team fills in. [Supported Scope](../core/scope.md) states the boundary.
 - Citable rules. Every rule has a provision ID, so a review comment, an agent report, or a waiver cites exactly one rule. [Read the Standard](reading-the-standard.md#page-sections-and-provisions) shows the anatomy, and the [Authoring Standard](../core/authoring.md) defines the grammar.
-- Automated verification for a checked subset. The CLI checks records and the model, Roslyn analyzer rules flag breaches in the editor and build with links to their provisions, and model findings report unimplemented use cases, unraised refusals, undeclared edges, unresolved references, and expired waivers.
-- Each finding has a check level. Record checks always block, code checks block where the stack reader is qualified, and prose review findings never block. Most provisions carry a Reviewed for question a person judges; a checked subset carries a Checked by line a tool runs. The [provision index](../reference/provisions.md) lists each provision with its mark and states the checked share for each page. The [analyzer reference](../analyzers/README.md) documents every rule, and the [Model Builder](../tools/model.md) lists every finding code.
+- Automated verification for a checked subset. The CLI checks records and the model, Roslyn analyzer rules flag breaches in the editor and build with links to their provisions, and `litespec check` findings report unimplemented use cases, unraised refusals, undeclared edges, unresolved references, and expired waivers.
+- Each finding has a check level. Record checks always block, code checks block where the stack reader is qualified, and prose review findings never block. Most provisions carry a Reviewed for question a person judges; a checked subset carries a Checked by line a tool runs. The [provision index](../reference/provisions.md) lists each provision with its mark and states the checked share for each page. The [analyzer reference](../analyzers/README.md) documents every rule, and the [Check](../tools/model.md) page lists every finding code.
 - Completion computed from marks. Code and tests point up to records through their marks, and the model computes completion from those marks on every run, so it cannot go stale.
-- Layer claims. Your project claims each record layer it uses, and the tools report only the claimed part, as [Supported Scope](../core/scope.md#layer-claims) states.
+- Closed layers. A factory project declares every layer as `litespec`, and the tools check the whole shape; a `records-only` project is the one exception and holds no code, as [Supported Scope](../core/scope.md#layer-claims) states.
 - A versioned contract. Each release states every active provision, your project pins one release, and adoption is recorded in `reviewedLiteSpecVersion`. The [Authoring Standard](../core/authoring.md) states the release model, and the [project file reference](../reference/project-file.md) lists the field.
 - Stack depth where it applies. The fixed application shape allows concrete rules such as one project per module ordered by aggregate and use case, one way to model a lifecycle, and one way to report a refused command. [Supported Scope](../core/scope.md) states the selection, and the [.NET](../packs/dotnet/stack.md) and [Svelte](../packs/svelte/stack.md) stack pages carry the per-stack rules.
 - A written agent protocol. Agents find the rules for their files, follow the task order, and finish with check-backed reports, as [Work with Agents](working-with-agents.md) describes and the [Agent](../core/agent.md) page states. The protocol itself is written instructions no tool checks; the tools check the records and code the agent leaves behind.
@@ -159,8 +159,8 @@ LiteSpec is not the right answer everywhere. The points below favor another appr
 
 LiteSpec acts as the product standard, and the others work inside it.
 
-- With AGENTS.md. A short `AGENTS.md` block points agents at the selection index and raw pages: instruction files carry the pointer, and LiteSpec carries the rules. [Work with Agents](working-with-agents.md) shows the block.
-- With BDD. The manifest pins LightBDD, which stays an optional style beside plain xUnit tests, and the [testing page](../packs/dotnet/testing.md) states how executable acceptance tests prove LiteSpec scenarios.
+- With AGENTS.md. One short generated `AGENTS.md` block, under 60 lines, points agents at the selection index and raw pages, and `.agents/rules/` carries the path-scoped rules: instruction files carry the pointer, and LiteSpec carries the rules. [Work with Agents](working-with-agents.md) shows the block.
+- With BDD. The manifest pins `xunit.v3` with `AwesomeAssertions`, and the [testing page](../packs/dotnet/testing.md) states how executable acceptance tests prove LiteSpec scenarios in Given-When-Then form.
 - With ADRs, arc42, and C4. Your team can keep ADRs as its decision log and cite them from LiteSpec decision records, and draw arc42 or C4 views to present the architecture LiteSpec states. One side records for humans, and the other checks for machines.
 - With a per-feature workflow. Your team can shape a change with Spec Kit, OpenSpec, Kiro, BMAD, or the Tessl tile, then carry the result into LiteSpec use-case and result records. The workflow handles one change, and LiteSpec holds the product around it.
 
@@ -181,9 +181,6 @@ Every address below shows the date it was read beside it.
 - https://buildermethods.com/agent-os (2026-10-21).
 - https://github.com/buildermethods/agent-os (2026-10-21).
 - https://agents.md/ (2026-10-21).
-- https://code.claude.com/docs/en/memory (2026-10-21).
-- https://docs.github.com/en/copilot/customizing-copilot/adding-repository-custom-instructions-for-github-copilot (2026-10-21).
-- https://cursor.com/docs (2026-10-21).
 - https://cucumber.io/docs/ (2026-10-21).
 - https://reqnroll.net/ (2026-10-21).
 - https://adr.github.io/ (2026-10-21).

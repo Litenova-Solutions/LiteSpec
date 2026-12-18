@@ -20,7 +20,7 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
 
 ## Procedure
 
-1. Scaffold the problem. Run `litespec new problem <name>` before writing any prose. The command writes `.litespec/intent/problems/<name>/<name>.yaml` and reserves the identifier `problem/<name>`. When the project lists `intent` in `explanations.layers`, you also get `<name>.md` from the problem template. For example, `litespec new problem expenses-wait-weeks` writes the Claimwick problem file and reserves `problem/expenses-wait-weeks`. This satisfies `litespec/core/model#write-every-record-in-its-home` and `litespec/core/model#scaffold-pages-and-reserve-identifiers`.
+1. Scaffold the problem. Run `litespec record new problem <name>` before writing any prose. The command writes `.litespec/intent/problems/<name>/<name>.yaml` and reserves the identifier `problem/<name>`. When the project lists `intent` in `explanations.layers`, you also get `<name>.md` from the problem template. For example, `litespec record new problem expenses-wait-weeks` writes the Claimwick problem file and reserves `problem/expenses-wait-weeks`. This satisfies `litespec/core/model#write-every-record-in-its-home` and `litespec/core/model#scaffold-pages-and-reserve-identifiers`.
 2. Name the failure in the title. Put the failure in the title: what goes wrong, or what it costs the people who have it. A theme or a feature names the topic, but it leaves out the problem itself.
 
    | Kind | Title |
@@ -125,6 +125,6 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
 
 ## Check
 
-- `litespec model check` exits `0` from the consumer root with no finding on the problem record or its explanation file.
-- `litespec rules <path to the problem record>` lists the judgment provisions above, and you have answered each one.
+- `litespec check` exits `0` from the consumer root with no finding on the problem record or its explanation file.
+- `litespec record rules <path to the problem record>` lists the judgment provisions above, and you have answered each one.
 - A reader who has never met you can say what fails, judge how strong the evidence is, and propose a solution you did not.

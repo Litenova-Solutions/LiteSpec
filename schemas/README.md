@@ -61,7 +61,7 @@ Each reader loads its schema file and hands values to the shared evaluator, whic
 - Write each `pattern` as a .NET regular expression, which names a Unicode category by its short name, such as `\\p{L}`.
 - Update everything consuming the shape in the same change: the shipped template in [templates/](../templates/README.md), the CLI reader, and the fixtures covering it.
 - Keep the `$id` on the published home with the manifest version. Change the `schemaVersion` const only together with the template, reader, and fixture updates the new shape requires.
-- Run the checks in the [Verification section of AGENTS.md](../AGENTS.md#verification).
+- Run the checks in the [Authoring and Verification Workflow section of AGENTS.md](../AGENTS.md#authoring-and-verification-workflow).
 
 ## How to Test It
 

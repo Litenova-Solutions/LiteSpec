@@ -1,0 +1,21 @@
+type: decision
+id: decision/0001-v7-closed-world-agentic-factory
+title: Establish the LiteSpec 7.0.0 Closed-World Agentic Factory Baseline
+context: "Prior LiteSpec versions accumulated consumer flexibility knobs, overlapping standards pages, optional gradual-adoption loopholes, partial-class escape hatches, and 129 incremental historical decision records. Parallel coding agents exploit ambiguity and alternative dials to drift across modules, inflate context windows, and bypass mechanical checks. LiteSpec 7.0.0 resets to a strict, closed-world agentic software factory with one canonical shape per role."
+options:
+  - name: Closed-world 7.0.0 baseline reset
+    pros: Eliminates competing dialects, seals generated structural code outside 8 explicit hand-written slots, closes solution, folder, port, and test-project whitelists, collapses the CLI to 8 commands and MCP to 4 tools, emits one under-60-line universal AGENTS.md plus .agents/rules/, and starts the decision log cleanly at 0001 while preserving prior history in git.
+    cons: Breaks pre-7.0.0 consumer project.yaml knobs, legacy upgrade/fix codemods, and retired extensions in one cutover before release.
+  - name: Incremental deprecation with compatibility shims
+    pros: Existing pre-7.0.0 configs continue parsing during a transition window.
+    cons: Keeps dialect branches, silent-skip guards, and hundreds of obsolete records in agent context, defeating closed-world enforcement.
+choice: Closed-world 7.0.0 baseline reset
+consequences: "LiteSpec 7.0.0 ships schemaVersion 2 project files with convention-derived sync targets, sealed *.generated.cs/*.generated.ts/*.generated.svelte outputs outside 4 explicit partial hook slots, closed whitelists across solution projects, module roots, Domain, Application, Ports, frontend lib, and explicit-plane test projects, aligned Error-level Roslyn and ESLint rules, 8 CLI commands, 4 MCP tools, and one universal AGENTS.md under 120 lines. Pre-7.0.0 decision history remains in git history."
+reopenedWhen: LiteSpec adopts a second official backend or frontend stack or changes the eight-slot hand-written code taxonomy.
+basedOn:
+  - research/agent-delivery-empirical-evidence
+  - research/agent-testing-evidence
+  - research/comparable-rationale-practice
+  - research/established-traceability-practice
+  - research/intent-hierarchy-evidence
+  - research/native-command-line-evidence

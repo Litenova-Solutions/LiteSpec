@@ -10,7 +10,7 @@ A Svelte frontend picks one of three rendering modes before routes are written. 
 
 ### Where Each File Lives
 
-A Svelte frontend keeps its frame in `src/lib/app`, its addresses in `src/routes`, and its use-case code in `src/lib/modules`. The toolkit generates route types from the folders under `src/routes`. Imports resolve through `#lib`, the one alias the frontend declares in `package.json`.
+A Svelte frontend keeps its frame in `src/lib/app`, its addresses in `src/routes`, and its use-case code in `src/lib/modules`. Under `src/lib/`, only `app`, `components`, `modules`, `screens`, and `hooks` exist, with no flat file beside them. The toolkit generates route types from the folders under `src/routes`. Imports resolve through `#lib`, the one alias the frontend declares in `package.json`.
 
 | File | It carries |
 |:---|:---|
@@ -40,7 +40,7 @@ Component authorship follows the components page, with class and style bindings 
 
 Route data lives in the query cache, filled by loads and read back by pages. Component state lives in runes, and generated reads take their cache keys from the TanStack Query plugin. Forms build on the shared form creator, and sentences live in locale dictionaries under the data page contract.
 
-Tests replace only the network call, with the real query, Svelte, SvelteKit, and form libraries in place. The Claimwick expense page test follows that shape. Block reuse comes from copy-in registry blocks, and each closed set maps to its display beside the component that renders it.
+Tests replace only the network call, with the real query, Svelte, SvelteKit, and form libraries in place. The Claimwick expense page test follows that shape. UI Registry item reuse comes from copy-in source, and each closed set maps to its display beside the component that renders it.
 
 ### Which Versions Are Pinned
 

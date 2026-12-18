@@ -91,7 +91,7 @@ Fields state rules, states, and mappings, while an occasion drawn from the one s
 
 **Statement:** A module MUST state its `summary` and its `dependsOn` in fields.
 
-**Rationale:** The module names one product area, so Intent, Behavior, and code share one name for one area. The `summary` states what the area covers in one place, and `dependsOn` names the modules it builds on. Readers learn where each area sits once and find its records under one folder. Settled by [decision/0051-declare-modules-only-in-behavior](decision/0051-declare-modules-only-in-behavior).
+**Rationale:** The module names one product area, so Intent, Behavior, and code share one name for one area. The `summary` states what the area covers in one place, and `dependsOn` names the modules it builds on. Readers learn where each area sits once and find its records under one folder.
 
 **Example:** The spending module covers expenses, receipts, and the policy, with an empty `dependsOn` where it stands alone.
 
@@ -103,7 +103,7 @@ None.
 
 ## Reference Example
 
-This informative example demonstrates `litespec/core/behavior#shape-each-module-page`, `litespec/core/use-cases#give-each-use-case-a-command-or-query-kind`, `litespec/core/access#declare-access-on-every-use-case`, `litespec/core/edges#describe-every-integration-event-the-product-sends-or-receives`, and `litespec/core/edges#give-every-screen-a-route-or-a-host`. It shows how one module page gathers the behavior its area promises.
+This informative example demonstrates `litespec/core/behavior#shape-each-module-page`, `litespec/core/use-cases#give-each-use-case-a-command-or-query-kind`, `litespec/core/access#declare-access-on-every-use-case`, `litespec/core/edges#describe-every-integration-event-the-product-sends-or-receives`, and `litespec/core/ui-ia#give-every-screen-a-route-or-a-host`. It shows how one module page gathers the behavior its area promises.
 
 **Hold queue.** A reader who finds the copy lent places a hold. The place-hold command serves the hold flow step and fulfills the pickup-window requirement. It declares the place-hold permission with tenant scope in `access`, and the library browser entry point reaching it carries session authentication.
 

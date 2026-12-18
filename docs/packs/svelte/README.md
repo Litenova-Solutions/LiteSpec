@@ -9,7 +9,7 @@ The svelte pack binds LiteSpec to a Svelte web frontend. Selecting `svelte` appl
 - [Data](data.md): the generated client, the problem type, and the shared form entry point.
 - [Components](components.md): composites, page-code refusals, and typed boundaries.
 - [Rendering](rendering.md): route metadata and the error surface.
-- [UI Package](ui-package.md): the upstream primitives, the block registry, extension points, and the route lint rules.
+- [UI Package](ui-package.md): the upstream primitives, the UI Registry, extension points, and the route lint rules.
 - [Testing](testing.md): Vitest logic tests and Playwright route and evidence tests.
 - [Golden Slice](golden-slice.md): one complete end-to-end Svelte vertical slice.
 
@@ -17,5 +17,4 @@ The svelte pack binds LiteSpec to a Svelte web frontend. Selecting `svelte` appl
 
 These extensions apply to a Svelte frontend only, and a project selects each one when its criterion holds.
 
-- [Public Surfaces](ext/public-surfaces.md): the hold timer, the public shell, the printable ticket and the tenant color check for pages a person reaches without signing in.
-- [Check-In](ext/check-in.md): the check-in panel and the sync line for a desk that admits people by code and keeps working offline.
+- [Public Surfaces](ext/public-surfaces.md): the anonymous public shell and the tenant color check for pages a person reaches without signing in.

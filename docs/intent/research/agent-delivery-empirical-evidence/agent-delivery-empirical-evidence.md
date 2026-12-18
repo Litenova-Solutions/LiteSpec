@@ -10,7 +10,7 @@ Longer context windows do not mean better attention across the window [Chroma re
 
 Harness structure around agents matters more than model choice alone [OpenAI post][openai-harness-engineering]. Small scoped context pieces with clear guardrails compound into reliable runs [Anthropic post][anthropic-context-engineering] [OpenAI post][openai-harness-engineering].
 
-LiteSpec v7 delivery follows these findings: thin protocols, path-scoped rules, a 4-tool MCP surface, deterministic hooks, and independent verification [ETH Zurich study][eth-zurich-agent-delivery] [IFScale study][ifscale-context-study] [Chroma report][chroma-context-rot] [OpenAI post][openai-harness-engineering] [Anthropic post][anthropic-context-engineering].
+LiteSpec 7.0.0 delivery follows these findings: one universal `AGENTS.md` under 60 lines, path-scoped rules in `.agents/rules/` only, a 4-tool MCP surface (`litespec_task_packet`, `litespec_check`, `litespec_impact`, `litespec_verify_slice`), deterministic hooks, and independent verification [ETH Zurich study][eth-zurich-agent-delivery] [IFScale study][ifscale-context-study] [Chroma report][chroma-context-rot] [OpenAI post][openai-harness-engineering] [Anthropic post][anthropic-context-engineering].
 
 ## Source Notes
 

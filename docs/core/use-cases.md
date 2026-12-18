@@ -254,7 +254,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each use case MUST start with a verb from the baseline vocabulary or a verb term the project declares in its glossary.
 
-**Rationale:** Without one verb per meaning, `read` competes with `get` and `change` competes with `update` in every listing, and related behavior scatters. Starting from one closed baseline vocabulary and adding only declared verbs keeps use cases findable. Settled by decision/0062-declare-project-verbs-in-the-glossary.
+**Rationale:** Without one verb per meaning, `read` competes with `get` and `change` competes with `update` in every listing, and related behavior scatters. Starting from one closed baseline vocabulary and adding only declared verbs keeps use cases findable.
 
 **Example:** The project declares `borrow` and `check-in` as glossary verb terms. The names `use-case/lending.borrow-copy` and `use-case/lending.check-in-copy` pass, `use-case/lending.list-loans` passes on the baseline vocabulary, and `use-case/lending.update-copy` is told to use `change`. The library declares `archive` as its own verb for a copy kept readable and restorable, with a definition holding how it differs from `retire`.
 
@@ -270,7 +270,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each use case MUST open with a verb of its own kind, or with an either verb.
 
-**Rationale:** A query named `change-...` or a command named `read-...` mislabels what the use case touches in every listing. The first word is the first thing a reader trusts, and a mismatched first word teaches readers to trust no name. Settled by decision/0062-declare-project-verbs-in-the-glossary.
+**Rationale:** A query named `change-...` or a command named `read-...` mislabels what the use case touches in every listing. The first word is the first thing a reader trusts, and a mismatched first word teaches readers to trust no name.
 
 **Example:** `use-case/lending.list-loans` is a query and passes. The name `use-case/lending.answer-inquiry` opens either kind on an either verb and passes. The name `use-case/lending.read-overdue-count` declared as a command is reported, and so is `use-case/lending.change-copy` declared as a query.
 
@@ -366,7 +366,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each use-case input MUST declare its name, meaning, type, origin, and classification.
 
-**Rationale:** An input without an origin is trusted on faith: caller-asserted values pass as verified claims, and money moves on an unchecked figure. Declaring the name, the meaning, the type, the origin, and the classification states what arrives, what it is, and how far to trust it. Settled by decision/0016-typed-contracts-and-privacy.
+**Rationale:** An input without an origin is trusted on faith: caller-asserted values pass as verified claims, and money moves on an unchecked figure. Declaring the name, the meaning, the type, the origin, and the classification states what arrives, what it is, and how far to trust it.
 
 **Example:**
 
@@ -422,7 +422,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each input carrying a claim a provider validated MUST declare `origin: verified-claim` with the entry point or external system that validated it in `verifiedBy`.
 
-**Rationale:** A provider claim filed as caller input is trusted on faith: a forged subject or email passes as verified, and access follows. Declaring the claim with the entry point or external system checking its issuer, audience, signature, and expiry ties each trusted value to the boundary earning the trust. Settled by decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** A provider claim filed as caller input is trusted on faith: a forged subject or email passes as verified, and access follows. Declaring the claim with the entry point or external system checking its issuer, audience, signature, and expiry ties each trusted value to the boundary earning the trust.
 
 **Example:** The library sign-in command declares the provider subject with `origin: verified-claim`. Its `verifiedBy` names the provider sign-in entry point.
 
@@ -500,7 +500,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each command MUST cite every invariant rule that governs an aggregate it writes when most commands writing that aggregate cite the rule.
 
-**Rationale:** A command writing an aggregate meets every invariant governing it, and the sibling commands writing the same aggregate show which invariants those writes meet. Where most of them cite an invariant, the outlier posts without the checks the others apply. Settled by decision/0101-check-rule-citations.
+**Rationale:** A command writing an aggregate meets every invariant governing it, and the sibling commands writing the same aggregate show which invariants those writes meet. Where most of them cite an invariant, the outlier posts without the checks the others apply.
 
 **Example:** Three library commands write the loan aggregate. Two cite the one-hold-per-copy invariant, and the third is reported.
 
@@ -626,7 +626,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each command carrying `idempotency` MUST state what a recognized replay does in `replay` and how the command recognizes it.
 
-**Rationale:** A repeat the command recognizes but handles nowhere either runs twice or fails without telling why: a double payout, or a refusal hiding the first success. Stating `returns-first-result`, `refuses`, or `acts-again` tells the caller what the repeat brings. A state command names the state it checks in `recognizedBy`. Settled by decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** A repeat the command recognizes but handles nowhere either runs twice or fails without telling why: a double payout, or a refusal hiding the first success. Stating `returns-first-result`, `refuses`, or `acts-again` tells the caller what the repeat brings. A state command names the state it checks in `recognizedBy`.
 
 **Example:** The reimburse-expense command replays with `returns-first-result`. A retried payout returns the first reimbursement instead of posting again.
 
@@ -716,7 +716,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each output field MUST carry its value type.
 
-**Rationale:** An output field without a type returns whatever its author fetched. Readers and screens guess the shape from code. Carrying the value type from the input types on every field of an `include` group and of a command output states the shape beside the promise. Settled by decision/0073-type-every-output-and-declare-refusal-sets.
+**Rationale:** An output field without a type returns whatever its author fetched. Readers and screens guess the shape from code. Carrying the value type from the input types on every field of an `include` group and of a command output states the shape beside the promise.
 
 **Example:** The list-expenses query types its amount field `money`. It types its lines field `list` with the item shape in `items`. The read-expense query types its approval field `object` with the approval moment and approver in `fields`, present once a manager approves the expense.
 
@@ -732,7 +732,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each aggregate MUST declare the refusals its rules raise once in `behavior/modules/<m>/aggregates/<aggregates>/refusals.yaml`, with each entry carrying its `id` and `title`.
 
-**Rationale:** Refusals declared per use case drift: one use case retires a code while its neighbor keeps it, and the same breach reports two refusals. Declaring each refusal once beside the aggregate whose rules raise it keeps one refusal and one meaning behind each result citing it. Settled by decision/0073-type-every-output-and-declare-refusal-sets.
+**Rationale:** Refusals declared per use case drift: one use case retires a code while its neighbor keeps it, and the same breach reports two refusals. Declaring each refusal once beside the aggregate whose rules raise it keeps one refusal and one meaning behind each result citing it.
 
 **Example:** The expense aggregate declares `refusal/spending.receipt-missing` with its meaning. The submit-expense refusal cites that id.
 
@@ -748,7 +748,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each module MUST declare in `behavior/modules/<m>/refusals.yaml` only refusals no aggregate raises, with each code's meaning.
 
-**Rationale:** A refusal an aggregate rule raises is declared in that aggregate set. The module set keeps only the refusals no aggregate raises: a file refused before any aggregate exists, or a module-wide refusal. Settled by decision/0073-type-every-output-and-declare-refusal-sets.
+**Rationale:** A refusal an aggregate rule raises is declared in that aggregate set. The module set keeps only the refusals no aggregate raises: a file refused before any aggregate exists, or a module-wide refusal.
 
 **Example:** The spending module declares a module-wide refusal with its meaning. With a `problemTypeBase` of `https://claimwick.example/problems/`, its problem type is the base followed by the code part after the module, and without a base it is the short name, the part after the module.
 
@@ -790,13 +790,11 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **ID:** `litespec/core/use-cases#name-only-a-provided-way-out-in-each-refusal-sentence`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:result
 
-**Statement:** Each refusal sentence that names a next step SHOULD name a use case, screen, setting, or input that exists.
-
-**Deviation:** A way out the product cannot provide, such as visiting a bank branch, stays as prose naming the place.
+**Statement:** Each refusal sentence that names a next step MUST name a use case, screen, setting, or input that exists.
 
 **Rationale:** The refusal sentence is what the user reads. Where it promises a way out the product lacks, the user follows the advice into the same refusal. Naming only a use case, screen, setting, or input that exists keeps each promised step one the user takes.
 
@@ -888,7 +886,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** A scenario MUST name the rules it shows in `exercises`.
 
-**Rationale:** A rule proved only through a test mark hides which example walks it: readers open the rule and find no scenario showing it. Naming the shown rules in `exercises` ties each example to the rules it walks, and each rule meets its scenarios. Settled by decision/0101-check-rule-citations.
+**Rationale:** A rule proved only through a test mark hides which example walks it: readers open the rule and find no scenario showing it. Naming the shown rules in `exercises` ties each example to the rules it walks, and each rule meets its scenarios.
 
 **Example:** In the library product, a scenario walking a second hold on one copy names `rule/lending.one-hold-per-copy` in `exercises`.
 
@@ -904,7 +902,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each scenario MUST assert only its own operation's results, state, and raised events in `then`.
 
-**Rationale:** A scenario asserting a later operation effect ties two operations in one test. Where the first operation changes, the second breaks, and the failure points at the wrong record. Asserting only the scenario's own results, state, and raised events keeps each test on its record. Settled by decision/0081-own-scenarios-and-declare-outcomes and decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** A scenario asserting a later operation effect ties two operations in one test. Where the first operation changes, the second breaks, and the failure points at the wrong record. Asserting only the scenario's own results, state, and raised events keeps each test on its record.
 
 **Example:** The submit-expense scenario asserts the stored expense and its submitted fact. It leaves the approver payout to the flow test walking both operations.
 
@@ -920,7 +918,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each rule boundary a use case exercises MUST have its own scenario at the boundary.
 
-**Rationale:** A boundary shown only from the safe side proves nothing about the edge. Expiry, attempt limits, and one-time use each fail exactly at the line. Giving each boundary named in `exercises` its own scenario at the line pins the edge as a checked fact. Settled by decision/0071-give-every-stated-rule-a-field and decision/0079-cover-the-behavior-reviewers-found-missing.
+**Rationale:** A boundary shown only from the safe side proves nothing about the edge. Expiry, attempt limits, and one-time use each fail exactly at the line. Giving each boundary named in `exercises` its own scenario at the line pins the edge as a checked fact.
 
 **Example:** The hold expiry rule carries one scenario collecting on the last pickup day, and one collecting after the lapse.
 
@@ -984,7 +982,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Statement:** Each use case MUST name the settings it reads in `reads`.
 
-**Rationale:** A setting a use case reads but no record names is a coupling nobody sees: the tunable moves, the use case reading it breaks, and no diff shows the pair. Naming the settings in `reads` beside the use case states the coupling beside the behavior reading it. Settled by decision/0012-use-cases-read-their-settings.
+**Rationale:** A setting a use case reads but no record names is a coupling nobody sees: the tunable moves, the use case reading it breaks, and no diff shows the pair. Naming the settings in `reads` beside the use case states the coupling beside the behavior reading it.
 
 **Example:** The send-approver-reminders reaction names `setting/spending.approval-reminder-delay` in `reads`. A move of the delay then meets the reaction reading it.
 

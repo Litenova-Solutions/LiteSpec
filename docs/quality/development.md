@@ -3,7 +3,7 @@
 **Stack:** any
 **Concern:** workspace
 
-Local development needs a running .NET 11 stack, representative data, and a way to sign in without the real identity provider. The shortcuts that make this fast stay out of each release: a development sign-in that reaches a release is a sign-in bypass. This page states how to start the stack, which defaults keep local work close to production, and the rule that keeps each shortcut out of release builds.
+Local development needs the selected backend stack running, representative data, and a way to sign in without the real identity provider. The shortcuts that make this fast stay out of each release: a development sign-in that reaches a release is a sign-in bypass. This page states how to start the stack, which defaults keep local work close to production, and the rule that keeps each shortcut out of release builds.
 
 ## Concepts
 
@@ -15,7 +15,7 @@ A development shortcut is code that exists only to make local work or demonstrat
 
 Seed data and personas come from the cast record, whose identifier is `cast/<product-name>` and whose home is `.litespec/cast.yaml` beside `product.yaml` and `glossary.yaml`. A person in the cast carries an actor, so a development sign-in becomes that actor through the product own sign-in use case. A party, occasion or figure gives a seed command the value to write through a public use case.
 
-The cast `today` is the date each example shares as now, so the development clock reads it and the stack runs on the cast day. Each occasion the seed brings about is a named scenario that skips when it ran before, with a baseline scenario setting up the parties. Code that uses a cast entry carries the entry id, so you see which code uses which entry; development projects outside the application layers can be added under `paths.seeds` in `.litespec/project.yaml` so seeds marks in C#, TypeScript, and Svelte files are scanned alongside `.ts` and `.svelte` frontend sources, while `litespec sync` with `kind: cast` generates typed cast data files (`CastData.cs` under `#if DEBUG` for `.NET`, and `cast.ts` for Svelte) without emitting seeds marks.
+The cast `today` is the date each example shares as now, so the development clock reads it and the stack runs on the cast day. Each occasion the seed brings about is a named scenario that skips when it ran before, with a baseline scenario setting up the parties. Code that uses a cast entry carries the entry id, so you see which code uses which entry. Development seed code outside the application layers lives in the `dev/{Product}.DevelopmentShortcuts` project, and `litespec sync` with `kind: cast` generates typed cast data files (`CastData.cs` under `#if DEBUG` for `.NET`, and `cast.ts` for Svelte) without emitting seeds marks.
 
 ### Seed Shape and Review
 
@@ -23,7 +23,7 @@ Seed data comes from the cast and passes through public use cases, with direct w
 
 The orchestrator sets a development clock to the cast `today`, each host reads it through the scoped clock, and the frontend marks the displayed date as a development date; with no `today` in the cast, the real clock runs. A seed step that needs a value the cast lacks adds the fact to the cast first and reads it from there, so the seed invents no name, amount, or date. Data for paging, search, and speed comes from a fixed random seed, lives in its own scenario, and carries the generated mark, so it reads as load data instead of as an example the specification states.
 
-The screen review and the rendered-page audit run on a stack seeded with each scenario, and each screen in the model gets reached with data by at least one scenario. A stand-in for an outside system answers the operations its external-system record declares, as the External Integrations extension defines them. A second launch profile runs the real identity provider, and the team runs it before each release.
+The screen review and the rendered-page audit run on a stack seeded with each scenario, and each screen in the model gets reached with data by at least one scenario. A stand-in for an outside system answers the operations its external-system record declares. A second launch profile runs the real identity provider, and the team runs it before each release.
 
 ## Standards
 
@@ -51,7 +51,7 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Statement:** A development shortcut MUST be excluded from release builds at compile time, refuse to run outside the development environment, and carry the development-shortcut mark.
 
-**Rationale:** A runtime setting leaves the choice to whatever the deployment passes. A missing setting fails open, so the shortcut that makes local sign-in fast turns into the sign-in bypass in a release: a sign-in shortcut that issues a session without the real identity provider lets anyone in. Compile-time exclusion removes the shortcut from the release artifact, so no deployment setting brings it back. The development-shortcut mark gives a tool one way to find each shortcut and report the one that reached a release compilation. Settled by decision/0113-shortcuts-stay-out-of-release-builds.
+**Rationale:** A runtime setting leaves the choice to whatever the deployment passes. A missing setting fails open, so the shortcut that makes local sign-in fast turns into the sign-in bypass in a release: a sign-in shortcut that issues a session without the real identity provider lets anyone in. Compile-time exclusion removes the shortcut from the release artifact, so no deployment setting brings it back. The development-shortcut mark gives a tool one way to find each shortcut and report the one that reached a release compilation.
 
 **Example:** Claimwick development sign-in lives in a project the solution references only when `$(Configuration)` is `Debug`, its registration sits behind `#if DEBUG`, and its type carries `/// <development-shortcut>Sign in as Ava locally</development-shortcut>`. A `Release` build has no sign-in shortcut in its output: Ava signs in through Claimwick own sign-in use case only in a development run.
 
@@ -81,33 +81,47 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Applies to:** artifact: any
 
-**Statement:** When a change touches an API boundary, a workspace MUST run the [`litespec api explore` command](../tools/api-explore.md) from a fixed seed against the seeded local stack.
+**Statement:** When a change touches an API boundary, a workspace MUST run `litespec verify --explore` from a fixed seed against the seeded local stack.
 
 **Rationale:** A walker reaches endpoints and payloads that hand-picked calls miss. A change to an API boundary adds an endpoint, alters a payload or leaves an event without a handler, and a build or one test walks only part of the surface. A fixed seed repeats the same route on each run, and running against the seeded local stack puts each call on real data, so a handler that needs an id no read returns shows up before release.
 
-**Example:** After Claimwick changes its submit-expense endpoint, the team runs `litespec api explore` from the fixed seed against the seeded local stack. The walker reaches the endpoint with Ava cast data and reports the response, so a payload the approval screen reads wrong shows up in that run.
+**Example:** After Claimwick changes its submit-expense endpoint, the team runs `litespec verify --explore` from the fixed seed against the seeded local stack. The walker reaches the endpoint with Ava cast data and reports the response, so a payload the approval screen reads wrong shows up in that run.
 
-**Reviewed for:** Does the change report show `litespec api explore` run from a fixed seed against the seeded local stack after the last API boundary change? Look at the completion report and the walker output.
-
-## Conventions
+**Reviewed for:** Does the change report show `litespec verify --explore` run from a fixed seed against the seeded local stack after the last API boundary change? Look at the completion report and the walker output.
 
 ### Check Seeded Figures Against the Cast
 
 **ID:** `litespec/quality/development#check-seeded-figures-against-the-cast`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: any
 
-**Default:** A seed scenario reads back the state it seeded and compares the totals, counts and states with those the cast states, reporting each difference; a project whose proofs do not run yet checks its calculated results this way.
-
-**Replacement:** A consumer can replace this default with an explicit local convention.
+**Statement:** Each seed scenario MUST read back the state it seeded, compare totals, counts, and states with those the cast states, and report each difference.
 
 **Rationale:** A seed that writes commands and stops shows only that the commands succeeded. A calculated total or an approval state goes wrong while each command succeeds, and a project with no running proofs learns that only at runtime. Reading the seeded state back and comparing it with the cast holds the results to the decided examples, and reporting each difference says which figure is wrong.
 
 **Example:** Claimwick approval scenario reads the seeded expense list back and checks Ava 48.90 EUR train fare for the approved state and the count of expenses in the open month against the cast. When a calculation writes 48.91 EUR, the seed reports the total difference instead of passing silently.
 
 **Reviewed for:** Does each seed scenario read back what it seeded, compare totals, counts and states with the cast figures, and report each difference? Look at the seed scenarios and the cast figures they cite.
+
+### Add a Missing Example Fact to the Cast, Not to the Seed
+
+**ID:** `litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A seed step that needs a value the cast lacks MUST add the fact to the cast, read it from there, and invent no name, amount, or date in the seed.
+
+**Rationale:** A value invented in the seed answers no example the specification states, so the seeded product shows a figure no reader traces. Adding the fact to the cast keeps the seed on the one source the [Writing](../core/writing.md) page requires of examples.
+
+**Example:** Claimwick seed needs a hotel night for the client visit that the cast lacks, so the night joins the cast as a figure and the seed reads it. The seed holds no amount of its own.
+
+**Reviewed for:** Does every name, amount, and date in the seed resolve to a cast entry, with no value invented in the seed? Look at the seed code against `.litespec/cast.yaml`.
+
+## Conventions
 
 ### Show Failure Causes in Development
 
@@ -119,7 +133,7 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Default:** In development, a server failure names its cause in the problem detail with the exception type and message, and every host's logs are readable from a terminal without a browser dashboard.
 
-**Replacement:** A consumer can replace this default with an explicit local convention.
+**Replacement:** A consumer records its replacement in its local development documentation, naming the problem detail shape and the terminal log output it uses instead.
 
 **Rationale:** A generic problem detail hides which handler or rule failed, so you read a missing record as a bad payload. Naming the exception type and message in the development problem detail shows the cause, and terminal-readable logs keep failures in the WebApi, the Worker and the frontends diagnosable without a browser dashboard.
 
@@ -127,26 +141,8 @@ The screen review and the rendered-page audit run on a stack seeded with each sc
 
 **Reviewed for:** Does a development server failure name its exception type and message in the problem detail, and can every host's logs be read from a terminal without a browser dashboard? Look at the development problem-detail writer and the host log output.
 
-### Add a Missing Example Fact to the Cast, Not to the Seed
-
-**ID:** `litespec/quality/development#add-a-missing-example-fact-to-the-cast-not-to-the-seed`
-
-**Strength:** default
-
-**Applies to:** artifact: any
-
-**Default:** A seed step that needs a value the cast lacks adds the fact to the cast and reads it from there; the seed invents no name, amount, or date.
-
-**Replacement:** A consumer can replace this default with an explicit local convention.
-
-**Rationale:** A value invented in the seed answers no example the specification states, so the seeded product shows a figure no reader traces. Adding the fact to the cast keeps the seed on the one source the [Writing](../core/writing.md) page requires of examples.
-
-**Example:** Claimwick seed needs a hotel night for the client visit that the cast lacks, so the night joins the cast as a figure and the seed reads it. The seed holds no amount of its own.
-
-**Reviewed for:** Does every name, amount, and date in the seed resolve to a cast entry, with no value invented in the seed? Look at the seed code against `.litespec/cast.yaml`.
-
 ## Reference Example
 
 This informative example demonstrates `litespec/quality/development#start-the-stack-with-one-local-command`, `litespec/quality/development#keep-development-shortcuts-out-of-release-builds`, `litespec/quality/development#seed-only-development-and-test-environments`, and `litespec/quality/development#run-the-api-walker-after-api-boundary-changes`.
 
-Claimwick starts WebApi, PostgreSQL, its frontend and its Worker with one command named in its `AGENTS.md`, so Ava expenses and Ben approvals run on the same stack for each developer. Ava signs in through the development sign-in in a development run only: it replaces the identity provider, and Claimwick own sign-in use case issues her session as `person/ava`. Seed and reset refuse to run in production, where reference rows arrive through a migration in the release. After a change to the submit-expense endpoint, the team runs `litespec api explore` from the fixed seed against the seeded local stack.
+Claimwick starts WebApi, PostgreSQL, its frontend and its Worker with one command named in its `AGENTS.md`, so Ava expenses and Ben approvals run on the same stack for each developer. Ava signs in through the development sign-in in a development run only: it replaces the identity provider, and Claimwick own sign-in use case issues her session as `person/ava`. Seed and reset refuse to run in production, where reference rows arrive through a migration in the release. After a change to the submit-expense endpoint, the team runs `litespec verify --explore` from the fixed seed against the seeded local stack.

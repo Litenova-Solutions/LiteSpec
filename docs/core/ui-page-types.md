@@ -116,15 +116,15 @@ The record does not yet state the facts below. The contract covers each one with
 - A report's export is a command only when the record says so. A read-only query that writes a file is not an export, so `exports` is empty for it.
 - A workbench that offers no read of one record carries no `workbench` block, so its decisions are not in the contract.
 
-The contract names the page template and carries no layout maps, styles, or widths; frontend routes are written from the named template (or an opt-in CRUD shell when `shell: generated` is declared) and the record's behavior.
+The contract names the page template and carries no layout maps, styles, or widths; frontend routes are written from the named template, with the generated CRUD shell on a page-placed `list`, `detail`, `form`, or `settings` screen, and the record's behavior.
 
-### Screen Sync Controls and Escape Hatches
+### Generated Screen Code and Recorded Deviations
 
-A screen record can configure six optional fields for frontend code generation: `slices` (`generated` or `custom`), `forms` (`generated` or `custom`), `shell` (`generated` or `custom`, defaulting to `custom`), `transport` (`api-client` or `server-session`, defaulting to `api-client`), `offlineCapable` (`boolean`, defaulting to `false`), and `searchParameters` (`name`, `type: string | integer | boolean | choice`, `choices`, and `default`).
+Code generation is the default for every screen: `litespec sync` writes the data slices (`queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts`), the form controllers (`forms.generated.svelte.ts`), and, for a page-placed CRUD screen (`list`, `detail`, `form`, or `settings`) with complete template facts, the slot-composed archetype shell (`ListScreenShell`, `DetailScreenShell`, `FormScreenShell`, or `SettingsScreenShell`). A screen record sets no value that turns generation off: it sets no custom value for `slices`, for `forms`, or for `shell`.
 
-Setting `slices: custom` opts a screen out of generated data slices (`queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts`), and setting `forms: custom` opts it out of generated form controllers (`forms.generated.svelte.ts`). Setting `transport: server-session` (for BFF cookie-session routes) or `offlineCapable: true` (for hand-owned offline queues and IndexedDB loaders) skips generated command mutations, prefetches, route loaders, and form controllers while keeping typed route parameter helpers and screen permission tuples.
+A screen that cannot use the generated code records a waiver or a decision record that names the provision set aside, the reason, and the scope, and `litespec sync` records an error rather than falling back silently when a generated shell is placed on an ineligible screen. A screen outside the four CRUD archetypes, and a screen with a multi-line editor, a calendar, a storefront, an offline scanner, or an auth or onboarding flow, composes its mapped page template directly and declares no shell value of its own.
 
-Setting `shell: generated` opts a page-placed CRUD screen (`list`, `detail`, `form`, or `settings`) with complete template facts into a slot-composed archetype shell (`ListScreenShell`, `DetailScreenShell`, `FormScreenShell`, or `SettingsScreenShell`). Non-CRUD screens (`workbench`, `report`, `wizard`, `home`, `outcome`, `auth`, `landing`, `custom`), multi-line editors, calendars, storefronts, offline scanners, and auth or onboarding flows stay `shell: custom`, and `litespec sync` records an error rather than falling back silently when `shell: generated` is placed on an ineligible screen.
+The screen record still states three contract facts that generation reads: `transport` (`api-client` or `server-session`, defaulting to `api-client`), `offlineCapable` (`boolean`, defaulting to `false`), and `searchParameters` (`name`, `type: string | integer | boolean | choice`, `choices`, and `default`). None of the three turns generation off; each one states how the generated code reaches the API or parses the address.
 
 ## Standards
 
@@ -138,7 +138,7 @@ Setting `shell: generated` opts a page-placed CRUD screen (`list`, `detail`, `fo
 
 **Statement:** Each screen MUST name one `archetype`, using `home`, `list`, `detail`, `form`, `workbench`, `wizard`, `report`, `settings`, `auth`, `outcome`, `landing`, or `custom`.
 
-**Rationale:** One closed intent value lets agents, reviewers, and frontend implementers find comparable screens and check the record consistently without turning intent into a component contract. Settled by [decision/0133-page-types-and-screen-slots](../intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md).
+**Rationale:** One closed intent value lets agents, reviewers, and frontend implementers find comparable screens and check the record consistently without turning intent into a component contract.
 
 **Example:** The Claimwick expense list names `list`, the expense record names `detail`, the expense form names `form`, organization settings names `settings`, and a library catalogue names `list`.
 
@@ -148,19 +148,17 @@ Setting `shell: generated` opts a page-placed CRUD screen (`list`, `detail`, `fo
 
 **ID:** `litespec/core/ui-page-types#match-archetype-to-behavioral-job`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:screen
 
-**Statement:** A screen SHOULD choose the archetype whose behavioral shape best matches its `job`, naming `custom` when no other archetype fits.
-
-**Deviation:** A screen names another listed archetype when its `job`, `offers`, `states`, or `leadsTo` show that another listed value fits better.
+**Statement:** A screen MUST choose the archetype whose behavioral shape best matches its `job`, naming `custom` only when no other archetype fits and recording a waiver or a decision record that states why no listed archetype fits.
 
 **Rationale:** A close match gives readers and agents a useful reference shape, while actual choices still come from the screen's offered use cases, states, navigation, job, and available screens.
 
 **Example:** Claimwick flagged-expense review names `workbench`, Claimwick periodic spending names `report`, Claimwick expense submission names `form`, and a library reading-room booking screen can name `custom` when no listed archetype matches its intent.
 
-**Reviewed for:** Compare `job`, `offers`, `states`, `leadsTo`, and `archetype`, checking that `custom` appears only when no listed archetype fits better.
+**Reviewed for:** Compare `job`, `offers`, `states`, `leadsTo`, and `archetype`, checking that `custom` appears only when no listed archetype fits better and that each such screen carries a waiver or a decision record naming why no listed archetype fits.
 
 ### Keep Screen Archetype Stack-Neutral
 

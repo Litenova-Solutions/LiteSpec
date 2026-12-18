@@ -78,7 +78,7 @@ A provision of Strength `default` gives way to the project's own choice, recorde
 
 **Statement:** An accepted gap MUST live as a gap waiver with an `expiresOn` date, an `exitWhen`, and `closedBy`.
 
-**Rationale:** Missing work with no date is reported by nothing. A gap waiver with an `expiresOn` date turns the same missing work into a dated promise: its `waives` findings stay covered until the date, the `exitWhen` says how the gap closes, `closedBy` names the records whose change closes it, and `waiver-expired` reports the waiver after the date. See also decision/0014-one-waiver-record.
+**Rationale:** Missing work with no date is reported by nothing. A gap waiver with an `expiresOn` date turns the same missing work into a dated promise: its `waives` findings stay covered until the date, the `exitWhen` says how the gap closes, `closedBy` names the records whose change closes it, and `waiver-expired` reports the waiver after the date.
 
 **Example:** The running Claimwick example accepts that exporting expenses has no handler yet, so the gap lives as a waiver in `.litespec/governance/waivers/export-expenses-unimplemented/export-expenses-unimplemented.yaml`:
 
@@ -129,7 +129,7 @@ Until 2027-06-01 the `use-case-unimplemented` finding is covered and the run pas
 
 **Statement:** Every waiver MUST state its kind as `gap` or `lasting`.
 
-**Rationale:** Whether a waiver ends is a fact the reader needs on the record: a gap ends on its `expiresOn` date, and a lasting choice holds for as long as its reason holds. Reading the kind from the presence of `expiresOn` hides that fact in an absence, and a reader fails to tell a gap with no date yet from a choice that ends at no point. See also decision/0014-one-waiver-record.
+**Rationale:** Whether a waiver ends is a fact the reader needs on the record: a gap ends on its `expiresOn` date, and a lasting choice holds for as long as its reason holds. Reading the kind from the presence of `expiresOn` hides that fact in an absence, and a reader fails to tell a gap with no date yet from a choice that ends at no point.
 
 **Example:** The Claimwick waiver for the unimplemented export states `kind: gap` with its `expiresOn` date, so a reader sees the export gap ending on 2027-06-01.
 
@@ -145,7 +145,7 @@ Until 2027-06-01 the `use-case-unimplemented` finding is covered and the run pas
 
 **Statement:** Every gap waiver MUST name the records whose change closes the gap in `closedBy`.
 
-**Rationale:** An `exitWhen` says how a gap closes in prose, but prose points at no record a check verifies. Naming the closing records in `closedBy` shows the reader what to change, and lets the check report an entry pointing at no written record. See also decision/0014-one-waiver-record.
+**Rationale:** An `exitWhen` says how a gap closes in prose, but prose points at no record a check verifies. Naming the closing records in `closedBy` shows the reader what to change, and lets the check report an entry pointing at no written record.
 
 **Example:** The Claimwick waiver for the unimplemented export names `use-case/spending.export-expenses` in `closedBy`, so the gap closes when the export use case gains its handler.
 

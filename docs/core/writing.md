@@ -85,7 +85,7 @@ An explanation file beside a record carries the H2 sections its record type list
 
 **Statement:** Every machine-read field in a record MUST name its actor first, in the present tense, with each condition kept and each domain term taken from the glossary.
 
-**Rationale:** Passive forms hide the actor, dropped conditions widen the claim, and loose verbs leave the act open. The actor, the condition, and the exact domain term decide whether the work passes, so each sentence keeps all three. Narrowed to meaning by [decision/0057-narrow-the-writing-rules-to-meaning](../intent/decisions/0057-narrow-the-writing-rules-to-meaning/0057-narrow-the-writing-rules-to-meaning.md): the rule covers action sentences with their conditions, never a word cap. Stated once for every record type by [decision/0054-write-each-shared-record-rule-once](../intent/decisions/0054-write-each-shared-record-rule-once/0054-write-each-shared-record-rule-once.md), which keeps the conditions of each statement in one provision instead of repeating them per type. Settled by decision/0087-keep-prose-checks-advisory-and-names-per-type.
+**Rationale:** Passive forms hide the actor, dropped conditions widen the claim, and loose verbs leave the act open. The actor, the condition, and the exact domain term decide whether the work passes, so each sentence keeps all three.
 
 **Example:** Claimwick writes "The approver approves the expense within five business days." The actor opens, the tense states what holds, and the days carry the condition.
 
@@ -101,7 +101,7 @@ An explanation file beside a record carries the H2 sections its record type list
 
 **Statement:** Every human documentation page MUST open with its reader and purpose, hold one idea per paragraph, and show one concrete example from the project cast.
 
-**Rationale:** Most readers land from a search result with no page read before it, so the opening decides in two sentences whether the page answers their question. Short paragraphs put each fact where a scanning reader finds it, and a concrete example shows the rule in use. Shared wording rules live once in this standard by [decision/0054-write-each-shared-record-rule-once](../intent/decisions/0054-write-each-shared-record-rule-once/0054-write-each-shared-record-rule-once.md), and each explanation describes only what its record states. Examples take each detail from the cast or a cited record, with the cast held as data by [decision/0112-cast-as-a-record](../intent/decisions/0112-cast-as-a-record/0112-cast-as-a-record.md).
+**Rationale:** Most readers land from a search result with no page read before it, so the opening decides in two sentences whether the page answers their question. Short paragraphs put each fact where a scanning reader finds it, and a concrete example shows the rule in use.
 
 **Example:** A Claimwick how-to opens with "Remind an approver who has held an expense past three business days." The reader and the one problem solved stand before the first step.
 
@@ -117,7 +117,7 @@ An explanation file beside a record carries the H2 sections its record type list
 
 **Statement:** Every product copy string MUST carry no raw refusal code, no error trace, and no blame toward the reader.
 
-**Rationale:** A code such as a missing-receipt code routes the builder to the refused state; it tells the person nothing about what to fix. The copy states the missing receipt and the fix, while the code stays in the record and the log. Plain wording on a screen comes from the glossary term's declared `plainLabels`, settled by decision/0131-plain-labels-beside-glossary-terms, while the record keeps the canonical term.
+**Rationale:** A code such as a missing-receipt code routes the builder to the refused state; it tells the person nothing about what to fix. The copy states the missing receipt and the fix, while the code stays in the record and the log.
 
 **Example:** Claimwick shows "The receipt is missing. Attach a photo of the receipt, then submit again." The record behind it carries the refusal, and the screen lists no code.
 

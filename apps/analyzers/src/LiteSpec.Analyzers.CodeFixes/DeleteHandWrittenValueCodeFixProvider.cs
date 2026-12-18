@@ -18,7 +18,7 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     reported value in scope.
 /// </summary>
 /// <follows>litespec/packs/dotnet/stack#generate-runtime-values-from-the-records</follows>
-/// <follows>litespec/packs/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types</follows>
+/// <follows>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(DeleteHandWrittenValueCodeFixProvider))]
 [Shared]
 public sealed class DeleteHandWrittenValueCodeFixProvider : CodeFixProvider

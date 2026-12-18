@@ -23,7 +23,7 @@ Most design rules are already provisions on the page that owns their subject. A 
 | One parent and one home | `litespec/core/model#give-every-record-one-parent`, `litespec/core/model#place-a-record-by-its-content-and-link-it-by-its-reason`, `litespec/core/model#place-child-records-in-typed-folders` |
 | Links | `litespec/core/model#write-links-on-the-record-that-points`, `litespec/core/model#point-every-link-up` |
 | Names | `litespec/core/principles#take-every-name-from-the-intent-above-it`, `litespec/core/authoring#use-one-term-for-one-concept`, `litespec/core/language#read-each-field-name-in-its-record-type` |
-| Values that vary | `litespec/core/domain-model#cite-varying-values-from-rule-tables`, `litespec/core/model#cite-rule-table-instead-of-literal-values` |
+| Values that vary | `litespec/core/domain-model#cite-varying-values-from-rule-tables`, `litespec/core/domain-model#cite-varying-values-from-rule-tables` |
 | Checks and their levels | `litespec/core/model#keep-shape-rules-in-the-schema`, `litespec/core/model#mark-every-check-with-its-level`, `litespec/core/principles#state-the-strength-of-every-provision` |
 | Explanations | `litespec/core/writing#write-human-docs-for-the-cold-reader` |
 | Tools | `litespec/core/designing#give-every-type-field-and-value-a-reader`, `litespec/core/principles#add-new-machinery-only-for-a-current-requirement`, `litespec/core/model#render-generated-regions-from-the-model` |
@@ -67,7 +67,7 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Statement:** A record type MUST be shaped so that each record holds one thing: one condition, one commitment, one failure case, one event or one choice, so that a second thing with its own refusal, derived value, dates or proof is a second record.
 
-**Rationale:** A citation, a scenario step, or a code mark rests on exactly the thing it depends on only when each record holds one thing. A record holding several makes each citation vague and reopens all of them when one changes. Settled by [decision/0116-write-the-design-rules-down](decision/0116-write-the-design-rules-down), which generalizes [decision/0114-one-condition-per-rule](decision/0114-one-condition-per-rule).
+**Rationale:** A citation, a scenario step, or a code mark rests on exactly the thing it depends on only when each record holds one thing. A record holding several makes each citation vague and reopens all of them when one changes.
 
 **Example:** A Claimwick rule that held both "an expense is reimbursed at most once" and "an expense is reimbursed only after approval" is two rules, because each has its own refusal.
 
@@ -81,7 +81,7 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Statement:** A record type whose records carry reasoning of their own, such as a rationale, sources, an example or limits, MUST give each record its own folder holding its record file and its explanation file, and only a closed list whose entries carry no reasoning of their own MAY hold its records as entries in a set or in their parent's file.
 
-**Rationale:** An entry has no explanation file, so its reasons end up in the parent's explanation, mixed with each other entry, or get lost. A shared file also grows with each entry, and a change to one entry rewrites the whole file and its history. Settled by [decision/0115-give-reasoned-records-their-own-folder](decision/0115-give-reasoned-records-their-own-folder), following [decision/0045-keep-each-requirement-in-its-own-folder](decision/0045-keep-each-requirement-in-its-own-folder).
+**Rationale:** An entry has no explanation file, so its reasons end up in the parent's explanation, mixed with each other entry, or get lost. A shared file also grows with each entry, and a change to one entry rewrites the whole file and its history.
 
 **Example:** A Claimwick rule sits at `aggregates/expenses/rules/reimbursed-once/reimbursed-once.yaml` with its explanation beside it, while the refusal codes the spending module raises stay as entries in its `refusals.yaml`.
 
@@ -111,7 +111,7 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Statement:** A new record type, field or enumeration value MUST have a reader (a check, the book, a command or a citing record), carry no shape an existing type already carries, and go in the same change that removes its last reader.
 
-**Rationale:** A shape nothing reads teaches consumers to write facts no tool holds them to, and a second shape for one concept makes them choose between two answers. Settled by [decision/0025-remove-fields-nothing-reads](decision/0025-remove-fields-nothing-reads) and [decision/0076-remove-shapes-nothing-needs](decision/0076-remove-shapes-nothing-needs).
+**Rationale:** A shape nothing reads teaches consumers to write facts no tool holds them to, and a second shape for one concept makes them choose between two answers.
 
 **Example:** A `priority` field on Claimwick's requirements that no check, book page or citing record reads is not added; a field the book shows on the requirement page is.
 
@@ -125,7 +125,7 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Statement:** A change that adds a record type or moves it to another home MUST ship, in the same change, its schema definition, its home in the folder table, its explanation sections, its link phrases, its field-table rows, its template, its book placement, the checks that read it, and the pages that teach it.
 
-**Rationale:** A type that ships part of its shape teaches consumers a half: a schema with no home, or a home with no template. Each missing part is a question each consumer answers alone. Settled by [decision/0116-write-the-design-rules-down](decision/0116-write-the-design-rules-down).
+**Rationale:** A type that ships part of its shape teaches consumers a half: a schema with no home, or a home with no template. Each missing part is a question each consumer answers alone.
 
 **Example:** The rule type's move into its own folders shipped the `rulePage` schema definition, its homes, its Rationale, Example and Limits sections, the `rule.yaml` and `rule.md` templates, Claimwick's rules split into folders, and the pages that describe them.
 
@@ -139,7 +139,7 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Statement:** A change to a shape, such as a field, a folder, a section or a name, MUST change every instance of it in LiteSpec in the same change (the schema, the tools, the templates, the test fixtures and the pages) and add a check or a validator where one is cheap and sure, so the old shape cannot come back.
 
-**Rationale:** A shape changed in some places and not others leaves two answers to one question, and the next maintainer copies whichever one is found first. LiteSpec ships no compatibility path, so the change is whole or it is not made. Settled by [decision/0116-write-the-design-rules-down](decision/0116-write-the-design-rules-down).
+**Rationale:** A shape changed in some places and not others leaves two answers to one question, and the next maintainer copies whichever one is found first. LiteSpec ships no compatibility path, so the change is whole or it is not made.
 
 **Example:** When rule sets were removed, the schema, the folder table, the scaffolder, the templates, Claimwick, each test fixture and each page that showed a rule-set file changed together, and the schema rejects a rule-set file.
 
@@ -183,7 +183,7 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Statement:** A LiteSpec mechanism that varies across consumers MUST expose a general closed-option structure that accepts new values additively without breaking existing consumers, ship only the option values exercised by current consumers, and keep structural capabilities on their owning records rather than mixed into visual or formatting options.
 
-**Rationale:** Hardcoding one fixed visual or structural choice forces consumers to fork shared packages or work around checks, while shipping speculative option values before any consumer exercises them leaves unverified branches that rot and violate `litespec/core/designing#give-every-type-field-and-value-a-reader`. Building the general closed-option mechanism once and populating only the values real consumers exercise keeps every shipped option proven while letting future consumers arrive by adding a closed value or extension additively. Separating structural capabilities (such as entry-point regions or extensions) from visual style options keeps combinations orthogonal and bounded. Settled by [decision/0135-future-driven-core](decision/0135-future-driven-core).
+**Rationale:** Hardcoding one fixed visual or structural choice forces consumers to fork shared packages or work around checks, while shipping speculative option values before any consumer exercises them leaves unverified branches that rot and violate `litespec/core/designing#give-every-type-field-and-value-a-reader`. Building the general closed-option mechanism once and populating only the values real consumers exercise keeps every shipped option proven while letting future consumers arrive by adding a closed value or extension additively. Separating structural capabilities (such as entry-point regions or extensions) from visual style options keeps combinations orthogonal and bounded.
 
 **Example:** A closed style block in a design contract defines orthogonal axes applied through root attributes and verified by token floors, shipping only the surface and header values current products render in the gallery and adding further closed values through a decision when another product needs them, while an entry-point region stays declared on the entry-point record.
 

@@ -112,7 +112,7 @@ Caches, replicas, queues, and partitioning each answer a different limitation, a
 
 **Statement:** A consumer MUST select a size, a shape, one stack per frontend, and one backend stack unless the shape is client-only or the project claims neither `implementation` nor `proof` in `layers`.
 
-**Rationale:** Undeclared size and stacks leave each agent inferring the architecture from the directory tree, and two agents infer two architectures. Declared once, they tell every check which records and pages apply: the size decides which record types the project carries and which test projects prove them, and each stack decides which technology pages and checks apply. A project with no Implementation or Proof claim needs no code reader, so it leaves stacks empty or names them for information. Settled by decision/0122-isolate-three-stack-packs.
+**Rationale:** Undeclared size and stacks leave each agent inferring the architecture from the directory tree, and two agents infer two architectures. Declared once, they tell every check which records and pages apply: the size decides which record types the project carries and which test projects prove them, and each stack decides which technology pages and checks apply. A project with no Implementation or Proof claim needs no code reader, so it leaves stacks empty or names them for information.
 
 **Example:** A project with one web frontend and no flows selects small with the svelte stack. The running Claimwick example has flows, so it selects large. Claimwick declares large with a server shape and two stacks in `.litespec/project.yaml`:
 
@@ -145,7 +145,7 @@ The diagram below shows what each choice decides.
 
 **Statement:** A consumer MUST name each record layer it claims in `layers` in `.litespec/project.yaml`, with `litespec` or `own` for Implementation and Proof, leaving layers out only from the bottom.
 
-**Rationale:** Teams adopt LiteSpec in parts: the record model alone, records with marked code, records with acceptance tests, or all of it, with their own architecture or test practice where they have one. Naming each layer lets every tool check exactly the claimed part, so a missing test project is no finding for a team claiming no Proof, and a team keeping its own code layout still gets its marks checked. Leaving layers out from the bottom keeps every remaining link whole, since each layer points up to the one above it. See also decision/0027-projects-claim-record-layers.
+**Rationale:** Teams adopt LiteSpec in parts: the record model alone, records with marked code, records with acceptance tests, or all of it, with their own architecture or test practice where they have one. Naming each layer lets every tool check exactly the claimed part, so a missing test project is no finding for a team claiming no Proof, and a team keeping its own code layout still gets its marks checked. Leaving layers out from the bottom keeps every remaining link whole, since each layer points up to the one above it.
 
 **Example:** The running Claimwick example claims all four layers with `litespec`. A product marking its code in its own layout and proving no scenarios yet claims `intent`, `behavior`, and `implementation: own`, and `model check` reports no `use-case-unverified` finding for it.
 
@@ -173,7 +173,7 @@ The diagram below shows what each choice decides.
 
 **Statement:** A consumer MUST select every extension whose activation criteria apply, and no extension whose criteria do not.
 
-**Rationale:** Conditional capabilities stay inactive until a documented product or engineering condition applies, so each project carries machinery a recorded condition justifies. Selecting exactly the extensions whose criteria hold keeps the active rule set minimal and reviewable. The manifest's extension list is the closed set to select from, so no informal extension slips in. Audit, concurrency, tenancy, and outbox are core capabilities, not extensions to select. See also decision/0030-limit-the-jobs-extension and decision/0126-consolidate-everyday-capabilities-into-core.
+**Rationale:** Conditional capabilities stay inactive until a documented product or engineering condition applies, so each project carries machinery a recorded condition justifies. Selecting exactly the extensions whose criteria hold keeps the active rule set minimal and reviewable. The manifest's extension list is the closed set to select from, so no informal extension slips in. Audit, concurrency, tenancy, and outbox are core capabilities, not extensions to select.
 
 **Example:** A project selects the `realtime` extension when approval updates miss its latency target. The extension index lists each manifest extension with its activation criteria.
 
@@ -252,7 +252,7 @@ paths:
 
 **Statement:** A consumer MUST write every structured LiteSpec file a person edits, the project file, the records, and the glossary, in YAML that states its `schemaVersion` and names its schema in a first-line `# yaml-language-server: $schema=<url>` comment.
 
-**Rationale:** Without one syntax, readers learn a new format per file, and edits hide in brace noise. People write these files and review them in pull requests, so one syntax with comments keeps every edit readable, and one syntax across the folder means a reader learns it once. The schema comment gives an editor completion and validation without a key in the data, and `schemaVersion` tells a tool which shape the file holds. See also decision/0023-every-handwritten-file-in-yaml. Files programs exchange, such as check results, the model, and `--format json` output, stay JSON, which every tool reads without a parser of its own.
+**Rationale:** Without one syntax, readers learn a new format per file, and edits hide in brace noise. People write these files and review them in pull requests, so one syntax with comments keeps every edit readable, and one syntax across the folder means a reader learns it once. The schema comment gives an editor completion and validation without a key in the data, and `schemaVersion` tells a tool which shape the file holds. Files programs exchange, such as check results, the model, and `--format json` output, stay JSON, which every tool reads without a parser of its own.
 
 **Example:** Claimwick's `.litespec/project.yaml` starts with the comment naming `https://litespec.dev/<version>/schemas/litespec-project.schema.yaml`, then `schemaVersion: 1`, and lists its layers, size, shape, and stacks as YAML keys. Its explanation files beside the records are Markdown. Its check results under `.litespec/proof/checks/` stay JSON, written by its harness.
 

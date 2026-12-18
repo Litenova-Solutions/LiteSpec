@@ -15,7 +15,6 @@ using LiteSpec.Cli.Scaffold;
 using LiteSpec.Cli.Serve;
 using LiteSpec.Cli.Skill;
 using LiteSpec.Cli.Sync;
-using LiteSpec.Cli.Upgrade;
 using LiteSpec.Cli.Verify.Adversarial;
 using LiteSpec.Cli.Verify.Persistence;
 using LiteSpec.Cli.Verify.Probes;
@@ -40,7 +39,6 @@ static partial class CliEntry
           design        Check specification design quality and pre-code sync readiness.
           scaffold      Scaffold the code files of one use case from its record.
           sync          Write, audit, diff, or adopt the pure data the records determine.
-          fix           Apply deterministic Roslyn cutover codemods to consumer code.
           serve         Serve the warm project model over MCP or call a warm tool (serve call).
           agent         Write the agent context and path-scoped rule files.
           hook          Run the agent harness hooks for one edit or the stop.
@@ -52,7 +50,6 @@ static partial class CliEntry
           ui            Audit the rendered pages in a browser.
           api           Walk a running API from its OpenAPI document and report server faults.
           plan-waves    List conflict-free parallel slices from the module graph.
-          upgrade       Report the release changes a project has not applied.
           verify        Run scenario probes, adversarial matrices, persistence checks,
                         production smoke, or full verification (verify --full).
           audit         Write the semantic review packets of the changed use cases.
@@ -86,13 +83,11 @@ static partial class CliEntry
                 "design" => DispatchDesign(rest),
                 "scaffold" => ScaffoldCommand.Run(rest),
                 "sync" => SyncCommand.Run(rest),
-                "fix" => DispatchFix(rest),
                 "serve" => ServeCommand.Run(rest),
                 "agent" => AgentSyncCommand.Run(rest),
                 "hook" => HookCommand.Run(rest),
                 "docs" => DocsCommand.Run(rest),
                 "plan-waves" => PlanWavesCommand.Run(rest),
-                "upgrade" => UpgradeCommand.Run(rest),
                 "book" => BookCommand.Run(rest),
                 "context" => ContextCommand.Run(rest),
                 "rules" => RulesCommand.Run(rest),
@@ -154,21 +149,6 @@ static partial class CliEntry
     /// <param name="args">The design command arguments.</param>
     /// <param name="exitCode">The exit code populated by the linked implementation.</param>
     static partial void RunDesign(string[] args, ref int? exitCode);
-
-    /// <summary>Dispatches Roslyn cutover codemods to their linked command implementation.</summary>
-    /// <param name="args">The fix command arguments.</param>
-    /// <returns>The exit code, or 2 when not linked.</returns>
-    static int DispatchFix(string[] args)
-    {
-        int? exitCode = null;
-        RunFix(args, ref exitCode);
-        return exitCode ?? CommandFailure.Fail("Fix command is not linked.", json: false, code: 2);
-    }
-
-    /// <summary>Runs the fix command when linked.</summary>
-    /// <param name="args">The fix command arguments.</param>
-    /// <param name="exitCode">The exit code populated by the linked implementation.</param>
-    static partial void RunFix(string[] args, ref int? exitCode);
 
     /// <summary>Runs the audit command its first argument names: semantic.</summary>
     /// <param name="args">The arguments after audit.</param>

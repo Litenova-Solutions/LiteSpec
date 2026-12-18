@@ -14,6 +14,8 @@ The API solution sits directly under `apps/api/`. It stays the solution builds a
 
 Module projects group under `src/Modules/` and host projects under `src/Hosts/`, beside the Kernel and Platform projects. Rulebooks projects group under `src/Rulebooks/`, with one model project per area and one set project per variant.
 
+Test projects group under `tests/` as closed explicit planes: `{Product}.{Module}.UnitTests` per module, `{Product}.Kernel.UnitTests`, `{Product}.{Rulebook}.UnitTests` when `Rulebooks/` exists, `{Product}.IntegrationTests`, `{Product}.AcceptanceTests`, and `{Product}.ArchitectureTests`, with withheld proof tests at `.litespec/proof/withheld/{Product}.WithheldTests`. No other test project name exists, and no Domain, Application, or WebApi test project split by size exists.
+
 When the workspace holds a second .NET deployable, such as a command-line tool, a root solution lists both project sets for editors opening across them. The root solution adds an editor-wide view. Builds, test runs, and configuration still name the API solution.
 
 ### Where the AppHost Lives
@@ -31,7 +33,7 @@ apps/
       Hosts/{Product}.WebApi/
       Hosts/{Product}.Worker/
     tests/
-      {Product}.Architecture.Tests/   references the AppHost for its model tests
+      {Product}.ArchitectureTests/   references the AppHost for its model tests
   {frontend}/
 deploy/
   {Product}.AppHost/

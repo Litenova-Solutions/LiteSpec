@@ -19,7 +19,7 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
 
 ## Procedure
 
-1. Scaffold the feature file. Run `litespec new feature <problem>.<name>` before writing any prose, with the problem first and the name in kebab-case, such as `litespec new feature expenses-wait-weeks.expense-submission`, and the title in plain words. For example, that command scaffolds the Claimwick expense-submission feature under the expenses-wait-weeks problem. The command writes `<name>/<name>.yaml` under `.litespec/intent/problems/<problem>/features/`, with the problem as the parent and the identifier `feature/<name>` reserved. This satisfies `litespec/core/model#write-every-record-in-its-record-file`, `litespec/core/model#write-every-record-in-its-home`, and `litespec/core/intent#answer-one-problem-with-each-feature`.
+1. Scaffold the feature file. Run `litespec record new feature <problem>.<name>` before writing any prose, with the problem first and the name in kebab-case, such as `litespec record new feature expenses-wait-weeks.expense-submission`, and the title in plain words. For example, that command scaffolds the Claimwick expense-submission feature under the expenses-wait-weeks problem. The command writes `<name>/<name>.yaml` under `.litespec/intent/problems/<problem>/features/`, with the problem as the parent and the identifier `feature/<name>` reserved. This satisfies `litespec/core/model#write-every-record-in-its-record-file`, `litespec/core/model#write-every-record-in-its-home`, and `litespec/core/intent#answer-one-problem-with-each-feature`.
 2. State the offering and its links. Use `offering` for one paragraph that states what the software does and for whom. Link the goals it advances in `advances`, and name the glossary terms the feature uses in `terms`:
 
    ```yaml
@@ -39,7 +39,7 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
    The explanation file restates `successCriteria` and `excludes` in its Success Criteria and Boundaries sections; it adds no fact the record lacks.
 
    Write each link on the feature, the record that points. For example, the approval feature names `goal/faster-reimbursement` in its own `advances`, not in the goal. This satisfies `litespec/core/intent#state-each-feature-with-its-offering` and `litespec/core/model#write-links-on-the-record-that-points`.
-3. Write one requirement per commitment. Turn each commitment the feature makes into its own requirement record. Scaffold it with `litespec new requirement <feature>.<name>`, such as `litespec new requirement approval.above-threshold-receipt`. You get the requirement at `.litespec/intent/problems/<problem>/features/<feature>/requirements/<name>/<name>.yaml`, with its identifier `requirement/<feature>.<name>` and its title filled, and no explanation file. For example, the Claimwick receipt commitment becomes the requirement `requirement/approval.above-threshold-receipt` in its own folder.
+3. Write one requirement per commitment. Turn each commitment the feature makes into its own requirement record. Scaffold it with `litespec record new requirement <feature>.<name>`, such as `litespec record new requirement approval.above-threshold-receipt`. You get the requirement at `.litespec/intent/problems/<problem>/features/<feature>/requirements/<name>/<name>.yaml`, with its identifier `requirement/<feature>.<name>` and its title filled, and no explanation file. For example, the Claimwick receipt commitment becomes the requirement `requirement/approval.above-threshold-receipt` in its own folder.
 
    Then fill the record fields: the kind, `functional`, `quality`, or `policy`; one testable sentence in `statement`; one line of reason in `rationale`; and the records behind it in `cites`.
 
@@ -130,7 +130,7 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
     ```markdown
     Reminders for late decisions are not part of this feature. They belong to `feature/approval-reminders`.
 
-    The feature depends on `decision/0001-receipt-threshold` for the 25 EUR threshold.
+    The feature depends on `decision/receipt-threshold` for the 25 EUR threshold.
 
     One question is open for the owner: whether a manager on leave hands decisions to a deputy.
     ```
@@ -148,7 +148,7 @@ The [Intent](../core/intent.md) and [Writing](../core/writing.md) pages state th
 
 ## Check
 
-- `litespec model check` exits `0` from the consumer root with no finding on the feature file, its explanation, or any requirement file.
-- `litespec model query feature/<name>` shows the feature with its problem and requirements.
-- `litespec rules <path to the feature record>` lists the judgment provisions above, and you have answered each one.
+- `litespec check` exits `0` from the consumer root with no finding on the feature file, its explanation, or any requirement file.
+- `litespec record query feature/<name>` shows the feature with its problem and requirements.
+- `litespec record rules <path to the feature record>` lists the judgment provisions above, and you have answered each one.
 - A developer can tell what to build from the requirements, and a tester can tell what passes and what fails. Every date, amount, and condition that matters is stated, and no explanation sentence adds behavior the requirements do not hold.

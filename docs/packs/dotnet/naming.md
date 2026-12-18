@@ -4,13 +4,13 @@
 
 **Concern:** workspace
 
-This page states how C# code is named and styled in a .NET backend. It is for developers who name files, write handlers, and review C# diffs. A reader finds any type by its file, and one shared style keeps generated and hand-written code consistent. Names favor global unambiguity and mechanical predictability over brevity, as `litespec/core/agent#prefer-globally-unambiguous-names` states: every type under `Domain/<Plural>/` starts with its aggregate root, every domain service ends in `DomainService`, every refusal ends in `DomainException`, every port interface is named `I{Port}`, and every adapter ends in `Adapter`.
+This page states how C# code is named and styled in a .NET backend. It is for developers who name files, write handlers, and review C# diffs. A reader finds any type by its file, and one shared style keeps generated and hand-written code consistent. Names favor global unambiguity and mechanical predictability over brevity, as `litespec/core/agent#prefer-globally-unambiguous-names` states: every type under `Domain/<Plural>/` starts with its aggregate root, every domain service ends in `DomainService`, every refusal ends in `DomainException`, every port interface is named `I{Capability}{Role}.generated.cs` with `{Role}` from the closed singular ports suffix table, and every adapter ends in `Adapter`.
 
 ## Concepts
 
 ### Files and Style
 
-A C# file carries the exact name of its primary type, so a reader and a tool find the type by the path. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner; anything bigger gets its own file under its own name. Use-case companion files take the message or use-case name with their role: parsers, parsed shapes, mappings, and hold definitions sit beside the message, and read-model files sit in `ReadModels/{Plural}/`.
+A C# file carries the exact name of its primary type, so a reader and a tool find the type by the path. A generated file carries that name with the `.generated` segment before `.cs`, so `ApproveExpenseCommandHandler.generated.cs` holds `ApproveExpenseCommandHandler` and the stem before `.generated.cs` must match the primary type. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner; anything bigger gets its own file under its own name. Use-case companion files take the message or use-case name with their role: parsers, parsed shapes, mappings, and hold definitions sit beside the message, and read-model files sit in `ReadModels/{Plural}/`.
 
 A method taking a cancellation token places it last and names it `cancellationToken`. Callers then pass cancellation without reading the signature. File-scoped namespaces, braces on every body, explicit access modifiers, and sealed concrete classes keep diffs readable across every project.
 
@@ -26,6 +26,8 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 | Parsed input | `Parsed{UseCase}` | `ParsedListExpenses` |
 | Use-case mappings | `{UseCase}Mappings` | `ListExpensesMappings` |
 | Hold definition | `{Message}HoldDefinition` | `ClosePeriodCommandHoldDefinition` |
+| Use-case context | `{UseCase}Context.generated.cs` | `ApproveExpenseContext.generated.cs` |
+| Use-case context loader | `{UseCase}ContextLoader.generated.cs` | `ApproveExpenseContextLoader.generated.cs` |
 | MCP tool | `{UseCase}McpTool` | `ReimburseExpenseMcpTool` |
 | MCP tool input | `{UseCase}McpToolInput` | `ReimburseExpenseMcpToolInput` |
 | MCP tool output | `{UseCase}McpToolOutput` | `ReimburseExpenseMcpToolOutput` |
@@ -37,15 +39,17 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 | Module entry type | `{Module}Module` | `SpendingModule` |
 | Domain service | `{Concept}DomainService` | `CounterpartyMatchingDomainService` |
 | Domain exception | `{Root}{Refusal}DomainException` | `ExpenseReceiptMissingDomainException` |
-| Port interface | `I{Port}` | `IMailSender` |
+| Port interface | `I{Capability}{Role}.generated.cs` | `IMailSender.generated.cs` |
 | Port exception | `{Port}{Reason}PortException` | `MailSenderQuotaPortException` |
 | Adapter | `{Tech}{Port}Adapter` | `SmtpMailSenderAdapter` |
 | Adapter exception | `{Port}{Reason}AdapterException` | `MailSenderTimeoutAdapterException` |
 | Query string | `{UseCase}QueryString` | `ListExpensesQueryString` |
 | Route | `{UseCase}Route` | `ReadExpenseRoute` |
-| Process orchestrator | `{Process}ProcessOrchestrator` | `WorkspaceErasureProcessOrchestrator` |
+| Process orchestrator | `{Process}ProcessOrchestrator.generated.cs` | `CloseCompanyDataProcessOrchestrator.generated.cs` |
 | Process state | `{Process}ProcessState` | `WorkspaceErasureProcessState` |
 | Reaction handler | `<Action>On{Fact}EventHandler` | `SendApproverRemindersOnExpenseSubmittedEventHandler` |
+
+Every driven port lives in `Ports/{Port}/` as the single sealed generated interface `I{Port}.generated.cs` with all signature DTOs in `Ports/{Port}/Models/`, where `{Port}` is `{Capability}{Role}` and `{Role}` is exactly one closed singular suffix: `Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`. A port name ending in `Port`, a bare noun with no role suffix, and a plural suffix such as `Readers` are forbidden, the folder name must equal the interface stem, and no concrete class or `AggregateRoot` parameter appears in `Ports/`. `dotnet build` reports `LS2061` for each breach. In Claimwick, `IMailSender.generated.cs` in `Ports/MailSender/` states a sender, while a bare `IMail` or a name ending in `Port` states no closed role and fails the check.
 
 ## Standards
 
@@ -55,11 +59,11 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 
 **Strength:** required
 
-**Statement:** A C# file MUST contain one primary top-level type and take that type's exact name.
+**Statement:** A C# file MUST contain one primary top-level type and take that type's exact name in `.cs` form, or in `.generated.cs` form for a generated file so the stem before `.generated.cs` equals the primary type name.
 
-**Rationale:** A file named for its type lets a reader and a tool find the type by the path. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner.
+**Rationale:** A file named for its type lets a reader and a tool find the type by the path. Two top-level types in one file break that lookup and merge their histories in review. Only a small private or file-scoped nested type stays with its owner. The `.generated` segment marks generated code without hiding the type name, so `ExpenseApprovedDomainEvent.generated.cs` resolves to `ExpenseApprovedDomainEvent` by its stem alone.
 
-**Checked by:** `dotnet build` reports `LS3003` for a C# file whose name differs from its primary type.
+**Checked by:** `dotnet build` reports `LS3003` for a C# file whose name differs from its primary type, including a `.generated.cs` file whose stem differs from its primary type.
 
 ### Put the Cancellation Token Last
 
@@ -101,23 +105,23 @@ The Role Suffixes table on the shared [Naming and Code Style](../../workspace/na
 
 **Checked by:** `dotnet build` reports `LS2031` for an event type whose name does not end in the suffix of its kind.
 
-## Conventions
-
 ### Name Every Folder and Type for Its Reason
 
 **ID:** `litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason`
 
-**Strength:** default
+**Strength:** required
 
-**Default:** No folder or type is named exactly `Shared`, `Common`, `Util`, `Utils`, `Helpers`, `Misc`, or `Manager`, no project or folder is named `Providers`, and no type in `Domain/` ends in `Queries`, outside the declared shared kernel.
+**Statement:** Outside the declared kernel named in `stackConfig.dotnet.kernel`, a folder or type MUST NOT carry any banned vague name: `Helper`, `Helpers`, `Manager`, `Util`, `Utils`, `Utility`, `Common`, `Shared`, `Misc`, `Coordinator`, `Engine`, `Facade`, `Wrapper`, `BaseService`, `DataService`, a production class outside the Kernel ending in `Factory`, a project or folder named `Providers`, or a type in `Domain/` ending in `Queries`.
 
-**Replacement:** A project names its shared kernel project in `stackConfig.dotnet.sharedKernel` and keeps every other folder and type named for its reason.
+**Rationale:** A folder named `Shared` or a type ending in `Manager` states no reason in its name, and each such name collects unrelated code. The declared kernel project is the one named exception, stated in one configuration key, so the exception stays visible instead of spreading.
 
-**Rationale:** A folder named `Shared` or a type ending in `Manager` states no reason in its name, and each such name collects unrelated code. The shared kernel project is the one declared exception, named in one place, so the exception stays visible instead of spreading.
+**Example:** The declared kernel project passes; `Billing/Helpers/` and `OrderManager` outside it are reported, as are a `Providers/` project folder and an `ExpenseQueries` type in `Domain/`.
 
-**Example:** The declared shared kernel project passes; `Billing/Helpers/` and `OrderManager` outside it are reported, as are a `Providers/` project folder and an `ExpenseQueries` type in `Domain/`.
+**Reviewed for:** Does any folder or type outside the declared kernel named in `stackConfig.dotnet.kernel` carry a banned vague name? Look at the folder and type names in each project.
 
-**Checked by:** `litespec model review` reports `name-reason-missing` (level S) for a folder or type named for the absence of a reason outside the declared shared kernel.
+## Conventions
+
+None.
 
 ## Reference Example
 

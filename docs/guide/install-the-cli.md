@@ -18,7 +18,7 @@ Start by picking the install method that fits the machine. The table compares th
 
 The `init` command writes the project for the method you chose: `litespec init --install tool` writes a project that runs the local .NET tool, while `litespec init --install standalone` writes one that runs the standalone binary. The [init command reference](../tools/init.md) lists what each option writes.
 
-Two more tools apply to some projects. A project with a Svelte frontend needs Node at the version the manifest pins (`stack.node`), because the CLI reads those frontends through a bundled Node reader. Running `model check --since` needs `git`, because the command reads the change set from git history.
+Two more tools apply to some projects. A project with a Svelte frontend needs Node at the version the manifest pins (`stack.node`), because the CLI reads those frontends through a bundled Node reader. Running `check --since` needs `git`, because the command reads the change set from git history.
 
 ## Procedure
 
@@ -45,14 +45,14 @@ dotnet tool install --global LiteSpec.Cli --version 7.0.0
 litespec --version
 ```
 
-Move it to another release with `dotnet tool update --global LiteSpec.Cli --version <version>`, and remove it with `dotnet tool uninstall --global LiteSpec.Cli`. For example, a contributor who reviews several consumers from one laptop installs the global tool once and runs `litespec rules <path>` in each checkout.
+Move it to another release with `dotnet tool update --global LiteSpec.Cli --version <version>`, and remove it with `dotnet tool uninstall --global LiteSpec.Cli`. For example, a contributor who reviews several consumers from one laptop installs the global tool once and runs `litespec record rules <path>` in each checkout.
 
 ### 3. Run a Release Without Installing It
 
 Use `dnx` for a quick look at a repository, because it runs a release without installing it:
 
 ```bash
-dnx LiteSpec.Cli@7.0.0 model check
+dnx LiteSpec.Cli@7.0.0 check
 ```
 
 It asks before the first download. `dnx --yes` answers for it.
@@ -101,14 +101,14 @@ Match the CI install to the way the repository pins the release. With the local 
   with:
     dotnet-version: "11.0.x"
 - run: dotnet tool restore
-- run: dotnet litespec model check --record-proof
+- run: dotnet litespec check
 ```
 
 With the standalone binary, the install script reads `reviewedLiteSpecVersion`, and in GitHub Actions it adds the binary to the PATH of later steps:
 
 ```yaml
 - run: curl -fsSL https://github.com/Litenova-Solutions/LiteSpec/releases/latest/download/install.sh | sh
-- run: litespec model check --record-proof
+- run: litespec check
 ```
 
 ### 7. Check the Platform
@@ -151,5 +151,5 @@ A candidate's `AGENTS.md` links name the release version, and the site serves th
 Confirm the install with these checks:
 
 - `litespec --version`, or `dotnet litespec --version` for the local .NET tool, prints the release you installed.
-- `litespec model check --help` prints the usage text and exits zero.
-- From a consumer root that holds `.litespec/project.yaml`, `litespec model check` reads the project with the installed release.
+- `litespec check --help` prints the usage text and exits zero.
+- From a consumer root that holds `.litespec/project.yaml`, `litespec check` reads the project with the installed release.

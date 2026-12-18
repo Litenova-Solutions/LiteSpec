@@ -60,6 +60,14 @@ Home: docs/core/backend-domain.md
 
 Source: DDD.
 
+### Closed Ports Role
+
+One of the eleven allowed singular interface and folder suffixes under `Ports/{Capability}{Role}/`: `Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`.
+
+Home: docs/packs/dotnet/naming.md
+
+Source: LiteSpec.
+
 ### Domain Event
 
 One immutable statement that a relevant fact completed inside the bounded context. A published fact crossing the boundary is an integration event instead.
@@ -142,6 +150,14 @@ Home: docs/frontend/web/structure.md
 
 Source: LiteSpec.
 
+### Partial Hook Slot
+
+One of the four explicit generated `partial` extension points where hand-written code may sit beside a `*.generated.cs` file: aggregate root `{Act}Body`, validator `ValidateCrossFieldRules`, opt-in `customHandler: true` handler `ExecuteAsync`, and module `{Module}Module.cs` `ConfigureCustomAdapters`.
+
+Home: docs/core/principles.md
+
+Source: LiteSpec.
+
 ### Persistence Constraint
 
 One rule enforced by durable storage itself, such as uniqueness.
@@ -180,7 +196,7 @@ Source: web API practice.
 
 The trace and span identifiers carried across logs and calls, tying one request's records together.
 
-Home: docs/quality/operations.md
+Home: docs/core/release.md
 
 Source: W3C Trace Context.
 
@@ -1320,7 +1336,7 @@ The steps for running or recovering the product.
 
 Layer: Implementation.
 
-Home: docs/quality/operations.md
+Home: docs/core/release.md
 
 Source: the SRE book.
 
@@ -1598,7 +1614,7 @@ Source: LiteSpec.
 
 The list of alerts a product can fire. Each alert names its runbook.
 
-Home: docs/quality/operations.md
+Home: docs/core/release.md
 
 Source: the SRE book.
 
@@ -2036,11 +2052,19 @@ Home: docs/learn/how-litespec-works.md
 
 Source: LiteSpec.
 
+### Records-Only Shape
+
+A `project.yaml` shape (`shape: records-only`) for specification-only repositories with no stacks and no `apps/` source directory.
+
+Home: docs/reference/project-file.md
+
+Source: LiteSpec.
+
 ### Recovery Objectives
 
 The accepted bounds on time and data loss for a restore.
 
-Home: docs/quality/operations.md
+Home: docs/core/release.md
 
 Source: the SRE book.
 
@@ -2056,7 +2080,7 @@ Source: Diataxis.
 
 Recovery through deploying a newer version rather than restoring the old one.
 
-Home: docs/quality/operations.md
+Home: docs/core/release.md
 
 Source: release practice.
 
@@ -2156,6 +2180,14 @@ Home: docs/core/privacy.md
 
 Source: the GDPR.
 
+### SyncTarget
+
+A convention-derived target (`Kind`, `Stack`, `Path`, `Namespace`, `PersistenceDialect`) computed automatically by `litespec sync` from the project model with no manual dialect knobs.
+
+Home: docs/tools/sync.md
+
+Source: LiteSpec.
+
 ### Task Authorizer
 
 The person who assigns the agent its task.
@@ -2201,6 +2233,14 @@ Source: LiteSpec.
 The computed state of a use case whose every scenario has a passing proof through the public boundary that is not stale. A requirement is verified when everything fulfilling it is verified and its measure's check passes.
 
 Home: docs/core/model.md
+
+Source: LiteSpec.
+
+### Withheld Tests
+
+Independent proof tests stored under `.litespec/proof/withheld/{Product}.WithheldTests` to keep the verification oracle separate from implementation authoring.
+
+Home: docs/core/testing.md
 
 Source: LiteSpec.
 

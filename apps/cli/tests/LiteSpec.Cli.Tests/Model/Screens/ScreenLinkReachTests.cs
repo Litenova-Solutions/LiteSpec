@@ -13,7 +13,7 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 public sealed class ScreenLinkReachTests
 {
     /// <summary>List Linking To A Form Screen Offering Its Command Reports No Offers Drift.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ListLinkingToAFormScreenOfferingItsCommandReportsNoOffersDrift()
     {
@@ -62,7 +62,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>List With No Link To Its Offered Command Reports Offers Drift.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ListWithNoLinkToItsOfferedCommandReportsOffersDrift()
     {
@@ -113,7 +113,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>List Linking Only To A Screen Missing Its Offered Command Reports Offers Drift.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ListLinkingOnlyToAScreenMissingItsOfferedCommandReportsOffersDrift()
     {
@@ -162,7 +162,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Template Link Matching A Parameterized Screen Route Reports No Offers Drift.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void TemplateLinkMatchingAParameterizedScreenRouteReportsNoOffersDrift()
     {
@@ -216,7 +216,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Markup Call Through The Contract Leads To Map Reaches The Screen It Names.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void MarkupCallThroughTheContractLeadsToMapReachesTheScreenItNames()
     {
@@ -240,7 +240,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Script Navigation Through The Contract Leads To Map Reaches The Screen It Names.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ScriptNavigationThroughTheContractLeadsToMapReachesTheScreenItNames()
     {
@@ -264,7 +264,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Leads To Call Naming A Screen That Misses The Offered Command Still Reports Offers Drift.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void LeadsToCallNamingAScreenThatMissesTheOfferedCommandStillReportsOffersDrift()
     {
@@ -287,7 +287,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Calls That Are Not The Contract Leads To Map Make No Screen Link.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void CallsThatAreNotTheContractLeadsToMapMakeNoScreenLink()
     {
@@ -312,7 +312,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Href Entry Of An Object In The Route Script Reaches The Screen It Names.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void HrefEntryOfAnObjectInTheRouteScriptReachesTheScreenItNames()
     {
@@ -336,7 +336,7 @@ public sealed class ScreenLinkReachTests
     }
 
     /// <summary>Object Entries Other Than Href In The Route Script Make No Screen Link.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ObjectEntriesOtherThanHrefInTheRouteScriptMakeNoScreenLink()
     {

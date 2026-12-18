@@ -22,6 +22,8 @@ shapes:
     - docs/core/backend-persistence.md
     - docs/core/outbox.md
     - docs/core/testing.md
+  records-only:
+    backendStacks: 0
 # An extension with activationScope project may list registryItems: the UI Registry items it owns, which registry add installs only when a project selects it.
 extensions:
   delivery:
@@ -34,11 +36,6 @@ extensions:
     activationScope: project
     replaces: []
     switchesOn: []
-  compat:
-    path: docs/ext/compat.md
-    activationScope: project
-    replaces: []
-    switchesOn: []
   realtime:
     path: docs/ext/realtime.md
     activationScope: local
@@ -47,31 +44,14 @@ extensions:
     - flow
     replaces: []
     switchesOn: []
-  plans:
-    path: docs/ext/plans.md
-    activationScope: project
-    replaces: []
-    switchesOn: []
   public-surfaces:
     path: docs/packs/svelte/ext/public-surfaces.md
     activationScope: project
     replaces: []
     switchesOn: []
     registryItems:
-    - litespec-hold-timer-helpers
-    - litespec-hold-timer
     - litespec-public-shell
-    - litespec-ticket-view
     - litespec-theme-contrast-helpers
-  check-in:
-    path: docs/packs/svelte/ext/check-in.md
-    activationScope: project
-    replaces: []
-    switchesOn: []
-    registryItems:
-    - litespec-check-in-helpers
-    - litespec-check-in-panel
-    - litespec-sync-status
 stack:
   dotnet: '11'
   postgresql: '18'
@@ -87,7 +67,6 @@ packages:
     dotnet-stryker: 5.x
     EFCore.NamingConventions: 10.x
     FsCheck: 3.x
-    LightBDD.XUnit3: 3.x
     LiteBus.Analyzers: 8.3+
     LiteBus.Auditing: 8.3+
     LiteBus.Auditing.Abstractions: 8.3+
@@ -166,7 +145,6 @@ packages:
     Microsoft.Testing.Extensions.CodeCoverage: 18.x
     Microsoft.Testing.Extensions.TrxReport: 2.x
     ModelContextProtocol.AspNetCore: 1.x
-    NSubstitute: 6.x
     Npgsql: 10.x
     Npgsql.EntityFrameworkCore.PostgreSQL: 11.x
     OpenTelemetry.Exporter.OpenTelemetryProtocol: 1.x
@@ -219,7 +197,6 @@ packages:
     fast-check: 4.x
     globals: 17.x
     jsdom: 30.x
-    jsqr: 1.x
     layerchart: 2.x
     mode-watcher: 1.x
     msw: 3.x

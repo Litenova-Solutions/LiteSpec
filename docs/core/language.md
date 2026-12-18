@@ -212,7 +212,7 @@ Book labels come from the Links table's reads-as phrases and the glossary only.
 
 **Statement:** Every record field MUST use the name its word class gives it in the word-class table.
 
-**Rationale:** One grammar means a reader who learned `serves` on a flow reads `serves` on a use case the same way. Each class answers one question about the field: whether it identifies, links, classifies, narrates, conditions, or reasons. Only names an outside standard fixes stand outside this grammar. Settled by [decision/0006-one-field-naming-grammar](decision/0006-one-field-naming-grammar) on the evidence in [research/field-naming-evidence](research/field-naming-evidence) and [research/cross-layer-trace-evidence](research/cross-layer-trace-evidence).
+**Rationale:** One grammar means a reader who learned `serves` on a flow reads `serves` on a use case the same way. Each class answers one question about the field: whether it identifies, links, classifies, narrates, conditions, or reasons. Only names an outside standard fixes stand outside this grammar.
 
 **Example:** The Claimwick flow `submit-an-expense` names its goal in `serves` and states each step in `statement`.
 
@@ -228,7 +228,7 @@ Book labels come from the Links table's reads-as phrases and the glossary only.
 
 **Rationale:** A reader meets a field inside one record, so each name reads naturally where it stands. The same canonical word carries context-specific values and shapes per record type: `states` holds lifecycle states on `aggregate` and UI states on `screen`, `scope` holds coverage on `constraint` and key scope on `idempotency`, and `fields` holds typed members on events, read models, and object shapes. The FieldCatalog registers every field per `(RecordType, FieldName)` with its word class, shape, and meaning, while retired synonyms such as `coverage`, `displayStates`, `keyScope`, `valueType`, `basis`, `payload`, `rowShape`, and `records` fail validation.
 
-A name that names a record type, such as `rules`, always holds links to that type. A Claimwick constraint states its legal rules in `obligations`, because `rules` holds links to rule records. This provision supersedes the global single-shape choice that locked one shape per name, settled by [decision/0123-name-fields-in-record-context](../intent/decisions/0123-name-fields-in-record-context/0123-name-fields-in-record-context.md).
+A name that names a record type, such as `rules`, always holds links to that type. A Claimwick constraint states its legal rules in `obligations`, because `rules` holds links to rule records.
 
 **Example:** A module states what its area covers in `covers` and what it does not cover in `excludes`. An actor states the acts the product holds it to in `responsibilities`, the one record type that carries that name. A setting names its configuration path in `configurationPath`, and a research source carries its label in `name`.
 
@@ -270,7 +270,7 @@ A name that names a record type, such as `rules`, always holds links to that typ
 
 **Statement:** Every `statement`, `meaning`, `rationale`, `*Because`, `*When`, `condition`, `failure`, and `title` value MUST use the value style the value-style table states.
 
-**Rationale:** Values are read far more than they are written, in records, in the book, and in tool output. One written form per value means a period or a capital letter counts as part of the value, not a styling choice. The value-style table ends each row with the mechanical test the value meets. Settled by [decision/0011-one-grammar-for-names-and-values](decision/0011-one-grammar-for-names-and-values) on the evidence in [research/naming-grammar-evidence](research/naming-grammar-evidence).
+**Rationale:** Values are read far more than they are written, in records, in the book, and in tool output. One written form per value means a period or a capital letter counts as part of the value, not a styling choice. The value-style table ends each row with the mechanical test the value meets.
 
 **Example:** A Claimwick flow step states "The traveller pays for the booking."
 
@@ -426,7 +426,7 @@ A name that names a record type, such as `rules`, always holds links to that typ
 
 **Rationale:** The type names the record kind and `home.name` names the owning module or set, so an identifier resolves with no lookup table: a reader who sees `use-case/spending.submit-expense` knows it is a use case in the spending module without opening it. If two types shared one form, a citation needs its surrounding page to make sense, and search returns the wrong records. One grammar for each record kind keeps identifiers writable by hand and checkable by tool. The [Project Model](model.md) states the form each type uses, and the Identifier Forms section above states the name rules and checks.
 
-A name in the word class of what the record is shows the type without opening the record: a verb opens a use case, a noun phrase opens a goal, and a past participle opens a domain event. One name form per type keeps listings scannable and citations writable by hand. The record-name table lists the Intent, Behavior, and governance forms together. Settled by [decision/0077-use-the-standard-term-for-each-concept](decision/0077-use-the-standard-term-for-each-concept).
+A name in the word class of what the record is shows the type without opening the record: a verb opens a use case, a noun phrase opens a goal, and a past participle opens a domain event. One name form per type keeps listings scannable and citations writable by hand. The record-name table lists the Intent, Behavior, and governance forms together.
 
 A short hyphenated name is easy to read aloud in review and stays stable when the wording of the record changes. A long name gets shortened differently at each citation, and the shortcuts become competing names for one record.
 

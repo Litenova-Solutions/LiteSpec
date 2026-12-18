@@ -3,13 +3,13 @@
 **Stack:** svelte
 **Concern:** frontend-ui
 
-Every Svelte screen composes upstream primitives and owned blocks in hand-written markup. This page is for developers who type component boundaries, keep raw markup searchable, and hold decision logic in pure modules. A wrapper around a primitive hides the upstream API, and logic inside markup escapes unit tests.
+Every Svelte screen composes upstream primitives and owned UI Registry items in hand-written markup. This page is for developers who type component boundaries, keep raw markup searchable, and hold decision logic in pure modules. A wrapper around a primitive hides the upstream API, and logic inside markup escapes unit tests.
 
 ## Concepts
 
-### How Routes Meet Primitives and Blocks
+### How Routes Meet Primitives and UI Registry Items
 
-Routes compose installed primitives with owned blocks and product domain components in hand-written markup, with each import naming its home and each boundary typed under strict mode. Class names merge through the cn helper beside the installed primitives, so variant and tone choices stay typed entries instead of scattered strings. The Claimwick expense list composes its table and filter from owned blocks with domain cells for money and status, and each prop, event, and snippet carries a type that strict mode checks.
+Routes compose installed primitives with owned UI Registry items and product domain components in hand-written markup, with each import naming its home and each boundary typed under strict mode. Class names merge through the cn helper beside the installed primitives, so variant and tone choices stay typed entries instead of scattered strings. The Claimwick expense list composes its table and filter from owned UI Registry items with domain cells for money and status, and each prop, event, and snippet carries a type that strict mode checks.
 
 ### How Raw Content Stays Reviewable
 
@@ -19,11 +19,11 @@ The route suite checks keyboard reach, visible focus, target size, and status an
 
 ### How Logic Leaves Components
 
-Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and runes state. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup over the module result.
+Decision, filter, and mapping logic lives in pure `.ts` modules beside the component or under its use-case slice. The component renders through those modules with typed props, derived values, and runes state. The Claimwick expense status chip renders a tone computed in a pure module from the expense state, keeping the component to markup over the module result. A non-generated `.svelte` component file and a non-generated `.ts` logic file outside `+page.svelte` holds at most 300 lines, so logic that pushes a component past the budget moves to its pure module.
 
-### How Blocks Size Themselves and Report Progress
+### How UI Registry Items Size Themselves and Report Progress
 
-A reusable block puts `@container` on its outer wrapper and switches at `@md:` or `@lg:`, never `@sm:`, and pairs any `overflow-x-auto` with `overflow-y-hidden` unless the element is a keyboard-focusable scroll region, as the [ui-package](ui-package.md) page states. Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so a checklist or stepper announces the same figure it draws instead of a hand-drawn bar with an inline width.
+A reusable UI Registry item puts `@container` on its outer wrapper and switches at `@md:` or `@lg:`, never `@sm:`, and pairs any `overflow-x-auto` with `overflow-y-hidden` unless the element is a keyboard-focusable scroll region, as the [ui-package](ui-package.md) page states. Determinate progress renders through the stock `Progress` primitive with a clamped value and an accessible label, so a checklist or stepper announces the same figure it draws instead of a hand-drawn bar with an inline width.
 
 ### Which Control Owns a Panel
 
@@ -64,15 +64,13 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **ID:** `litespec/packs/svelte/components#enforce-trusted-types-on-raw-markup`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: component
 
-**Statement:** A web frontend SHOULD send `require-trusted-types-for 'script'` in its Content Security Policy and pass every raw markup string through one named policy that calls the recorded sanitizer.
+**Statement:** A web frontend MUST send `require-trusted-types-for 'script'` in its Content Security Policy and pass every raw markup string through one named policy that calls the recorded sanitizer.
 
-**Deviation:** A frontend whose framework runtime or a required library writes markup through a sink the named policy cannot cover keeps the directive in report-only mode and records the sink in its sanitization decision.
-
-**Rationale:** A recorded sanitizer protects only the calls that remember it. Trusted Types turns the browser into a second check: a raw string outside the named policy fails in testing instead of in a reader browser. A team ships report-only first, reads the reports, and enforces the policy once every reported sink passes through the named policy.
+**Rationale:** A recorded sanitizer protects only the calls that remember it. Trusted Types turns the browser into a second check: a raw string outside the named policy fails in testing instead of in a reader browser.
 
 **Example:** The Claimwick expense note passes its sanitized HTML through the named policy that calls the recorded sanitizer, and the page sends the Trusted Types directive.
 
@@ -118,7 +116,7 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Applies to:** artifact: component
 
-**Statement:** Route, module, and domain component code MUST NOT use `as` assertions except `as const`, while UI Registry blocks under `src/lib/components/blocks/` are exempt from `@litespec/no-non-const-assertions`.
+**Statement:** Route, module, and domain component code MUST NOT use `as` assertions except `as const`, while UI Registry items under `src/lib/components/blocks/` are exempt from `@litespec/no-non-const-assertions`.
 
 **Rationale:** An unchecked assertion tells the compiler to trust the author's copy of the contract. The copy drifts from the published shape while the assertion hides the drift. Generated schemas and narrowing checks prove the shape instead, with `as const` left for literal values the compiler reads exactly.
 
@@ -238,21 +236,37 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 
 **Reviewed for:** Does any row that switches routes render `role="tab"` elements, or leave the open link without `aria-current`? Check the navigation rows in the route files and the `UnderlineTabs` navigation mode.
 
-### Keep Blocks Free of Module and Route Imports
+### Keep UI Registry Items Free of Module and Route Imports
 
-**ID:** `litespec/packs/svelte/components#keep-blocks-free-of-module-and-route-imports`
+**ID:** `litespec/packs/svelte/components#keep-ui-registry-items-free-of-module-and-route-imports`
 
 **Strength:** required
 
 **Applies to:** artifact: component
 
-**Statement:** A block under `src/lib/components/blocks/**` MUST NOT import `#lib/modules/*` or `src/routes/*`, reaching shared code only through installed primitives, the `cn` utility, the shared table helpers, and per-icon imports.
+**Statement:** A UI Registry item under `src/lib/components/blocks/**` MUST NOT import `#lib/modules/*` or `src/routes/*`, reaching shared code only through installed primitives, the `cn` utility, the shared table helpers, and per-icon imports.
 
-**Rationale:** A block that imports a module internal or a route couples copied source to one product tree, so the block stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the block movable while the route wires module data into it through props.
+**Rationale:** A UI Registry item that imports a module internal or a route couples copied source to one product tree, so the item stops copying cleanly into another frontend and a module rename breaks every screen that copied it. Primitive, utility, and helper imports keep the item movable while the route wires module data into it through props.
 
-**Example:** The Claimwick expense table block imports its primitives, the `cn` helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the block reaching into the spending module.
+**Example:** The Claimwick expense table item imports its primitives, the `cn` helper, and the shared table helpers by relative path, and the expense route passes its rows and labels in as props instead of the item reaching into the spending module.
 
-**Checked by:** `pnpm eslint` fails on a block import from `#lib/modules/*` or `src/routes/*` through `@litespec/block-imports`, and on a `<style>` element in route or block code through `@litespec/no-style-element`.
+**Checked by:** `pnpm eslint` fails on a UI Registry item import from `#lib/modules/*` or `src/routes/*` through `@litespec/block-imports`, and on a `<style>` element in route or item code through `@litespec/no-style-element`.
+
+### Require a Typed Name for Permanent Deletion
+
+**ID:** `litespec/packs/svelte/components#require-a-typed-name-for-permanent-deletion`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A permanent deletion MUST open `ConfirmDialog` with `confirmName` set to the record's name, which keeps its confirm button disabled until the reader types that name, as the Svelte mapping of the name-to-confirm choice in `litespec/core/ui-patterns#undo-reversible-removals-and-confirm-irreversible-commands`.
+
+**Rationale:** A yes-or-no question does not catch a deletion aimed at the wrong record, and a typed name does. The `ConfirmDialog` item already takes `confirmName` and `nameLabel`, so the route passes the name and adds no check of its own.
+
+**Example:** Deleting a library branch passes the branch name as `confirmName`, and the Delete button stays disabled until the librarian types it.
+
+**Reviewed for:** Does each permanent deletion pass the record's name as `confirmName`, with its confirm button disabled until the name matches? Check the `ConfirmDialog` call sites in the routes.
 
 ## Conventions
 
@@ -273,24 +287,6 @@ Page layouts compose PageFrame with named slots for metrics, toolbars, content, 
 **Example:** Claimwick removes a receipt from a draft expense at once and offers Undo. It opens `ConfirmDialog` only when a claim period closes, which no command reopens.
 
 **Reviewed for:** Does a reversible removal open a `ConfirmDialog` instead of offering undo, or does an irreversible command skip its `ConfirmDialog`? Check the `ConfirmDialog` call sites and the undo actions in the routes.
-
-### Require a Typed Name for Permanent Deletion
-
-**ID:** `litespec/packs/svelte/components#require-a-typed-name-for-permanent-deletion`
-
-**Strength:** default
-
-**Applies to:** artifact: component, route
-
-**Default:** A permanent deletion opens `ConfirmDialog` with `confirmName` set to the record's name, which keeps its confirm button disabled until the reader types that name, as the Svelte mapping of the name-to-confirm choice in `litespec/core/ui-patterns#undo-reversible-removals-and-confirm-irreversible-commands`.
-
-**Replacement:** A consumer can replace this default with an explicit local convention.
-
-**Rationale:** A yes-or-no question does not catch a deletion aimed at the wrong record, and a typed name does. The `ConfirmDialog` item already takes `confirmName` and `nameLabel`, so the route passes the name and adds no check of its own.
-
-**Example:** Deleting a library branch passes the branch name as `confirmName`, and the Delete button stays disabled until the librarian types it.
-
-**Reviewed for:** Does each permanent deletion pass the record's name as `confirmName`, with its confirm button disabled until the name matches? Check the `ConfirmDialog` call sites in the routes.
 
 ### Place Each Feedback Message Beside Its Cause
 

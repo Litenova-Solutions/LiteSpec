@@ -23,7 +23,7 @@ sources:
     name: anthropic-context-engineering
     note: "Anthropic post on effective context engineering for agents, read from the post page on 20 November 2026. Covers small focused context and compounding small wins."
 question: Which empirical findings from 2025 to 2026 support LiteSpec v7 agent delivery, and what does each source state?
-conclusion: Five 2025 to 2026 sources agree that long unfocused context harms agent output and that small scoped context with harness guardrails and independent verification restores it.
+conclusion: Five 2025 to 2026 sources agree that long unfocused context harms agent output and that small scoped context with universal AGENTS.md, .agents/rules/ only, a 4-tool MCP surface, harness guardrails, and independent verification restores it.
 findings:
   - statement: "Structured task context with independent verification raises agent success rates."
     sources:
@@ -45,7 +45,7 @@ findings:
     sources:
       - anthropic-context-engineering
       - openai-harness-engineering
-  - statement: "LiteSpec v7 delivery follows these findings: thin protocols, path-scoped rules, a 4-tool MCP surface, deterministic hooks, and independent verification."
+  - statement: "LiteSpec 7.0.0 delivery follows these findings: one universal AGENTS.md under 60 lines, path-scoped rules in .agents/rules/ only, a 4-tool MCP surface (litespec_task_packet, litespec_check, litespec_impact, litespec_verify_slice), deterministic hooks, and independent verification."
     sources:
       - eth-zurich-agent-delivery
       - ifscale-context-study

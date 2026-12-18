@@ -39,7 +39,7 @@ A digest without a salt reverses by table lookup, so it gets the same handling a
 
 The cross-origin policy lists its allowed origins, methods, headers, and credential mode, with no wildcard origin. Deployments with more than one replica read their rate and concurrency counters from one shared store, so the applied limit equals the declared one. Each security audit event records actor, action, target, outcome, timestamp, trace identifier, and reason, and stays available for incident review under a documented retention and access policy.
 
-One quality requirement carries the security target as an ASVS 5.0 level, with its measure. The ZAP baseline runs the spider with passive scanning on each pull request, with WARN, FAIL, and IGNORE config and a JSON report under `TestResults/` showing no medium or high alert. Each pull request gets a scan for security findings from a free static analyzer: CodeQL on public repositories, a free alternative with its choice recorded in CI documentation on private ones, with each accepted finding living as a gap waiver.
+One quality requirement carries the security target as an ASVS 5.0 level, with its measure. [Continuous Integration](ci.md) states the scanner wiring: the ZAP baseline, the free static analysis scan, OSV-Scanner, and Gitleaks, and where their reports land.
 
 The browser reads the secure headers together: Content Security Policy, frame restrictions, content-type protection, referrer policy, and transport security in one host location. Authorization gets proved one caller at a time: anonymous, invalid-token, unrelated-actor, owner, and each privileged grant for each protected operation. A UI redirect or a hidden control counts as no evidence.
 
@@ -69,7 +69,7 @@ The browser reads the secure headers together: Content Security Policy, frame re
 
 **Statement:** The application guard MUST authorize every protected operation from its use case's declared permissions, as `litespec/core/backend-application#enforce-target-authorization-in-the-pipeline` states, with endpoints adding only coarse policies.
 
-**Rationale:** Two operations about the same record ask the same authorization question. The use case declares the permissions it needs, the guard resolves the actor roles at the scope of the target, and the decision follows from that declaration. A message whose target is the caller itself carries no target, and the guard decides while endpoints add coarse policies only.
+**Rationale:** The cited pipeline provision owns the guard decision. The security delta is the boundary split: endpoints add coarse policies only, and a message whose target is the caller itself carries no target for the guard to resolve.
 
 **Reviewed for:** Does each protected operation pass the application guard from its use case's declared permissions? Look at the guard decision for each protected operation in the authorization tests and the pipeline.
 
@@ -99,7 +99,7 @@ The browser reads the secure headers together: Content Security Policy, frame re
 
 **Statement:** A trust boundary MUST validate transport shape and file metadata before use, leaving message checks to application validators as `litespec/core/backend-application#separate-input-validation-from-invariants` states.
 
-**Rationale:** Each layer validates what it sees: the boundary checks transport shape and file metadata, the application validators check message shape, values, length, range, format, and pagination bounds, and Domain checks business invariants. Database content, provider responses, file contents, and generated text stay untrusted when they cross into a new output context, because validation for one context proves nothing about the next.
+**Rationale:** Each boundary validates what it sees before use, because data that was safe in one context turns unsafe in the next. Database content, provider responses, file contents, and generated text stay untrusted when they cross into a new output context, so each crossing validates again for that context.
 
 **Reviewed for:** Does each trust boundary validate transport shape and file metadata before use? Look at the endpoints, the upload handlers, and the provider response readers.
 
@@ -141,7 +141,7 @@ The browser reads the secure headers together: Content Security Policy, frame re
 
 **Statement:** A public error MUST use the error contract `litespec/core/backend-api#return-stable-problem-details` defines.
 
-**Rationale:** The HTTP API rules own the error contract, so each public error carries the same stable shape with nothing extra. A stack trace, SQL, connection detail, provider body, uncontracted internal identifier, or authorization reason that reveals resource existence hands an attacker the structure of the system with each error.
+**Rationale:** A stack trace, SQL, connection detail, provider body, uncontracted internal identifier, or authorization reason that reveals resource existence hands an attacker the structure of the system with each error, so a public error carries the stable shape and nothing extra.
 
 **Reviewed for:** Does each public error carry the HTTP API error contract shape, with no stack trace, SQL, or provider body? Look at the error responses the endpoint tests assert.
 
@@ -187,26 +187,26 @@ The browser reads the secure headers together: Content Security Policy, frame re
 
 **Reviewed for:** Does each public, authentication, webhook, search, and upload endpoint declare its setting with key and rejection response? Look at the setting records beside each endpoint.
 
-## Conventions
-
 ### Use Deny-by-Default Policies
 
 **ID:** `litespec/quality/security#use-deny-by-default-policies`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: endpoint; layer: behavior
 
-**Default:** Set a fallback policy requiring an authenticated user, and mark each public endpoint with `AllowAnonymous` intentionally.
-
-**Replacement:** A consumer records an endpoint-protection convention naming how each endpoint is protected.
+**Statement:** Each endpoint MUST require an authenticated user by fallback policy unless it is marked `AllowAnonymous` intentionally.
 
 **Rationale:** Without a fallback, a new endpoint nobody secured is public by accident. A fallback policy that asks for an authenticated user keeps each new endpoint protected until somebody marks it public on purpose with `AllowAnonymous`. Named role or scope policies add coarse checks while the guard keeps resource authorization.
 
 **Reviewed for:** Does each new endpoint ask for authentication unless it carries `AllowAnonymous` on purpose? Look at the fallback policy and each endpoint marked `AllowAnonymous`.
 
+## Conventions
+
+None.
+
 ## Reference Example
 
 This informative example demonstrates `litespec/quality/security#authorize-each-target-resource` and `litespec/quality/security#limit-public-error-detail`.
 
-A request for `GET /api/posts/{id}` on a private draft filters by the post ID and the author ID derived from claims together. A different author receives the documented not-found or forbidden response and learns none of the protected fields.
+A request for `GET /api/expenses/{expense}` on a private expense filters by the expense ID and the actor ID derived from claims together. A different employee receives the documented not-found or forbidden response and learns none of the protected fields.

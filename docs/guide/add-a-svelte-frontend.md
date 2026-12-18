@@ -17,11 +17,12 @@ Read the [web structure](../packs/svelte/structure.md) and the [web UI](../packs
 
 1. List the `svelte` stack in `.litespec/project.yaml`, matching the stack entries of the `dotnet-svelte` preset on the [initialize command](../tools/init.md) page. For example, a Claimwick consumer whose backend already runs adds `svelte` and keeps the backend entry untouched. This satisfies `litespec/core/scope#select-a-size-a-shape-and-stacks`.
 2. Declare the web application tree and mirror the backend use case path for each route as the [web structure](../packs/svelte/structure.md) page states. Check that each route lives at the mirrored path. For example, the route that serves the expense submit use case lives at the web path that mirrors the submit use case path. This satisfies `litespec/packs/svelte/structure#use-the-frontend-application-tree`.
-3. Render each route as the page template its generated screen contract names, as the [web UI](../packs/svelte/ui-package.md) page states. For example, the expense list route renders `ListPage` wired to `screen-contracts.generated.ts`. This satisfies `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`.
+3. Render each route as the page template its generated screen contract names, as the [web UI](../packs/svelte/ui-package.md) page states. `litespec sync` maps each screen archetype to its generated template by default, so a route deviation needs a waiver or a decision record. For example, the expense list route renders `ListPage` wired to `screen-contracts.generated.ts`. This satisfies `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items`.
 4. Install verbatim upstream `shadcn-svelte` primitives inline in `apps/web/src/lib/components/ui/`, as the [web UI](../packs/svelte/ui-package.md) page states. For example, the expense form composes `Field`, `Input`, and `Button` directly from the installed primitives. This satisfies `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry`.
 
 ## Check
 
-Confirm the result by model check:
+Confirm the result by check:
 
-- `dotnet litespec model check` exits with no open blocking finding, and each new screen links to its use case.
+- `dotnet litespec check` exits with no open blocking finding, and each new screen links to its use case.
+- `dotnet litespec sync --check` reports no file would change, so the generated screen contracts match what the repository holds.

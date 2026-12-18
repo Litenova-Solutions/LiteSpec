@@ -21,11 +21,10 @@ The instant static gates are:
 - `svelte-check`, with strict TypeScript and typed `screen-contracts.generated.ts`.
 - `dotnet litespec model check`.
 - `dotnet litespec sync --check`.
-- `dotnet litespec agent sync --check`.
 - `knip`, reporting no unused files, dead exports, or orphaned module exports.
-- `eslint`, with the twenty-two `@litespec` rules in the recommended config, each scoped to the files it governs: `no-raw-color` on `src/**/*.{svelte,ts}` except `app.css`; `route-imports` on `src/routes/**`; `no-non-const-assertions` on `src/routes/**`, `src/lib/modules/**`, and `src/lib/components/product/**` except generated files and `src/lib/app/api/**`; `no-style-element` on `src/routes/**`, `src/lib/components/blocks/**`, and `src/lib/components/product/**/*.svelte`; `no-unpaired-overflow-x` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`, passing `overflow-x-auto` paired with `overflow-y-hidden` on the same element or on a `role="region"` element with `tabindex="0"`; `no-sm-container-in-blocks` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`; `no-iso-date-constructor` on `src/**/*.{svelte,ts}`; `block-imports`, `no-block-outer-margin`, and `block-chrome` on `src/lib/components/blocks/**`; `logical-direction` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`; `route-layout-vocabulary` on `src/routes/**/*.svelte`; `route-template` on `src/routes/**/+page.svelte`; `no-raw-fetch` on `src/**/*.svelte` and `src/**/*.ts` except `src/lib/app/api/**` and generated files; `no-manual-query-keys` on `src/routes/**`, `src/lib/screens/**`, and `src/lib/modules/**` except generated files; `no-legacy-svelte-stores` on `src/**/*.svelte` and `src/**/*.ts`; `no-state-sync-effect` on `src/**/*.svelte` and `src/**/*.svelte.ts`; `module-entry-imports` on `src/lib/modules/**` and `src/lib/screens/**`; `use-shared-form-creator` on route, screen, and module components; `exhaustive-refusal-handling` on `src/routes/**`, `src/lib/screens/**`, and `src/lib/modules/**`; `route-permission-gate` on route and screen components; and `thin-route-script` on `src/routes/**/+page.svelte`.
+- `eslint`, with the twenty-two `@litespec` rules in the recommended config, each scoped to the files it governs: `no-raw-color` on `src/**/*.{svelte,ts}` except `app.css`; `route-imports` on `src/routes/**`; `no-non-const-assertions` on `src/routes/**`, `src/lib/modules/**`, and `src/lib/components/product/**` except generated files and `src/lib/app/api/**`; `no-style-element` on `src/routes/**`, `src/lib/components/blocks/**`, and `src/lib/components/product/**/*.svelte`; `no-unpaired-overflow-x` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`, passing `overflow-x-auto` paired with `overflow-y-hidden` on the same element or on a `role="region"` element with `tabindex="0"`; `no-sm-container-in-blocks` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`; `no-iso-date-constructor` on `src/**/*.{svelte,ts}`; `block-imports`, `no-block-outer-margin`, and `block-chrome` on `src/lib/components/blocks/**`; `logical-direction` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`; `route-layout-vocabulary` on `src/routes/**/*.svelte`; `route-template` on `src/routes/**/+page.svelte`; `no-raw-fetch` on `src/**/*.svelte` and `src/**/*.ts` except `src/lib/app/api/**` and `**/*.generated.ts`; `no-manual-query-keys` on `src/routes/**`, `src/lib/screens/**`, and `src/lib/modules/**` except generated files; `no-legacy-svelte-stores` on `src/**/*.svelte` and `src/**/*.ts`; `no-state-sync-effect` on `src/**/*.svelte` and `src/**/*.svelte.ts`; `module-entry-imports` on `src/lib/modules/**` and `src/lib/screens/**`; `use-shared-form-creator` on route, screen, and module components; `exhaustive-refusal-handling` on `src/routes/**`, `src/lib/screens/**`, and `src/lib/modules/**`; `route-permission-gate` on route and screen components; and `thin-route-script` on `src/routes/**/+page.svelte`.
 
-The `no-raw-color` rule exempts `app.css`. The `route-imports` rule allows `#lib/components/ui/`, `#lib/components/blocks/`, `#lib/components/product/`, `#lib/app/` helpers, `@sveltejs/kit`, and `#lib/modules/<m>/index.ts`, checks a dynamic `import()` with a static source the same way, and refuses `#lib/app/api/` in page files. The `no-non-const-assertions` rule rejects assertions except `as const`, exempting generated files and the API client folder. The `no-style-element` rule rejects `<style>` blocks in routes, blocks, and product components. The `block-imports` rule forbids a block from importing a module internal or a route file.
+The `no-raw-color` rule exempts `app.css`. The `route-imports` rule allows `#lib/components/ui/`, `#lib/components/blocks/`, `#lib/components/product/`, `#lib/app/` helpers, `@sveltejs/kit`, and `#lib/modules/<m>/index.ts`, checks a dynamic `import()` with a static source the same way, and refuses `#lib/app/api/` in page files. The `no-non-const-assertions` rule rejects assertions except `as const`, exempting generated files and the API client folder. The `no-style-element` rule rejects `<style>` blocks in routes, UI Registry items, and product components. The `block-imports` rule forbids a UI Registry item from importing a module internal or a route file.
 
 The `route-layout-vocabulary` rule rejects spacing, sizing, typography, color, border, radius, and shadow utilities, arbitrary values, and inline styles in route markup, and leaves arrangement classes such as `flex`, `grid`, and `items-center` open. The `no-block-outer-margin` rule rejects an outer margin, `mx-auto`, or a fixed width on the root of an item. The `block-chrome` rule rejects a frame on the root of an item whose usage contract says `ownsChrome` is false.
 
@@ -33,7 +32,7 @@ The `route-template` rule rejects a route that does not render the template its 
 
 ### Fast Playwright Structural and Accessibility Sweep
 
-`litespec ui audit`, `route-health.spec.ts`, and `@axe-core/playwright` run against a seeded local stack. The matrix covers `light` and `dark`, `1440x900` and `390x844`, shared-component containers at `390px` and `768px`, a `prefers-reduced-motion: reduce` rendering, `en` and `nl`, a `TZ=America/New_York` rendering, `anonymous` and `authenticated`, and each applicable `no-workspace` state. Key/changed routes and every route state are checked in their real rendered form.
+`litespec verify --ui`, `route-health.spec.ts`, and `@axe-core/playwright` run against a seeded local stack. The matrix covers `light` and `dark`, `1440x900` and `390x844`, shared-component containers at `390px` and `768px`, a `prefers-reduced-motion: reduce` rendering, `en` and `nl`, a `TZ=America/New_York` rendering, `anonymous` and `authenticated`, and each applicable `no-workspace` state. Key/changed routes and every route state are checked in their real rendered form.
 
 Runtime failures are:
 
@@ -66,7 +65,7 @@ Beyond the seven DOM invariants, the sweep measures the rendered page against th
 | `spacing-off-scale` | The gap between the children of a region is not a spacing role | Warns |
 | `chrome-doubled` | A framed region sits inside another framed region | Warns |
 | `fact-repeated` | The same figure appears in two regions of one state, except in a document region or an alert | Warns |
-| `primary-action-count` | A page, or a dialog, holds more than one primary button | Warns |
+| `primary-action-count` | A page, or a dialog, holds more than one primary button | Blocks |
 | `command-zone` | Offered commands appear in more than one top-level region, row and bulk commands excepted | Warns |
 | `card-row-height` | Cards in one grid row differ in height by more than 1 px | Warns |
 
@@ -74,7 +73,7 @@ A state root is an element with `data-state` and no `data-slot`, because UI prim
 
 ### Application States
 
-`litespec ui audit` accepts `--states`. Applicable states are `anonymous`, `authenticated`, and `no-workspace`, each run with its matching setup: no stored session for a fresh anonymous load, matching storage state when authenticated, and an authenticated session without a selected or created workspace for no-workspace.
+`litespec verify --ui` runs each applicable application state. Applicable states are `anonymous`, `authenticated`, and `no-workspace`, each run with its matching setup: no stored session for a fresh anonymous load, matching storage state when authenticated, and an authenticated session without a selected or created workspace for no-workspace.
 Anonymous, authenticated, and no-workspace renders can have different shells, data, empty states, permissions, and commands, so each applicable state is proved in its own rendered form and still carries exactly one visible `<h1>`.
 
 ### Interactive Overlay Dismissal
@@ -117,11 +116,9 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 | `ui.copy.properNouns` | A proper noun list | An empty list |
 | `ui.breadcrumbs.mode` | `rooted-at-home`, `section-only`, `back-link`, `off` | `rooted-at-home` |
 | `ui.breadcrumbs.includeActiveTab` | `true`, `false` | `true` |
-| `ui.limits.sections` | A number | `3` |
-| `ui.limits.formFields` | A number | `6` |
 | `ui.limits.offers` | A number | `4` |
 
-Only `ui.limits.offers` is enforced by `model check`. No check reads `ui.limits.sections` or `ui.limits.formFields`, so setting either one bounds nothing.
+`model check` enforces `ui.limits.offers`.
 
 ## Standards
 
@@ -133,13 +130,13 @@ Only `ui.limits.offers` is enforced by `model check`. No check reads `ui.limits.
 
 **Applies to:** artifact: any; when: project
 
-**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `dotnet litespec agent sync --check`, `knip`, and `eslint`, which runs every `@litespec` rule in the recommended configuration of `@litespec/eslint-plugin`, with `no-raw-color` exempting `app.css`.
+**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `knip`, and `eslint`, which runs every `@litespec` rule in the recommended configuration of `@litespec/eslint-plugin`, with `no-raw-color` exempting `app.css`.
 
-**Rationale:** Static checks catch type drift, stale generated contracts, model drift, agent instruction drift, dead exports, and forbidden styling or import patterns before a slower browser run.
+**Rationale:** Static checks catch type drift, stale generated contracts, model drift, dead exports, and forbidden styling or import patterns before a slower browser run.
 
 **Example:** Claimwick changes a screen record, runs generated sync, and fails `svelte-check` until a generated route parameter is supplied; `knip` then reports a dead module export left by an old table component.
 
-**Checked by:** `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `dotnet litespec agent sync --check`, `knip`, and `eslint` exit zero on the changed project.
+**Checked by:** `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `knip`, and `eslint` exit zero on the changed project.
 
 ### Run Route Health on Every Route
 
@@ -155,7 +152,7 @@ Only `ui.limits.offers` is enforced by `model check`. No check reads `ui.limits.
 
 **Example:** Claimwick's mileage claim form passes in light and dark modes, at desktop and mobile widths, in `390px` and `768px` containers, under reduced-motion rendering and `TZ=America/New_York`, and in English and Dutch, with one `<h1>`, no raw i18n keys, no Card-in-Card nesting, no horizontal overflow, no unintended inner vertical scrollbar, and no console or request errors; its confirmation dialog also restores scroll and focus after `Escape`.
 
-**Checked by:** `route-health.spec.ts` and `litespec ui audit` report each failed runtime check, accessibility violation, DOM invariant, route health code, viewport, container width, color scheme, motion rendering, locale, time-zone rendering, and route state for every route.
+**Checked by:** `route-health.spec.ts` and `litespec verify --ui` report each failed runtime check, accessibility violation, DOM invariant, route health code, viewport, container width, color scheme, motion rendering, locale, time-zone rendering, and route state for every route.
 
 ### Audit Each Route in Its Application States
 
@@ -165,13 +162,13 @@ Only `ui.limits.offers` is enforced by `model check`. No check reads `ui.limits.
 
 **Applies to:** artifact: route
 
-**Statement:** Every route MUST pass Tier 1 and Tier 2 verification in each applicable state named by `litespec ui audit --states`.
+**Statement:** Every route MUST pass Tier 1 and Tier 2 verification in each applicable state that `litespec verify --ui` runs.
 
 **Rationale:** Anonymous, authenticated, and no-workspace states can render different shells, data, empty states, and commands. A pass in one state leaves the other applicable states unproved, so the audit runs each applicable state with its matching setup.
 
 **Example:** Claimwick's expense list passes with an authenticated workspace and also renders its no-workspace empty state without overflow, a second `<h1>`, or raw status text.
 
-**Checked by:** `litespec ui audit` reports each failing route and application state with its measured check result.
+**Checked by:** `litespec verify --ui` reports each failing route and application state with its measured check result.
 
 ### Verify Interactive Overlay Dismissal
 
@@ -201,9 +198,9 @@ Only `ui.limits.offers` is enforced by `model check`. No check reads `ui.limits.
 
 **Rationale:** Server markup, browser language behavior, and client dictionaries need one starting locale. A mismatch makes assistive technology and the rendered copy disagree before the reader chooses a language.
 
-**Example:** A browser entry point whose first language is `en` renders a fresh anonymous Claimwick page with `<html lang="en">`, and the audit reads `document.documentElement.lang` as `en`.
+**Example:** A browser entry point whose first language is `en` renders a fresh anonymous Claimwick page with `<html lang="en">`, and the verification reads `document.documentElement.lang` as `en`.
 
-**Checked by:** `litespec ui audit` reports `default-locale-mismatch` when a fresh anonymous load has no matching `document.documentElement.lang` value.
+**Checked by:** `litespec verify --ui` reports `default-locale-mismatch` when a fresh anonymous load has no matching `document.documentElement.lang` value.
 
 ### Render Cast-Seeded HTML Filmstrip
 
@@ -251,7 +248,7 @@ Only `ui.limits.offers` is enforced by `model check`. No check reads `ui.limits.
 
 **Example:** Claimwick states `ui.copy.casing: sentence-case`, so the casing check reads sentence case for its labels. It states no header setting, because its headers come from shared components.
 
-**Checked by:** `litespec ui audit` reads explicit `ui` values from `.litespec/project.yaml`, uses documented defaults when none are stated, and tags each finding with its check id.
+**Checked by:** `litespec verify --ui` reads explicit `ui` values from `.litespec/project.yaml`, uses documented defaults when none are stated, and tags each finding with its check id.
 
 ### Render Shared Components with Stress Content
 

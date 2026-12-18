@@ -29,10 +29,7 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Access](access.md): the actors, roles, permissions, entry points, and external systems governing who does what and how callers reach the product.
 - [Audit Trail](audit.md): tamper-resistant evidence of who attempted what in data another party owns.
 - [Multitenancy](tenancy.md): tenant isolation across authorization, storage, jobs, and recovery for one shared deployment.
-- [Concurrency and Idempotency](concurrency.md): conflicting writes, caller versions, client keys, and fingerprints.
-- [External Integrations](integrations.md): provider isolation, failure mapping, and boundary tests for use cases calling outside systems.
 - [Durable Delivery](outbox.md): one-transaction commits with dispatched messages where delivery survives process failure.
-- [Scheduled Jobs and Reports](jobs.md): recurring, delayed, and heavy work, and the reports too heavy for a request.
 - [Data Lifecycle](lifecycle.md): retention, deletion, archival, and restore behavior for records with a lifetime duty.
 - [Localization](locale.md): locales, catalogs, and formatting for a product shipping in more than one locale.
 - [User Interface Information Architecture](ui-ia.md): the sitemap, the route decomposition table, the screen budgets, navigation, and the audience-scoped detail levels.
@@ -46,5 +43,4 @@ The Core pages state what every LiteSpec project shares: the principles, the rec
 - [Writing](writing.md): the prose standard for every record value, title, explanation file, documentation page, comment, changelog, and decision record a project writes.
 - [Maintaining](maintaining.md): the maintainer manual for provision lifecycle, renames, citations, and releases.
 - [Designing](designing.md): the design rules for LiteSpec itself: one thing per record, a folder for a record with its own reasoning, a reader for every shape, and a shape changed everywhere at once.
-- [Evolution](evolution.md): safe changes to aggregate JSON, web routes, permissions, and growing modules after launch.
 - [Release](release.md): what a release ships and what its evidence shows.

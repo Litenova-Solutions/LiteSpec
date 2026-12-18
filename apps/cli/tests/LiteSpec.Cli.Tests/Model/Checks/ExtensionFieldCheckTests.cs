@@ -88,7 +88,7 @@ public sealed class ExtensionFieldCheckTests
     }
 
     /// <summary>A command writing conflicts passes without the concurrency extension selected, because concurrency is core.</summary>
-    /// <proves>litespec/core/concurrency#document-write-conflict-behavior</proves>
+    /// <proves>litespec/core/backend-persistence#document-write-conflict-behavior</proves>
     [Fact]
     public void ConflictsWrittenWithoutExtensionPasses()
     {
@@ -101,7 +101,7 @@ public sealed class ExtensionFieldCheckTests
     }
 
     /// <summary>A command writing conflicts passes when the concurrency extension is selected.</summary>
-    /// <proves>litespec/core/concurrency#document-write-conflict-behavior</proves>
+    /// <proves>litespec/core/backend-persistence#document-write-conflict-behavior</proves>
     [Fact]
     public void ConflictsWrittenWithConcurrencySelectedPasses()
     {

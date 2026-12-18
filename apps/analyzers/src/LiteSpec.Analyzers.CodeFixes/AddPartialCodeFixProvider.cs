@@ -15,7 +15,7 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     generator can add the runtime value as a second part. Fix All declares
 ///     every reported type in scope.
 /// </summary>
-/// <follows>litespec/packs/dotnet/stack#declare-marked-events-and-exceptions-as-partial-types</follows>
+/// <follows>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(AddPartialCodeFixProvider))]
 [Shared]
 public sealed class AddPartialCodeFixProvider : CodeFixProvider

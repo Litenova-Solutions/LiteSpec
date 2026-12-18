@@ -16,8 +16,8 @@ Report a defect or propose a change through the issue forms in [.github/ISSUE_TE
 
 ## UI Registry Changes
 
-Follow the [UI Registry](AGENTS.md#ui-registry) rules and `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options` whenever you add or change a UI Registry item in `registry/blocks/`. Use the canonical terms **UI Registry** and **UI Registry item**, expose flexible consumer adjustments without untested props, cover every configurable variant, density, slot, and edge state in the UI Registry Preview demos, unit tests, and Playwright stress and accessibility suite across narrow and desktop viewports in light and dark themes, sync any mirrored starter copies, and visually inspect the rendered screenshots before opening a pull request.
+Follow the [UI Registry review guide](docs/maintain/ui-registry-review.md) and `litespec/packs/svelte/ui-package#verify-every-ui-registry-item-and-its-configurable-options` whenever you add or change a UI Registry item in `registry/blocks/`. Use the canonical terms **UI Registry** and **UI Registry item**, expose flexible consumer adjustments without untested props, cover every configurable variant, density, slot, and edge state in the UI Registry Preview demos, unit tests, and Playwright stress and accessibility suite across narrow and desktop viewports in light and dark themes, sync any mirrored starter copies, and visually inspect the rendered screenshots before opening a pull request.
 
 ## Verification
 
-Run the checks in the Verification section of [AGENTS.md](AGENTS.md#verification) before you submit a pull request. Name each check you skipped and why in the pull request, the same way the completion report names them.
+Run the checks in the Authoring and Verification Workflow section of [AGENTS.md](AGENTS.md#authoring-and-verification-workflow) before you submit a pull request. Name each check you skipped and why in the pull request, the same way the completion report names them.

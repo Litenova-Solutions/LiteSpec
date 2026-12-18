@@ -198,7 +198,7 @@ The product lists what it leaves out in `excludes`, in plain sentences. Only an 
 
 **Statement:** A consumer MUST state the product brand in `brand`, with its reader, what the product is accountable for on every screen, three words the product is, three words it is not, and the rules every screen keeps.
 
-**Rationale:** The brand decides what every screen keeps, so it sits with the product every screen serves. Filed beside token values and component names in the implementation design contract, it sits outside what the records govern, and a project claiming only Intent and Behavior has nowhere to state it. Stated on the product record, the reader, the accountability, the two word lists, and the screen rules travel with the product itself. Settled by [decision/0089-specify-the-ui-as-a-blueprint](decision/0089-specify-the-ui-as-a-blueprint).
+**Rationale:** The brand decides what every screen keeps, so it sits with the product every screen serves. Filed beside token values and component names in the implementation design contract, it sits outside what the records govern, and a project claiming only Intent and Behavior has nowhere to state it. Stated on the product record, the reader, the accountability, the two word lists, and the screen rules travel with the product itself.
 
 **Example:** Claimwick states its reader as an employee submitting expenses from a phone, its accountability as showing what each expense waits for, `is` as calm, plain, and exact, `isNot` as playful, dense, and showy, and one `do` rule: every screen shows each amount with its currency code.
 
@@ -262,7 +262,7 @@ An outcome the system controls directly is a quality requirement, not a goal, an
 
 **Statement:** A goal MUST record each measured outcome in `observations` with its `date`, `value` and `source`.
 
-**Rationale:** Delivery is not outcome. A goal completion shows that its features, flows, and requirements exist; it shows the counted outcome moved in no way. Until the goal records observations, the outcome reads "not measured", and nobody mistakes shipped work for a reached goal. Each observation carries the date it was read, the measured value, and the source, so a reader sees what moved and how anyone knows. Settled by decision/0085-bind-proof-to-code-and-outcomes.
+**Rationale:** Delivery is not outcome. A goal completion shows that its features, flows, and requirements exist; it shows the counted outcome moved in no way. Until the goal records observations, the outcome reads "not measured", and nobody mistakes shipped work for a reached goal. Each observation carries the date it was read, the measured value, and the source, so a reader sees what moved and how anyone knows.
 
 **Example:** The library goal of faster pickup records each month the share of holds ready within one day, with the report it was read from. Until the first observation, the book shows the outcome as not measured.
 
@@ -278,7 +278,7 @@ An outcome the system controls directly is a quality requirement, not a goal, an
 
 **Statement:** A direction MUST state the way the product may grow in its `statement` field and sit at product level under `.litespec/intent/directions/`.
 
-**Rationale:** Someone reads a direction long after it was written, usually to judge whether a choice still serves it. That reader needs the way of growing stated plainly: `statement` names the product once it has grown this way, as a present-tense fact. The direction sits at product level because it belongs to the whole product: ways of growing such as contractors joining the employee flow cross modules, and a module-level direction hides them. The `summary` says who wants it and why, and stays optional, because a wish needs no case made for it; the explanation file is free-form, so the owner writes as much or as little as the wish needs. Settled by [decision/0094-record-product-directions](decision/0094-record-product-directions).
+**Rationale:** Someone reads a direction long after it was written, usually to judge whether a choice still serves it. That reader needs the way of growing stated plainly: `statement` names the product once it has grown this way, as a present-tense fact. The direction sits at product level because it belongs to the whole product: ways of growing such as contractors joining the employee flow cross modules, and a module-level direction hides them. The `summary` says who wants it and why, and stays optional, because a wish needs no case made for it; the explanation file is free-form, so the owner writes as much or as little as the wish needs.
 
 **Example:** Claimwick's `direction/contractor-expenses` states "Contractors submit and track their work expenses in Claimwick as employees do." in `statement`, and its summary names the contractors invoicing their costs by hand today.
 
@@ -364,7 +364,7 @@ Content that is no problem goes to its own record: a solution in disguise become
 
 **Rationale:** The opening paragraph is the part a cold reader always reads, so it carries why the problem matters. An opening starting with the workaround tells the reader a task is done by hand but says nothing about why the task is needed, and the reader supplies a cause of their own.
 
-The opening states three facts: what the sufferer cannot reliably do, the gap behind it, and what the sufferer loses or risks. That form checks the paragraph, not a sentence to copy. The workaround follows in its own section. Settled by decision/0044-state-problems-by-failure-case.
+The opening states three facts: what the sufferer cannot reliably do, the gap behind it, and what the sufferer loses or risks. That form checks the paragraph, not a sentence to copy. The workaround follows in its own section.
 
 **Example:** The Claimwick explanation for waiting expenses opens: employees cannot get an expense paid back quickly, because nothing shows the approver how long an expense has waited, so employees carry the amount from their own account for weeks.
 
@@ -380,7 +380,7 @@ The opening states three facts: what the sufferer cannot reliably do, the gap be
 
 **Statement:** Each item of a problem's `failureCases` MUST state one failure that can happen independently on its own, naming what is missing or wrong, how the sufferer finds it, and what follows when they do not.
 
-**Rationale:** Two failures joined in one sentence read as one, and the reader misses that each needs its own check and its own resolution. Naming how the sufferer finds each failure, and what follows when they miss it, shows what the failure costs and what a solution has to catch. The Failure Cases section of the explanation file restates each `failureCases` item for a person. Settled by decision/0044-state-problems-by-failure-case.
+**Rationale:** Two failures joined in one sentence read as one, and the reader misses that each needs its own check and its own resolution. Naming how the sufferer finds each failure, and what follows when they miss it, shows what the failure costs and what a solution has to catch. The Failure Cases section of the explanation file restates each `failureCases` item for a person.
 
 **Example:** The library problem of readers losing due dates lists two failure cases. A loan missing from the reader paper list goes overdue unnoticed, and the reader learns of it from the late fee. A renewed loan keeps its old date on the list, so the reader returns the copy early and loses the renewal.
 
@@ -398,7 +398,7 @@ The opening states three facts: what the sufferer cannot reliably do, the gap be
 
 **Rationale:** A pain with no cost and no workaround is a slogan: no reader tells a daily loss from a passing annoyance, and no feature is judged against the price of standing still. The workaround shows the pain is real enough to work around. Work done by hand is no burden on its own, so the workaround names the burden: the time it takes, what the sufferer repeats or has to remember, and what it still misses.
 
-Time, money, and risk stay apart because each is judged in its own units; a total mixing them hides which one matters. Where nobody priced the cost or named the workaround, `unknown` states the gap honestly. The explanation file restates `workaround` and `cost` in its Current Workaround and Cost sections. Settled by decision/0044-state-problems-by-failure-case.
+Time, money, and risk stay apart because each is judged in its own units; a total mixing them hides which one matters. Where nobody priced the cost or named the workaround, `unknown` states the gap honestly. The explanation file restates `workaround` and `cost` in its Current Workaround and Cost sections.
 
 **Example:** A reader losing track of due dates pays late fees, an amount nobody has measured. The reader keeps a paper list of due dates, updates it at every loan and renewal, and cannot check it when the list stays at home.
 
@@ -414,7 +414,7 @@ Time, money, and risk stay apart because each is judged in its own units; a tota
 
 **Statement:** A problem explanation file MUST state each claim about who suffers, how often and at what cost no wider than its evidence shows, naming an estimate as an estimate and a possible loss as possible.
 
-**Rationale:** An estimate written as a measurement sizes a feature for a pain nobody counted; a possible loss written as an observed one makes the problem look proven when nobody saw it happen; one sufferer report written about every sufferer reads as true of all. Narrow claims keep what is known apart from what is assumed, so a reader weighs the problem and names the evidence settling it. Settled by decision/0044-state-problems-by-failure-case.
+**Rationale:** An estimate written as a measurement sizes a feature for a pain nobody counted; a possible loss written as an observed one makes the problem look proven when nobody saw it happen; one sufferer report written about every sufferer reads as true of all. Narrow claims keep what is known apart from what is assumed, so a reader weighs the problem and names the evidence settling it.
 
 **Example:** The library problem writes "One reader at the desk estimates a late fee each month; nobody has measured it", not "Readers pay a late fee each month".
 
@@ -446,7 +446,7 @@ Time, money, and risk stay apart because each is judged in its own units; a tota
 
 **Statement:** A problem evidence entry MUST show that the sufferer has the pain, not only that a solution can be built.
 
-**Rationale:** A file format, an API, an integration, or another product shows a solution is possible and says nothing about whether anyone loses time or money today. Feasibility kept in the evidence makes a problem look proven by the existence of its answer. It belongs in research that a feature cites. A feature request is evidence of the requested solution; it supports the pain only for what the requester reports about their own work. Settled by decision/0044-state-problems-by-failure-case.
+**Rationale:** A file format, an API, an integration, or another product shows a solution is possible and says nothing about whether anyone loses time or money today. Feasibility kept in the evidence makes a problem look proven by the existence of its answer. It belongs in research that a feature cites. A feature request is evidence of the requested solution; it supports the pain only for what the requester reports about their own work.
 
 **Example:** The Claimwick problem of waiting expenses cites employees reporting a three-week wait. A payment provider page showing same-day transfers is feasibility: it belongs in research that a feature cites.
 
@@ -464,7 +464,7 @@ Time, money, and risk stay apart because each is judged in its own units; a tota
 
 **Rationale:** A statement naming a solution files a missing feature as a pain: the reader accepts the answer before weighing the pain, and every alternative answer reads as off-topic. A statement naming the sufferer, the condition, and the consequence leaves the answer to the feature solving it.
 
-Criteria covering one failure let a solution end half the problem and look finished. An outcome leaves the solution open, so a reader proposes a different one and judges it against the same criteria. The feature delivering the outcome sits in the folder of the problem it answers, so the book shows which feature answers it without the problem naming the feature. An implementation already required is a constraint, written as its own record. Settled by decision/0044-state-problems-by-failure-case.
+Criteria covering one failure let a solution end half the problem and look finished. An outcome leaves the solution open, so a reader proposes a different one and judges it against the same criteria. The feature delivering the outcome sits in the folder of the problem it answers, so the book shows which feature answers it without the problem naming the feature. An implementation already required is a constraint, written as its own record.
 
 **Example:** "Readers lose track of due dates" names a pain. "Readers need a reminder dashboard" names a solution and is reported. The library problem of readers losing due dates states two criteria, one for each failure case: a reader knows the due date of every copy they hold without a paper list, and a renewed copy shows its new date wherever the reader looks.
 
@@ -496,7 +496,7 @@ Criteria covering one failure let a solution end half the problem and look finis
 
 **Statement:** A problem explanation file MUST carry Affected Users, Failure Cases, Current Workaround, Cost, Evidence, and Resolution Criteria, in that order, with an optional Example after Failure Cases.
 
-**Rationale:** The fields state who suffers, the pain, each failure, the workaround, the cost, and the outcomes ending each failure; the explanation restates them in fixed sections and adds the circumstances, one concrete case where the failures are hard to follow, and the evidence behind each claim. A fixed order means a reader learning one problem page finds each part on every problem page. Settled by decision/0044-state-problems-by-failure-case. A problem page is complete when a reader arriving cold understands the problem, judges its evidence, and proposes a different solution without asking its author.
+**Rationale:** The fields state who suffers, the pain, each failure, the workaround, the cost, and the outcomes ending each failure; the explanation restates them in fixed sections and adds the circumstances, one concrete case where the failures are hard to follow, and the evidence behind each claim. A fixed order means a reader learning one problem page finds each part on every problem page. A problem page is complete when a reader arriving cold understands the problem, judges its evidence, and proposes a different solution without asking its author.
 
 **Example:** The library problem on due dates lists its two failure cases, shows one reader at the desk with three overdue copies in Example, and closes with Resolution Criteria: a reader knows the due date of every copy they hold without a paper list, and a renewed copy shows its new date.
 
@@ -514,7 +514,7 @@ Criteria covering one failure let a solution end half the problem and look finis
 
 **Rationale:** A feature without a written scope grows with every reading: each builder fills the gap with behavior nobody asked for. The `offering` states what is in and what is out, where the links are. The `successCriteria` state only outcomes the feature brings about on its own and a tester checks. The `excludes` state what the feature leaves to other features, which features it depends on, and each open question its owner has not decided.
 
-The explanation file restates both fields in its Success Criteria and Boundaries sections. The folder ties the offer to the pain it answers, and `advances` ties it to the goals it moves, so each offer traces to a pain beside an outcome. Settled by [decision/0004-features-advance-goals](decision/0004-features-advance-goals).
+The explanation file restates both fields in its Success Criteria and Boundaries sections. The folder ties the offer to the pain it answers, and `advances` ties it to the goals it moves, so each offer traces to a pain beside an outcome.
 
 **Reviewed for:** Does every feature state its offering, its success criteria, what it leaves out, and the goals it moves? Look at each feature record beside its goals.
 
@@ -528,7 +528,7 @@ The explanation file restates both fields in its Success Criteria and Boundaries
 
 **Statement:** A feature MUST state in `excludes` what it leaves to other features, which features it depends on, and each open question its owner has not decided.
 
-**Rationale:** A feature answering part of a problem reads as answering all of it unless its edges are written down. Builders then fill the gap with behavior nobody asked for. Naming what the feature leaves to other features, and which features it depends on, keeps each behavior in one feature. An open question written beside the feature reaches the owner as a question instead of reaching the code as a guess. Settled by [decision/0046-write-features-for-builders-and-testers](decision/0046-write-features-for-builders-and-testers).
+**Rationale:** A feature answering part of a problem reads as answering all of it unless its edges are written down. Builders then fill the gap with behavior nobody asked for. Naming what the feature leaves to other features, and which features it depends on, keeps each behavior in one feature. An open question written beside the feature reaches the owner as a question instead of reaching the code as a guess.
 
 **Example:** The Claimwick approval feature leaves reminders for late decisions to the approval reminders feature, depends on the receipt threshold decision, and names one open question: whether a manager on leave hands decisions to a deputy.
 
@@ -560,7 +560,7 @@ The explanation file restates both fields in its Success Criteria and Boundaries
 
 **Statement:** A constraint or research record MUST hold only claims that share one question or source, one scope and one rate of change, so a claim verified or changed separately sits in its own record.
 
-**Rationale:** A record bundling a rule from one source with a rule from another is rechecked in no single pass, and a change to one rule reopens the whole record. Splitting by the same test keeps each answer one reader follows. The split stops where the parts of one answer change no longer apart: an answer spread over several records is as hard to follow as a bundled one. Settled by [decision/0054-write-each-shared-record-rule-once](decision/0054-write-each-shared-record-rule-once).
+**Rationale:** A record bundling a rule from one source with a rule from another is rechecked in no single pass, and a change to one rule reopens the whole record. Splitting by the same test keeps each answer one reader follows. The split stops where the parts of one answer change no longer apart: an answer spread over several records is as hard to follow as a bundled one.
 
 **Example:** One constraint holds the seven-year receipt retention rule with its source, and a second holds the deduction rule for the same tax, because the two come from different sources and change on different dates.
 
@@ -594,7 +594,7 @@ The `responsibilities` state the acts the product holds the actor to. The `knowl
 
 **Statement:** An actor MUST state in `knowledge` what the product assumes the actor knows, as an assumption of the product, and it states no user's knowledge as a fact about every user.
 
-**Rationale:** What a user knows decides what the product asks of them, so a reader needs the assumption stated where it applies. A fact such as "has no training in accounting" written in the opening paragraph reads as a claim about every user, and the product has no way to check it. Written as "Claimwick does not assume the employee knows the expense policy", it names the product assumption and the actor it applies to. The explanation file restates `knowledge` in its Knowledge section. Settled by [decision/0053-actors-by-responsibility-and-knowledge](decision/0053-actors-by-responsibility-and-knowledge).
+**Rationale:** What a user knows decides what the product asks of them, so a reader needs the assumption stated where it applies. A fact such as "has no training in accounting" written in the opening paragraph reads as a claim about every user, and the product has no way to check it. Written as "Claimwick does not assume the employee knows the expense policy", it names the product assumption and the actor it applies to. The explanation file restates `knowledge` in its Knowledge section.
 
 **Example:** The Claimwick employee actor states in its Knowledge section that Claimwick does not assume the employee knows the expense policy.
 
@@ -664,7 +664,7 @@ A constraint states `effectiveFrom`, the date its rule starts to bind, and names
 
 **Rationale:** A reader checking an obligation needs the source beside it, and an obligation with two sources needs to show which one holds it. A law stating the rule on one public page is its own source, so the source sits on the constraint rather than in a research record of its own.
 
-`model render` writes each source link definition into the explanation file, so the link resolves in a plain Markdown preview and a reader needs no book. A hand edit to that region is drift, because the record file holds the source. Settled by [decision/0047-cite-a-source-for-each-constraint-rule](decision/0047-cite-a-source-for-each-constraint-rule).
+`model render` writes each source link definition into the explanation file, so the link resolves in a plain Markdown preview and a reader needs no book. A hand edit to that region is drift, because the record file holds the source.
 
 **Checked by:** `litespec model check` reports `constraint-obligation-source-unknown` for an `obligations` item naming a name the constraint's `sources` list does not hold, and `reference-unknown` for a name the constraint does not declare.
 
@@ -698,7 +698,7 @@ Scope says whom the rule covers; it is separate from `applies`, which says wheth
 
 The `conclusion` states in one sentence what the sources establish, with the conditions the findings carry, and leaves out what follows: a consequence for the product belongs to the constraint, decision, or requirement citing the research. Each source carries its `name`, `url`, and `readOn`, an optional `note` holding what a later reader needs about that source, and `publishedOn` where the source states its publication date. The `findings` state each claim with its sources. The `openQuestions` hold what the sources do not establish.
 
-The explanation file restates each of these fields in its fixed sections, citing a source with a reference link `[text][name]`; a bare URL, an unknown name, or an unused source is a finding. Observed provider behavior lands here too, cited and dated, before any constraint or requirement rests on it. Settled by decision/0009-research-states-its-conclusion.
+The explanation file restates each of these fields in its fixed sections, citing a source with a reference link `[text][name]`; a bare URL, an unknown name, or an unused source is a finding. Observed provider behavior lands here too, cited and dated, before any constraint or requirement rests on it.
 
 **Checked by:** `litespec model check` reports `record-invalid` for a research record file without `question`, `conclusion`, `findings`, or `sources`, and `reference-unknown` for an unknown name.
 
@@ -714,7 +714,7 @@ The explanation file restates each of these fields in its fixed sections, citing
 
 **Rationale:** A reader rechecking a finding needs to know whether the source says it or the writer concluded it, so an inference is marked as one in the sentence stating it. A finding dropping a condition the source gives claims more than the source does, and one claim per item keeps each source tied to one statement.
 
-The record question tests the findings: a finding answering another question belongs in another research record. A label such as high or medium confidence does not say what the source states, so the sentence says it instead. Settled by decision/0052-tie-each-research-finding-to-its-source.
+The record question tests the findings: a finding answering another question belongs in another research record. A label such as high or medium confidence does not say what the source states, so the sentence says it instead.
 
 **Reviewed for:** Does any `findings` item state an inference as a source statement, drop a condition the source gives, or answer a question other than the record's `question`? Look at each `findings` item beside its source. `litespec model check` reports `research-finding-source-unknown` for a `findings` item naming a name the record's `sources` list does not hold, so this review covers the wording only.
 
@@ -760,7 +760,7 @@ The `reopenedWhen` condition names what reopens the choice, so the decision stay
 
 **Statement:** Each requirement MUST carry one identifier that names its parent: `requirement/<feature>.<name>` for a feature requirement whose feature segment names the feature whose folder holds it, and `requirement/<name>` for a product requirement.
 
-**Rationale:** Without an identifier, no Behavior record states the commitment it fulfills, the model resolves no name, and a commitment written only as prose reaches code with no trace from Intent. The identifier names the parent so the link reads alone: a feature requirement folder sits inside its feature folder, and the feature segment names that same feature wherever the identifier is cited. A product requirement sits at product level and names only its own folder. Settled by [decision/0003-requirement-origin](decision/0003-requirement-origin).
+**Rationale:** Without an identifier, no Behavior record states the commitment it fulfills, the model resolves no name, and a commitment written only as prose reaches code with no trace from Intent. The identifier names the parent so the link reads alone: a feature requirement folder sits inside its feature folder, and the feature segment names that same feature wherever the identifier is cited. A product requirement sits at product level and names only its own folder.
 
 **Checked by:** `litespec model check` reports `record-invalid` for a requirement without identifier; `litespec model check` reports `identifier-invalid` for a feature segment differing from the feature whose folder holds it, or for a product requirement carrying a feature segment.
 
@@ -774,7 +774,7 @@ The `reopenedWhen` condition names what reopens the choice, so the decision stay
 
 **Statement:** A requirement no offer carries MUST sit in `intent/requirements/<name>/` and cite in `cites` at least one constraint, goal or problem.
 
-**Rationale:** A permanent commitment with no offer, such as tenant isolation, audit integrity, accessibility, or recovery, has no feature to hold it. Its `cites` takes the list a feature requirement takes, so the research and decisions behind it stay citable beside the constraint, goal, or problem it answers. Sitting at product level with its reason cited keeps it reachable without an invented feature. Settled by [decision/0080-give-product-commitments-a-home](decision/0080-give-product-commitments-a-home).
+**Rationale:** A permanent commitment with no offer, such as tenant isolation, audit integrity, accessibility, or recovery, has no feature to hold it. Its `cites` takes the list a feature requirement takes, so the research and decisions behind it stay citable beside the constraint, goal, or problem it answers. Sitting at product level with its reason cited keeps it reachable without an invented feature.
 
 **Example:** The library holds tenant isolation as `requirement/tenant-isolation` at product level, citing the constraint binding it.
 
@@ -906,7 +906,7 @@ A flow names the requirements it shows in its steps `carries`, but it fulfills n
 
 **Rationale:** A flow with several actors or several reasons is several flows tangled together: no reader tells where one task ends and the next starts. One actor means a step names another actor only at a handoff; one reason means a flow with several reasons splits into several flows. Each reason field holds a list of exactly one identifier, because the field grammar gives each name one shape.
 
-The order shows how the steps join toward the reason, so a step fitting nowhere is visible. Each step names in `carries` the requirements it carries, and the use cases, reactions, and jobs serving each step point up with `serves`. Each step holds the paths leaving it in its own `branches`, each stating its condition and where the path continues or ends. Settled by [decision/0005-flows-serve-a-goal](decision/0005-flows-serve-a-goal), [decision/0048-state-the-start-and-branches-of-each-flow](decision/0048-state-the-start-and-branches-of-each-flow), [decision/0066-name-the-record-a-flow-exists-for](decision/0066-name-the-record-a-flow-exists-for), and [decision/0111-name-flow-steps-and-keep-branches-on-them](decision/0111-name-flow-steps-and-keep-branches-on-them).
+The order shows how the steps join toward the reason, so a step fitting nowhere is visible. Each step names in `carries` the requirements it carries, and the use cases, reactions, and jobs serving each step point up with `serves`. Each step holds the paths leaving it in its own `branches`, each stating its condition and where the path continues or ends.
 
 **Example:** Claimwick held a 21-step flow with five actors, from filing an expense to closing the month. Split by reason, it is four flows: file an expense; approve an expense; reimburse the employee; close the month.
 
@@ -922,7 +922,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Statement:** A flow MUST state its `summary` in up to four sentences before its steps.
 
-**Rationale:** Steps first teaches a cold reader the mechanics before the purpose. The summary states the flow in the actor terms: who takes the flow, what starts it, what good looks like, and the consequence at stake and for whom. The book renders it first on the page, so purpose comes before mechanics. `finishedWhen` stays the checkable end state; the summary carries the purpose no field checks. Settled by [decision/0068-call-ordered-steps-a-flow](decision/0068-call-ordered-steps-a-flow).
+**Rationale:** Steps first teaches a cold reader the mechanics before the purpose. The summary states the flow in the actor terms: who takes the flow, what starts it, what good looks like, and the consequence at stake and for whom. The book renders it first on the page, so purpose comes before mechanics. `finishedWhen` stays the checkable end state; the summary carries the purpose no field checks.
 
 **Example:** The library flow to borrow and return describes a reader holding a copy, starting at the shelf and ending with the copy back on its shelf, because a reader plans the next visit around the return.
 
@@ -938,7 +938,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Statement:** A flow step MUST name at most one performer in `actor`: another actor at a handoff, or the system actor standing for the outside system when no person acts, and a step naming neither is performed by the actor taking the flow.
 
-**Rationale:** Every link points from the lower or later record to the higher or earlier one, so a step names its performer in `actor` instead of naming an external system beside it. A step performed by machinery names the system actor standing for the outside system, and that system record names the actor in `represents`, which states the reliance on that system as an intentional relationship. Jobs and reactions stand in `actor` in no case; they serve the step from above like use cases. Settled by [decision/0067-cite-requirements-on-each-flow-step](decision/0067-cite-requirements-on-each-flow-step).
+**Rationale:** Every link points from the lower or later record to the higher or earlier one, so a step names its performer in `actor` instead of naming an external system beside it. A step performed by machinery names the system actor standing for the outside system, and that system record names the actor in `represents`, which states the reliance on that system as an intentional relationship. Jobs and reactions stand in `actor` in no case; they serve the step from above like use cases.
 
 **Example:** In the library flow, the step sending the overdue notice names the text gateway actor in `actor`; the steps the reader takes leave `actor` empty.
 
@@ -990,7 +990,7 @@ The `id` names the step act as a verb phrase in kebab case, scoped by its flow, 
 
 A step naming its use case drags Behavior into Intent and breaks the flow detail every time Behavior renames. An act only numbering the step, such as `s3` or `step-2`, says nothing and breaks on every inserted step, so the act names what the performer does.
 
-The performer and the failure text are optional: a step names another actor only at a handoff in `actor`, or the system actor standing for the outside system when no person acts, and carries `failure` where the flow fails. Settled by [decision/0048-state-the-start-and-branches-of-each-flow](decision/0048-state-the-start-and-branches-of-each-flow).
+The performer and the failure text are optional: a step names another actor only at a handoff in `actor`, or the system actor standing for the outside system when no person acts, and carries `failure` where the flow fails.
 
 **Example:** The step `step/submit-and-reimburse.reimburse-expense` carries `Reimburse Expense` in `title`, states `Finance reimburses the approved expense.` in `statement`, and leaves use cases out; `use-case/spending.reimburse-expense` names that id in `serves`.
 
@@ -1006,7 +1006,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Statement:** A flow MUST state the observable state in which it starts in `startedWhen`, in one sentence.
 
-**Rationale:** A flow with its start in its summary, its Example, and its first step has three starting points, and a reader tells where the path begins in no way. `startedWhen` gives the start one home beside `finishedWhen`, which states the end, and a check reads it. The detail of one occasion belongs in the Example, not in the field. Settled by [decision/0048-state-the-start-and-branches-of-each-flow](decision/0048-state-the-start-and-branches-of-each-flow).
+**Rationale:** A flow with its start in its summary, its Example, and its first step has three starting points, and a reader tells where the path begins in no way. `startedWhen` gives the start one home beside `finishedWhen`, which states the end, and a check reads it. The detail of one occasion belongs in the Example, not in the field.
 
 **Example:** `startedWhen`: the employee has paid a work cost and has not yet submitted it.
 
@@ -1022,7 +1022,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Statement:** A flow MUST leave the order of its steps only through the `branches` of the step each path leaves, each branch stating one `when` condition and exactly one of the step it continues at in `then` or the outcome in `ends`.
 
-**Rationale:** A path stated in prose lets an action hide where no check reads it, and a reader misses which step the path leaves. A branch on its step names where the path goes, so a check reads each path: `then` names a step of the same flow, and `ends` states the outcome when the flow ends there. One condition per branch keeps each path testable: two conditions joined by "or" are two branches. A branch doing work of its own states that work in `instead`, with its own `carries`, so the alternative reads beside the step it replaces. Settled by [decision/0048-state-the-start-and-branches-of-each-flow](decision/0048-state-the-start-and-branches-of-each-flow) and [decision/0111-name-flow-steps-and-keep-branches-on-them](decision/0111-name-flow-steps-and-keep-branches-on-them).
+**Rationale:** A path stated in prose lets an action hide where no check reads it, and a reader misses which step the path leaves. A branch on its step names where the path goes, so a check reads each path: `then` names a step of the same flow, and `ends` states the outcome when the flow ends there. One condition per branch keeps each path testable: two conditions joined by "or" are two branches. A branch doing work of its own states that work in `instead`, with its own `carries`, so the alternative reads beside the step it replaces.
 
 **Example:** The decide step carries a branch with `when` the manager rejects the expense and `ends` stating that the expense is rejected and no payout is made; the act of deciding stays the step.
 
@@ -1038,7 +1038,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Statement:** Every flow step MUST be reached by the step order or by a branch: the first step starts the flow, and each later step follows the step before it or is named by a branch's `then`.
 
-**Rationale:** A step no path reaches is a moment the actor gets to in no way: an act filed in the flow that no walk through it performs. The step order reaches each step from the one before it, and a branch reaches its `then` step from the step it leaves. A step reached neither way is reported, so the flow holds no act outside its paths. Settled by [decision/0111-name-flow-steps-and-keep-branches-on-them](decision/0111-name-flow-steps-and-keep-branches-on-them).
+**Rationale:** A step no path reaches is a moment the actor gets to in no way: an act filed in the flow that no walk through it performs. The step order reaches each step from the one before it, and a branch reaches its `then` step from the step it leaves. A step reached neither way is reported, so the flow holds no act outside its paths.
 
 **Example:** The Claimwick reimburse step follows the decide step in order, so the order reaches it; a step following nothing and named by no branch is reported.
 
@@ -1054,7 +1054,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Statement:** A flow MUST reach each clause of `finishedWhen` through a step, with each step performable once `startedWhen` and the steps before it hold, and its Example starting from `startedWhen` and performing the steps in order.
 
-**Rationale:** A flow with an end no step reaches states a finish the path gets to in no way, and a step needing a state no earlier step or start provides is performed in no way. An Example skipping a step, or starting from a state other than `startedWhen`, teaches a path the flow does not hold. Settled by [decision/0048-state-the-start-and-branches-of-each-flow](decision/0048-state-the-start-and-branches-of-each-flow).
+**Rationale:** A flow with an end no step reaches states a finish the path gets to in no way, and a step needing a state no earlier step or start provides is performed in no way. An Example skipping a step, or starting from a state other than `startedWhen`, teaches a path the flow does not hold.
 
 **Example:** The flow to reimburse an expense ends in `finishedWhen` with the employee holding the money, which step 4 reaches; its Example starts at the paid cost and performs the submission, the approval, and the payout in that order.
 

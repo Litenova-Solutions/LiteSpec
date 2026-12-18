@@ -17,7 +17,7 @@ litespec hook pre-stop [--root <consumer>]
 
 `pre-stop` runs the model check scoped to the files changed since `HEAD` and prints the blocking findings on them, one per line with its path, line, level, code, and message, with a count line last. With no changed files, or no blocking finding on them, it prints one line saying so and exits 0. With a blocking finding it exits 2, so the agent keeps working through the turn instead of stopping. A check the tool cannot run, such as a root outside a git repository, prints one line saying so and exits 0 rather than trapping the agent.
 
-Install both through `litespec agent sync`, which writes the `PostToolUse` entry on `Edit|Write` running `litespec hook post-edit` and the `Stop` entry running `litespec hook pre-stop` into `.claude/settings.json`. The [Agent Hooks and MCP](../guide/agent-hooks-and-mcp.md) guide shows the resulting settings and the OpenCode pairing.
+Install both through `litespec sync`, which writes the `PostToolUse` entry on `Edit|Write` running `litespec hook post-edit` and the `Stop` entry running `litespec hook pre-stop` into harness hook settings. The [Working with Agents](../learn/working-with-agents.md) page shows how agents use the hooks and MCP tools together.
 
 ## Arguments
 

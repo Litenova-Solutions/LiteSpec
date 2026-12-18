@@ -7,10 +7,10 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// </summary>
 public sealed partial class UiValidatorTests
 {
-    // Source boundary (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks).
+    // Source boundary (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items).
 
     /// <summary>Second Visual System In The Workspace Root.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void SecondVisualSystemInTheWorkspaceRoot()
     {
@@ -22,7 +22,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Second Visual System In OptionalDependencies.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void SecondVisualSystemInOptionalDependencies()
     {
@@ -34,7 +34,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Second Visual System Pinned Through Pnpm Overrides.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void SecondVisualSystemPinnedThroughPnpmOverrides()
     {
@@ -49,7 +49,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Second Visual System Pinned Through Resolutions.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void SecondVisualSystemPinnedThroughResolutions()
     {
@@ -61,7 +61,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>UI Exception With An Expired Date.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void UIExceptionWithAnExpiredDate()
     {
@@ -73,7 +73,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>UI Exception With A Live Date.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void UIExceptionWithALiveDate()
     {
@@ -83,7 +83,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Exception Against Another Area Stays Unread By The UI Validator.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void ExceptionAgainstAnotherAreaStaysUnreadByTheUIValidator()
     {
@@ -99,7 +99,7 @@ public sealed partial class UiValidatorTests
             problem => problem.Contains("[litespec/core/agent#select-task-context]", StringComparison.Ordinal));
     }
 
-    // Shared package (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks).
+    // Shared package (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items).
 
     /// <summary>A Controlled Frontend With No Shared Package.</summary>
     /// <proves>litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry</proves>
@@ -112,7 +112,7 @@ public sealed partial class UiValidatorTests
     }
 
     /// <summary>Findings Carry Their Code And Level.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void FindingsCarryTheirCodeAndLevel()
     {

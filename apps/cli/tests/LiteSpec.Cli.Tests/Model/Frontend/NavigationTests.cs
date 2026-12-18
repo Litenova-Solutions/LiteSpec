@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Tests.Model.Frontend;
 public sealed class NavigationTests
 {
     /// <summary>Navigation To An Endpoint Route Reaches Its Use Case.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationToAnEndpointRouteReachesItsUseCase()
     {
@@ -30,7 +30,7 @@ public sealed class NavigationTests
     }
 
     /// <summary>Navigation To An Unknown Path Reaches No Use Case.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationToAnUnknownPathReachesNoUseCase()
     {
@@ -48,7 +48,7 @@ public sealed class NavigationTests
     }
 
     /// <summary>Navigation Two Endpoints Map To Different Use Cases Is A Diagnostic.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationTwoEndpointsMapToDifferentUseCasesIsADiagnostic()
     {
@@ -68,7 +68,7 @@ public sealed class NavigationTests
     }
 
     /// <summary>Navigation With A Concrete Value Reaches A Parameterized Route.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationWithAConcreteValueReachesAParameterizedRoute()
     {
@@ -87,7 +87,7 @@ public sealed class NavigationTests
     }
 
     /// <summary>Navigation Template Head Reaches A Parameterized Route.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationTemplateHeadReachesAParameterizedRoute()
     {
@@ -104,7 +104,7 @@ public sealed class NavigationTests
     }
 
     /// <summary>Navigation To A Sub Path Of A Fixed Route Reaches Nothing.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationToASubPathOfAFixedRouteReachesNothing()
     {
@@ -123,7 +123,7 @@ public sealed class NavigationTests
     }
 
     /// <summary>Navigation Prefix Shared By Two Use Cases Is A Diagnostic.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void NavigationPrefixSharedByTwoUseCasesIsADiagnostic()
     {

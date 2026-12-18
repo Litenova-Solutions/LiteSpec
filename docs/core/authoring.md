@@ -136,7 +136,7 @@ A Convention states a default a project replaces:
 
 When a project sets a Standard aside, it records a waiver whose `waives` names the provision, in `.litespec/governance/waivers/`, and `rules <path>` shows the waiver in place of the provision. When a project replaces a Convention, it names its own convention in its documentation.
 
-A Replacement names the local convention or its recording place, not a waiver. A convention with no specific recording place uses `A consumer can replace this default with an explicit local convention.` as its whole Replacement. The [waivers page](waivers.md) states the waiver record.
+A Replacement names the local convention or its recording place, not a waiver. A Replacement that names neither a convention nor a recording place does not satisfy the Convention, and a general permission to replace the default satisfies nothing on its own. A convention with no specific recording place names the consumer document that records the replacement. The [waivers page](waivers.md) states the waiver record.
 
 Recurring interface questions are decided once in [User Interface Information Architecture](ui-ia.md) and the pack primitive pages, so no page carries pattern options.
 
@@ -285,7 +285,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Statement:** A Standards provision MUST use the modal word its Strength line grades.
 
-**Rationale:** The Strength line grades how binding a provision is. The modal in its Statement says the same thing in words: a required provision obliges with must or must not, while an advisory one advises with should, should not, or may. When the two disagree, each reader picks the reading that suits the change, and the grade means nothing. A lone permission reads as optional advice under a required label, so a permission joins the provision it relaxes or becomes an obligation of its own. Settled by [decision/0082-give-every-rule-one-home-and-one-strength](decision/0082-give-every-rule-one-home-and-one-strength).
+**Rationale:** The Strength line grades how binding a provision is. The modal in its Statement says the same thing in words: a required provision obliges with must or must not, while an advisory one advises with should, should not, or may. When the two disagree, each reader picks the reading that suits the change, and the grade means nothing. A lone permission reads as optional advice under a required label, so a permission joins the provision it relaxes or becomes an obligation of its own.
 
 **Example:** A required provision states with must that a use case declares its kind, while an advisory provision suggests a naming shape with should.
 
@@ -301,7 +301,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Statement:** Authored prose MUST name each concept with its one glossary term.
 
-**Rationale:** When one concept carries two names, each reader looks for a distinction the writer never meant. One term per concept means each term is defined once and checked once. Settled by [decision/0018-one-record-language](decision/0018-one-record-language) on the evidence in [research/naming-grammar-evidence](research/naming-grammar-evidence).
+**Rationale:** When one concept carries two names, each reader looks for a distinction the writer never meant. One term per concept means each term is defined once and checked once.
 
 **Reviewed for:** Does every concept in the change go by one name? Check the terms the change adds against the glossary.
 
@@ -627,7 +627,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Statement:** Each record template in `templates/consumer/` MUST satisfy `schemas/record.schema.yaml` with a placeholder value in every field, and a scaffold that `litespec new` writes keeps no copied text or number.
 
-**Rationale:** A template teaches the shape of its record type, so the record schema is its contract: a template that satisfies the schema stays teachable while products change around it. Each field shows a placeholder value, so nothing in the template reads as a decided value. `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value, so a copied period or a copied statement fails review as a decision. Settled by [decision/0093-check-templates-against-the-record-schema](decision/0093-check-templates-against-the-record-schema).
+**Rationale:** A template teaches the shape of its record type, so the record schema is its contract: a template that satisfies the schema stays teachable while products change around it. Each field shows a placeholder value, so nothing in the template reads as a decided value. `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value, so a copied period or a copied statement fails review as a decision.
 
 **Checked by:** `litespec-maintain validate` emits no `TEMPLATE_SCHEMA` diagnostic, and `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value.
 
@@ -643,7 +643,7 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Rationale:** Structure, behavior, and whitespace each need their own check: the repository validator, the test suite, and `git diff --check` each catch what the others miss. Passing all three on every standards change keeps the standard checkable by anyone who runs the same commands. Diagnostics that judge wording print as warnings and fail no run; every other diagnostic fails it.
 
-The tools check each schema with LiteSpec's own evaluator, so running them needs no paid license, settled by [decision/0022-own-schema-evaluator](decision/0022-own-schema-evaluator) on the evidence in [research/schema-evaluator-evidence](research/schema-evaluator-evidence). The change report lists each skipped check with its reason. The [command index](../tools/README.md) and the [maintainer index](../maintain/README.md) name each check and its command. Settled by [decision/0035-bind-docs-to-tools-and-example](decision/0035-bind-docs-to-tools-and-example), which checks each tool fact the pages cite against the tools' own data.
+The change report lists each skipped check with its reason. The [command index](../tools/README.md) and the [maintainer index](../maintain/README.md) name each check and its command.
 
 **Checked by:** `litespec-maintain validate`, `dotnet test --solution LiteSpec.slnx` and `git diff --check` exit zero.
 
@@ -721,18 +721,20 @@ The generated list states a fact about the release it ships in and nothing more:
 
 **Checked by:** `litespec model check` reports `release-drift` when `reviewedLiteSpecVersion` names no release or a release other than the installed tool release.
 
-## Conventions
-
 ### Prefer Direct Action Headings
 
 **ID:** `litespec/core/authoring#prefer-direct-action-headings`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: any
 
-**Default:** Start a Standard or Convention heading with a concrete action verb.
+**Statement:** A Standard or Convention heading MUST start with a concrete action verb.
 
-**Replacement:** Use a noun heading only for a pattern, an informative definition, or an index entry.
+**Rationale:** A heading that starts with an action verb states the obligation the provision carries, so a reader scanning headings reads each rule in its verb form. A noun heading names a pattern, an informative definition, or an index entry instead.
 
 **Checked by:** `litespec-maintain validate` reports `HEADING_ACTION` as a warning.
+
+## Conventions
+
+None.

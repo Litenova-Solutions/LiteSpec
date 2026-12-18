@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Model.Ui;
 ///     and bans widened template-literal key types such as <c>`${string}.${string}`</c>.
 /// </summary>
 /// <follows>litespec/packs/svelte/structure#group-the-web-frame-by-capability</follows>
-/// <follows>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</follows>
+/// <follows>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</follows>
 sealed class I18nDictionaryChecks
 {
     /// <summary>The state of the run.</summary>

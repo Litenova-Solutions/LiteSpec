@@ -55,7 +55,7 @@ A selection names a stack, shape, page, or extension no page applies at times. T
 
 **Statement:** A consumer selecting a stack MUST apply the pages in its folder, every folder above it, and their subfolders that hold no stack.
 
-**Rationale:** The stack is the unit of conformance: a consumer claims no stack while silently omitting an applicable page. Applying the folder, every folder above it, and their stackless subfolders keeps inherited principles in force without restating them. A deeper page replaces the provisions it names, so everything it leaves unnamed keeps applying. Settled by decision/0122-isolate-three-stack-packs.
+**Rationale:** The stack is the unit of conformance: a consumer claims no stack while silently omitting an applicable page. Applying the folder, every folder above it, and their stackless subfolders keeps inherited principles in force without restating them. A deeper page replaces the provisions it names, so everything it leaves unnamed keeps applying.
 
 **Reviewed for:** Does the project apply every page its stack selection brings in? Compare the files against the stack folders, the folders above them, and their stackless subfolders.
 

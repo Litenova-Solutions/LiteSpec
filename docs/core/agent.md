@@ -85,6 +85,12 @@ Agent output records findings as advice with evidence, not as decisions. Decisio
 
 Test expected values come only from the scenario Then, not from code runs. Money-risk refusals and calculations run against rows held back from the implementing author, under `proof/withheld/`, written by a different author and run in CI.
 
+### Handing Work to Another Agent
+
+An agent starting another agent writes a brief stating the goal, context, sources, owned paths, expected output, and narrow checks. The worker stays inside the brief paths, commits nothing, and asks only what the brief leaves unanswered.
+
+The handing-off agent re-runs the brief checks on the returned work and judges refusal and calculation work against example rows held back from the implementing worker, so the verdict stays independent of the implementation.
+
 ## Standards
 
 ### Select Task Context
@@ -99,7 +105,7 @@ Test expected values come only from the scenario Then, not from code runs. Money
 
 **Rationale:** Without the query, an agent reads too little and invents the missing rules, or reads half the repository and buries the task in unrelated guidance. The query returns the smallest record set covering the request, with the links the builder joined between records, so the agent starts from decided Intent.
 
-A prose-only correction of an existing record needs no joined links: the record and its explanation file show the decided shape, and a query slows ordinary work without adding information. Settled by decision/0086-set-one-agent-authority-boundary.
+A prose-only correction of an existing record needs no joined links: the record and its explanation file show the decided shape, and a query slows ordinary work without adding information.
 
 **Example:** `litespec model query use-case/spending.submit-expense` returns the use case with its rules, results, and scenarios. A spelling fix in a setting record reads the record and its explanation file, then edits without querying the model.
 
@@ -131,7 +137,7 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Statement:** An agent MUST run `litespec rules <path>` before editing a file and answer each judgment provision `litespec rules --since <base>` lists before reporting done.
 
-**Rationale:** Provisions stay usable only where retrieved by situation: the query prints the record's contract card first, then what governs the change, grouped by strength, with project conventions and waivers merged in. Checked provisions collapse into one summary line that `litespec rules <...> --all` expands, and `litespec rules <...> --full` adds rationale and example where a statement is short for the reader. Settled by decision/0125-deliver-standards-through-five-agent-layers.
+**Rationale:** Provisions stay usable only where retrieved by situation: the query prints the record's contract card first, then what governs the change, grouped by strength, with project conventions and waivers merged in. Checked provisions collapse into one summary line that `litespec rules <...> --all` expands, and `litespec rules <...> --full` adds rationale and example where a statement is short for the reader.
 
 **Example:** `litespec rules use-case/spending.submit-expense` prints the use case's contract card first, then the provisions governing the change, grouped by strength.
 
@@ -147,7 +153,7 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Statement:** A project MUST keep its agent protocol region and its project-scope skill copies equal to what its LiteSpec release generates.
 
-**Rationale:** The region carries the commands and rules every session loads first. A stale region points agents at an old release, an old selection, or commands that changed, while the tool output stays current. The project-scope skill copies carry the same procedure to tools loading skills on demand, and a stale copy points at the same old release. Settled by decision/0037-generate-the-agent-protocol and decision/0039-ship-a-litespec-skill.
+**Rationale:** The region carries the commands and rules every session loads first. A stale region points agents at an old release, an old selection, or commands that changed, while the tool output stays current. The project-scope skill copies carry the same procedure to tools loading skills on demand, and a stale copy points at the same old release.
 
 **Example:** Claimwick upgrades its LiteSpec release and runs `litespec model render`. The region in its `AGENTS.md` and its project-scope skill copies match what the new release generates.
 
@@ -253,7 +259,7 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Rationale:** Inside the task, the agent applies an approved standard or decision, drafts records and proposed decisions, implements the change, and reports findings, including a failed check or a conflict between provisions. It approves no product-policy proposal of its own, widens no scope, invents no business value, and takes no consequential outside action beyond the task.
 
-Packages, migrations, authentication, a public API, production data, releases, spending, and outside calls changing state each need an explicit task instruction naming the action and its bounds, because none of them follows from the task text alone. Settled by decision/0086-set-one-agent-authority-boundary.
+Packages, migrations, authentication, a public API, production data, releases, spending, and outside calls changing state each need an explicit task instruction naming the action and its bounds, because none of them follows from the task text alone.
 
 **Example:** A task naming the migration and its scope approves it. A task silent on releases leaves a release unmade.
 
@@ -299,7 +305,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Statement:** An agent MUST NOT delete, skip, or weaken a test that proves a scenario, or change its expected values, unless the scenario changed in the same change; it reports a test it believes is wrong instead of editing it.
 
-**Rationale:** A proof changing with the implementation stops proving the decided behavior and starts restating the code. The proof ledger records each scenario's hash and the hash of each test proving it, so `model check --since` reports, as a blocking finding, each scenario whose proving test changed while the scenario stayed put. Settled by decision/0033-agents-never-weaken-proving-tests.
+**Rationale:** A proof changing with the implementation stops proving the decided behavior and starts restating the code. The proof ledger records each scenario's hash and the hash of each test proving it, so `model check --since` reports, as a blocking finding, each scenario whose proving test changed while the scenario stayed put.
 
 **Example:** A handler change makes a proving test fail. The agent reports the failing test and the mismatch instead of changing the expected value to fit the new result.
 
@@ -435,6 +441,36 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Checked by:** `litespec model check` reports `code-placement-drift` for a folder or file suffix outside the closed set that no declared extension covers.
 
+### Restrict a Worker to Its Paths
+
+**ID:** `litespec/core/agent#restrict-a-worker-to-its-paths`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A worker MUST stay inside the paths its brief names and commit nothing.
+
+**Rationale:** Two workers sharing one tree collide without a written split of work. The brief states the worker paths, and a worker staying inside them leaves other workers work untouched. The no-commit rule keeps the handing-off agent in charge of what lands.
+
+**Checked by:** `git diff --name-only` lists only the brief named paths, and the worker commits nothing.
+
+### Require Structured Handoffs Between Agents
+
+**ID:** `litespec/core/agent#require-structured-handoffs-between-agents`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** An agent starting another agent MUST write a brief naming the goal, context, sources, owned paths, expected output, and narrow checks, and re-run those checks on the returned work before accepting it.
+
+**Rationale:** A worker without a written brief guesses at scope, paths, and proof, and collides with parallel workers on one tree. The brief fixes the split before work starts. Re-running the checks, and judging refusal and calculation work against rows held back from the worker, keeps the verdict independent of the implementation.
+
+**Example:** Claimwick dispatches a worker to change one handler. The brief names the handler paths, the scenario proofs, and the narrow build and model check. The handing-off agent re-runs them and checks the receipt refusal against withheld rows.
+
+**Reviewed for:** Does each brief name its goal, context, sources, owned paths, expected output, and narrow checks, and did the handing-off agent re-run them on the returned work? Compare the brief and the returned work with the checks named.
+
 ## Conventions
 
 ### Read the Full Record Before Changing a Boundary
@@ -505,7 +541,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Default:** Query `litespec rules` for the decision's subject, and where a provision makes the choice, follow that provision instead of recording a decision.
 
-**Replacement:** A consumer can replace this default with an explicit local convention.
+**Replacement:** A consumer records a search-provisions convention naming the query each decision needs.
 
 **Rationale:** Many technical choices are already decided: a provision names the shape, the baseline, or the boundary the code follows. A decision restating such a choice splits authority between the provision and the record, and the two drift. Searching first keeps one home for each decided choice.
 

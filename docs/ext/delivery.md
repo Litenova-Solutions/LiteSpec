@@ -4,7 +4,7 @@
 
 **Concern:** operations
 
-Delivery states the release, deployment, and operations rules for running the product for other people under a formal regime. It covers readiness gates, artifact promotion, deployment and rollback, backup and restore, alerts and runbooks, the supply-chain gate, container image build, rollout and runtime limits, and agent handoff. A team operating the product in production selects this extension, while a project needing only baseline checks, contracts, and review flow leaves it unselected.
+Delivery states the release, deployment, and operations rules for running the product for other people under a formal regime. It covers readiness gates, artifact promotion, deployment and rollback, backup and restore, alerts and runbooks, dependency pin and license checks, container image build, rollout and runtime limits. A team operating the product in production selects this extension, while a project needing only baseline checks, contracts, and review flow leaves it unselected.
 
 ## Activation
 
@@ -16,9 +16,8 @@ You select `delivery` when any of the following holds:
 
 - You operate the product for other people in production.
 - You promote one artifact through staging and production.
-- You need a formal release gate, a deployment and rollback path, an alerting and runbook regime, or a supply-chain gate beyond the baseline checks.
+- You need a formal release gate, a deployment and rollback path, or an alerting and runbook regime beyond the baseline checks.
 - Production or staging deploys the API, the Worker, or a frontend as a container image.
-- One agent starts another on the same tree.
 
 ## Baseline Relationship
 
@@ -34,7 +33,7 @@ Before the first production release, the team keeps a readiness record with date
 
 ### Supply Chain and Promotion
 
-For a project that selects `delivery`, the supply-chain gate runs in CI on every pull request. The build writes its inventory from the frozen lockfile beside the artifact under the release version, OSV-Scanner matches dependencies against OSV.dev advisories, and Gitleaks scans for leaked secrets, with each unhandled high-severity advisory covered by a waiver.
+Vulnerability scanning and secret scanning run in the CI measure job under the [Continuous Integration](../quality/ci.md) and [Security](../quality/security.md) pages, so this extension restates no second copy of those scans. The delivery supply-chain delta is the bill of materials check below: each shipped direct package is matched to its manifest pin and accepted license.
 
 Each change publishes a book preview linked from the pull request, pairing the intent diff with the rendered page. CI builds one immutable artifact and promotes that same artifact through staging and production, so staging tests the bytes production ships. The default branch takes only reviewed pull requests with the jobs-table entries for the project size and a clean merge state. A direct push or bypassed check leaves a record stating actor, reason, and admitted change, either as a recovery decision or a dated operations-log entry. Consumer CI uses the job names and responsibilities from the jobs table, keeping release and branch-protection references pointed at jobs that exist.
 
@@ -50,12 +49,6 @@ Each baseline alert declares owner, threshold, evaluation window, severity, and 
 
 Each runbook carries a dated rehearsal in the operations log before production, with restore rehearsed on representative data. Production objectives live as OpenSLO files compiled by Sloth and fed by OpenTelemetry signals, and each production objective links to its dashboard in the book.
 
-### Handoff Between Agents
-
-A production incident fix shipping before its records update travels with a gap waiver expiring within seven days, stating the shipped change and the records closing it in `closedBy`. The waiver stays visible until the records close it, and an expired waiver blocks.
-
-An agent starting another agent writes a brief stating goal, context, sources, and output. The worker stays inside the brief's paths and asks only what the brief leaves unanswered. The handing-off agent re-runs the brief's verification and checks refusal or calculation work against example rows held back from the implementing worker, keeping an independent verdict on unseen cases.
-
 ### Container Images and Runtime
 
 Release images use multi-stage builds with pinned base-image digests, run the application as a non-root user, and contain only runtime files. Source, tests, package caches, and local configuration stay out of the runtime image, as do environment-specific values, while connection strings, OIDC settings, exporter endpoints, and secrets arrive outside the image.
@@ -63,10 +56,6 @@ Release images use multi-stage builds with pinned base-image digests, run the ap
 The deployment controller starts new replicas, waits for readiness, then shifts traffic, and the release's recorded end-to-end suite runs after the shift. Deployments use a read-only filesystem where the application permits it, drop unneeded capabilities, declare writable paths, and record CPU and memory bounds as setting records. The application runs as the entry process with a shutdown grace period past measured stop time, writes logs to standard output or error, and keeps mutable data outside the container filesystem.
 
 Each release image carries OCI source, revision, version, and created-time labels, and each release record stores the image digest rather than only a tag. Published OpenAPI documents and generated clients carry version identity instead of build timestamps, keeping diffs quiet until contracts change. Frontend builds keep public build-time configuration apart from server-only secrets, delivering secrets through mounts or runtime injection instead of `ARG`, copied environment files, or image layers.
-
-### Workspace Layout Habits
-
-Build and lint warnings fail unless the build configuration records a narrow suppression with its reason, keeping each warning fixed or explained. Each jobs-table job gets its own workflow under its table name, and service, resource, meter, and trace-source names stay identical across environments. Compose files, proxy configuration, the environment example, database setup, observability, DNS records, alert definitions, service definitions, and bootstrap scripts live under one `deploy/` tree. Bootstrap, release, and CI helper scripts live under root `scripts/`, each Dockerfile sits beside its application, and image builds start from the workspace root to reach shared inputs.
 
 ## Standards
 
@@ -150,6 +139,54 @@ Build and lint warnings fail unless the build configuration records a narrow sup
 
 **Checked by:** `litespec model check` reports `quality-alert-missing` (level G) for a quality requirement that no alert rule names in its `requirement` label, whose `check` matches no measured-check or check result the model read, and that no waiver covering `quality-alert-missing` lists in its `appliesTo`.
 
+### Declare Each Baseline Alert with Owner Threshold and Runbook
+
+**ID:** `litespec/ext/delivery#declare-each-baseline-alert-with-owner-threshold-and-runbook`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Each baseline alert MUST declare its owner, threshold, evaluation window, severity, and runbook before production, covering sustained readiness failures, unexpected HTTP errors, release-flow latency, PostgreSQL outages, and failed deployments.
+
+**Rationale:** An alert without an owner, a threshold, and a runbook fires at nobody and leaves no next step. Declaring the evaluation window and severity states when it fires and how urgently, and covering the minimum set keeps a readiness failure, an error spike, a slow release flow, a database outage, and a failed deployment each watched before production.
+
+**Example:** Claimwick declares a baseline alert for sustained readiness failures with its owning team, its threshold and evaluation window, its severity, and the runbook that answers it.
+
+**Reviewed for:** Does every baseline alert declare its owner, threshold, evaluation window, severity, and runbook, with the minimum set covered? Check the alert definitions beside the production release.
+
+### State the Destination and Response Time for Each Alert Severity
+
+**ID:** `litespec/ext/delivery#state-the-destination-and-response-time-for-each-alert-severity`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Each alert severity MUST route to a declared destination with an expected response time.
+
+**Rationale:** A severity with no destination routes nowhere, and a destination with no expected response time leaves the receiver guessing how fast to act. Stating the destination and the response time for each severity separates the page that wakes someone from the ticket that waits for working hours.
+
+**Example:** Claimwick routes its highest severity to the on-call destination with a stated response time, and lower severities to the owning team queue for working-hours handling.
+
+**Reviewed for:** Does each alert severity route to a declared destination with an expected response time? Check the severity routing beside the alert definitions.
+
+### Record a Dated Runbook Rehearsal Before Production
+
+**ID:** `litespec/ext/delivery#record-a-dated-runbook-rehearsal-before-production`
+
+**Strength:** required
+
+**Applies to:** artifact: record:runbook
+
+**Statement:** Each runbook used in production MUST carry a dated rehearsal in the operations log before production, with restore rehearsed on representative data.
+
+**Rationale:** A runbook first opened during an incident fails on its missing access, its stale command, or its untested restore. A dated rehearsal before production runs each step while a failure costs a rehearsal instead of an outage, and rehearsing restore on representative data proves the recovery path works on data shaped like production data.
+
+**Example:** Claimwick records a dated rehearsal of its restore runbook in the operations log before the first production release, restoring representative expense data through the stated procedure.
+
+**Reviewed for:** Does every production runbook show a dated rehearsal in the operations log, with restore rehearsed on representative data? Check the operations log beside each runbook.
+
 ### Link Each Operations File to Its Decision
 
 **ID:** `litespec/ext/delivery#link-each-operations-file-to-its-decision`
@@ -213,20 +250,6 @@ Build and lint warnings fail unless the build configuration records a narrow sup
 **Example:** Claimwick accepts `MIT`, `Apache-2.0`, and `BSD-3-Clause` in `dependencies.licenses`, so a direct package under `AGPL-3.0-only` that no decision admits is reported.
 
 **Checked by:** `litespec model check` reports `dependency-license-unknown` (level S) for a direct package whose license the project does not accept and no `admits` entry names.
-
-### Restrict a Worker to Its Paths
-
-**ID:** `litespec/ext/delivery#restrict-a-worker-to-its-paths`
-
-**Strength:** required
-
-**Applies to:** artifact: any
-
-**Statement:** A worker MUST stay inside the paths its brief names and commit nothing.
-
-**Rationale:** Two workers sharing one tree collide without a written split of work. The brief states the worker's paths, and a worker staying inside them leaves other workers' work untouched. The check reads the changed file list, and the no-commit rule keeps the handing-off agent in charge of what lands.
-
-**Checked by:** `git diff --name-only` lists only the brief's named paths. The worker commits nothing.
 
 ## Conventions
 

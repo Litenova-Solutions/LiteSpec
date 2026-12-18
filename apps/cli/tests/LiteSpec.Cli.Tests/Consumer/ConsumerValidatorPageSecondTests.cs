@@ -98,7 +98,7 @@ public sealed class ConsumerValidatorPageSecondTests
     }
 
     /// <summary>Controlled frontend without its shared package.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact(DisplayName = "controlled frontend without its shared package")]
     public void ControlledFrontendWithoutItsSharedPackage()
     {

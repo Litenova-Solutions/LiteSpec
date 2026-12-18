@@ -74,7 +74,6 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-home-page': 'layouts',
 	'litespec-wizard-page': 'layouts',
 	'litespec-fact-list': 'data',
-	'litespec-ticket-view': 'data',
 	'litespec-reconciliation-matcher': 'data',
 	'litespec-report-tree': 'data',
 	'litespec-document-viewer': 'data',
@@ -93,7 +92,6 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-metric-strip': 'data',
 	'litespec-breakdown-list': 'data',
 	'litespec-capacity-meter': 'data',
-	'litespec-hold-timer': 'feedback',
 	'litespec-public-shell': 'shells',
 	'litespec-queue-list': 'data',
 	'litespec-status-badge': 'data',
@@ -134,7 +132,6 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-report-tree-helpers': 'library',
 	'litespec-report-page-helpers': 'library',
 	'litespec-capacity-helpers': 'library',
-	'litespec-hold-timer-helpers': 'library',
 	'litespec-file-upload-helpers': 'library',
 	'litespec-condition-helpers': 'library',
 	'litespec-document-viewer-helpers': 'library',
@@ -142,10 +139,7 @@ const categoryByItem: Record<string, RegistryCategoryId> = {
 	'litespec-import-mapper': 'inputs',
 	'litespec-timeline-helpers': 'library',
 	'litespec-calendar-view-helpers': 'library',
-	'litespec-check-in-helpers': 'library',
 	'litespec-theme-contrast-helpers': 'library',
-	'litespec-sync-status': 'feedback',
-	'litespec-check-in-panel': 'inputs',
 	'litespec-review-and-confirm-helpers': 'library',
 	'litespec-date-input-helpers': 'library',
 	'litespec-date-time-helpers': 'library',
@@ -1195,19 +1189,6 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('tones', 'Record<fact, Record<value, StatusTone>>', false, 'Tone of a status value by fact name; neutral when absent.'),
 		classProp
 	],
-	'litespec-ticket-view': [
-		prop('title', 'string', true, 'The heading of the ticket, drawn as h2.'),
-		prop('status', '{ label, tone }', true, 'The status word, drawn through the status badge with its tone.'),
-		prop('facts', 'TicketViewFact[]', true, 'The facts in draw order: label, value and kind (money, moment or text). A moment is an ISO instant, drawn in the moment pattern.'),
-		prop('code', '{ value, label }', true, 'The human-readable reference: its label and its value, drawn as selectable monospace text.'),
-		prop('codeGraphic', 'Snippet', false, 'A code graphic the consumer supplies, such as a drawn QR code. Drawn only for a ready ticket. The item draws none itself.'),
-		prop('notice', 'Snippet', false, 'Terms or instructions under the code.'),
-		prop('actions', 'Snippet', false, 'The Print and Download buttons of the consumer. Hidden when printed.'),
-		prop('labels', '{ voidBanner }', true, 'The banner text of a void ticket, supplied localized.'),
-		prop('entryFormats', '{ money, moment }', true, 'The money and moment patterns of the entry point, as FactList takes them.'),
-		prop('state', "'ready' | 'void' | 'used'", false, 'Ready draws the code graphic. Void draws the banner and no graphic. Used draws no graphic and the status says it. Defaults to ready.'),
-		classProp
-	],
 	'litespec-report-tree': [
 		prop('columns', 'ReportTreeColumn[]', true, 'The columns in draw order: id, header and kind. The first column holds the row label; a money column names its currency.'),
 		prop('rows', 'TreeRow[]', true, 'The flat rows: id, parentId (null for a root), cells by column id, and an optional drillHref on a leaf. Siblings draw in the order given.'),
@@ -1240,16 +1221,6 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('unmatchedOf', '(lines, entries, matches) => { lines, entries }', false, 'The statement lines and ledger entries that no match holds, in their given order.'),
 		prop('referenceSimilarity', '(a, b) => number', false, 'How alike two references are, from 0 to 1: the words they share over the words either holds.'),
 		prop('referenceWords', '(reference) => string[]', false, 'The distinct lower-case words of a reference, split at every character that is not a letter or a digit.')
-	],
-	'litespec-hold-timer': [
-		prop('expiresAt', 'string', true, 'The expiry of the hold as an ISO instant with an offset.'),
-		prop('labels', 'HoldTimerLabels', true, 'Every visible word: the title, the remaining and warning texts (each given the clock), the expired text, the extend and extending texts, and the cannot-extend text. The cannot-extend text is optional and defaults to a fixed sentence.'),
-		prop('warnAtSeconds', 'number', false, 'Seconds before expiry at which the warning window opens. A whole number of one or more. Defaults to sixty.'),
-		prop('onExpire', '() => void', false, 'Runs once when the hold expires. It runs again only after a new expiry is given.'),
-		prop('onExtend', '() => void | Promise<void>', false, 'Asks for more time. Draws the extend button in the warning window only, or the cannot-extend text when omitted. The item never extends the hold by itself.'),
-		prop('extendError', 'string', false, 'Text beside the extend button when the extension was refused.'),
-		prop('now', '() => number', false, 'The current instant in milliseconds. Defaults to the clock; a test or demo drives time through it.'),
-		classProp
 	],
 	'litespec-public-shell': [
 		prop('labels', '{ skip, nav, footer }', true, 'The skip link text, the accessible name of the navigation and the accessible name of the footer.'),
@@ -1522,12 +1493,6 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('rawTextOf', '(value) => string', false, 'Plain text of a value, for looking up a status choice or tone; empty for no value.'),
 		prop('isNoFactValue', '(value) => boolean', false, 'Whether a fact draws a dash: no value or an empty text. False and zero are values.')
 	],
-	'litespec-hold-timer-helpers': [
-		prop('holdRemainingOf', '(expiresAt, now) => number', false, 'Whole seconds left on a hold, rounded up and never below zero. Throws a RangeError for an expiry that does not parse as an ISO instant.'),
-		prop('holdPhaseOf', '(remainingSeconds, warnAtSeconds?) => running | warning | expired', false, 'The phase from the seconds left: expired at zero, warning at or below the warn threshold (default sixty), running above it.'),
-		prop('holdClockText', '(remainingSeconds) => string', false, 'The clock as m:ss, or h:mm:ss from one hour, with the seconds and minutes zero-padded.'),
-		prop('holdAnnouncementOf', '(remainingSeconds, warnAtSeconds?) => warning | thirty-seconds | ten-seconds | expired | null', false, 'The moment a live region speaks at a second: the warn threshold, thirty seconds, ten seconds or expiry, and null for every other second.')
-	],
 	'litespec-capacity-helpers': [
 		prop('capacityStateOf', '(entry, thresholds?) => available | near-full | full | over', false, 'The state of an entry from used plus held against its capacity. Throws a RangeError naming the entry for a negative or non-whole number, or for use on a zero capacity.'),
 		prop('remainingOf', '(entry) => number', false, 'The capacity less used and held, never below zero.'),
@@ -1666,41 +1631,6 @@ const propSummaries: Record<string, readonly PropSummary[]> = {
 		prop('homeHasAttention', '(chipCount, hasAction) => boolean', false, 'Whether the home page shows the attention row: any chip or an action.'),
 		prop('attentionChipsWithoutLink', '(items) => string[]', false, 'Ids of attention chips with a count text but neither href nor onSelect.')
 	],
-	'litespec-check-in-panel': [
-		prop('lookup', '(code) => Promise<CheckInOutcome>', true, 'Looks a code up on the server. A rejected lookup draws the failed result.'),
-		prop('online', 'boolean', true, 'Whether the desk reaches the server, probed by the route. While false a check is queued and reads Queued, never Admitted.'),
-		prop('pending', 'PendingEntry[]', true, 'The checks made offline and waiting for the sync: id, code and the instant they were made.'),
-		prop('onEnqueue', '(entry) => void', true, 'Called with a check made while offline, so the route keeps it in its queue.'),
-		prop('onRetry', '() => void', false, 'Runs when Retry is pressed in the failed sync state.'),
-		prop('syncing', 'boolean', false, 'Whether a sync run is in progress. Defaults to false.'),
-		prop('failedIds', 'string[]', false, 'The ids of the entries the last sync refused. Any id makes the sync state failed. Defaults to none.'),
-		prop('labels', 'CheckInPanelLabels', true, 'Every visible word: the field, the buttons, the camera messages, the recent list, the word and the text of each result kind, and the sync labels.'),
-		prop('now', '() => number', false, 'The current instant in epoch milliseconds, for the queued instant and the recent ids. Defaults to Date.now.'),
-		prop('scanSupported', 'boolean', false, 'Asserts that scanning works, so the Scan button is drawn even where the browser names no barcode detector. Pair it with onScan for a custom decoder.'),
-		prop('onScan', '() => Promise<string | null>', false, 'Scans one code with a decoder the caller owns, such as a QR decoder over the camera stream. A resolved code is checked as a scanned code. Its presence draws the Scan button.'),
-		prop('offlineMode', "'queue' | 'manifest'", false, 'How checks made while offline read. Queue draws every offline check as Queued. Manifest draws the verdict of offlineVerdict, and Queued when it gives none. Defaults to queue.'),
-		prop('offlineVerdict', '(code) => verdict | null', false, 'The verdict of the verified local manifest for one normalized code: offline-admitted or offline-duplicate. Read only in manifest mode. An offline-admitted code waits for sync and never reads as admitted.'),
-		prop('outcomeTone', 'Record<string, tone>', false, 'The tone family of a result kind or a custom outcome id: admitted, refused, decision or queued. Overrides the default tone; a custom outcome without an entry reads as a decision.'),
-		prop('scanEnv', '{ BarcodeDetector?: unknown }', false, 'The global object the barcode detector is read from. Defaults to globalThis; the Scan button is drawn when it holds a barcode detector, when scanSupported is true, or when onScan is given.'),
-		classProp
-	],
-	'litespec-sync-status': [
-		prop('state', "'online' | 'offline' | 'syncing' | 'failed'", true, 'The sync state, drawn as a word with an icon.'),
-		prop('pending', 'number', true, 'The entries waiting for the sync, drawn as text beside the state word.'),
-		prop('labels', 'SyncStatusLabels', true, 'The four state words, the pending text by count and the Retry text.'),
-		prop('onRetry', '() => void', false, 'Runs when Retry is pressed. The button is drawn only in the failed state.'),
-		classProp
-	],
-	'litespec-check-in-helpers': [
-		prop('normalizeCode', '(text) => string', false, 'The code with inner whitespace removed and ASCII letters upper-cased, so a scanned and a typed code compare equal.'),
-		prop('enqueueEntry', '(queue, entry) => PendingEntry[]', false, 'Adds an entry at the end. A code already pending in its normalized form is refused and the same queue comes back.'),
-		prop('dropEntry', '(queue, id) => PendingEntry[]', false, 'Removes the entry with the id and keeps the order of the others.'),
-		prop('syncSummaryOf', '(queue, online, syncing, failedIds) => { state, pending }', false, 'The sync state by precedence: failed, then syncing, then offline, then online; and the number of pending entries.'),
-		prop('isScanSupported', '(env) => boolean', false, 'Whether the global object names a barcode detector that is a function.'),
-		prop('isScanAvailable', '(env, options?) => boolean', false, 'Whether the panel draws the Scan button: a barcode detector, an assertion of scan support, or a custom scanner.'),
-		prop('offlineResultOf', '(mode, verdict, code) => result', false, 'The result of one offline check: queued in queue mode, the manifest verdict in manifest mode, and queued when the manifest gives none.'),
-		prop('statusToneOfOutcomeTone', '(tone) => StatusTone', false, 'The status tone of one outcome tone family: admitted positive, refused destructive, decision caution, queued informational.')
-	]
 };
 
 export function propsFor(slug: string): readonly PropSummary[] {

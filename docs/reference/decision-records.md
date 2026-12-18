@@ -8,7 +8,7 @@ The [Intent layer](../core/intent.md) defines what a decision record means. The 
 
 ### Where a Record Lives
 
-Each decision is one record file in its own folder in the consumer repository, with its explanation file beside it in the same folder. `litespec new decision <name>` writes both files there and reserves the identifier. The command takes a kebab-case name with no number, and allocates the next free number from the one decision sequence shared across every home.
+Each decision is one record file in its own folder in the consumer repository, with its explanation file beside it in the same folder. `litespec record new decision <name>` writes both files there and reserves the identifier. The command takes a kebab-case name with no number, and allocates the next free number from the one decision sequence shared across every home.
 
 The rules come first: where a provision settles the choice, the code follows that provision instead of recording a decision, as `litespec/core/agent#search-the-provisions-before-recording-a-decision` states. Before writing the files, the command prints the provisions with statements matching the words of the name.
 
@@ -18,7 +18,7 @@ The [record folders](folders.md) state every home a decision takes. The record s
 
 ### Identifier Form
 
-The identifier reads `decision/<number>-<name>`, such as `decision/0001-receipt-threshold`. The name states the choice in at most six words, and the number counts as one of them. `litespec new decision` allocates the next free number from the one sequence shared across every home. The number keeps proposal order only: it records when each record was proposed, and carries no other meaning.
+The identifier reads `decision/<number>-<name>`, such as `decision/0001-receipt-threshold`. The name states the choice in at most six words, and the number counts as one of them. `litespec record new decision` allocates the next free number from the one sequence shared across every home. The number keeps proposal order only: it records when each record was proposed, and carries no other meaning.
 
 ### What a Record Contains
 
@@ -58,7 +58,7 @@ No person writes a concern on a technical decision, so the value stays exact. It
 
 ### Decision Index
 
-`litespec model render` writes a `decision-index` region into the README of each decisions folder carrying the fence. The region holds one table, grouped by `kind` and then by concern, listing only the decisions in its own folder. Each row shows the number and title, the choice in one line, the follower count with the modules holding the followers, `reopenedWhen`, and a marker for `decision-unimplemented`, `decision-basis-missing`, and `decision-scope-invalid`. Claimwick lists its topology choice in `.litespec/implementation/decisions/README.md`, and its package choice, followed only by the Spending module, in `.litespec/implementation/modules/spending/decisions/README.md`.
+`litespec sync` writes a `decision-index` region into the README of each decisions folder carrying the fence. The region holds one table, grouped by `kind` and then by concern, listing only the decisions in its own folder. Each row shows the number and title, the choice in one line, the follower count with the modules holding the followers, `reopenedWhen`, and a marker for `decision-unimplemented`, `decision-basis-missing`, and `decision-scope-invalid`. Claimwick lists its topology choice in `.litespec/implementation/decisions/README.md`, and its package choice, followed only by the Spending module, in `.litespec/implementation/modules/spending/decisions/README.md`.
 
 ### Decisions and Conventions
 

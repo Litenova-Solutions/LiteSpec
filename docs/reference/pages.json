@@ -1802,19 +1802,6 @@
       ]
     },
     {
-      "file": "docs/core/concurrency.md",
-      "path": "core/concurrency",
-      "style": "standard",
-      "area": "core",
-      "title": "Concurrency and Idempotency",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
       "file": "docs/core/designing.md",
       "path": "core/designing",
       "style": "standard",
@@ -1855,32 +1842,6 @@
       ]
     },
     {
-      "file": "docs/core/evolution.md",
-      "path": "core/evolution",
-      "style": "standard",
-      "area": "core",
-      "title": "Product Evolution",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
-      "file": "docs/core/integrations.md",
-      "path": "core/integrations",
-      "style": "standard",
-      "area": "core",
-      "title": "External Integrations",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
-      ]
-    },
-    {
       "file": "docs/core/intent.md",
       "path": "core/intent",
       "style": "standard",
@@ -1892,19 +1853,6 @@
         "Standards",
         "Conventions",
         "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/core/jobs.md",
-      "path": "core/jobs",
-      "style": "standard",
-      "area": "core",
-      "title": "Scheduled Jobs and Reports",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
       ]
     },
     {
@@ -2274,41 +2222,11 @@
       ]
     },
     {
-      "file": "docs/ext/compat.md",
-      "path": "ext/compat",
-      "style": "extension",
-      "area": "ext",
-      "title": "API Compatibility",
-      "intent": "",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
       "file": "docs/ext/delivery.md",
       "path": "ext/delivery",
       "style": "extension",
       "area": "ext",
       "title": "Delivery",
-      "intent": "",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
-      "file": "docs/ext/plans.md",
-      "path": "ext/plans",
-      "style": "extension",
-      "area": "ext",
-      "title": "Plans and Entitlements",
       "intent": "",
       "sections": [
         "Activation",
@@ -2373,19 +2291,6 @@
       ]
     },
     {
-      "file": "docs/guide/agent-hooks-and-mcp.md",
-      "path": "guide/agent-hooks-and-mcp",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Agent Hooks and MCP",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
       "file": "docs/guide/audit-trail.md",
       "path": "guide/audit-trail",
       "style": "how-to",
@@ -2404,19 +2309,6 @@
       "style": "how-to",
       "area": "guide",
       "title": "Install the CLI",
-      "intent": "",
-      "sections": [
-        "Prerequisites",
-        "Procedure",
-        "Check"
-      ]
-    },
-    {
-      "file": "docs/guide/start-with-records-only.md",
-      "path": "guide/start-with-records-only",
-      "style": "how-to",
-      "area": "guide",
-      "title": "Start with Records Only",
       "intent": "",
       "sections": [
         "Prerequisites",
@@ -2515,11 +2407,11 @@
       ]
     },
     {
-      "file": "docs/intent/decisions/0001-keep-release-reasoning-as-records/0001-keep-release-reasoning-as-records.md",
-      "path": "intent/decisions/0001-keep-release-reasoning-as-records/0001-keep-release-reasoning-as-records",
+      "file": "docs/intent/decisions/0001-v7-closed-world-agentic-factory/0001-v7-closed-world-agentic-factory.md",
+      "path": "intent/decisions/0001-v7-closed-world-agentic-factory/0001-v7-closed-world-agentic-factory",
       "style": "decision",
       "area": "intent",
-      "title": "Keep Release Reasoning as Records",
+      "title": "Establish the LiteSpec 7.0.0 Closed-World Agentic Factory Baseline",
       "intent": "",
       "sections": [
         "Context",
@@ -2527,1979 +2419,6 @@
         "Decision",
         "Consequences",
         "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0002-parent-for-every-record/0002-parent-for-every-record.md",
-      "path": "intent/decisions/0002-parent-for-every-record/0002-parent-for-every-record",
-      "style": "decision",
-      "area": "intent",
-      "title": "Parent for Every Record",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0003-requirement-origin/0003-requirement-origin.md",
-      "path": "intent/decisions/0003-requirement-origin/0003-requirement-origin",
-      "style": "decision",
-      "area": "intent",
-      "title": "Requirement Origin",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0004-features-advance-goals/0004-features-advance-goals.md",
-      "path": "intent/decisions/0004-features-advance-goals/0004-features-advance-goals",
-      "style": "decision",
-      "area": "intent",
-      "title": "Features Advance Goals",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0005-flows-serve-a-goal/0005-flows-serve-a-goal.md",
-      "path": "intent/decisions/0005-flows-serve-a-goal/0005-flows-serve-a-goal",
-      "style": "decision",
-      "area": "intent",
-      "title": "Flows Serve a Goal",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0006-one-field-naming-grammar/0006-one-field-naming-grammar.md",
-      "path": "intent/decisions/0006-one-field-naming-grammar/0006-one-field-naming-grammar",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Field Naming Grammar",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md",
-      "path": "intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers",
-      "style": "decision",
-      "area": "intent",
-      "title": "Book Follows Record Layers",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0009-research-states-its-conclusion/0009-research-states-its-conclusion.md",
-      "path": "intent/decisions/0009-research-states-its-conclusion/0009-research-states-its-conclusion",
-      "style": "decision",
-      "area": "intent",
-      "title": "Research States Its Conclusion",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0011-one-grammar-for-names-and-values/0011-one-grammar-for-names-and-values.md",
-      "path": "intent/decisions/0011-one-grammar-for-names-and-values/0011-one-grammar-for-names-and-values",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Grammar for Names and Values",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0012-use-cases-read-their-settings/0012-use-cases-read-their-settings.md",
-      "path": "intent/decisions/0012-use-cases-read-their-settings/0012-use-cases-read-their-settings",
-      "style": "decision",
-      "area": "intent",
-      "title": "Use Cases Read Their Settings",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0014-one-waiver-record/0014-one-waiver-record.md",
-      "path": "intent/decisions/0014-one-waiver-record/0014-one-waiver-record",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Waiver Record",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0015-automations-and-sagas/0015-automations-and-sagas.md",
-      "path": "intent/decisions/0015-automations-and-sagas/0015-automations-and-sagas",
-      "style": "decision",
-      "area": "intent",
-      "title": "Automations and Sagas",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0016-typed-contracts-and-privacy/0016-typed-contracts-and-privacy.md",
-      "path": "intent/decisions/0016-typed-contracts-and-privacy/0016-typed-contracts-and-privacy",
-      "style": "decision",
-      "area": "intent",
-      "title": "Typed Contracts and Privacy",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0017-proof-that-holds/0017-proof-that-holds.md",
-      "path": "intent/decisions/0017-proof-that-holds/0017-proof-that-holds",
-      "style": "decision",
-      "area": "intent",
-      "title": "Proof That Holds",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0018-one-record-language/0018-one-record-language.md",
-      "path": "intent/decisions/0018-one-record-language/0018-one-record-language",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Record Language",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0020-records-in-yaml/0020-records-in-yaml.md",
-      "path": "intent/decisions/0020-records-in-yaml/0020-records-in-yaml",
-      "style": "decision",
-      "area": "intent",
-      "title": "Records in YAML",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0021-native-command-line/0021-native-command-line.md",
-      "path": "intent/decisions/0021-native-command-line/0021-native-command-line",
-      "style": "decision",
-      "area": "intent",
-      "title": "Native Command Line",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0022-own-schema-evaluator/0022-own-schema-evaluator.md",
-      "path": "intent/decisions/0022-own-schema-evaluator/0022-own-schema-evaluator",
-      "style": "decision",
-      "area": "intent",
-      "title": "Own Schema Evaluator",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0023-every-handwritten-file-in-yaml/0023-every-handwritten-file-in-yaml.md",
-      "path": "intent/decisions/0023-every-handwritten-file-in-yaml/0023-every-handwritten-file-in-yaml",
-      "style": "decision",
-      "area": "intent",
-      "title": "Every Hand-Written File in YAML",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0024-keep-the-ui-source-lock/0024-keep-the-ui-source-lock.md",
-      "path": "intent/decisions/0024-keep-the-ui-source-lock/0024-keep-the-ui-source-lock",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep the UI Source Lock",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0025-remove-fields-nothing-reads/0025-remove-fields-nothing-reads.md",
-      "path": "intent/decisions/0025-remove-fields-nothing-reads/0025-remove-fields-nothing-reads",
-      "style": "decision",
-      "area": "intent",
-      "title": "Remove Fields Nothing Reads",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0026-one-name-for-each-concept/0026-one-name-for-each-concept.md",
-      "path": "intent/decisions/0026-one-name-for-each-concept/0026-one-name-for-each-concept",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Name for Each Concept",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0027-projects-claim-record-layers/0027-projects-claim-record-layers.md",
-      "path": "intent/decisions/0027-projects-claim-record-layers/0027-projects-claim-record-layers",
-      "style": "decision",
-      "area": "intent",
-      "title": "Projects Claim the Record Layers They Use",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0029-delete-the-unwired-language-checker/0029-delete-the-unwired-language-checker.md",
-      "path": "intent/decisions/0029-delete-the-unwired-language-checker/0029-delete-the-unwired-language-checker",
-      "style": "decision",
-      "area": "intent",
-      "title": "Delete the Unwired Language Checker",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0030-limit-the-jobs-extension/0030-limit-the-jobs-extension.md",
-      "path": "intent/decisions/0030-limit-the-jobs-extension/0030-limit-the-jobs-extension",
-      "style": "decision",
-      "area": "intent",
-      "title": "Jobs Extension Limited to Scheduled and Manual Work",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0031-remove-only-the-timing-variable/0031-remove-only-the-timing-variable.md",
-      "path": "intent/decisions/0031-remove-only-the-timing-variable/0031-remove-only-the-timing-variable",
-      "style": "decision",
-      "area": "intent",
-      "title": "Remove Only the Timing Variable",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0032-one-mock-rule-for-every-stack/0032-one-mock-rule-for-every-stack.md",
-      "path": "intent/decisions/0032-one-mock-rule-for-every-stack/0032-one-mock-rule-for-every-stack",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Mock Rule for Every Stack",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0033-agents-never-weaken-proving-tests/0033-agents-never-weaken-proving-tests.md",
-      "path": "intent/decisions/0033-agents-never-weaken-proving-tests/0033-agents-never-weaken-proving-tests",
-      "style": "decision",
-      "area": "intent",
-      "title": "Agents Never Weaken Proving Tests",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0034-measure-mutation-before-gating/0034-measure-mutation-before-gating.md",
-      "path": "intent/decisions/0034-measure-mutation-before-gating/0034-measure-mutation-before-gating",
-      "style": "decision",
-      "area": "intent",
-      "title": "Measure Mutation Testing, Add No Gate",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0035-bind-docs-to-tools-and-example/0035-bind-docs-to-tools-and-example.md",
-      "path": "intent/decisions/0035-bind-docs-to-tools-and-example/0035-bind-docs-to-tools-and-example",
-      "style": "decision",
-      "area": "intent",
-      "title": "Bind the Docs to the Tools and the Example",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0036-pin-third-party-packages-to-their-major/0036-pin-third-party-packages-to-their-major.md",
-      "path": "intent/decisions/0036-pin-third-party-packages-to-their-major/0036-pin-third-party-packages-to-their-major",
-      "style": "decision",
-      "area": "intent",
-      "title": "Pin Third-Party Packages to Their Major",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0037-generate-the-agent-protocol/0037-generate-the-agent-protocol.md",
-      "path": "intent/decisions/0037-generate-the-agent-protocol/0037-generate-the-agent-protocol",
-      "style": "decision",
-      "area": "intent",
-      "title": "Generate the Agent Protocol",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0038-narrow-rules-output-per-file-and-change-set/0038-narrow-rules-output-per-file-and-change-set.md",
-      "path": "intent/decisions/0038-narrow-rules-output-per-file-and-change-set/0038-narrow-rules-output-per-file-and-change-set",
-      "style": "decision",
-      "area": "intent",
-      "title": "Narrow Rules Output per File and Change Set",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0039-ship-a-litespec-skill/0039-ship-a-litespec-skill.md",
-      "path": "intent/decisions/0039-ship-a-litespec-skill/0039-ship-a-litespec-skill",
-      "style": "decision",
-      "area": "intent",
-      "title": "Ship a LiteSpec Skill",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0040-decisions-only-for-six-kinds-of-choice/0040-decisions-only-for-six-kinds-of-choice.md",
-      "path": "intent/decisions/0040-decisions-only-for-six-kinds-of-choice/0040-decisions-only-for-six-kinds-of-choice",
-      "style": "decision",
-      "area": "intent",
-      "title": "Require Decisions Only for Six Kinds of Choice",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0041-record-product-vision/0041-record-product-vision.md",
-      "path": "intent/decisions/0041-record-product-vision/0041-record-product-vision",
-      "style": "decision",
-      "area": "intent",
-      "title": "Record Product Vision as a Vision Record",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0042-record-named-folders/0042-record-named-folders.md",
-      "path": "intent/decisions/0042-record-named-folders/0042-record-named-folders",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Each Named Record in Its Own Folder",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0043-use-plain-noun-sections/0043-use-plain-noun-sections.md",
-      "path": "intent/decisions/0043-use-plain-noun-sections/0043-use-plain-noun-sections",
-      "style": "decision",
-      "area": "intent",
-      "title": "Use Plain Noun Sections and an Opening Paragraph",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0044-state-problems-by-failure-case/0044-state-problems-by-failure-case.md",
-      "path": "intent/decisions/0044-state-problems-by-failure-case/0044-state-problems-by-failure-case",
-      "style": "decision",
-      "area": "intent",
-      "title": "State Each Problem by Its Failure Cases",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0045-keep-each-requirement-in-its-own-folder/0045-keep-each-requirement-in-its-own-folder.md",
-      "path": "intent/decisions/0045-keep-each-requirement-in-its-own-folder/0045-keep-each-requirement-in-its-own-folder",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Each Requirement in Its Own Folder",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0046-write-features-for-builders-and-testers/0046-write-features-for-builders-and-testers.md",
-      "path": "intent/decisions/0046-write-features-for-builders-and-testers/0046-write-features-for-builders-and-testers",
-      "style": "decision",
-      "area": "intent",
-      "title": "Write Features for the Builder and the Tester",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0047-cite-a-source-for-each-constraint-rule/0047-cite-a-source-for-each-constraint-rule.md",
-      "path": "intent/decisions/0047-cite-a-source-for-each-constraint-rule/0047-cite-a-source-for-each-constraint-rule",
-      "style": "decision",
-      "area": "intent",
-      "title": "Cite a Source for Each Constraint Rule",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0048-state-the-start-and-branches-of-each-flow/0048-state-the-start-and-branches-of-each-flow.md",
-      "path": "intent/decisions/0048-state-the-start-and-branches-of-each-flow/0048-state-the-start-and-branches-of-each-flow",
-      "style": "decision",
-      "area": "intent",
-      "title": "State the Start and Branches of Each Flow",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0049-literal-flow-words-concrete-consequences/0049-literal-flow-words-concrete-consequences.md",
-      "path": "intent/decisions/0049-literal-flow-words-concrete-consequences/0049-literal-flow-words-concrete-consequences",
-      "style": "decision",
-      "area": "intent",
-      "title": "Use Literal Flow Words and Concrete Consequences",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0051-declare-modules-only-in-behavior/0051-declare-modules-only-in-behavior.md",
-      "path": "intent/decisions/0051-declare-modules-only-in-behavior/0051-declare-modules-only-in-behavior",
-      "style": "decision",
-      "area": "intent",
-      "title": "Declare Modules Only in Behavior",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0052-tie-each-research-finding-to-its-source/0052-tie-each-research-finding-to-its-source.md",
-      "path": "intent/decisions/0052-tie-each-research-finding-to-its-source/0052-tie-each-research-finding-to-its-source",
-      "style": "decision",
-      "area": "intent",
-      "title": "Tie Each Research Finding to Its Source",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0053-actors-by-responsibility-and-knowledge/0053-actors-by-responsibility-and-knowledge.md",
-      "path": "intent/decisions/0053-actors-by-responsibility-and-knowledge/0053-actors-by-responsibility-and-knowledge",
-      "style": "decision",
-      "area": "intent",
-      "title": "Describe Actors by Responsibility and Knowledge",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0054-write-each-shared-record-rule-once/0054-write-each-shared-record-rule-once.md",
-      "path": "intent/decisions/0054-write-each-shared-record-rule-once/0054-write-each-shared-record-rule-once",
-      "style": "decision",
-      "area": "intent",
-      "title": "Write Each Shared Record Rule Once",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0055-state-each-access-scope-once/0055-state-each-access-scope-once.md",
-      "path": "intent/decisions/0055-state-each-access-scope-once/0055-state-each-access-scope-once",
-      "style": "decision",
-      "area": "intent",
-      "title": "State Each Access Scope Once",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0056-copy-each-template-from-claimwick/0056-copy-each-template-from-claimwick.md",
-      "path": "intent/decisions/0056-copy-each-template-from-claimwick/0056-copy-each-template-from-claimwick",
-      "style": "decision",
-      "area": "intent",
-      "title": "Copy Each Template from Claimwick",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0057-narrow-the-writing-rules-to-meaning/0057-narrow-the-writing-rules-to-meaning.md",
-      "path": "intent/decisions/0057-narrow-the-writing-rules-to-meaning/0057-narrow-the-writing-rules-to-meaning",
-      "style": "decision",
-      "area": "intent",
-      "title": "Narrow the Writing Rules to Meaning",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0058-keep-shape-rules-in-the-schema/0058-keep-shape-rules-in-the-schema.md",
-      "path": "intent/decisions/0058-keep-shape-rules-in-the-schema/0058-keep-shape-rules-in-the-schema",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Shape Rules in the Schema",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0059-publish-candidates-from-release-branches/0059-publish-candidates-from-release-branches.md",
-      "path": "intent/decisions/0059-publish-candidates-from-release-branches/0059-publish-candidates-from-release-branches",
-      "style": "decision",
-      "area": "intent",
-      "title": "Publish Release Candidates from Release Branches",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0060-put-child-records-in-typed-folders/0060-put-child-records-in-typed-folders.md",
-      "path": "intent/decisions/0060-put-child-records-in-typed-folders/0060-put-child-records-in-typed-folders",
-      "style": "decision",
-      "area": "intent",
-      "title": "Put Child Records in Typed Folders",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0061-name-each-identifier-from-its-title/0061-name-each-identifier-from-its-title.md",
-      "path": "intent/decisions/0061-name-each-identifier-from-its-title/0061-name-each-identifier-from-its-title",
-      "style": "decision",
-      "area": "intent",
-      "title": "Name Each Identifier from Its Title",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0062-declare-project-verbs-in-the-glossary/0062-declare-project-verbs-in-the-glossary.md",
-      "path": "intent/decisions/0062-declare-project-verbs-in-the-glossary/0062-declare-project-verbs-in-the-glossary",
-      "style": "decision",
-      "area": "intent",
-      "title": "Declare Project Verbs in the Glossary",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0063-place-each-trigger-with-what-it-runs/0063-place-each-trigger-with-what-it-runs.md",
-      "path": "intent/decisions/0063-place-each-trigger-with-what-it-runs/0063-place-each-trigger-with-what-it-runs",
-      "style": "decision",
-      "area": "intent",
-      "title": "Place Each Trigger with What It Runs",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0064-raise-facts-and-send-nothing-from-handlers/0064-raise-facts-and-send-nothing-from-handlers.md",
-      "path": "intent/decisions/0064-raise-facts-and-send-nothing-from-handlers/0064-raise-facts-and-send-nothing-from-handlers",
-      "style": "decision",
-      "area": "intent",
-      "title": "Raise Facts and Send Nothing from Handlers",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0065-read-another-module-through-a-read-model/0065-read-another-module-through-a-read-model.md",
-      "path": "intent/decisions/0065-read-another-module-through-a-read-model/0065-read-another-module-through-a-read-model",
-      "style": "decision",
-      "area": "intent",
-      "title": "Read Another Module Through a Read Model",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0066-name-the-record-a-flow-exists-for/0066-name-the-record-a-flow-exists-for.md",
-      "path": "intent/decisions/0066-name-the-record-a-flow-exists-for/0066-name-the-record-a-flow-exists-for",
-      "style": "decision",
-      "area": "intent",
-      "title": "Name the Record a Flow Exists For",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0067-cite-requirements-on-each-flow-step/0067-cite-requirements-on-each-flow-step.md",
-      "path": "intent/decisions/0067-cite-requirements-on-each-flow-step/0067-cite-requirements-on-each-flow-step",
-      "style": "decision",
-      "area": "intent",
-      "title": "Cite Requirements on Each Flow Step",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0068-call-ordered-steps-a-flow/0068-call-ordered-steps-a-flow.md",
-      "path": "intent/decisions/0068-call-ordered-steps-a-flow/0068-call-ordered-steps-a-flow",
-      "style": "decision",
-      "area": "intent",
-      "title": "Call Ordered Steps a Flow",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0069-state-each-copy-under-a-check/0069-state-each-copy-under-a-check.md",
-      "path": "intent/decisions/0069-state-each-copy-under-a-check/0069-state-each-copy-under-a-check",
-      "style": "decision",
-      "area": "intent",
-      "title": "State Each Copy Under a Check",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0070-keep-one-source-for-each-fact/0070-keep-one-source-for-each-fact.md",
-      "path": "intent/decisions/0070-keep-one-source-for-each-fact/0070-keep-one-source-for-each-fact",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep One Source for Each Fact",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0071-give-every-stated-rule-a-field/0071-give-every-stated-rule-a-field.md",
-      "path": "intent/decisions/0071-give-every-stated-rule-a-field/0071-give-every-stated-rule-a-field",
-      "style": "decision",
-      "area": "intent",
-      "title": "Give Every Stated Rule a Field",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0072-generate-the-links-table-from-the-schema/0072-generate-the-links-table-from-the-schema.md",
-      "path": "intent/decisions/0072-generate-the-links-table-from-the-schema/0072-generate-the-links-table-from-the-schema",
-      "style": "decision",
-      "area": "intent",
-      "title": "Generate the Links Table from the Schema",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0073-type-every-output-and-declare-refusal-sets/0073-type-every-output-and-declare-refusal-sets.md",
-      "path": "intent/decisions/0073-type-every-output-and-declare-refusal-sets/0073-type-every-output-and-declare-refusal-sets",
-      "style": "decision",
-      "area": "intent",
-      "title": "Type Every Output and Declare Refusal Sets",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0074-declare-access-settings-and-deadlines/0074-declare-access-settings-and-deadlines.md",
-      "path": "intent/decisions/0074-declare-access-settings-and-deadlines/0074-declare-access-settings-and-deadlines",
-      "style": "decision",
-      "area": "intent",
-      "title": "Declare Access Settings and Deadlines",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0075-draw-the-boundary-around-outside-traffic/0075-draw-the-boundary-around-outside-traffic.md",
-      "path": "intent/decisions/0075-draw-the-boundary-around-outside-traffic/0075-draw-the-boundary-around-outside-traffic",
-      "style": "decision",
-      "area": "intent",
-      "title": "Draw the Boundary Around Outside Traffic",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0076-remove-shapes-nothing-needs/0076-remove-shapes-nothing-needs.md",
-      "path": "intent/decisions/0076-remove-shapes-nothing-needs/0076-remove-shapes-nothing-needs",
-      "style": "decision",
-      "area": "intent",
-      "title": "Remove Shapes Nothing Needs",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0077-use-the-standard-term-for-each-concept/0077-use-the-standard-term-for-each-concept.md",
-      "path": "intent/decisions/0077-use-the-standard-term-for-each-concept/0077-use-the-standard-term-for-each-concept",
-      "style": "decision",
-      "area": "intent",
-      "title": "Use the Standard Term for Each Concept",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0078-place-each-record-by-its-content/0078-place-each-record-by-its-content.md",
-      "path": "intent/decisions/0078-place-each-record-by-its-content/0078-place-each-record-by-its-content",
-      "style": "decision",
-      "area": "intent",
-      "title": "Place Each Record by Its Content",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0079-cover-the-behavior-reviewers-found-missing/0079-cover-the-behavior-reviewers-found-missing.md",
-      "path": "intent/decisions/0079-cover-the-behavior-reviewers-found-missing/0079-cover-the-behavior-reviewers-found-missing",
-      "style": "decision",
-      "area": "intent",
-      "title": "Cover the Behavior Reviewers Found Missing",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0080-give-product-commitments-a-home/0080-give-product-commitments-a-home.md",
-      "path": "intent/decisions/0080-give-product-commitments-a-home/0080-give-product-commitments-a-home",
-      "style": "decision",
-      "area": "intent",
-      "title": "Give Product Commitments a Home",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0081-own-scenarios-and-declare-outcomes/0081-own-scenarios-and-declare-outcomes.md",
-      "path": "intent/decisions/0081-own-scenarios-and-declare-outcomes/0081-own-scenarios-and-declare-outcomes",
-      "style": "decision",
-      "area": "intent",
-      "title": "Own Scenarios and Declare Outcomes",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0082-give-every-rule-one-home-and-one-strength/0082-give-every-rule-one-home-and-one-strength.md",
-      "path": "intent/decisions/0082-give-every-rule-one-home-and-one-strength/0082-give-every-rule-one-home-and-one-strength",
-      "style": "decision",
-      "area": "intent",
-      "title": "Give Every Rule One Home and One Strength",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0083-evaluate-access-in-one-order/0083-evaluate-access-in-one-order.md",
-      "path": "intent/decisions/0083-evaluate-access-in-one-order/0083-evaluate-access-in-one-order",
-      "style": "decision",
-      "area": "intent",
-      "title": "Evaluate Access in One Order",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0084-give-read-models-their-semantics/0084-give-read-models-their-semantics.md",
-      "path": "intent/decisions/0084-give-read-models-their-semantics/0084-give-read-models-their-semantics",
-      "style": "decision",
-      "area": "intent",
-      "title": "Give Read Models Their Semantics",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0085-bind-proof-to-code-and-outcomes/0085-bind-proof-to-code-and-outcomes.md",
-      "path": "intent/decisions/0085-bind-proof-to-code-and-outcomes/0085-bind-proof-to-code-and-outcomes",
-      "style": "decision",
-      "area": "intent",
-      "title": "Bind Proof to Code and Outcomes",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0086-set-one-agent-authority-boundary/0086-set-one-agent-authority-boundary.md",
-      "path": "intent/decisions/0086-set-one-agent-authority-boundary/0086-set-one-agent-authority-boundary",
-      "style": "decision",
-      "area": "intent",
-      "title": "Set One Agent Authority Boundary",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0087-keep-prose-checks-advisory-and-names-per-type/0087-keep-prose-checks-advisory-and-names-per-type.md",
-      "path": "intent/decisions/0087-keep-prose-checks-advisory-and-names-per-type/0087-keep-prose-checks-advisory-and-names-per-type",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Prose Checks Advisory and Names per Type",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0088-serve-the-book-live-and-export-it/0088-serve-the-book-live-and-export-it.md",
-      "path": "intent/decisions/0088-serve-the-book-live-and-export-it/0088-serve-the-book-live-and-export-it",
-      "style": "decision",
-      "area": "intent",
-      "title": "Serve the Book Live and Export It",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0089-specify-the-ui-as-a-blueprint/0089-specify-the-ui-as-a-blueprint.md",
-      "path": "intent/decisions/0089-specify-the-ui-as-a-blueprint/0089-specify-the-ui-as-a-blueprint",
-      "style": "decision",
-      "area": "intent",
-      "title": "Specify the UI as a Blueprint",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0090-make-the-book-an-explorer/0090-make-the-book-an-explorer.md",
-      "path": "intent/decisions/0090-make-the-book-an-explorer/0090-make-the-book-an-explorer",
-      "style": "decision",
-      "area": "intent",
-      "title": "Make the Book an Explorer",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0091-place-the-product-above-layers/0091-place-the-product-above-layers.md",
-      "path": "intent/decisions/0091-place-the-product-above-layers/0091-place-the-product-above-layers",
-      "style": "decision",
-      "area": "intent",
-      "title": "Place the Product Above the Layers",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0092-module-events-and-business-state/0092-module-events-and-business-state.md",
-      "path": "intent/decisions/0092-module-events-and-business-state/0092-module-events-and-business-state",
-      "style": "decision",
-      "area": "intent",
-      "title": "Module Events, Business State in Aggregates, and Proof Freshness from the Run Commit",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0093-check-templates-against-the-record-schema/0093-check-templates-against-the-record-schema.md",
-      "path": "intent/decisions/0093-check-templates-against-the-record-schema/0093-check-templates-against-the-record-schema",
-      "style": "decision",
-      "area": "intent",
-      "title": "Check Templates Against the Record Schema",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0094-record-product-directions/0094-record-product-directions.md",
-      "path": "intent/decisions/0094-record-product-directions/0094-record-product-directions",
-      "style": "decision",
-      "area": "intent",
-      "title": "Record Product Directions as Light Records",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0095-keep-the-whole-specification-in-the-records/0095-keep-the-whole-specification-in-the-records.md",
-      "path": "intent/decisions/0095-keep-the-whole-specification-in-the-records/0095-keep-the-whole-specification-in-the-records",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep the Whole Specification in the Records",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0096-read-field-names-in-their-record-type/0096-read-field-names-in-their-record-type.md",
-      "path": "intent/decisions/0096-read-field-names-in-their-record-type/0096-read-field-names-in-their-record-type",
-      "style": "decision",
-      "area": "intent",
-      "title": "Read Field Names in Their Record Type",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0097-one-audit-chain-segment-per-category-and-year/0097-one-audit-chain-segment-per-category-and-year.md",
-      "path": "intent/decisions/0097-one-audit-chain-segment-per-category-and-year/0097-one-audit-chain-segment-per-category-and-year",
-      "style": "decision",
-      "area": "intent",
-      "title": "One Audit Chain Segment per Category and Year",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0098-rule-tables/0098-rule-tables.md",
-      "path": "intent/decisions/0098-rule-tables/0098-rule-tables",
-      "style": "decision",
-      "area": "intent",
-      "title": "Rule Tables",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0099-rule-sources/0099-rule-sources.md",
-      "path": "intent/decisions/0099-rule-sources/0099-rule-sources",
-      "style": "decision",
-      "area": "intent",
-      "title": "Rule Sources",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0100-retention-holds-and-rounded-starts/0100-retention-holds-and-rounded-starts.md",
-      "path": "intent/decisions/0100-retention-holds-and-rounded-starts/0100-retention-holds-and-rounded-starts",
-      "style": "decision",
-      "area": "intent",
-      "title": "Retention Holds and Rounded Starts",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0101-check-rule-citations/0101-check-rule-citations.md",
-      "path": "intent/decisions/0101-check-rule-citations/0101-check-rule-citations",
-      "style": "decision",
-      "area": "intent",
-      "title": "Check Rule Citations Across Sibling Commands and Scenarios",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0102-draw-platform-composites-with-native-elements/0102-draw-platform-composites-with-native-elements.md",
-      "path": "intent/decisions/0102-draw-platform-composites-with-native-elements/0102-draw-platform-composites-with-native-elements",
-      "style": "decision",
-      "area": "intent",
-      "title": "Draw Platform Composites with Native Elements",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0103-dotnet-stack-binding/0103-dotnet-stack-binding.md",
-      "path": "intent/decisions/0103-dotnet-stack-binding/0103-dotnet-stack-binding",
-      "style": "decision",
-      "area": "intent",
-      "title": "Settle the .NET Stack Binding, Protocol, and Sign-In",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0104-reach-each-aggregate-only-through-its-root/0104-reach-each-aggregate-only-through-its-root.md",
-      "path": "intent/decisions/0104-reach-each-aggregate-only-through-its-root/0104-reach-each-aggregate-only-through-its-root",
-      "style": "decision",
-      "area": "intent",
-      "title": "Reach Each Aggregate Only Through Its Root",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0105-store-each-aggregate-root-as-its-own-document/0105-store-each-aggregate-root-as-its-own-document.md",
-      "path": "intent/decisions/0105-store-each-aggregate-root-as-its-own-document/0105-store-each-aggregate-root-as-its-own-document",
-      "style": "decision",
-      "area": "intent",
-      "title": "Store Each Aggregate Root as Its Own Stored Model",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0106-state-class-design-rules/0106-state-class-design-rules.md",
-      "path": "intent/decisions/0106-state-class-design-rules/0106-state-class-design-rules",
-      "style": "decision",
-      "area": "intent",
-      "title": "State Class Design Rules",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0107-kernel-platform-and-one-project-per-module/0107-kernel-platform-and-one-project-per-module.md",
-      "path": "intent/decisions/0107-kernel-platform-and-one-project-per-module/0107-kernel-platform-and-one-project-per-module",
-      "style": "decision",
-      "area": "intent",
-      "title": "Kernel, Platform, and One Project per Module",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0108-composable-access-policies/0108-composable-access-policies.md",
-      "path": "intent/decisions/0108-composable-access-policies/0108-composable-access-policies",
-      "style": "decision",
-      "area": "intent",
-      "title": "Composable Policies for Shared Access Conditions",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0109-module-contracts-publish-data/0109-module-contracts-publish-data.md",
-      "path": "intent/decisions/0109-module-contracts-publish-data/0109-module-contracts-publish-data",
-      "style": "decision",
-      "area": "intent",
-      "title": "Module Contracts Publish Data",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Evidence",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0110-module-dependencies-form-a-dag/0110-module-dependencies-form-a-dag.md",
-      "path": "intent/decisions/0110-module-dependencies-form-a-dag/0110-module-dependencies-form-a-dag",
-      "style": "decision",
-      "area": "intent",
-      "title": "Module Dependencies Form a DAG",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0111-name-flow-steps-and-keep-branches-on-them/0111-name-flow-steps-and-keep-branches-on-them.md",
-      "path": "intent/decisions/0111-name-flow-steps-and-keep-branches-on-them/0111-name-flow-steps-and-keep-branches-on-them",
-      "style": "decision",
-      "area": "intent",
-      "title": "Name Flow Steps and Keep Branches on Them",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0112-cast-as-a-record/0112-cast-as-a-record.md",
-      "path": "intent/decisions/0112-cast-as-a-record/0112-cast-as-a-record",
-      "style": "decision",
-      "area": "intent",
-      "title": "Cast as a Record",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0113-shortcuts-stay-out-of-release-builds/0113-shortcuts-stay-out-of-release-builds.md",
-      "path": "intent/decisions/0113-shortcuts-stay-out-of-release-builds/0113-shortcuts-stay-out-of-release-builds",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Development Shortcuts Out of Release Builds",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0114-one-condition-per-rule/0114-one-condition-per-rule.md",
-      "path": "intent/decisions/0114-one-condition-per-rule/0114-one-condition-per-rule",
-      "style": "decision",
-      "area": "intent",
-      "title": "State One Condition per Rule",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0115-give-reasoned-records-their-own-folder/0115-give-reasoned-records-their-own-folder.md",
-      "path": "intent/decisions/0115-give-reasoned-records-their-own-folder/0115-give-reasoned-records-their-own-folder",
-      "style": "decision",
-      "area": "intent",
-      "title": "Give Reasoned Records Their Own Folder",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0116-write-the-design-rules-down/0116-write-the-design-rules-down.md",
-      "path": "intent/decisions/0116-write-the-design-rules-down/0116-write-the-design-rules-down",
-      "style": "decision",
-      "area": "intent",
-      "title": "Write the Design Rules Down",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0120-scaffold-explicit-files-and-sync-pure-data/0120-scaffold-explicit-files-and-sync-pure-data.md",
-      "path": "intent/decisions/0120-scaffold-explicit-files-and-sync-pure-data/0120-scaffold-explicit-files-and-sync-pure-data",
-      "style": "decision",
-      "area": "intent",
-      "title": "Scaffold Explicit Files and Sync Pure Data",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0121-keep-explanation-mirrors-human-only/0121-keep-explanation-mirrors-human-only.md",
-      "path": "intent/decisions/0121-keep-explanation-mirrors-human-only/0121-keep-explanation-mirrors-human-only",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Explanation Mirrors Human Only",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0122-isolate-three-stack-packs/0122-isolate-three-stack-packs.md",
-      "path": "intent/decisions/0122-isolate-three-stack-packs/0122-isolate-three-stack-packs",
-      "style": "decision",
-      "area": "intent",
-      "title": "Isolate Three Stack Packs and Retire Blazor React",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0123-name-fields-in-record-context/0123-name-fields-in-record-context.md",
-      "path": "intent/decisions/0123-name-fields-in-record-context/0123-name-fields-in-record-context",
-      "style": "decision",
-      "area": "intent",
-      "title": "Name Fields in Record Context",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0125-deliver-standards-through-five-agent-layers/0125-deliver-standards-through-five-agent-layers.md",
-      "path": "intent/decisions/0125-deliver-standards-through-five-agent-layers/0125-deliver-standards-through-five-agent-layers",
-      "style": "decision",
-      "area": "intent",
-      "title": "Deliver Standards Through Five Agent Layers",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0126-consolidate-everyday-capabilities-into-core/0126-consolidate-everyday-capabilities-into-core.md",
-      "path": "intent/decisions/0126-consolidate-everyday-capabilities-into-core/0126-consolidate-everyday-capabilities-into-core",
-      "style": "decision",
-      "area": "intent",
-      "title": "Consolidate Everyday Capabilities into Core",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0127-record-a-refused-run-on-the-reacting-side/0127-record-a-refused-run-on-the-reacting-side.md",
-      "path": "intent/decisions/0127-record-a-refused-run-on-the-reacting-side/0127-record-a-refused-run-on-the-reacting-side",
-      "style": "decision",
-      "area": "intent",
-      "title": "Record a Refused Run on the Reacting Side",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0128-domain-use-case-folders-and-rulebooks/0128-domain-use-case-folders-and-rulebooks.md",
-      "path": "intent/decisions/0128-domain-use-case-folders-and-rulebooks/0128-domain-use-case-folders-and-rulebooks",
-      "style": "decision",
-      "area": "intent",
-      "title": "Place Domain Use Case Folders and Rulebooks by Content",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards.md",
-      "path": "intent/decisions/0129-job-first-ui-ia-disclosure-and-dashboards/0129-job-first-ui-ia-disclosure-and-dashboards",
-      "style": "decision",
-      "area": "intent",
-      "title": "Derive Interface Structure from User Jobs and Work Cadences",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0130-hosted-streamable-http-mcp-and-csrf-boundary/0130-hosted-streamable-http-mcp-and-csrf-boundary.md",
-      "path": "intent/decisions/0130-hosted-streamable-http-mcp-and-csrf-boundary/0130-hosted-streamable-http-mcp-and-csrf-boundary",
-      "style": "decision",
-      "area": "intent",
-      "title": "Authenticate Hosted MCP with Scoped OAuth and Require the Marker Header Only on Cookie Writes",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0131-plain-labels-beside-glossary-terms/0131-plain-labels-beside-glossary-terms.md",
-      "path": "intent/decisions/0131-plain-labels-beside-glossary-terms/0131-plain-labels-beside-glossary-terms",
-      "style": "decision",
-      "area": "intent",
-      "title": "Use Plain Labels Beside Canonical Glossary Terms",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0132-dated-rulebook-provenance-and-explanations/0132-dated-rulebook-provenance-and-explanations.md",
-      "path": "intent/decisions/0132-dated-rulebook-provenance-and-explanations/0132-dated-rulebook-provenance-and-explanations",
-      "style": "decision",
-      "area": "intent",
-      "title": "Keep Dated Rule Provenance and Explanations with Rule Table Rows",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots.md",
-      "path": "intent/decisions/0133-page-types-and-screen-slots/0133-page-types-and-screen-slots",
-      "style": "decision",
-      "area": "intent",
-      "title": "Four-Layer UI Factory",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0134-process-record-and-module-kinds/0134-process-record-and-module-kinds.md",
-      "path": "intent/decisions/0134-process-record-and-module-kinds/0134-process-record-and-module-kinds",
-      "style": "decision",
-      "area": "intent",
-      "title": "Process Record and Module Kinds",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0135-future-driven-core/0135-future-driven-core.md",
-      "path": "intent/decisions/0135-future-driven-core/0135-future-driven-core",
-      "style": "decision",
-      "area": "intent",
-      "title": "Future-Driven Core for Consumers and the Standard",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0136-core-ui-patterns-and-stack-ui-registries/0136-core-ui-patterns-and-stack-ui-registries.md",
-      "path": "intent/decisions/0136-core-ui-patterns-and-stack-ui-registries/0136-core-ui-patterns-and-stack-ui-registries",
-      "style": "decision",
-      "area": "intent",
-      "title": "Core UI Patterns and Stack UI Registries",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates.md",
-      "path": "intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates",
-      "style": "decision",
-      "area": "intent",
-      "title": "Render Pages from Templates",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0138-software-factory-completeness/0138-software-factory-completeness.md",
-      "path": "intent/decisions/0138-software-factory-completeness/0138-software-factory-completeness",
-      "style": "decision",
-      "area": "intent",
-      "title": "Software Factory Completeness Across Generators, Layers and Proof",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
-        "Revisit Conditions"
-      ]
-    },
-    {
-      "file": "docs/intent/decisions/0139-facet-qualified-marks/0139-facet-qualified-marks.md",
-      "path": "intent/decisions/0139-facet-qualified-marks/0139-facet-qualified-marks",
-      "style": "decision",
-      "area": "intent",
-      "title": "Facet-Qualified Implements Marks Across Supporting Artifacts",
-      "intent": "",
-      "sections": [
-        "Context",
-        "Options",
-        "Decision",
-        "Consequences",
         "Revisit Conditions"
       ]
     },
@@ -4528,59 +2447,11 @@
       ]
     },
     {
-      "file": "docs/intent/research/behavior-containment-evidence/behavior-containment-evidence.md",
-      "path": "intent/research/behavior-containment-evidence/behavior-containment-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Behavior Containment Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/book-outline-evidence/book-outline-evidence.md",
-      "path": "intent/research/book-outline-evidence/book-outline-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Book Outline Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/check-coverage-evidence/check-coverage-evidence.md",
-      "path": "intent/research/check-coverage-evidence/check-coverage-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Check Coverage Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
       "file": "docs/intent/research/comparable-rationale-practice/comparable-rationale-practice.md",
       "path": "intent/research/comparable-rationale-practice/comparable-rationale-practice",
       "style": "research",
       "area": "intent",
       "title": "Comparable Rationale Practice",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/cross-layer-trace-evidence/cross-layer-trace-evidence.md",
-      "path": "intent/research/cross-layer-trace-evidence/cross-layer-trace-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Cross-Layer Trace Evidence",
       "intent": "",
       "sections": [
         "Findings",
@@ -4629,18 +2500,6 @@
       "style": "research",
       "area": "intent",
       "title": "Intent Hierarchy Evidence",
-      "intent": "",
-      "sections": [
-        "Findings",
-        "Source Notes"
-      ]
-    },
-    {
-      "file": "docs/intent/research/layer-claim-evidence/layer-claim-evidence.md",
-      "path": "intent/research/layer-claim-evidence/layer-claim-evidence",
-      "style": "research",
-      "area": "intent",
-      "title": "Which Record Layers a Project Can Leave Out",
       "intent": "",
       "sections": [
         "Findings",
@@ -4805,27 +2664,10 @@
       "sections": [
         "Rules, Records, and Checks",
         "Rule Sources",
-        "The LiteSpec Skill",
-        "Entry Files per Agent",
+        "One Agent Context for Every Agent",
+        "The MCP Tools",
         "The Agent Task Sequence",
         "Agent Decisions and the Closed Specification",
-        "Next Steps"
-      ]
-    },
-    {
-      "file": "docs/learn/adopting-litespec.md",
-      "path": "learn/adopting-litespec",
-      "style": "explanation",
-      "area": "learn",
-      "title": "Adopt LiteSpec in Steps",
-      "intent": "",
-      "sections": [
-        "Check the Fit",
-        "Choose Your Layers",
-        "Start with Intent and Behavior",
-        "Add Implementation",
-        "Add Proof",
-        "Record Waivers for Adoption Gaps",
         "Next Steps"
       ]
     },
@@ -5188,21 +3030,6 @@
       ]
     },
     {
-      "file": "docs/packs/svelte/ext/check-in.md",
-      "path": "packs/svelte/ext/check-in",
-      "style": "extension",
-      "area": "packs",
-      "title": "Check-In",
-      "intent": "",
-      "sections": [
-        "Activation",
-        "Baseline Relationship",
-        "Standards",
-        "Conventions",
-        "Dependencies"
-      ]
-    },
-    {
       "file": "docs/packs/svelte/ext/public-surfaces.md",
       "path": "packs/svelte/ext/public-surfaces",
       "style": "extension",
@@ -5334,19 +3161,6 @@
         "Standards",
         "Conventions",
         "Reference Example"
-      ]
-    },
-    {
-      "file": "docs/quality/operations.md",
-      "path": "quality/operations",
-      "style": "standard",
-      "area": "quality",
-      "title": "Operations",
-      "intent": "",
-      "sections": [
-        "Concepts",
-        "Standards",
-        "Conventions"
       ]
     },
     {
@@ -5653,24 +3467,6 @@
       ]
     },
     {
-      "file": "docs/tools/fix.md",
-      "path": "tools/fix",
-      "style": "command",
-      "area": "tools",
-      "title": "Fix",
-      "intent": "\u0060litespec fix\u0060 applies one deterministic Roslyn codemod to consumer C# files so existing hand-written code aligns with \u0060litespec sync\u0060 output shapes.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
       "file": "docs/tools/hook.md",
       "path": "tools/hook",
       "style": "command",
@@ -5887,24 +3683,6 @@
       ]
     },
     {
-      "file": "docs/tools/upgrade.md",
-      "path": "tools/upgrade",
-      "style": "command",
-      "area": "tools",
-      "title": "Upgrade Check",
-      "intent": "\u0060litespec upgrade --check\u0060 reports the release changes between the reviewed LiteSpec version of the consumer and the carried release. \u0060litespec upgrade --apply\u0060 applies the deterministic mechanical changes, updates the reviewed version, and runs the format, sync, and agent sync steps.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
       "file": "docs/tools/verify-persistence-compat.md",
       "path": "tools/verify-persistence-compat",
       "style": "command",
@@ -6086,28 +3864,13 @@
       "stack": null
     },
     {
-      "id": "compat",
-      "path": "docs/ext/compat.md",
-      "stack": null
-    },
-    {
       "id": "realtime",
       "path": "docs/ext/realtime.md",
       "stack": null
     },
     {
-      "id": "plans",
-      "path": "docs/ext/plans.md",
-      "stack": null
-    },
-    {
       "id": "public-surfaces",
       "path": "docs/packs/svelte/ext/public-surfaces.md",
-      "stack": "svelte"
-    },
-    {
-      "id": "check-in",
-      "path": "docs/packs/svelte/ext/check-in.md",
       "stack": "svelte"
     }
   ],
@@ -6127,14 +3890,10 @@
         "docs/core/backend-domain.md",
         "docs/core/backend-persistence.md",
         "docs/core/behavior.md",
-        "docs/core/concurrency.md",
         "docs/core/designing.md",
         "docs/core/domain-model.md",
         "docs/core/edges.md",
-        "docs/core/evolution.md",
-        "docs/core/integrations.md",
         "docs/core/intent.md",
-        "docs/core/jobs.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -6167,7 +3926,6 @@
         "docs/workspace/structure.md",
         "docs/quality/ci.md",
         "docs/quality/development.md",
-        "docs/quality/operations.md",
         "docs/quality/security.md",
         "docs/quality/testing.md"
       ]
@@ -6219,13 +3977,6 @@
       ]
     },
     {
-      "key": "ext/compat",
-      "title": "API Compatibility",
-      "files": [
-        "docs/ext/compat.md"
-      ]
-    },
-    {
       "key": "ext/realtime",
       "title": "Live Delivery",
       "files": [
@@ -6233,24 +3984,10 @@
       ]
     },
     {
-      "key": "ext/plans",
-      "title": "Plans and Entitlements",
-      "files": [
-        "docs/ext/plans.md"
-      ]
-    },
-    {
       "key": "ext/public-surfaces",
       "title": "Public Surfaces",
       "files": [
         "docs/packs/svelte/ext/public-surfaces.md"
-      ]
-    },
-    {
-      "key": "ext/check-in",
-      "title": "Check-In",
-      "files": [
-        "docs/packs/svelte/ext/check-in.md"
       ]
     }
   ],
@@ -6273,14 +4010,10 @@
         "docs/core/backend-domain.md",
         "docs/core/backend-persistence.md",
         "docs/core/behavior.md",
-        "docs/core/concurrency.md",
         "docs/core/designing.md",
         "docs/core/domain-model.md",
         "docs/core/edges.md",
-        "docs/core/evolution.md",
-        "docs/core/integrations.md",
         "docs/core/intent.md",
-        "docs/core/jobs.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -6320,7 +4053,6 @@
         "docs/packs/dotnet/workspace.md",
         "docs/quality/ci.md",
         "docs/quality/development.md",
-        "docs/quality/operations.md",
         "docs/quality/security.md",
         "docs/quality/testing.md",
         "docs/workspace/config.md",
@@ -6353,14 +4085,10 @@
         "docs/core/backend-domain.md",
         "docs/core/backend-persistence.md",
         "docs/core/behavior.md",
-        "docs/core/concurrency.md",
         "docs/core/designing.md",
         "docs/core/domain-model.md",
         "docs/core/edges.md",
-        "docs/core/evolution.md",
-        "docs/core/integrations.md",
         "docs/core/intent.md",
-        "docs/core/jobs.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -6408,7 +4136,6 @@
         "docs/packs/svelte/ui-package.md",
         "docs/quality/ci.md",
         "docs/quality/development.md",
-        "docs/quality/operations.md",
         "docs/quality/security.md",
         "docs/quality/testing.md",
         "docs/workspace/config.md",
@@ -6441,14 +4168,10 @@
         "docs/core/backend-domain.md",
         "docs/core/backend-persistence.md",
         "docs/core/behavior.md",
-        "docs/core/concurrency.md",
         "docs/core/designing.md",
         "docs/core/domain-model.md",
         "docs/core/edges.md",
-        "docs/core/evolution.md",
-        "docs/core/integrations.md",
         "docs/core/intent.md",
-        "docs/core/jobs.md",
         "docs/core/language.md",
         "docs/core/layers.md",
         "docs/core/lifecycle.md",
@@ -6484,7 +4207,76 @@
         "docs/packs/svelte/ui-package.md",
         "docs/quality/ci.md",
         "docs/quality/development.md",
-        "docs/quality/operations.md",
+        "docs/quality/security.md",
+        "docs/quality/testing.md",
+        "docs/workspace/config.md",
+        "docs/workspace/dependencies.md",
+        "docs/workspace/design.md",
+        "docs/workspace/naming.md",
+        "docs/workspace/structure.md"
+      ],
+      "layers": [
+        "core",
+        "packs/svelte"
+      ]
+    },
+    {
+      "key": "records-only.svelte",
+      "shape": "records-only",
+      "stacks": [
+        "svelte"
+      ],
+      "pages": [
+        "docs/core/access.md",
+        "docs/core/agent.md",
+        "docs/core/audit.md",
+        "docs/core/authoring.md",
+        "docs/core/automation.md",
+        "docs/core/backend-api.md",
+        "docs/core/backend-application.md",
+        "docs/core/backend-architecture.md",
+        "docs/core/backend-domain.md",
+        "docs/core/backend-persistence.md",
+        "docs/core/behavior.md",
+        "docs/core/designing.md",
+        "docs/core/domain-model.md",
+        "docs/core/edges.md",
+        "docs/core/intent.md",
+        "docs/core/language.md",
+        "docs/core/layers.md",
+        "docs/core/lifecycle.md",
+        "docs/core/locale.md",
+        "docs/core/maintaining.md",
+        "docs/core/model.md",
+        "docs/core/outbox.md",
+        "docs/core/principles.md",
+        "docs/core/privacy.md",
+        "docs/core/release.md",
+        "docs/core/rulebooks.md",
+        "docs/core/scope.md",
+        "docs/core/scopes.md",
+        "docs/core/stacks.md",
+        "docs/core/system.md",
+        "docs/core/tenancy.md",
+        "docs/core/testing.md",
+        "docs/core/ui-content.md",
+        "docs/core/ui-ia.md",
+        "docs/core/ui-page-types.md",
+        "docs/core/ui-patterns.md",
+        "docs/core/ui-verification.md",
+        "docs/core/use-cases.md",
+        "docs/core/waivers.md",
+        "docs/core/writing.md",
+        "docs/packs/svelte/components.md",
+        "docs/packs/svelte/data.md",
+        "docs/packs/svelte/golden-slice.md",
+        "docs/packs/svelte/rendering.md",
+        "docs/packs/svelte/stack.md",
+        "docs/packs/svelte/structure.md",
+        "docs/packs/svelte/testing.md",
+        "docs/packs/svelte/ui-package.md",
+        "docs/quality/ci.md",
+        "docs/quality/development.md",
         "docs/quality/security.md",
         "docs/quality/testing.md",
         "docs/workspace/config.md",

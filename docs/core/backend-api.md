@@ -72,6 +72,22 @@ A transport model mirrors the Domain closed set behind it: a label-only set publ
 
 Numbers, money, booleans, time, and vocabulary follow the transport conventions stated below: plain numbers, one `Money` object, camel-case condition names, the `At` suffix, and shared words such as `created`, `languageTag`, and `displayName`. A request body names a failure with `code` for the class and `reason` for the explanation, mirroring the response pair. Field names carry no type prefix and no noise word from the `data`, `info`, `item`, `object`, `value`, `thing` list. Transport types take the names the suffix table assigns their boundary roles, so an endpoint request ends in `Request`, an endpoint response ends in `Response`, and a polymorphic case ends in `Model`.
 
+### Compatibility for Independently Deployed Consumers
+
+Some consumers ship on their own schedule: public clients, partner clients, mobile apps, and readers of published events. Each contract change reaching an independently deployed consumer gets a verdict: breaking, compatible, or needs review. The reviewer records the verdict, so the decision reaches consumers announced instead of silent. Removal, rename, tightened input, narrowed value, response, status, or authentication changes count as breaking. A consumer depends on each element of the contract: a field it reads, a status it branches on, or a scheme it implements. Removing, renaming, narrowing, or retyping any of them breaks the consumer depending on it.
+
+Removed query output fields, refusal codes, and integration-event payload fields count as breaking for the same reason. Consumers read output fields, branch on refusal codes, and parse event payloads, so a removed field breaks every consumer relying on it while the route stays green. Added enum values and polymorphic subtypes go through consumer review first, since generated clients switch over every value and reject a valid response with no branch for the new case.
+
+Optional fields, endpoints, and query parameters count as compatible when existing callers send and interpret the same values as before. Stable Problem Details codes stay under the same verdict scheme: removing or reassigning a stable code counts as breaking, since consumers branch on codes the way they branch on statuses. An unclear change counts as breaking with consumer review, because a structural comparison proves less than a person judging consumer impact, and a spare review costs less than a broken consumer. Integration-event changes use the same three verdicts, keeping one shared meaning across HTTP responses and events.
+
+Each release stores its OpenAPI document as a retained baseline artifact. The current document gets compared with the supported baseline both locally and in continuous integration: the local run catches a breaking change while rework stays cheap, and the integration run catches it when the local run was skipped. Continuous integration fails a breaking diff unless a new API version or a recorded consumer decision authorizes it, forcing the compatibility decision while versioning stays possible. Local verification and continuous integration share the same OpenAPI diff tool, giving each change one classification in both places.
+
+A breaking contract ships behind a new route or a documented media-type version, serving both contracts at once while each consumer moves on its own schedule. The previous version stays available for its declared support window. Each planned removal announces itself twice: a documented deprecation signal on the operation itself, such as `Deprecation` and `Sunset` headers, and an entry in the consumer `CHANGELOG.md` where teams plan.
+
+The versioning decision states affected consumers, deadline, and removal condition before anything goes away, and each deprecation decision records the sunset date with the replacement operation. Breaking event changes ship in a new event version beside the retained one, retiring only after the declared support window with a deprecation notice. A breaking Behavior change past production travels as a decision stating consumer impact: which consumers break, what they change, and when the old shape goes away.
+
+Problem Details type, code, field-error codes, and documented statuses are versioned contract elements. Consumer failure paths branch on them with the least test coverage, so changing them outside versioning breaks the path with the thinnest proof. A new error outcome joins the contract only when existing consumers handle an unknown code safely, keeping old clients working against the new contract. Each first-party generated client compiles and exercises its changed operations against the changed document. The client compiler and its exhaustive switches catch breaking changes a structural comparison misses.
+
 ## Standards
 
 ### Return Stable Problem Details
@@ -205,7 +221,7 @@ The endpoint catches no failure.
 
 **Statement:** The API MUST enforce the project's marker header strictly on requests authenticated by a browser session cookie, refusing a cookie-authenticated write without it, while passing through non-cookie Bearer-authenticated API and hosted MCP endpoints (`/mcp`), OAuth 2.1 protocol endpoints (`/oauth/token`, `/oauth/register`), and signed webhook endpoints, which carry their own cryptographic authentication and must never accept browser cookies.
 
-**Rationale:** Cookies travel with every request, including ones a malicious page triggers, and a page on another site adds no custom header. A marker missing from a cookie-authenticated write exposes a cross-site forgery, so the check belongs on that authentication path alone. Bearer-authenticated API calls, hosted MCP calls, OAuth 2.1 protocol calls, and signed webhooks carry their own credentials and accept no browser cookies, so the marker adds no protection there and would reject valid protocol traffic. Settled by `decision/0130-hosted-streamable-http-mcp-and-csrf-boundary`.
+**Rationale:** Cookies travel with every request, including ones a malicious page triggers, and a page on another site adds no custom header. A marker missing from a cookie-authenticated write exposes a cross-site forgery, so the check belongs on that authentication path alone. Bearer-authenticated API calls, hosted MCP calls, OAuth 2.1 protocol calls, and signed webhooks carry their own credentials and accept no browser cookies, so the marker adds no protection there and would reject valid protocol traffic.
 
 **Example:** The header takes the form `X-<Project>-Request: 1`, with the exact name set in project configuration. Browser writes to Claimwick's /api/* and /oauth/consent require X-Claimwick-Request: 1, while POST /mcp and POST /oauth/token authenticate via Bearer token or PKCE without cookies and are exempt from the browser marker header. The refused request answers 401, since it arrives unauthenticated.
 
@@ -412,19 +428,79 @@ The endpoint catches no failure.
 
 **Reviewed for:** Does every operation answer either `204 No Content` or a concrete model with no open unknown-object schema? Look at the response schemas in the contract.
 
-## Conventions
+### Classify Each Contract Change by Consumer Impact
+
+**ID:** `litespec/core/backend-api#classify-each-contract-change-by-consumer-impact`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Each contract change reaching an independently deployed consumer MUST carry a recorded verdict of breaking, compatible, or needs review, with an unclear change counting as breaking.
+
+**Rationale:** Removal, rename, tightened input, narrowed value, response, status, or authentication changes count as breaking, and removed output fields, refusal codes, and integration-event payload fields break the same way. Optional fields, endpoints, and query parameters count as compatible when existing callers send and interpret the same values as before. Added enum values and polymorphic subtypes go through consumer review first, since generated clients switch over every value. An unclear change counts as breaking with consumer review, because a spare review costs less than a broken consumer.
+
+**Example:** Removing the receipt field from the Claimwick expense response is breaking, because clients read it while the route stays green. Adding an optional filter parameter is compatible, because existing callers send the same values as before.
+
+**Reviewed for:** Does every contract change reaching an independently deployed consumer show its recorded verdict, with each unclear change counted as breaking? Check the verdict beside the contract diff.
+
+### Keep Each Release Contract as a Retained Baseline
+
+**ID:** `litespec/core/backend-api#keep-each-release-contract-as-a-retained-baseline`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Each release MUST retain its OpenAPI document as a baseline artifact.
+
+**Rationale:** A retained baseline gives each comparison a fixed document to compare against. Without it, a breaking change has no earlier contract to break, so the comparison that judges consumer impact has nothing to read.
+
+**Example:** The Claimwick release retains its OpenAPI document beside its contract owner, so the next release compares its contract with that retained document.
+
+**Reviewed for:** Does each release retain its OpenAPI document as a baseline artifact? Check the retained baseline beside each release contract.
+
+### Compare Each Release Contract with the Retained Baseline
+
+**ID:** `litespec/core/backend-api#compare-each-release-contract-with-the-retained-baseline`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Local verification and continuous integration MUST compare the current document with the supported baseline with one diff tool, failing a breaking diff unless a new API version or a recorded consumer decision authorizes it.
+
+**Rationale:** The local run catches a breaking change while rework stays cheap, and the integration run catches it when the local run was skipped. One diff tool gives each change one classification in both places. Failing the breaking diff forces the compatibility decision while versioning stays possible.
+
+**Example:** A Claimwick change removing a response field fails the integration comparison until a new API version or a recorded consumer decision authorizes it.
+
+**Reviewed for:** Do the local and integration runs compare the current document with the retained baseline and fail an unauthorized breaking diff? Check both comparison runs beside the contract diff.
+
+### Serve Both Contract Versions During a Breaking Transition
+
+**ID:** `litespec/core/backend-api#serve-both-contract-versions-during-a-breaking-transition`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** A breaking contract change MUST ship behind a new route or a documented media-type version serving both contracts at once, with the previous version available for its declared support window and each removal announced by a deprecation signal and a consumer changelog entry before it goes away.
+
+**Rationale:** Independently deployed consumers move on their own schedules, so both contracts stand while each consumer moves. Each planned removal announces itself twice: a documented deprecation signal on the operation itself, such as `Deprecation` and `Sunset` headers, and an entry in the consumer `CHANGELOG.md` where teams plan. The versioning decision states affected consumers, deadline, and removal condition before anything goes away. Breaking event changes ship in a new event version beside the retained one on the same terms.
+
+**Example:** Claimwick serves the previous expense contract beside the new route version for its declared support window. The old operations carry `Deprecation` and `Sunset` headers, and the consumer changelog names the sunset date and the replacement operation.
+
+**Reviewed for:** Does every breaking change serve both contract versions for the declared support window, with deprecation signals and changelog entries before any removal? Check the served versions beside their deprecation notices.
 
 ### Keep Numeric Transport Types Precise
 
 **ID:** `litespec/core/backend-api#keep-numeric-transport-types-precise`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: endpoint
 
-**Default:** Emit a plain numeric schema for an `int32` or `double` field, and reserve a string-or-number union for `int64` values beyond the JSON safe integer range.
-
-**Replacement:** A project names its numeric wire shapes in its backend documentation.
+**Statement:** A contract MUST emit a plain numeric schema for an `int32` or `double` field, and reserve a string-or-number union for `int64` values beyond the JSON safe integer range.
 
 **Rationale:** A plain numeric schema lets consumers read `int32` and `double` directly. A broad union on every integer forces each consumer to coerce plain numbers, so the union stays reserved for `int64` values past the safe range.
 
@@ -434,16 +510,18 @@ The endpoint catches no failure.
 
 **ID:** `litespec/core/backend-api#model-a-monetary-value-as-one-object`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: endpoint
 
-**Default:** Carry a monetary value as one `Money` object in a response model and in a request where the caller chooses the currency, with `amount` as an invariant decimal string and `currency` as an ISO 4217 code.
-
-**Replacement:** A project names its money wire shape in its backend documentation.
+**Statement:** A monetary value MUST travel as one `Money` object in a response model and in a request where the caller chooses the currency, with `amount` as an invariant decimal string and `currency` as an ISO 4217 code.
 
 **Rationale:** Split sibling fields pair by a server invariant no schema shows, so a report reads the two independently and mismatches them. One `Money` object holding `amount` and an ISO 4217 `currency` mirrors the Domain shape on the wire. The amount travels as a string, not as a JSON number, so no reader parses it as binary floating point.
 
 **Example:** `unitPrice` and `currencyCode` become `price` of type `Money`, traveling as `{ "amount": "12.50", "currency": "EUR" }`. A request that references an account with a fixed currency carries `amount` alone.
 
 **Reviewed for:** Does every monetary value travel as one Money object with a string amount, with currency where the caller chooses it? Look at the monetary fields in the contract.
+
+## Conventions
+
+None.

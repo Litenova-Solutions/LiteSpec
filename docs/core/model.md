@@ -122,7 +122,7 @@ Four words keep the placement facts apart:
 
 Folders are relative to `.litespec/`. A named record sits in its own folder named for it, as `<name>/<name>.yaml`, with an optional explanation file `<name>.md` beside the record file when a person writes one. The fixed-name files (`product.yaml`, `module.yaml`, `rulebook.yaml`, `aggregate.yaml`, `entry-point.yaml`, `permissions.yaml`, `refusals.yaml`, `glossary.yaml` and `cast.yaml`), the list files, and the entries (results and scenarios) keep the places the table gives.
 
-Each parent with child records holds them in a folder named for the child type in the plural, inside the parent's own folder. A child stored as its own file sits in its own folder inside that typed folder, as `<typed folder>/<name>/<name>.yaml`. A child stored as an entry, such as a result, scenario, permission, refusal code, flow step, or source, stays in its parent's file. The table gives each child type's folder. Proposed by [decision/0060-put-child-records-in-typed-folders](decision/0060-put-child-records-in-typed-folders).
+Each parent with child records holds them in a folder named for the child type in the plural, inside the parent's own folder. A child stored as its own file sits in its own folder inside that typed folder, as `<typed folder>/<name>/<name>.yaml`. A child stored as an entry, such as a result, scenario, permission, refusal code, flow step, or source, stays in its parent's file. The table gives each child type's folder.
 
 | Type | Layer | Scope | Storage | Containment | Identifier |
 |:--|:--|:--|:--|:--|:--|
@@ -572,7 +572,7 @@ Some facts a reader needs sit on the record even though the model could derive t
 | `governs` on a rule | Stated in `governs` | `rule-governs-drift` |
 | `classification` on a field | Stated in `classification` | `classification-drift` |
 | `fields` on a data class | Stated in `fields` | `data-class-fields-drift` |
-| `serves` on a screen | Stated in `serves` | `litespec/core/edges#limit-each-screen-to-steps-its-use-cases-serve` |
+| `serves` on a screen | Stated in `serves` | `litespec/core/ui-ia#limit-each-screen-to-steps-its-use-cases-serve` |
 
 ### Marks
 
@@ -605,8 +605,8 @@ This page is the one home of the mark rules: the marks table below states the ma
 | API | Endpoint | `use-case/<module>.<name>` |
 | Frontend | Use-case module or slice part | `use-case/<module>.<name>` (or `#query`, `#mutation`, `#form`, `#refusal-handler` on a `FrontendPart`) |
 | Frontend | Route entry or screen slice part | `screen/<entry-point>.<name>` on `+page.svelte` (or `#route`, `#cell`, `#permission-gate`, `#prefetch` on a `FrontendPart`) |
-| Operations | Deployment, proxy, host, or CI workflow file listed in `paths.operations` | One or more `follows` marks in the file's `#` comments, such as `# <follows>decision/<number>-<name></follows>` |
-| Operations | Alert rule in a file listed in `paths.alerts` | A `requirement` label naming a quality requirement and a `runbook` label naming a runbook |
+| Operations | Deployment, proxy, host, or CI workflow file | One or more `follows` marks in the file's `#` comments, such as `# <follows>decision/<number>-<name></follows>` |
+| Operations | Alert rule file | A `requirement` label naming a quality requirement and a `runbook` label naming a runbook |
 | Tests | Test | The lowest record it verifies: `scenario/<parent>.<name>` or `rule/<home>.<name>` (with optional `#domain`, `#integration`, `#http`, or `#live` proof-plane facet); `requirement/<feature>.<name>` or `requirement/<name>` of kind quality; `decision/<number>-<name>` for a technical choice; `external-system/<name>` or `integration-event/<name>` for an outside agreement; `litespec/<page>#<slug>` for a provision; `<project>/conventions#<slug>` for a project convention |
 | Application, Infrastructure or API | Technical class: a top-level class that declares a method, or an options class that binds a setting, and takes no other mark. Nested types, records, interfaces, generated code, migrations, and model snapshots are never technical classes | One or more: a Behavior record it serves in an `implements` mark, or `litespec/<page>#<slug>`, `decision/<number>-<name>`, `waiver/<name>`, or `<project>/conventions#<slug>` in a `follows` mark |
 
@@ -614,7 +614,7 @@ A code element serving a record names it in an `implements` mark. A technical cl
 
 Where it serves no record, it names the reason it is built the way it is in a `follows` mark: the LiteSpec provision behind its shape, the technical decision that chose it, the waiver behind it, or the project convention that states it. A `follows` mark also fits any other code element where it explains its shape.
 
-The tools recognize code elements through the semantic model and then expect their mark: the generated mark attribute by its full name, and a handler by the interface it implements, wherever that interface comes from. A port and a domain service are recognized by their mark, and a job host by its hosted-service shape or by its mark.
+The tools recognize code elements through the semantic model and then expect their mark from its XML documentation comment, and a handler by the interface it implements, wherever that interface comes from. A port and a domain service are recognized by their mark, and a job host by its hosted-service shape or by its mark.
 
 A public method on an aggregate root that changes state needs its use-case mark even when it raises no domain event, so an unmarked port is found only from the top, through its external system.
 
@@ -628,7 +628,7 @@ Seven provisions divide the marks between them:
 - `litespec/core/model#name-the-lowest-record-each-test-proves` sets what a test names.
 - `litespec/quality/testing#prove-each-scenario-through-the-public-boundary` places the test mark.
 
-Mark style belongs to the language. C# marks use the one style the project declares as `marks` in `.litespec/project.yaml`: `xml` for a documentation tag or `attribute` for the generated attribute. TypeScript marks use the typed constant, and marks in YAML and other operations files use the comment.
+Mark style belongs to the language. C# marks use XML documentation comments only. TypeScript marks use the typed constant, and marks in YAML and other operations files use the comment.
 
 One shared parser reads all three forms, each reader records the style it saw, and `mark-style-invalid` compares styles within one language only. A browser test carries its `proves` mark as a test annotation built by the `proves` helper the generated records file exports.
 
@@ -638,7 +638,9 @@ A development seed or fixture names each cast entry it uses with a `seeds` mark:
 
 ### Where Code and Tests Sit
 
-Backend code follows the module layout: one `Contracts/` folder holding data only grouped by aggregate, one `Domain/` folder holding one folder per aggregate in the plural, and the `Application/`, `Infrastructure/`, and `WebApi/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level read, in one tree. The layout mirrors the records, so the folder of a file already says which record it serves. The namespace and folder of a type that marks a record match the record's identifier and module. A handler marking `use-case/finance.request-payout` sits in `{Product}/Finance/Application/Payouts/RequestPayout/`.
+Backend code follows the module layout: one `Generated/` folder holding only sealed generated module-level files, one `Domain/` folder holding one folder per aggregate in the plural, one `ReadModels/` folder holding one folder per read model, one `Ports/` folder holding one folder per driven port, and the `Application/`, `Infrastructure/`, `WebApi/`, and `Mcp/` folders, in one tree. The `Application/` folder holds `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, and `Startup/`, each omitted when empty, and no `Contexts/` folder.
+
+The layout mirrors the records, so the folder of a file already says which record it serves. The namespace and folder of a type that marks a record match the record's identifier and module. A handler marking `use-case/finance.request-payout` sits in `{Product}/Finance/Application/UseCases/Payouts/RequestPayout/`.
 
 Tests mirror the code they prove, with the same check: a test marking a scenario sits under the folder path of the scenario's use case, so acceptance tests mirror `{Module}/{Aggregates}/{UseCase}/`.
 
@@ -751,7 +753,7 @@ The `decision-index` region renders one table of the decisions beside it, groupe
 
 A finding that a live waiver covers is reported as covered and exits zero. A waiver is live when it has no `expiresOn` date or its date has not passed. [The waivers page](waivers.md) states how a waiver covers a finding, what no waiver covers, and when one expires. A waiver past its `expiresOn` date is reported as `waiver-expired`.
 
-Proof state lives in `.litespec/proof/proofs.json`, committed, holding for each scenario the run commit and the outcome at the last passing run. A proof is fresh when its run commit is HEAD, or when every path that changed between the run commit and the working tree, committed and uncommitted, is a record or documentation path: a path under the project's LiteSpec folder (`paths.docs`, default `.litespec/`) or a Markdown file.
+Proof state lives in `.litespec/proof/proofs.json`, committed, holding for each scenario the run commit and the outcome at the last passing run. A proof is fresh when its run commit is HEAD, or when every path that changed between the run commit and the working tree, committed and uncommitted, is a record or documentation path: a path under the project's LiteSpec folder (`.litespec/` by default) or a Markdown file.
 
 Otherwise the proof is `stale` and reads "last passed at <short commit>, <N> commits ago". When git is unavailable or the run commit is unknown to the repository, the proof is `stale` with the reason. Only `litespec model check --record-proof` writes `proofs.json`; CI runs it on the pull request head, so a merged pull request carries fresh proofs.
 
@@ -839,7 +841,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Statement:** A project MUST hold each child record stored as its own file in a folder named for its type in the plural, inside its parent's folder, and each child stored as an entry in its parent's file.
 
-**Rationale:** A reader who opens a parent folder sees its own files with each kind of child kept apart, without opening each file. One rule for every parent replaces a placement sentence per type and gives every module one layout. A child stored as an entry has no file of its own, so a folder for it would hold nothing. Proposed by [decision/0060-put-child-records-in-typed-folders](decision/0060-put-child-records-in-typed-folders).
+**Rationale:** A reader who opens a parent folder sees its own files with each kind of child kept apart, without opening each file. One rule for every parent replaces a placement sentence per type and gives every module one layout. A child stored as an entry has no file of its own, so a folder for it would hold nothing.
 
 **Example:** A feature's requirements sit in `features/approval/requirements/`, and an aggregate's use cases sit in `aggregates/expenses/use-cases/`, while a result stays in its use case file.
 
@@ -855,7 +857,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Statement:** A project MUST keep every record in the home its type names.
 
-**Rationale:** A fixed home tells a reader where to open a record and tells the builder where to read it. A record kept anywhere else misses the checks that scan its home, so it looks sound while nothing validates it. Settled by [decision/0042-record-named-folders](../intent/decisions/0042-record-named-folders/0042-record-named-folders.md), which puts each named record in its own folder beside its explanation.
+**Rationale:** A fixed home tells a reader where to open a record and tells the builder where to read it. A record kept anywhere else misses the checks that scan its home, so it looks sound while nothing validates it.
 
 **Example:** A decision lives at `.litespec/intent/decisions/0001-receipt-threshold/0001-receipt-threshold.yaml`.
 
@@ -885,7 +887,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Statement:** Every record page MUST live in one record file holding one YAML mapping with its entries in `records`.
 
-**Rationale:** One file per page tells a reader where to open a record and tells the builder where to read it. The mapping holds exactly the fields the schema defines for its type, with entries in `records`, so every record has one shape and the checks read every record the same way. A record kept anywhere else misses the checks that scan its home. Settled by [decision/0020-records-in-yaml](decision/0020-records-in-yaml) on the evidence in [research/record-format-evidence](research/record-format-evidence).
+**Rationale:** One file per page tells a reader where to open a record and tells the builder where to read it. The mapping holds exactly the fields the schema defines for its type, with entries in `records`, so every record has one shape and the checks read every record the same way. A record kept anywhere else misses the checks that scan its home.
 
 **Example:** Claimwick keeps `use-case/spending.submit-expense` in `.litespec/behavior/modules/spending/aggregates/expenses/use-cases/submit-expense/submit-expense.yaml`, with its results and scenarios in `records`.
 
@@ -901,7 +903,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Statement:** An explanation file MUST sit beside its record file in the record's own folder, with the same name, and hold plain Markdown with no frontmatter.
 
-**Rationale:** The shared file name is the link: no field joins the two files, so a rename moves both and nothing else. Plain Markdown with no frontmatter stays readable in any reader and tells every check to read fields from the record file only. The file opens with the record title and uses H2 sections, so each explanation has one shape. One list of plain noun sections per record type, settled by [decision/0043-use-plain-noun-sections](../intent/decisions/0043-use-plain-noun-sections/0043-use-plain-noun-sections.md).
+**Rationale:** The shared file name is the link: no field joins the two files, so a rename moves both and nothing else. Plain Markdown with no frontmatter stays readable in any reader and tells every check to read fields from the record file only. The file opens with the record title and uses H2 sections, so each explanation has one shape.
 
 **Example:** `submit-expense.yaml` explains its Example and Notes in `submit-expense.md` beside it.
 
@@ -949,7 +951,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Statement:** Each rule on the shape of one record MUST be written in the record schema, and each rule on the graph between records stays in the model check.
 
-**Rationale:** An editor validates a record against the schema alone, so a shape rule the schema lacks lets a record pass in the editor and fail in the check. Graph rules, such as reference resolution, ownership, and consistency across records, need every record at once, which a schema cannot read. The schema holds required properties, minimum counts, conditional requirements, and allowed values. A list of objects does not use `uniqueItems`, since that compares whole objects, so the model check reports each key that two entries of one record share. Proposed by [decision/0058-keep-shape-rules-in-the-schema](../intent/decisions/0058-keep-shape-rules-in-the-schema/0058-keep-shape-rules-in-the-schema.md).
+**Rationale:** An editor validates a record against the schema alone, so a shape rule the schema lacks lets a record pass in the editor and fail in the check. Graph rules, such as reference resolution, ownership, and consistency across records, need every record at once, which a schema cannot read. The schema holds required properties, minimum counts, conditional requirements, and allowed values. A list of objects does not use `uniqueItems`, since that compares whole objects, so the model check reports each key that two entries of one record share.
 
 **Example:** A Claimwick research record with an empty `sources` list fails the schema in an editor and the model check alike, and a research record that names source name `benchmark-report` twice is reported as `record-key-duplicate`.
 
@@ -967,7 +969,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Rationale:** A record with no parent has no place in the book, and a record with two parents appears twice. One parent per record places every record exactly once: the container is the parent, so an entry sits under the record file that holds it, a scenario sits under its use case, reaction, or job, and a record file sits under its scope node.
 
-A feature requirement sits under its feature in its own folder, and types at product level, including a product-level requirement, sit under the product with no field written. The product is the root of the tree and stands above every record layer, settled by [decision/0091-place-the-product-above-layers](decision/0091-place-the-product-above-layers). One parent per record is settled by [decision/0002-parent-for-every-record](../intent/decisions/0002-parent-for-every-record/0002-parent-for-every-record.md).
+A feature requirement sits under its feature in its own folder, and types at product level, including a product-level requirement, sit under the product with no field written.
 
 **Example:** In the Claimwick product, `requirement/approval-reminders.receipt-over-threshold` sits under `feature/approval-reminders` in `intent/problems/expenses-wait-weeks/features/approval-reminders/requirements/receipt-over-threshold/`; `use-case/spending.submit-expense` sits beside its aggregate; and `scenario/submit-expense.submitting-with-a-receipt-succeeds` sits in the file of `use-case/spending.submit-expense`.
 
@@ -985,7 +987,7 @@ A feature requirement sits under its feature in its own folder, and types at pro
 
 **Rationale:** A folder states that everything inside it belongs to the record above it. Content is what a record states and what it changes; its links are its reasons, not its content. A record filed under one of several records its content spans claims a scope it does not hold.
 
-The reason a record exists can change while its content stays the same, so a link field keeps that change to one line where a folder would move the record. Settled by [decision/0078-place-each-record-by-its-content](decision/0078-place-each-record-by-its-content).
+The reason a record exists can change while its content stays the same, so a link field keeps that change to one line where a folder would move the record.
 
 **Example:** In the Claimwick product, `flow/submit-and-reimburse` carries requirements of both `feature/approval` and `feature/approval-reminders`, so it sits in `intent/flows/` under the product and names its goal in `serves`. A reaction answering another module's integration event sits with the module whose records it changes, and names the event in `triggeredBy`.
 
@@ -1017,7 +1019,7 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Statement:** Each name MUST stay unique in its record type.
 
-**Rationale:** Short identifiers resolve with no lookup table only when each name means one record of its type. Two records of one type with one name collide everywhere the identifier is read, while two records of different types with one name coexist: `actor/owner` and `role/owner` are different records. Folders do not narrow uniqueness within a type. Use case, reaction, and job names share one namespace, so a scenario cites its parent without ambiguity. Settled by decision/0087-keep-prose-checks-advisory-and-names-per-type.
+**Rationale:** Short identifiers resolve with no lookup table only when each name means one record of its type. Two records of one type with one name collide everywhere the identifier is read, while two records of different types with one name coexist: `actor/owner` and `role/owner` are different records. Folders do not narrow uniqueness within a type. Use case, reaction, and job names share one namespace, so a scenario cites its parent without ambiguity.
 
 **Example:** Claimwick names one feature `approval-reminders`; a second feature with that name is reported even though the folders differ. An actor named `owner` and a role named `owner` coexist.
 
@@ -1049,7 +1051,7 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Statement:** Every page record and every flow step MUST take its name from the words of its title in title order: a page record its identifier name, and so its folder and file names, and a flow step the act in its identifier.
 
-**Rationale:** Readers browse the folders before they open a record, so the folder name must say what the record says. A retitle that keeps the identifier leaves the folder and file saying the old name while the record says the new one, and no listing shows the gap. Taking the name from the title's words keeps the identifier, the file, and the folder on what the record says. A step lives in its flow's file, so only its act faces its title. Proposed by [decision/0061-name-each-identifier-from-its-title](../intent/decisions/0061-name-each-identifier-from-its-title/0061-name-each-identifier-from-its-title.md).
+**Rationale:** Readers browse the folders before they open a record, so the folder name must say what the record says. A retitle that keeps the identifier leaves the folder and file saying the old name while the record says the new one, and no listing shows the gap. Taking the name from the title's words keeps the identifier, the file, and the folder on what the record says. A step lives in its flow's file, so only its act faces its title.
 
 **Example:** Claimwick titles a requirement "Nobody Approves Their Own Expense", so the requirement is `requirement/approval.nobody-approves-own-expense` in `nobody-approves-own-expense/nobody-approves-own-expense.yaml`. The name `no-self-approval` holds words the title does not hold, so it is reported. Claimwick titles a step "Submit Expense", so the step is `step/submit-and-reimburse.submit-expense`.
 
@@ -1067,7 +1069,7 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Rationale:** An isolated file reads whole by eye and by tool, without opening the files it links to. The copy stays honest because a check compares it with its source on every run: `governs` against the links naming the rule, `via` and `access` against the entry points and permissions the use case declares, a field `classification` against its data class, a data class `fields` list against the fields naming the class, and a screen `serves` against the steps its use cases serve.
 
-Judgments stay computed and are never typed: completion, scope, proof status, counts, and censuses. Settled by [decision/0070-keep-one-source-for-each-fact](decision/0070-keep-one-source-for-each-fact).
+Judgments stay computed and are never typed: completion, scope, proof status, counts, and censuses.
 
 **Example:** The Claimwick submit-expense use case declares its entry points in `via`, and a check reports an entry point the explanation names that `via` lacks.
 
@@ -1083,7 +1085,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Statement:** Every fact an agent needs to build the product MUST stand in a record field, and no fact MAY stand only in an explanation file.
 
-**Rationale:** An agent builds from the records, and a check reads only fields. A fact written only in prose reaches neither: the agent builds without it, and no finding notices when it changes. Keeping every fact in a field makes the YAML a complete specification on its own, and leaves the explanation file free to restate and elaborate it for people. Settled by [decision/0095-keep-the-whole-specification-in-the-records](decision/0095-keep-the-whole-specification-in-the-records). Kept human-only for mirrors by [decision/0121-keep-explanation-mirrors-human-only](../intent/decisions/0121-keep-explanation-mirrors-human-only/0121-keep-explanation-mirrors-human-only.md): no check reads a `.md` mirror; `validate` and `model check` read YAML fields only.
+**Rationale:** An agent builds from the records, and a check reads only fields. A fact written only in prose reaches neither: the agent builds without it, and no finding notices when it changes. Keeping every fact in a field makes the YAML a complete specification on its own, and leaves the explanation file free to restate and elaborate it for people.
 
 **Example:** Claimwick's `problem/expenses-wait-weeks` states its failure cases in `failureCases` and the condition that ends the problem in `resolutionCriteria`. Its explanation's Failure Cases section restates those cases and walks through one with the cast.
 
@@ -1099,7 +1101,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Statement:** A link MUST live as a field on the record it starts from, with an inverse stated only where a reader needs it and held by an agreement check.
 
-**Rationale:** One writing site keeps a link and its source in one edit: changing the source updates the link in the same change. Links written on the target instead would scatter each relationship across every page it touches. A record states the inverse only when a reader needs it there, and the agreement check holds the copy to its source, as `litespec/core/model#state-what-a-reader-needs-on-the-record-and-check-each-copy` states. The Links table states how each link reads in both directions. Settled by [decision/0002-parent-for-every-record](../intent/decisions/0002-parent-for-every-record/0002-parent-for-every-record.md).
+**Rationale:** One writing site keeps a link and its source in one edit: changing the source updates the link in the same change. Links written on the target instead would scatter each relationship across every page it touches. A record states the inverse only when a reader needs it there, and the agreement check holds the copy to its source, as `litespec/core/model#state-what-a-reader-needs-on-the-record-and-check-each-copy` states. The Links table states how each link reads in both directions.
 
 **Checked by:** `litespec model check` reports `reference-unknown` for a link whose target no record carries.
 
@@ -1145,7 +1147,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Rationale:** A step no use case, reaction, or job serves promises a moment the product never builds. Use cases, reactions, and jobs point up with `serves`, so each step id collects the behaviors that carry the actor through it.
 
-Three findings cover the three gaps: `step-use-case-missing` names a step no use case, reaction, or job serves, `step-screen-missing` names a step a browser or device use case serves that no screen serves, and `step-implementation-missing` names a step whose serving use cases have no implementing code. Reworded by [decision/0049-literal-flow-words-concrete-consequences](decision/0049-literal-flow-words-concrete-consequences).
+Three findings cover the three gaps: `step-use-case-missing` names a step no use case, reaction, or job serves, `step-screen-missing` names a step a browser or device use case serves that no screen serves, and `step-implementation-missing` names a step whose serving use cases have no implementing code.
 
 **Checked by:** `litespec model check` reports `step-use-case-missing` for a flow step with no serving use case, reaction, or job, beside `step-screen-missing` for a step a browser or device use case serves that no screen serves, and beside `step-implementation-missing` (level S) for a step whose serving use cases have no implementing code.
 
@@ -1197,7 +1199,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Statement:** Module dependencies MUST NOT form a cycle.
 
-**Rationale:** A dependency cycle says each module builds on the other, so neither has a seam to split along. The graph runs over Contracts project references, `queries` edges, `runs` edges to public commands, and reactions to another module's facts, beside the `dependsOn` links. A cycle means a concept is split across two modules, and the fix moves the concept into one module, never through a shared identifier. Settled by [decision/0110-module-dependencies-form-a-dag](decision/0110-module-dependencies-form-a-dag).
+**Rationale:** A dependency cycle says each module builds on the other, so neither has a seam to split along. The graph runs over Contracts project references, `queries` edges, `runs` edges to public commands, and reactions to another module's facts, beside the `dependsOn` links. A cycle means a concept is split across two modules, and the fix moves the concept into one module, never through a shared identifier.
 
 **Example:** Spending depends on finance and finance depends on spending, so the cycle is reported naming both modules and the edges that close it.
 
@@ -1293,7 +1295,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 A choice a LiteSpec provision already makes needs no decision, because the provision is the record. The six kinds are provider, package, format, boundary, topology, and replacement, as the [decision records page](../reference/decision-records.md) states: a choice of no kind is not a decision. A choice of no kind states its reason in the class documentation, and the mark on the class names the record the class serves.
 
-Technical decisions sit under Implementation because they name technologies and code, which Intent never holds, and they share the numbered sequence of product decisions, so all decisions share one identifier space. Settled by [decision/0040-decisions-only-for-six-kinds-of-choice](decision/0040-decisions-only-for-six-kinds-of-choice).
+Technical decisions sit under Implementation because they name technologies and code, which Intent never holds, and they share the numbered sequence of product decisions, so all decisions share one identifier space.
 
 **Example:** Claimwick renders each receipt as a PDF file. `decision/0005-render-receipts-as-pdf` weighs a PDF library against an HTML-to-PDF browser, chooses the PDF library, and names what reopens the choice: receipts no longer needing a downloadable file. The decision carries `kind: package`. The receipt PDF renderer carries `/// <follows>decision/0005-render-receipts-as-pdf</follows>`.
 
@@ -1381,7 +1383,7 @@ A use case reads coded when a handler, reaction, job, or endpoint marked with it
 
 A record reads tested when a passing test that asserts something links to it. A flow step reads exercised when a passing proof of a use case, reaction, or job serves it. A proof reads flaky when its test both passed and failed within the runs read.
 
-Nothing above Implementation is computed from code: derivation from code into any other record is forbidden, and code-computed facts live in the book and the model output. Settled by [decision/0017-proof-that-holds](decision/0017-proof-that-holds) on the evidence in [research/lower-layers-practice](research/lower-layers-practice) and decision/0085-bind-proof-to-code-and-outcomes.
+Nothing above Implementation is computed from code: derivation from code into any other record is forbidden, and code-computed facts live in the book and the model output.
 
 **Example:** A use case reads coded when its handler exists.
 
@@ -1459,11 +1461,11 @@ With no test run, a coded record stays `coded` with proof `unknown`, with no fai
 
 **Applies to:** artifact: any; layer: implementation; trace: yes
 
-**Statement:** A project MUST write each C# mark in the one style that `marks` in `.litespec/project.yaml` declares, each TypeScript mark as a typed constant, and each operations mark as a comment.
+**Statement:** A project MUST write each C# mark as an XML documentation comment, each TypeScript mark as a typed constant, and each operations mark as a comment.
 
-**Rationale:** Two styles in one language are two ways to do one job: a reader learns both, a check covers both, and a search for a record finds half its code. The C# style is a project choice made once, so every tool reads it from the project file and refuses the other style within C#. TypeScript and operations files have one form each, so a typed constant beside a C# documentation tag is two languages, not two styles. A code fix converts a mark to the form its language takes.
+**Rationale:** Two styles in one language are two ways to do one job: a reader learns both, a check covers both, and a search for a record finds half its code. C# takes the XML documentation comment only, so every tool reads marks in one form per language and reports any other form. TypeScript and operations files have one form each, so a typed constant beside a C# documentation tag is two languages, not two styles. A code fix converts a mark to the form its language takes.
 
-**Example:** The Claimwick product declares `"marks": "xml"`, so its submit-expense handler carries a documentation tag naming `use-case/spending.submit-expense`, and an attribute naming the same use case is reported. Its use-case module carries the same identifier as a typed constant, and its deployment file carries its `follows` mark as a comment.
+**Example:** Claimwick's submit-expense handler carries an XML documentation tag naming `use-case/spending.submit-expense`, and a mark in any other form naming the same use case is reported. Its use-case module carries the same identifier as a typed constant, and its deployment file carries its `follows` mark as a comment.
 
 **Checked by:** `litespec model check` reports `mark-style-invalid` (level S) for a mark written in a form its language does not take.
 
@@ -1529,7 +1531,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Statement:** The book MUST outline a project by the four record layers, with the governance records beside them, and place each record under the record its folder and links name, or at the top of its own layer when the product parents it.
 
-**Rationale:** The book is how people read the model, so it shows the model's own hierarchy. A reader who learns Intent, Behavior, Implementation, and Proof in the book reads the same structure in the docs folder, in the model output, and in every other LiteSpec project. An outline of the book's own invention is a second hierarchy to learn, and it drifts from the one the records keep. Settled by [decision/0008-book-follows-record-layers](../intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md). The live server and the export share one data format in this outline, as [decision/0088-serve-the-book-live-and-export-it](../intent/decisions/0088-serve-the-book-live-and-export-it/0088-serve-the-book-live-and-export-it.yaml) chose.
+**Rationale:** The book is how people read the model, so it shows the model's own hierarchy. A reader who learns Intent, Behavior, Implementation, and Proof in the book reads the same structure in the docs folder, in the model output, and in every other LiteSpec project. An outline of the book's own invention is a second hierarchy to learn, and it drifts from the one the records keep. The live server and the export share one data format in this outline.
 
 **Example:** In the Claimwick product, `use-case/spending.submit-expense` sits under Behavior, its module and its aggregate; its results under it; each scenario under the result it shows; and the handler that carries its mark under Implementation.
 
@@ -1545,7 +1547,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Statement:** Every label in the book MUST be a record type, a field name, a computed state, a glossary term, or the reads-as phrase the Links table states for a connection.
 
-**Rationale:** LiteSpec already names every concept once, for people and agents alike. A friendlier synonym in the book, such as promise for requirement, is a second word for one concept: the reader learns it, then meets the real word in the records and the checks, and has to translate. Settled by [decision/0008-book-follows-record-layers](../intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md).
+**Rationale:** LiteSpec already names every concept once, for people and agents alike. A friendlier synonym in the book, such as promise for requirement, is a second word for one concept: the reader learns it, then meets the real word in the records and the checks, and has to translate.
 
 **Example:** A use case page heads its results "Results" and its scenarios "Scenarios", with no "Endings" or "Examples" headings.
 
@@ -1561,7 +1563,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Statement:** Every explanation the book shows MUST come from the glossary definition of the term or from the question its record type answers on this page.
 
-**Rationale:** The book explains itself so nobody needs a learning curve, and the explanation stays true only when it has one source. An explanation written for the book drifts from the definition the records follow. Settled by [decision/0008-book-follows-record-layers](../intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md). Teaching text left the book pages, so the pages explain only from these definitions, as [decision/0090-make-the-book-an-explorer](../intent/decisions/0090-make-the-book-an-explorer/0090-make-the-book-an-explorer.yaml) chose.
+**Rationale:** The book explains itself so nobody needs a learning curve, and the explanation stays true only when it has one source. An explanation written for the book drifts from the definition the records follow. Teaching text left the book pages, so the pages explain only from these definitions.
 
 **Example:** The book explains a waiver with the glossary definition of Waiver.
 
@@ -1577,7 +1579,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Statement:** Every status, count, order and finding the book shows MUST be one the builder or a check computes.
 
-**Rationale:** The book is a view of the model, not a second authority. A judgment only the book makes, such as its own idea of what to do next, stays unchecked, fails no build, and stays invisible to an agent reading the model output. Settled by [decision/0008-book-follows-record-layers](../intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md).
+**Rationale:** The book is a view of the model, not a second authority. A judgment only the book makes, such as its own idea of what to do next, stays unchecked, fails no build, and stays invisible to an agent reading the model output.
 
 **Example:** The book orders features by the completion the builder computes.
 
@@ -1593,7 +1595,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Statement:** A fact the book needs that LiteSpec does not define MUST become a record field, a computed status, or a check in LiteSpec before the book shows it.
 
-**Rationale:** Rendering the book is a probe: what it cannot show is a gap in the specification. Closing the gap in LiteSpec gives every project the fact, checked; closing it in the book gives one view an unchecked fact. Settled by [decision/0008-book-follows-record-layers](../intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md).
+**Rationale:** Rendering the book is a probe: what it cannot show is a gap in the specification. Closing the gap in LiteSpec gives every project the fact, checked; closing it in the book gives one view an unchecked fact.
 
 **Example:** The book needs to say that a refusal has no scenario, so LiteSpec gains a check for it, and the book shows that check's findings.
 
@@ -1609,7 +1611,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Statement:** Every record, code element, test and finding the book shows MUST link to the file and line it comes from.
 
-**Rationale:** The book is where a reader notices what to change, and the source is where the change is made. A link to the file and line makes the next step one click, and it shows that every entry comes from a written record or from code, not from the book. Settled by [decision/0008-book-follows-record-layers](../intent/decisions/0008-book-follows-record-layers/0008-book-follows-record-layers.md).
+**Rationale:** The book is where a reader notices what to change, and the source is where the change is made. A link to the file and line makes the next step one click, and it shows that every entry comes from a written record or from code, not from the book.
 
 **Example:** The submit-expense use case page links to `.litespec/behavior/modules/spending/aggregates/expenses/use-cases/submit-expense/submit-expense.yaml` at its first line, and its handler to the handler file at the class.
 
@@ -1745,7 +1747,7 @@ The figures below render from the retention schedule at build time.
 
 **Statement:** An author MUST rename a record identifier with `litespec rename <old> <new>`, which rewrites every link and keeps the record at its level and in its owner's folder unless `--move` names another owner.
 
-**Rationale:** An identifier rename touches the record file, its explanation file, and every record that points at it. Rewriting every link in the same command leaves no citation pointing at the old name, so the repository stays resolvable at every commit. When the file name follows the identifier, both files move together. A plain rename changes no owner, so a record never changes level by accident, and a move to another owner is an explicit choice. Proposed by [decision/0060-put-child-records-in-typed-folders](../intent/decisions/0060-put-child-records-in-typed-folders/0060-put-child-records-in-typed-folders.md).
+**Rationale:** An identifier rename touches the record file, its explanation file, and every record that points at it. Rewriting every link in the same command leaves no citation pointing at the old name, so the repository stays resolvable at every commit. When the file name follows the identifier, both files move together. A plain rename changes no owner, so a record never changes level by accident, and a move to another owner is an explicit choice.
 
 **Example:** `litespec rename use-case/spending.close-run use-case/spending.complete-run` updates the page and every citation together.
 
@@ -1761,47 +1763,11 @@ The figures below render from the retention schedule at build time.
 
 **Statement:** Code that the records fully determine MUST come from `litespec sync`, written again in the same change as the record and never typed by hand.
 
-**Rationale:** A typed copy of a record fact drifts the first time the record changes and the copy does not: a refusal code typed into an exception and into the web, a permission name typed into a policy, an event decision typed into startup code. A generator removes the typing, and the drift check removes the drift. The records stay the one source, and the generated files carry no fact of their own. Split into two commands by [decision/0120-scaffold-explicit-files-and-sync-pure-data](../intent/decisions/0120-scaffold-explicit-files-and-sync-pure-data/0120-scaffold-explicit-files-and-sync-pure-data.md): `litespec scaffold` writes the explicit files a person owns, and `litespec sync` writes the pure data a tool rewrites.
+**Rationale:** A typed copy of a record fact drifts the first time the record changes and the copy does not: a refusal code typed into an exception and into the web, a permission name typed into a policy, an event decision typed into startup code. A generator removes the typing, and the drift check removes the drift. The records stay the one source, and the generated files carry no fact of their own.
 
 **Example:** The spending refusal codes live in a generated class, with one constant per refusal holding its code. When the receipt rule gains a refusal, the same change runs `litespec sync` and the exceptions read the new constant.
 
 **Checked by:** `litespec model check` reports `sync-drift` for each file `litespec sync` writes that is missing or differs from what the records render now.
-
-### State What Happens in Every Behavior Statement
-
-**ID:** `litespec/core/model#state-what-happens-in-every-behavior-statement`
-
-**Strength:** advisory
-
-**Applies to:** artifact: any
-
-**Statement:** A rule statement, scenario step, result meaning, and result sentence SHOULD avoid words that hide behavior.
-
-**Deviation:** A quoted name, an interface label, or a cited source keeps its fixed wording.
-
-**Rationale:** The vague words are handle, handles, handled, process, processes, manage, manages, various, etc., appropriate, appropriately, properly, as needed, and so on: each says that something happens without saying what. A reader cannot check a statement that hides its behavior, so each statement names the act in words a test could assert.
-
-**Example:** A scenario step reads "The member borrows the copy" rather than "The member handles the copy".
-
-**Reviewed for:** Does any rule statement, scenario step, result meaning, or result sentence hide its behavior behind a vague word? Look at the statements the change adds.
-
-### Cite Rule Tables Instead of Literal Values
-
-**ID:** `litespec/core/model#cite-rule-table-instead-of-literal-values`
-
-**Strength:** advisory
-
-**Applies to:** artifact: record:rule
-
-**Statement:** A rule SHOULD cite the rule table holding a value instead of stating the value in its statement.
-
-**Deviation:** A value held by no table stays literal until a table holds it.
-
-**Rationale:** A value written into prose drifts: each statement holding it needs its own edit when the value changes, and no check sees which statements hold it. One table with dated rows keeps each value once with its source, and the model checks that every cited table exists. Settled by [decision/0098-rule-tables](decision/0098-rule-tables).
-
-**Example:** The approval rule cites `rule-table/spending.decision-target` instead of stating five business days.
-
-**Reviewed for:** Does any rule statement state a value a rule table holds? Check the rule statements beside the rule tables.
 
 ### Split Record Fields from Explanation
 
@@ -1821,20 +1787,20 @@ A generated region that `model render` writes from the record file is not a seco
 
 **Reviewed for:** Does any explanation file state a fact a check reads, or any page carry field values outside the record file? Compare each explanation file with its record file.
 
-## Conventions
-
 ### Render Generated Regions from the Model
 
 **ID:** `litespec/core/model#render-generated-regions-from-the-model`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: any
 
-**Default:** A generated region renders only facts derived from records, and a `decision-index` or `waiver-index` region also renders the computed follower facts its rows name.
+**Statement:** A generated region MUST render only facts derived from records, with a `decision-index` or `waiver-index` region also rendering the computed follower facts its rows name.
 
-**Replacement:** Any other code-computed fact lives in the book and the model output.
-
-**Rationale:** A generated region sits inside a record page, so everything in it reads with record authority. Facts computed from code, such as coded and verified counts, describe the world rather than the promise, and rendering them beside records would lend them authority they do not hold. The book and the model output carry code-computed facts where readers meet them as computed. An index region is the exception: it lists the records beside it, so each row names the computed followers, concerns, and flags the reader needs to read the list. Settled by [decision/0072-generate-the-links-table-from-the-schema](decision/0072-generate-the-links-table-from-the-schema).
+**Rationale:** A generated region sits inside a record page, so everything in it reads with record authority. Facts computed from code, such as coded and verified counts, describe the world rather than the promise, and rendering them beside records would lend them authority they do not hold. The book and the model output carry code-computed facts where readers meet them as computed. An index region is the exception: it lists the records beside it, so each row names the computed followers, concerns, and flags the reader needs to read the list.
 
 **Reviewed for:** Does any generated region outside an index region render code-computed facts? Look inside the generated fences beside the book and the model output.
+
+## Conventions
+
+None.

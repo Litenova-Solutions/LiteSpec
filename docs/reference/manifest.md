@@ -67,8 +67,9 @@ What the field drives:
 |:---|:---|:---|
 | `server` | `1` | none |
 | `client-only` | `0` | `docs/core/backend-architecture.md`, `docs/core/backend-domain.md`, `docs/core/backend-application.md`, `docs/core/backend-persistence.md`, `docs/core/outbox.md`, `docs/core/testing.md` |
+| `records-only` | `0` | none |
 
-Each entry holds `backendStacks` with the optional `backendPages` list. The `server` shape names exactly one backend stack. The `client-only` shape carries no backend stack and still applies the six backend pages in the table, since a client-only product keeps a domain model.
+Each entry holds `backendStacks` with the optional `backendPages` list. The `server` shape names exactly one backend stack. The `client-only` shape carries no backend stack and still applies the six backend pages in the table, since a client-only product keeps a domain model. The `records-only` shape carries no stacks and forbids any `apps/` source directory.
 
 What the field drives:
 
@@ -82,13 +83,10 @@ What the field drives:
 |:---|:---|:---|:---|
 | `delivery` | `docs/ext/delivery.md` | `project` | none |
 | `ai-mcp` | `docs/ext/ai-mcp.md` | `project` | none |
-| `compat` | `docs/ext/compat.md` | `project` | none |
 | `realtime` | `docs/ext/realtime.md` | `local` | none |
-| `plans` | `docs/ext/plans.md` | `project` | none |
 | `public-surfaces` | `docs/packs/svelte/ext/public-surfaces.md` | `project` | none |
-| `check-in` | `docs/packs/svelte/ext/check-in.md` | `project` | none |
 
-Each entry holds `path` with the optional `activationScope`, `applicableKinds`, and `switchesOn`. The path is the extension page: `docs/ext/<id>.md` for `delivery`, `ai-mcp`, `compat`, `realtime`, and `plans`, and `docs/packs/svelte/ext/<id>.md` for `public-surfaces` and `check-in`, with the file name as the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on. No shipped extension lists one: the `setting` and `runbook` record types belong to the base record schema, so the `delivery` extension switches on none. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
+Each entry holds `path` with the optional `activationScope`, `applicableKinds`, `switchesOn`, and `registryItems`. The path is the extension page: `docs/ext/<id>.md` for `delivery`, `ai-mcp`, and `realtime`, and `docs/packs/svelte/ext/<id>.md` for `public-surfaces`, with the file name as the extension id. The scope is `project` for a selection covering the whole project, or `local` for one covering the named records. The kinds name the record types a local extension applies to, such as `use-case` and `flow` for `realtime`. `switchesOn` names the record types a selection turns on. No shipped extension lists one: the `setting` and `runbook` record types belong to the base record schema, so the `delivery` extension switches on none. The [extensions index](../ext/README.md) lists each extension with its activation criterion.
 
 What the field drives:
 
@@ -114,7 +112,6 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `dotnet-stryker` | `5.x` |
 | nuget | `EFCore.NamingConventions` | `10.x` |
 | nuget | `FsCheck` | `3.x` |
-| nuget | `LightBDD.XUnit3` | `3.x` |
 | nuget | `LiteBus.Analyzers` | `8.3+` |
 | nuget | `LiteBus.Auditing` | `8.3+` |
 | nuget | `LiteBus.Auditing.Abstractions` | `8.3+` |
@@ -192,7 +189,6 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | nuget | `Microsoft.Testing.Extensions.CodeCoverage` | `18.x` |
 | nuget | `Microsoft.Testing.Extensions.TrxReport` | `2.x` |
 | nuget | `ModelContextProtocol.AspNetCore` | `1.x` |
-| nuget | `NSubstitute` | `6.x` |
 | nuget | `Npgsql` | `10.x` |
 | nuget | `Npgsql.EntityFrameworkCore.PostgreSQL` | `11.x` |
 | nuget | `OpenTelemetry.Exporter.OpenTelemetryProtocol` | `1.x` |
@@ -244,7 +240,6 @@ The `stack` object pins the toolchain this release builds with, and the `package
 | npm | `fast-check` | `4.x` |
 | npm | `globals` | `17.x` |
 | npm | `jsdom` | `30.x` |
-| npm | `jsqr` | `1.x` |
 | npm | `layerchart` | `2.x` |
 | npm | `mode-watcher` | `1.x` |
 | npm | `msw` | `3.x` |
@@ -303,7 +298,7 @@ The `registry` block names the component source. The table below lists its three
 | `url` | `https://shadcn-svelte.com/registry` |
 | `allowAdditional` | `true` |
 
-`litespec model check` checks each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source` covers the registry blocks, and `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry` covers the upstream primitives. The portable UI Registry lives in `registry/registry.json`, and no consumer check reads it.
+`litespec model check` checks each frontend boundary against the baseline. `litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source` covers the registry blocks, and `litespec/packs/svelte/ui-package#install-upstream-primitives-inline-from-the-registry` covers the upstream primitives. The portable UI Registry lives in `registry/registry.json`, and no consumer check reads it.
 
 ## Notes
 

@@ -42,7 +42,53 @@ Transport code lives at the outer boundaries: hubs or endpoints in WebApi, publi
 
 ## Standards
 
-None.
+### Bound Realtime Resources with Settings
+
+**ID:** `litespec/ext/realtime#bound-realtime-resources-with-settings`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Each deployment that uses realtime delivery MUST state concurrent connections per host, receive message size, parallel invocations per connection, and client timeout as setting records and bound buffering for each slow client so no stream grows without limit.
+
+**Rationale:** An unbounded connection count, message size, or buffer lets one slow or faulty client consume host capacity that other clients need. Stating each bound as a setting record gives the deployment one place to size it from measured connection counts and message sizes, and bounded buffering with backpressure disconnects the slow reader or slows delivery to it instead of starving every other reader.
+
+**Example:** Claimwick states its realtime limits as setting records: 500 concurrent connections per host, a 64 KB receive message size, 4 parallel invocations per connection, and a 30 second client timeout, each beside the observation that sized it.
+
+**Reviewed for:** Does each realtime deployment state all four bounds as setting records and bound buffering for a slow client? Check the setting records beside the realtime transport configuration.
+
+### Authorize Each Subscription and Revalidate Access
+
+**ID:** `litespec/ext/realtime#authorize-each-subscription-and-revalidate-access`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Each realtime subscription MUST pass its own authorization check when it opens and stay open only while revalidation of token and session lifetime still grants the caller access to its scope.
+
+**Rationale:** Connection authentication proves who the caller is, not which rooms it may enter. A per-subscription check keeps one tenant from hearing another tenant's updates, and revalidation closes the subscription whose grant ended instead of streaming to a caller who no longer qualifies.
+
+**Example:** Claimwick opens an expense-approval subscription only after checking the caller's organization scope, and closes that subscription when revalidation finds the caller's session grant ended, while the authenticated connection itself carries no scope.
+
+**Reviewed for:** Does each subscription pass its own authorization check at subscribe time and close when revalidation ends its grant? Check the subscription authorization beside the realtime transport code.
+
+### Reconnect with Bounded Backoff and Authoritative Refresh
+
+**ID:** `litespec/ext/realtime#reconnect-with-bounded-backoff-and-authoritative-refresh`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Each realtime client MUST reconnect with bounded backoff after a disconnect and refresh authoritative state after any gap before it applies further notifications.
+
+**Rationale:** Immediate retry on a dropped connection turns an outage into a reconnect storm, and notifications missed during the gap leave client state stale. Bounded backoff spaces the retries, and authoritative refresh replaces whatever the missed notifications carried, so the client reaches correct state even when notifications also arrive twice or out of order.
+
+**Example:** The library product reconnects its hold-count display with backoff capped at 30 seconds, then re-reads the authoritative hold count before it applies the next notification, so a hold placed during the disconnect still shows.
+
+**Reviewed for:** Does each realtime client reconnect with bounded backoff and refresh authoritative state after a gap? Check the client reconnect code beside its transport configuration.
 
 ## Conventions
 

@@ -11,7 +11,7 @@ A Svelte route meets the reader through its link text and its search result. Thi
 
 A public route carries a title, a description, a canonical address, and an indexing policy. Search results and shared links read those four values. A console route carries a `noindex` marker, so search tools skip the address. A route drawn through a page template takes its document title from the template, which sets it from the page title or the `documentTitle` label, so the route writes no `<title>` of its own.
 
-A failing route draws the shared problem state on the error surface. The Claimwick expense list shows that state with its trace identifier when the list load fails. One surface keeps every failure in the same shape with the same recovery.
+An uncaught load failure draws the shared problem state on the error surface. The Claimwick expense list shows that state with its trace identifier when the list load fails uncaught. A query failure the page catches draws the page error state with its retry command instead, so the page keeps its frame and the reader retries in place. One surface for uncaught failures and one page state for caught failures keep each failure in the shape that matches its recovery.
 
 ### Stable Navigation in SvelteKit
 
@@ -19,7 +19,7 @@ A SvelteKit route keeps navigation stable with a browser query client that holds
 
 `onNavigate` wraps the swap in `document.startViewTransition` where the platform provides it. The wrapper stands down under reduced motion, on same-path changes, while a dialog is open, and while a transition is already running, so the move switches without animation there. Awaiting every query in the route `load` is not the recommended default: on slow networks the old page freezes behind the wait, and an inline retry card becomes a full-page error.
 
-When `screen-data-slices` is active, generated `+page.ts` loaders validate UUID route parameters (`error(404)`), parse declared `searchParameters` with defaults, forward the frontend `audience` credentials, and call `queryClient.prefetchQuery(...).catch(() => undefined)` so failed reads stay on the page error surface. Screens with `slices: custom`, `transport: server-session`, `offlineCapable: true`, or a `static` frontend emit no generated `+page.ts` loader.
+When `screen-data-slices` is active, generated `+page.ts` loaders validate UUID route parameters (`error(404)`), parse declared `searchParameters` with defaults, forward the frontend `audience` credentials, and call `queryClient.prefetchQuery(...).catch(() => undefined)` so a caught query failure draws the page error state. Generation is the default for every screen: a screen that cannot use its generated loader records a waiver or a decision record instead of naming an opt-out. A `static` frontend emits no generated `+page.ts` loader.
 
 ## Standards
 
@@ -47,13 +47,13 @@ When `screen-data-slices` is active, generated `+page.ts` loaders validate UUID 
 
 **Applies to:** artifact: route
 
-**Statement:** A route failure MUST render on `+error.svelte`, which draws the shared problem state.
+**Statement:** An uncaught route load failure MUST render on `+error.svelte`, which draws the shared problem state, while a query failure the page catches draws the page error state on the page itself with its retry command and never renders on the error surface.
 
-**Rationale:** One error surface gives every route failure the same problem state and the same recovery. Readers learn one shape and follow one path back to working state.
+**Rationale:** One error surface gives every uncaught failure the same problem state and the same recovery, so readers learn one shape and follow one path back to working state. A caught query failure recovers inside the page: the frame, the filters, and the retry command stay where the reader stands, so sending that failure to the error surface would take the reader out of a page that can recover in place.
 
-**Example:** When the Claimwick expense list fails, `+error.svelte` shows the shared problem state with its trace identifier. The reader copies the identifier for support and follows the recovery action on the page.
+**Example:** When the Claimwick expense list load fails uncaught, `+error.svelte` shows the shared problem state with its trace identifier. The reader copies the identifier for support and follows the recovery action on the page. When the same list query fails and the page catches it, the list draws its error state with Try again and keeps its filters.
 
-**Reviewed for:** Does every route failure render on the stated error surface? Check the error handling of each route.
+**Reviewed for:** Does every uncaught load failure render on the error surface, and does every caught query failure draw the page error state with its retry command instead? Check the error handling of each route.
 
 ## Conventions
 

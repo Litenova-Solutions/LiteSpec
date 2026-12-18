@@ -5,10 +5,10 @@ namespace LiteSpec.Cli.Tests.Ui;
 /// </summary>
 public sealed class UiValidatorBoundaryTests
 {
-    // Application boundary (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks).
+    // Application boundary (litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items).
 
     /// <summary>An Application Importing The Primitive Library.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void AnApplicationImportingThePrimitiveLibrary()
     {
@@ -19,7 +19,7 @@ public sealed class UiValidatorBoundaryTests
     }
 
     /// <summary>An Application Importing A Table Library.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void AnApplicationImportingATableLibrary()
     {
@@ -30,7 +30,7 @@ public sealed class UiValidatorBoundaryTests
     }
 
     /// <summary>A Library Name Inside A Doc Comment Is Prose.</summary>
-    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks</proves>
+    /// <proves>litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items</proves>
     [Fact]
     public void ALibraryNameInsideADocCommentIsProse()
     {

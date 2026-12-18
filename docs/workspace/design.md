@@ -15,7 +15,7 @@ A capability is one thing a class offers its callers. Interfaces that describe o
 
 ### Pipeline Concerns
 
-Each position of the command pipeline, such as authorization, audit, and idempotency, declares its behavior beside the message it guards. Each declaration changes for its own reason and gets read by its own review: an access review reads the authorization declaration, and an audit review reads the audit declaration.
+Each position of the command pipeline, such as authorization, audit, and idempotency, declares its behavior beside the message it guards. Each declaration changes for its own reason and gets read by its own review: an access review reads the authorization declaration, and an audit review reads the audit declaration. The .NET application page binds this rule to its definition classes beside each message; this page states the design reason only.
 
 ## Standards
 
@@ -29,7 +29,7 @@ Each position of the command pipeline, such as authorization, audit, and idempot
 
 **Statement:** A class MUST have one responsibility.
 
-**Rationale:** A class with one responsibility has one reason to change, so you review one job and a change risks one job. Without this rule, an author optimizes for fewer files and merges unrelated concerns wherever an interface allows it. The test stays plain: the job of the class reads in one sentence without "and". Settled by decision/0106-state-class-design-rules.
+**Rationale:** A class with one responsibility has one reason to change, so you review one job and a change risks one job. Without this rule, an author optimizes for fewer files and merges unrelated concerns wherever an interface allows it. The test stays plain: the job of the class reads in one sentence without "and".
 
 **Example:** In the Claimwick product, an expense repository that also renders the spending report splits into the repository and a report renderer. Each gets read by different people and changes for different reasons.
 
@@ -45,7 +45,7 @@ Each position of the command pipeline, such as authorization, audit, and idempot
 
 **Statement:** A class MUST implement more than one interface only when the interfaces describe one capability.
 
-**Rationale:** Interfaces that describe one capability offer callers one thing, so they belong together. Interfaces for unrelated concerns, such as authorization, audit, idempotency, persistence, and rendering, change for different reasons and get read by different people. One class implementing two of them merges those concerns into one file, and a later reader reviews neither one alone. Settled by decision/0106-state-class-design-rules.
+**Rationale:** Interfaces that describe one capability offer callers one thing, so they belong together. Interfaces for unrelated concerns, such as authorization, audit, idempotency, persistence, and rendering, change for different reasons and get read by different people. One class implementing two of them merges those concerns into one file, and a later reader reviews neither one alone.
 
 **Example:** A class implementing `IReadOnlyList<T>` with `IEnumerable<T>` offers one capability. A class implementing an authorization contract with an audit contract merges two concerns, and splits into two classes.
 
@@ -61,11 +61,11 @@ Each position of the command pipeline, such as authorization, audit, and idempot
 
 **Statement:** Each pipeline declaration MUST sit in its own class, implementing exactly one pipeline contract.
 
-**Rationale:** Who sends a message and how the audit trail records it change for different reasons, and get read by different people: an access review reads the authorization declaration, and an audit review reads the audit declaration. One class per concern keeps each review to its own file. Settled by decision/0106-state-class-design-rules.
+**Rationale:** Who sends a message and how the audit trail records it change for different reasons, and get read by different people: an access review reads the authorization declaration, and an audit review reads the audit declaration. One class per concern keeps each review to its own file.
 
 **Example:** In the Claimwick product, the submit-expense authorization and audit declarations sit in two classes: `SubmitExpenseCommandAuthorizationDefinition` and `SubmitExpenseCommandAuditDefinition`. Each implements its own pipeline contract, and neither names the other concern.
 
-**Reviewed for:** Does any class declare two pipeline concerns? Read each pipeline declaration beside its message.
+**Checked by:** `dotnet build` reports `LS2023` for a class implementing more than one LiteBus message definition contract.
 
 ### Take Shared Behavior Through Composition
 
@@ -77,26 +77,28 @@ Each position of the command pipeline, such as authorization, audit, and idempot
 
 **Statement:** A class MUST take shared behavior through composition rather than through a base class that collects unrelated helpers.
 
-**Rationale:** A base class that collects unrelated helpers gives each derived class behavior most of them use nowhere, and each addition to the base reaches each derived class. Taking the behavior through a constructor parameter keeps each class beside only the behavior it uses. A base that defines one shared contract, such as the aggregate root base, is no helper collection. Settled by decision/0106-state-class-design-rules.
+**Rationale:** A base class that collects unrelated helpers gives each derived class behavior most of them use nowhere, and each addition to the base reaches each derived class. Taking the behavior through a constructor parameter keeps each class beside only the behavior it uses. A base that defines one shared contract, such as the aggregate root base, is no helper collection.
 
 **Example:** In the Claimwick product, an expense validator takes its receipt checker as a constructor parameter instead of deriving from a validation base that also formats currencies.
 
 **Reviewed for:** Does any class derive from a base that collects unrelated helpers? Read each base class beside its derived classes.
 
-## Conventions
-
 ### Name Each Definition After Its Message and Concern
 
 **ID:** `litespec/workspace/design#name-each-definition-after-its-message-and-concern`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: use-case
 
-**Default:** Name each pipeline declaration class `{Message}{Concern}Definition`, such as `SubmitExpenseCommandAuthorizationDefinition`.
+**Statement:** Each pipeline declaration class MUST be named `{Message}{Concern}Definition` for the message it declares and the pipeline concern it implements.
 
-**Replacement:** A project names its own pipeline declaration naming in its project documentation.
+**Rationale:** The message leads, so each declaration for one message lists beside it, and the concern trails, so each review finds its own file. One naming shape lets you move from the message to each of its declarations without searching.
 
-**Rationale:** The message leads, so each declaration for one message lists beside it, and the concern trails, so each review finds its own file. One naming shape lets you move from the message to each of its declarations without searching. Settled by decision/0106-state-class-design-rules.
+**Example:** `SubmitExpenseCommandAuthorizationDefinition` declares the authorization concern for `SubmitExpenseCommand`.
 
 **Reviewed for:** Does every pipeline declaration class carry its message and concern in `{Message}{Concern}Definition` form? Read each declaration beside its message.
+
+## Conventions
+
+None.

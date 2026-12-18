@@ -238,7 +238,7 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Statement:** An audit deployment MUST run retention deletion and tenant data erasure through a separate audited operator process under its own operator identity.
 
-**Rationale:** The application path holds no deletion privilege, so retention deletion needs a separate operator path. On PostgreSQL that path uses the operator account; on SQLite it uses the reviewed maintenance path that bypasses the application's append-only triggers. The operator process writes one deletion record per deleted segment. Tenant data erasure runs through the same process, so no application path deletes audit data. This follows decision/0097-one-audit-chain-segment-per-category-and-year.
+**Rationale:** The application path holds no deletion privilege, so retention deletion needs a separate operator path. On PostgreSQL that path uses the operator account; on SQLite it uses the reviewed maintenance path that bypasses the application's append-only triggers. The operator process writes one deletion record per deleted segment. Tenant data erasure runs through the same process, so no application path deletes audit data.
 
 **Example:** Claimwick keeps sign-in denials for two years and expense records for seven. A nightly operator job deletes the closed segments past retention and writes one deletion record per deleted segment, while the application path keeps insert and select access alone.
 
@@ -254,7 +254,7 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Statement:** An audit store MUST hold one hash chain segment per audited category and calendar year, each with its own genesis record and checkpoints.
 
-**Rationale:** Deleting one category from a shared chain breaks each later link. One segment per category and year lets the deployment delete a whole closed segment while the rest still verify from their own anchors. The segment closes with a final checkpoint before deletion. This follows decision/0097-one-audit-chain-segment-per-category-and-year.
+**Rationale:** Deleting one category from a shared chain breaks each later link. One segment per category and year lets the deployment delete a whole closed segment while the rest still verify from their own anchors. The segment closes with a final checkpoint before deletion.
 
 **Example:** Claimwick holds its 2026 sign-in denials in one segment. When the two years end, the deployment deletes that segment whole, and the expense segments verify from their own genesis records.
 
@@ -270,7 +270,7 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Statement:** An audit deployment MUST record each deleted chain segment as an audit record in the following segment of the same category.
 
-**Rationale:** A deleted segment leaves no rows. The deletion record in the following segment states which segment went with its count and final checkpoint. The following year segment is still live, so it holds the record. This follows decision/0097-one-audit-chain-segment-per-category-and-year.
+**Rationale:** A deleted segment leaves no rows. The deletion record in the following segment states which segment went with its count and final checkpoint. The following year segment is still live, so it holds the record.
 
 **Example:** Deleting the 2026 sign-in denial segment writes one record into the 2027 denial segment. The record names the deleted segment with its count and final checkpoint.
 

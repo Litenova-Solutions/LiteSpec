@@ -12,7 +12,7 @@ Every stored record carries a lifetime: how long it stays, what deletes it, and 
 
 One lifecycle record gathers the choices for a record kind: its classification, retention, deletion trigger, hold, export, restore, and backup. Retention bounds live in setting records beside it.
 
-A lifecycle operation writes its audit record through [Audit Trail](audit.md), so a later dispute answers who deleted what and when. A retirement that removes declared behavior is a breaking change under the `compat` extension.
+A lifecycle operation writes its audit record through [Audit Trail](audit.md), so a later dispute answers who deleted what and when. A retirement that removes declared behavior is a breaking change.
 
 ### How Records Leave and Return
 
@@ -45,22 +45,6 @@ A soft-delete timestamp uses `deleted_at_utc`. Archive records sit under the own
 **Example:** A Claimwick expense deleted without a retention duty removes the expense row in the delete transaction.
 
 **Reviewed for:** Does every deletion with no retention or restore requirement remove the row in the delete transaction? Check the delete transaction code.
-
-### Preserve Legal-Hold Data
-
-**ID:** `litespec/core/lifecycle#preserve-legal-hold-data`
-
-**Strength:** required
-
-**Applies to:** artifact: job
-
-**Statement:** A retention job MUST preserve data under legal hold.
-
-**Rationale:** A hold suspends the duty to delete, and the named data stays until the hold releases, even past its retention date. A job that ignores the hold destroys evidence the organization had a duty to keep.
-
-**Example:** Claimwick retention skips receipts under a tax hold and deletes them once the release record resumes their retention.
-
-**Reviewed for:** Does every retention run preserve held data past its retention date? Check the retention run code beside the hold records.
 
 ## Conventions
 

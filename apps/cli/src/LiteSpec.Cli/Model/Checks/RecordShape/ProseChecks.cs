@@ -8,7 +8,7 @@ namespace LiteSpec.Cli.Model.Checks.RecordShape;
 
 /// <summary>The prose checks: every record except a requirement or a direction holds a summary, every goal, direction, problem, requirement and rule holds a statement, a Behavior statement names what happens rather than a vague word, a refusal message names only a way out the records provide and carries no refusal code, and a machine-read field carries no banned marketing or LiteSpec-ese phrase. The missing prose, vague words, leaked codes and banned phrases are reported by model review; the refusal next step blocks.</summary>
 /// <follows>litespec/core/use-cases#summarize-every-use-case</follows>
-/// <follows>litespec/core/model#state-what-happens-in-every-behavior-statement</follows>
+/// <follows>litespec/core/writing#write-machine-read-fields-in-present-tense</follows>
 /// <follows>litespec/core/use-cases#name-only-a-provided-way-out-in-each-refusal-sentence</follows>
 /// <follows>litespec/core/writing#keep-raw-refusal-codes-out-of-product-copy</follows>
 internal static class ProseChecks

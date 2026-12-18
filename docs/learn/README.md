@@ -12,13 +12,12 @@ Claimwick, an expense product, runs through every page below as the worked examp
 
 ## The Path
 
-Read these five pages in order. Each one ends with a link to the next.
+Read these four pages in order. Each one ends with a link to the next.
 
 - [Why LiteSpec Exists](why-litespec.md): the problem LiteSpec solves, for a team deciding whether it fits.
 - [How LiteSpec Works](how-litespec-works.md): the parts, the layers, where records live, and how to read a specification.
 - [Read the Standard](reading-the-standard.md): project selections, the page arrangement, and provision IDs; how to find the rules that apply to a project.
 - [Work with Agents](working-with-agents.md): how an agent finds the rules, what it decides alone, and what it brings back.
-- [Adopt LiteSpec in Steps](adopting-litespec.md): how you take up LiteSpec one record layer at a time, starting with checked records, then adding code traced to records and tests that prove scenarios, in either order.
 
 ## Evaluate
 

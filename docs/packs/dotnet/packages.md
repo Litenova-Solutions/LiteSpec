@@ -16,35 +16,29 @@ The LiteSpec analyzers report a breach of a .NET provision where it happens, wit
 
 ### Runtime and Persistence Packages
 
-The .NET 11 backend targets `net11.0`. PostgreSQL through Marten uses the manifest's Marten and PostgreSQL provider pins. Embedded SQLite uses EF Core 11 with `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.Data.Sqlite`; the module keeps its entity configurations, JSON document mappings, indexed-column mappings, and value converters under `Infrastructure/Persistence/`.
+The .NET 11 backend targets `net11.0`. PostgreSQL through Marten uses the manifest's Marten and PostgreSQL provider pins. Embedded SQLite uses EF Core 11 with `Microsoft.EntityFrameworkCore.Sqlite` and `Microsoft.Data.Sqlite`; the module keeps its sealed generated `{Root}Configuration.generated.cs` entity configurations, JSON document mappings, indexed-column mappings, and value converters under `Infrastructure/Persistence/`.
 
 ### Outbox and Test Modules
 
-The outbox, auditing, and problem details provisions use LiteBus at an `8.2` or later floor. `LiteBus.Testing.Hosting` at `8.2` or later supports the testing host, and `LiteBus.Analyzers` reports `LB1032` for a lowered declaration. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, an EF Core project uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, and a SQLite project can use `LiteBus.Outbox.Storage.Sqlite`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
+The outbox, auditing, and problem details provisions use LiteBus at an `8.3.0` or later floor, and no LiteBus package resolves below that floor. `LiteBus.Testing.Hosting` at `8.3.0` or later supports the testing host, and `LiteBus.Analyzers` reports `LB1032` for a lowered declaration. Module events and domain-event reactions travel through the LiteBus outbox in process: a Marten project stores outbox rows in its own session through `LiteBus.Outbox.Storage.Marten`, and an EF Core project uses `LiteBus.Outbox.Storage.EntityFrameworkCore`, with outbound integration events leaving through `LiteBus.Outbox.Dispatch.Amqp` or `LiteBus.Outbox.Dispatch.Kafka`.
 
-The audit chain runs through `LiteBus.Auditing`, `LiteBus.Auditing.Abstractions`, `LiteBus.Auditing.Storage.Marten`, or `LiteBus.Auditing.Storage.Sqlite`, matching the selected store. An ASP.NET Core host maps refusals to problem responses through `LiteBus.Extensions.AspNetCore`. Acceptance tests drain the outbox through `LiteBus.Testing.DurableMessaging`, as the [testing page](testing.md) describes, and outbox telemetry arrives through `LiteBus.Outbox.Extensions.OpenTelemetry`. Each resolves at its manifest pin.
+The audit chain runs through `LiteBus.Auditing` and `LiteBus.Auditing.Abstractions`, with `LiteBus.Auditing.Storage.Marten` for a `postgresql` with `marten` project and the EF Core auditing storage for a `sqlite` with `efcore` project, matching the one closed persistence binding. An ASP.NET Core host maps refusals to problem responses through `LiteBus.Extensions.AspNetCore`. Acceptance tests drain the outbox through `LiteBus.Testing.DurableMessaging`, as the [testing page](testing.md) describes, and outbox telemetry arrives through `LiteBus.Outbox.Extensions.OpenTelemetry`. Each resolves at its manifest pin.
 
 Command handlers sending a second message or calling an outside system are reported at the build: the handler analyzer rule reports nested mediation in a command handler, and its companion rule reports an outside-world client in a command handler. Consequences then leave through event handlers after the commit.
 
 ## Standards
 
-None.
-
-## Conventions
-
 ### Run LiteSpec Analyzers in the Business Projects and Hosts
 
 **ID:** `litespec/packs/dotnet/packages#run-litespec-analyzers-in-the-business-projects-and-hosts`
 
-**Strength:** default
+**Strength:** required
 
-**Default:** Reference `LiteSpec.Analyzers` at the manifest pin, with `PrivateAssets="all"`, from the Kernel, Platform, and module projects and each host project.
-
-**Replacement:** A project names the projects its analyzer run covers in its project documentation.
+**Statement:** The Kernel, Platform, and module projects and each host project MUST reference `LiteSpec.Analyzers` at the manifest pin, with `PrivateAssets="all"`.
 
 **Rationale:** The analyzers report a breach of a .NET provision in the editor and the build, at the line breaking it, with a link to the provision. Without them, a breach surfaces only in review, if at all. The analyzer package is a development dependency: it adds nothing to the built assemblies, so Domain stays package-free at run time.
 
-`LS2016` reports a pipeline-owned collaborator in a handler constructor. Its default list covers the LiteBus unit of work, idempotency store, and outbox, and a project adds its uniqueness claim service. Settled by `decision/0103-dotnet-stack-binding`, which keeps the analyzer run in the business projects and hosts.
+`LS2016` reports a pipeline-owned collaborator in a handler constructor. Its list is closed in the analyzer package and covers the LiteBus unit of work, idempotency store, and outbox; no project key adds a type to that list.
 
 **Example:**
 
@@ -69,10 +63,14 @@ Then point a local source at the packages folder, with source mapping for `LiteS
 <packageSourceMapping>
   <packageSource key="litespec-local">
     <package pattern="LiteSpec.*" />
-  </packageSourceMapping>
+  </packageSource>
 </packageSourceMapping>
 ```
 
 A project reference to the analyzer project does not carry its dependency assemblies with it, so the analyzers fail to load. The local feed is the way.
 
 **Reviewed for:** Does every Kernel, Platform, module, and host project file reference `LiteSpec.Analyzers` at the manifest pin with `PrivateAssets="all"`? Look at each business and host project file.
+
+## Conventions
+
+None.

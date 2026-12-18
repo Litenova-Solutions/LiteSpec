@@ -50,6 +50,14 @@ Each pattern proves its edge with scenarios: an allowed call with a refused call
 
 An entitlement is a grant depending on what the caller bought or configured, such as a plan limit or a policy setting. One tenant submits expenses above a receipt threshold while another is refused, and the grant alone reads as unequal treatment. The use case cites the setting or plan behind the grant, with the cited setting stating its range and setter.
 
+### Plans and Tiers
+
+A product with priced tiers states each tier in one requirement record: the behavior the tier unlocks and the amounts it allows. One record per tier holds the full picture, so a tier change touches one file and every reader sees the same list. Gated behavior resolves through permissions under `litespec/core/access#authorize-every-use-case-through-a-declared-grant`: a plan grants the permissions its tier allows through the same grant chain as any other entitlement. Gated amounts resolve through settings the gated use case cites, with each commercial default tied to its requirement. A run past its plan ends in the named refusal result.
+
+The product resolves the acting plan from verified subscription state, the same source the pipeline uses for tenant identity. A plan value arriving from caller input stays out of the decision, since input states a wish while subscription state states the paid fact. Resolution runs in the authorization pipeline, where actor and target are already present, so every use case reads the same answer from the same place.
+
+Each screen lists the actions the acting plan entitles and leaves the rest off the display. The server refuses a run past the plan with the named refusal result, and the screen mirrors that outcome before the call. The person sees the choices the server accepts, with no button leading to a failure the product already decided.
+
 ### Entry Points and External Systems
 
 An entry point is how people or systems reach the product from outside. Each entry point declares its `authentication`, and the protocol detail for devices lives in the devices extension. A browser entry point lists its served static content with path, contentType, cacheControl, versioning, and fulfills, so served content is content rather than a use case.
@@ -104,7 +112,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Statement:** An actor that acts through a role MUST list the role's identifier in `holds`.
 
-**Rationale:** The hold joins the actor to its grant. Without it, the actor and the role sit on separate pages with no stated connection, and no reviewer tells what the actor is allowed to do. The hold names the role alone, and the reach comes from the role scope. This follows decision/0055-state-each-access-scope-once and decision/0083-evaluate-access-in-one-order.
+**Rationale:** The hold joins the actor to its grant. Without it, the actor and the role sit on separate pages with no stated connection, and no reviewer tells what the actor is allowed to do. The hold names the role alone, and the reach comes from the role scope.
 
 **Example:**
 
@@ -240,7 +248,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Statement:** A use case that requires a recent sign-in MUST state the window in `recentSignInWindow` as an ISO 8601 duration or a `setting/` identifier.
 
-**Rationale:** Some operations need a fresh sign-in. Approving a large payout on a week-old session differs from approving it just after signing in. A window one use case needs sits beside it as a duration, while a window several use cases share lives in a setting. Settled by decision/0074-declare-access-settings-and-deadlines.
+**Rationale:** Some operations need a fresh sign-in. Approving a large payout on a week-old session differs from approving it just after signing in. A window one use case needs sits beside it as a duration, while a window several use cases share lives in a setting.
 
 **Example:** Claimwick reimbursement states `recentSignInWindow: PT15M`. A session older than fifteen minutes ends in the derived sign-in-too-old result, and a shared product window lives in a setting each use case names.
 
@@ -304,7 +312,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Statement:** Access MUST be evaluated in one order: the authenticated principal, then the role assignments whose bound scope instance matches the target, then the permission, then the use case tenant scope, then the self-ownership restriction, then delegation validity, with several assignments combining as a union.
 
-**Rationale:** Each step narrows what the next step checks. Identity comes before assignments, assignments before the permission they carry, the permission before the reach of its use, and ownership and delegation last as restrictions on an otherwise allowed call. One order gives two implementations the same allowed and refused calls. Settled by decision/0083-evaluate-access-in-one-order.
+**Rationale:** Each step narrows what the next step checks. Identity comes before assignments, assignments before the permission they carry, the permission before the reach of its use, and ownership and delegation last as restrictions on an otherwise allowed call. One order gives two implementations the same allowed and refused calls.
 
 **Example:** A Claimwick approver holds the approver role for one cost center. A call evaluates the session principal, then the approver assignment matching the expense cost center, then the permission, then the own tenant scope, with an assignment for another cost center ending in the derived forbidden result.
 
@@ -368,7 +376,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Statement:** A sign-in through a hosted identity provider MUST be modeled as use cases that start and complete the sign-in, with the provider as an external system.
 
-**Rationale:** The product signs people in through a hosted provider with OpenID Connect and PKCE through its backend for frontend. The browser holds no provider tokens at any point. The start use case builds the redirect with its challenge, and the complete use case exchanges the code, validates the tokens, finds or creates the person, and starts the session. This follows decision/0103-dotnet-stack-binding.
+**Rationale:** The product signs people in through a hosted provider with OpenID Connect and PKCE through its backend for frontend. The browser holds no provider tokens at any point. The start use case builds the redirect with its challenge, and the complete use case exchanges the code, validates the tokens, finds or creates the person, and starts the session.
 
 **Example:** Claimwick signs employees in through its hosted provider. `use-case/identity.start-sign-in` builds the redirect, `use-case/identity.complete-sign-in` exchanges the code and starts the session, and `external-system/identity-provider` declares the authorize, token, and logout operations.
 
@@ -384,7 +392,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Statement:** Each scope level a role names MUST have a glossary term titled with the level and Scope, stating what the level covers in this product.
 
-**Rationale:** A bare level such as `platform` reads the same in each product, and each product means a different reach by it. The glossary term states that reach once for the product. A reviewer reads what `platform` covers here instead of guessing from the word. This follows decision/0055-state-each-access-scope-once.
+**Rationale:** A bare level such as `platform` reads the same in each product, and each product means a different reach by it. The glossary term states that reach once for the product. A reviewer reads what `platform` covers here instead of guessing from the word.
 
 **Example:** Claimwick `platform` scope has a glossary term, Platform Scope. The term states coverage of each expense in the Claimwick installation.
 
@@ -394,19 +402,65 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **ID:** `litespec/core/access#name-each-permission-by-a-use-case-verb`
 
-**Strength:** advisory
+**Strength:** required
 
 **Applies to:** artifact: record:permission
 
-**Statement:** Each permission name SHOULD open with a verb from the use-case verb table, a glossary verb of kind command or either, or with `manage`.
-
-**Deviation:** A permission name an access editor already lists under another verb.
+**Statement:** Each permission name MUST open with a verb from the use-case verb table, a glossary verb of kind command or either, or with `manage`.
 
 **Rationale:** The first word of a permission name tells a reader whether the grant reads or changes, and which kind of use case it covers. The verb table gives each opening word one meaning across the product. A name opening with an unlisted word says nothing about what it includes.
 
 **Example:** `permission/approve-expense` opens with `approve` and `permission/manage-policy` opens with `manage`, so both pass. `permission/handle-documents` opens with an unlisted word, so it is reported.
 
 **Checked by:** `litespec model check` reports `permission-verb-unknown` (level G) for a permission name whose opening verb is neither in the table, nor a glossary verb of kind command or either, nor `manage`.
+
+### Declare Each Tier Through One Requirement Record
+
+**ID:** `litespec/core/access#declare-each-tier-through-one-requirement-record`
+
+**Strength:** required
+
+**Applies to:** artifact: record:requirement
+
+**Statement:** Each priced tier MUST live in one requirement record stating the behavior it unlocks and the amounts it allows, with gated behavior granted through the permissions its tier allows and gated amounts taken from the settings the gated use case cites.
+
+**Rationale:** One plan record per tier keeps a price change to a single edit instead of scattered checks. Gated behavior resolves through the same grant chain as any other entitlement, and gated amounts resolve through settings the gated use case cites, with each commercial default tied to its requirement. A run past its plan ends in the named refusal result.
+
+**Example:** The Claimwick team plan record states the export use case it unlocks and the row cap it allows. One record per tier holds the full picture, so a tier change touches one file and every reader sees the same list.
+
+**Reviewed for:** Does each tier live in one requirement record stating its unlocked behavior and allowed amounts, with gated behavior granted through permissions and gated amounts from cited settings? Check the tier records beside their grants and settings.
+
+### Resolve the Acting Plan from Verified Subscription State
+
+**ID:** `litespec/core/access#resolve-the-acting-plan-from-verified-subscription-state`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The product MUST resolve the acting plan from verified subscription state in the authorization pipeline, never from caller input.
+
+**Rationale:** The product resolves the acting plan from verified subscription state, the same source the pipeline uses for tenant identity. A plan value arriving from caller input stays out of the decision, since input states a wish while subscription state states the paid fact. Resolution runs in the authorization pipeline, where actor and target are already present, so every use case reads the same answer from the same place.
+
+**Example:** Claimwick resolves the acting tenant plan from its verified subscription record during authorization. A caller naming a higher tier in its request changes no decision.
+
+**Reviewed for:** Does every plan decision resolve from verified subscription state in the authorization pipeline, with no plan value taken from caller input? Check the authorization pipeline beside the subscription state.
+
+### Show Only Entitled Actions on Each Screen
+
+**ID:** `litespec/core/access#show-only-entitled-actions-on-each-screen`
+
+**Strength:** required
+
+**Applies to:** artifact: record:screen
+
+**Statement:** Each screen MUST list only the actions the acting plan entitles and leave the rest off the display.
+
+**Rationale:** The server refuses a run past the plan with the named refusal result, and the screen mirrors that outcome before the call. The person sees the choices the server accepts, with no button leading to a failure the product already decided.
+
+**Example:** A Claimwick screen under a team plan that allows no export lists no export action. The export choice the plan refuses never reaches the display, and the named refusal still waits behind the call.
+
+**Reviewed for:** Does every screen list only the actions the acting plan entitles, mirroring the refusal the server answers past the plan? Check the screens beside the acting plan.
 
 ## Conventions
 

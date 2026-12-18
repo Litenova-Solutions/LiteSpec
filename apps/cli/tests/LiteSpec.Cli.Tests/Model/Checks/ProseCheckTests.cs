@@ -143,7 +143,7 @@ public sealed class ProseCheckTests
     }
 
     /// <summary>Summary Carrying A Banned Phrase Reports.</summary>
-    /// <proves>litespec/core/model#state-what-happens-in-every-behavior-statement</proves>
+    /// <proves>litespec/core/writing#write-machine-read-fields-in-present-tense</proves>
     [Fact]
     public void SummaryCarryingABannedPhraseReports()
     {
@@ -159,7 +159,7 @@ public sealed class ProseCheckTests
     }
 
     /// <summary>Summary Carrying No Banned Phrase Passes.</summary>
-    /// <proves>litespec/core/model#state-what-happens-in-every-behavior-statement</proves>
+    /// <proves>litespec/core/writing#write-machine-read-fields-in-present-tense</proves>
     [Fact]
     public void SummaryCarryingNoBannedPhrasePasses()
     {

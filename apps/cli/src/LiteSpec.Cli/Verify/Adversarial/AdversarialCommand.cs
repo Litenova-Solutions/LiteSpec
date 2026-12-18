@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Verify.Adversarial;
 ///     the hostile matrices and reports each weakness the replay exposes.
 /// </summary>
 /// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>
-/// <follows>litespec/core/concurrency#store-idempotency-state-atomically</follows>
+/// <follows>litespec/core/backend-persistence#store-idempotency-state-atomically</follows>
 /// <follows>litespec/core/backend-application#separate-input-validation-from-invariants</follows>
 internal static class AdversarialCommand
 {

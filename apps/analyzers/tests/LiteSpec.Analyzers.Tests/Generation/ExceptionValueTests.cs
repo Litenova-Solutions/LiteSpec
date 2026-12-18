@@ -293,7 +293,7 @@ public sealed class ExceptionValueTests
     }
 
     /// <summary>An exception under a base with a non-virtual Code reports LS5013 and takes no part.</summary>
-    /// <proves>litespec/packs/dotnet/domain#define-the-shared-domain-contracts-once</proves>
+    /// <proves>litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel</proves>
     [Fact(DisplayName = "An exception under a base with a non-virtual Code reports LS5013 and takes no part")]
     public void NonVirtualBaseCodeReportsLS5013AndTakesNoPart()
     {
@@ -331,7 +331,7 @@ public sealed class ExceptionValueTests
     }
 
     /// <summary>An exception under a base with a Code field reports LS5013 and takes no part.</summary>
-    /// <proves>litespec/packs/dotnet/domain#define-the-shared-domain-contracts-once</proves>
+    /// <proves>litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel</proves>
     [Fact(DisplayName = "An exception under a base with a Code field reports LS5013 and takes no part")]
     public void NonPropertyBaseCodeReportsLS5013AndTakesNoPart()
     {
@@ -368,7 +368,7 @@ public sealed class ExceptionValueTests
     }
 
     /// <summary>An exception under a base with an abstract Code stays silent.</summary>
-    /// <proves>litespec/packs/dotnet/domain#define-the-shared-domain-contracts-once</proves>
+    /// <proves>litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel</proves>
     [Fact(DisplayName = "An exception under a base with an abstract Code stays silent")]
     public void AbstractBaseCodeStaysSilent()
     {

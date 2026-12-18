@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 public sealed class UiBlueprintCheckTests
 {
     /// <summary>A screen offering four commands and one query reports no command-limit finding: a typed query reads, it does not command.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</proves>
     [Fact]
     public void ScreenOfferingFourCommandsAndOneQueryReportsNoCommandLimit()
     {
@@ -175,7 +175,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A written refusal missing a declared language reports sentence-language-missing.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void RefusalMissingADeclaredLanguageReportsSentenceLanguageMissing()
     {
@@ -192,7 +192,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A written refusal carrying every declared language reports no sentence-language-missing.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void RefusalCarryingEveryDeclaredLanguageReportsNothing()
     {
@@ -210,7 +210,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>The default language needs no sentences entry.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void DefaultLanguageNeedsNoSentencesEntry()
     {
@@ -223,7 +223,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A derived refusal without sentences reports no sentence-language-missing.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void DerivedRefusalWithoutSentencesReportsNothing()
     {
@@ -248,7 +248,7 @@ public sealed class UiBlueprintCheckTests
     }
 
     /// <summary>A use case reached through entry points declaring two languages reports one finding naming each missing sentence.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void TwoEntryPointsRequireEachDeclaredLanguage()
     {

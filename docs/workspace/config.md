@@ -15,9 +15,7 @@ A frontend reads its environment through one validated module that separates ser
 
 ### Pins and Repeatability
 
-A repeatable build resolves the same versions on each machine. Three pins give that: the manifest `litespec.manifest.yaml` pins the baseline stack the standards name, one root lockfile pins the JavaScript graph, and the toolchain pins name the package manager and Node.js releases. With each version pinned in one owned place, two checkouts of the same commit build the same result.
-
-The root `package.json` declares the manifest pnpm stack release in `packageManager` and a Node.js engine matching the manifest node stack release. CI provisions that Node.js release and invokes the declared pnpm release, so local installs and CI installs resolve identically. One root `package.json`, `pnpm-workspace.yaml`, and `pnpm-lock.yaml` cover the TypeScript workspace, with nested lockfiles left out.
+A repeatable build resolves the same versions on each machine, with each version pinned in one owned place so two checkouts of the same commit build the same result. The [Dependencies](dependencies.md) page owns which file pins each package version and the rule against inline versions; this page owns only the repeatability result those pins must give.
 
 ### Secrets and Local Values
 

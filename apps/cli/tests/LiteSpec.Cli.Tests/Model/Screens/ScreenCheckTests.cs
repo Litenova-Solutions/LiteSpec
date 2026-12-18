@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 public sealed class ScreenCheckTests
 {
     /// <summary>Screen With No Route Reports Screen Unimplemented.</summary>
-    /// <proves>litespec/core/edges#give-every-page-its-screen-record</proves>
+    /// <proves>litespec/core/ui-ia#give-every-page-its-screen-record</proves>
     [Fact]
     public void ScreenWithNoRouteReportsScreenUnimplemented()
     {
@@ -27,7 +27,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Screen With A Marked Route Reports No Screen Unimplemented.</summary>
-    /// <proves>litespec/core/edges#give-every-page-its-screen-record</proves>
+    /// <proves>litespec/core/ui-ia#give-every-page-its-screen-record</proves>
     [Fact]
     public void ScreenWithAMarkedRouteReportsNoScreenUnimplemented()
     {
@@ -41,7 +41,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Route With No Mark Reports Behavior Unrecorded.</summary>
-    /// <proves>litespec/core/edges#give-every-page-its-screen-record</proves>
+    /// <proves>litespec/core/ui-ia#give-every-page-its-screen-record</proves>
     [Fact]
     public void RouteWithNoMarkReportsBehaviorUnrecorded()
     {
@@ -54,7 +54,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Route Marking No Screen Reports Behavior Unrecorded.</summary>
-    /// <proves>litespec/core/edges#give-every-page-its-screen-record</proves>
+    /// <proves>litespec/core/ui-ia#give-every-page-its-screen-record</proves>
     [Fact]
     public void RouteMarkingNoScreenReportsBehaviorUnrecorded()
     {
@@ -66,7 +66,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Offers Differing From Calls Report Screen Calls Mismatch.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void OffersDifferingFromCallsReportScreenCallsMismatch()
     {
@@ -81,7 +81,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Offers Equal To Calls Report No Screen Calls Mismatch.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void OffersEqualToCallsReportNoScreenCallsMismatch()
     {
@@ -94,7 +94,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>A use case only a layout calls needs no offer and still counts as reached.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void UseCaseOnlyALayoutCallsNeedsNoOfferAndStillCountsAsReached()
     {
@@ -111,7 +111,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>A screen offering a use case only a layout calls reports no offers drift.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void ScreenOfferingAUseCaseOnlyALayoutCallsReportsNoOffersDrift()
     {
@@ -127,7 +127,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Screen Serving A Step Its Offers Do Not Serve Reports Mismatch.</summary>
-    /// <proves>litespec/core/edges#limit-each-screen-to-steps-its-use-cases-serve</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-steps-its-use-cases-serve</proves>
     [Fact]
     public void ScreenServingAStepItsOffersDoNotServeReportsMismatch()
     {
@@ -139,7 +139,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Screen Serving A Step Its Offers Serve Reports No Mismatch.</summary>
-    /// <proves>litespec/core/edges#limit-each-screen-to-steps-its-use-cases-serve</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-steps-its-use-cases-serve</proves>
     [Fact]
     public void ScreenServingAStepItsOffersServeReportsNoMismatch()
     {
@@ -151,7 +151,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Browser Step With No Screen Reports Step Unscreened.</summary>
-    /// <proves>litespec/core/edges#give-every-browser-step-a-screen</proves>
+    /// <proves>litespec/core/ui-ia#give-every-browser-step-a-screen</proves>
     [Fact]
     public void BrowserStepWithNoScreenReportsStepUnscreened()
     {
@@ -162,7 +162,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>Browser Step With A Screen Reports No Step Unscreened.</summary>
-    /// <proves>litespec/core/edges#give-every-browser-step-a-screen</proves>
+    /// <proves>litespec/core/ui-ia#give-every-browser-step-a-screen</proves>
     [Fact]
     public void BrowserStepWithAScreenReportsNoStepUnscreened()
     {
@@ -174,7 +174,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>A written refusal of an offered use case with no sentence reports a missing refusal sentence.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void WrittenRefusalWithNoSentenceReportsRefusalSentenceMissing()
     {
@@ -186,7 +186,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>A written refusal that carries its sentence reports no refusal sentence finding.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void WrittenRefusalWithASentenceReportsNoRefusalSentenceMissing()
     {
@@ -201,7 +201,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>A derived refusal carries no sentence of its own and reports no refusal sentence finding.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void DerivedRefusalWithNoSentenceReportsNoRefusalSentenceMissing()
     {
@@ -224,7 +224,7 @@ public sealed class ScreenCheckTests
     }
 
     /// <summary>A browser test asserting a refusal's code does not stand in for its sentence on the record.</summary>
-    /// <proves>litespec/core/edges#write-the-sentence-a-person-reads-on-each-refusal</proves>
+    /// <proves>litespec/core/ui-ia#write-the-sentence-a-person-reads-on-each-refusal</proves>
     [Fact]
     public void WrittenRefusalAssertedByABrowserTestStillReportsRefusalSentenceMissing()
     {

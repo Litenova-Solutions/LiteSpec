@@ -66,6 +66,66 @@ A release settles every expired waiver and every external claim it depends on, o
 
 Generated application contracts stay deterministic: no timestamps, machine paths, or nondeterministic ordering. Deterministic output keeps contract diffs reviewable, so a reviewer sees the changes that matter.
 
+### How Stored Documents Stay Readable After Launch
+
+A live product changes after launch: fields are added and renamed, routes move, permissions tighten, and modules grow until they split. The product keeps no compatibility layer between its own releases unless a reviewed step states one: a redirect, a converter window, or dual-version serving. Each change keeps old data readable and old addresses reachable by explicit steps the team reviews, not by hidden fallbacks.
+
+Marten stores each aggregate root as document JSON, and EF Core stores the aggregate shape in a hybrid row's JSON document column. A code change rewrites neither form already on disk. Schema objects and stored JSON are two different things: the store applies reviewed migrations for tables, columns, indexes, and triggers, while old JSON stays as written until the code reads it. The [persistence page](backend-persistence.md) states the split and the provision `litespec/core/backend-persistence#evolve-stored-document-contracts-explicitly`.
+
+A new optional field reads as missing on old rows, so the reader supplies its default. Claimwick adds an optional receipt note to its expense aggregate with a default old rows read as empty. A renamed field reads under two names for one release window, so a converter or an upcaster maps the old name to the new shape before deserialization finishes. Claimwick renames a flat amount field into a money value with its currency, and a converter reads both the old number and the new object during the release window.
+
+A frozen JSON snapshot per aggregate root and outbox envelope, recorded at each consumer release, proves the mapping: the build deserializes every prior snapshot through the real serializer or JSON converter and fails when a change breaks a stored form without a registered step.
+
+### How Routes Stay Stable After Launch
+
+People save links, and other systems link to public addresses. A route move keeps the old address as a permanent redirect for at least one retention window, and the sitemap names the new address as the canonical one. The [information architecture page](ui-ia.md) states the sitemap and the jobs table each route is checked against.
+
+A redirect names its source, its target, and its reason in one reviewed list, so a later cleanup removes the entries no traffic uses alone. The Claimwick expense detail keeps `/expenses/{id}` as its canonical address, and an older `/expense/{id}` address redirects to it with a permanent status until the access logs show no use.
+
+### How Permission Tightening Rolls Out
+
+Permissions name what a role does, and use cases declare the one grant they need. Adding a permission starts in audit mode: the pipeline logs which callers the new rule refuses while still allowing them, so the team sees the affected roles before enforcement starts. Tightening an existing permission follows the same path: log first, then enforce, with a named owner for each affected role. Claimwick tightens the approve-expense grant to managers in one workspace, logs the employees the new rule refuses for one week, updates their role assignments, and then enforces the rule.
+
+The [access page](access.md) states actors, roles, permissions, and entry points. A permission change lists each affected role, the use cases declaring its grant, and the migration for existing assignments, so no active employee or manager loses access on deploy.
+
+### How Modules Split After Launch
+
+A module holds one business capability with its domain, its use cases, its infrastructure, and its entry points. A split moves whole aggregates with their use cases, reactions, jobs, read models, and contracts together, and leaves no shared table behind. The [backend architecture page](backend-architecture.md) states the module layout the split preserves. A split moving half an aggregate leaves shared tables and private calls across the new boundary, and the two modules then change together.
+
+The split runs as a sequence the team reviews: declare the new module, move the records and code with their marks intact, point cross-module reads at the new public query or decision port, move the stored documents with a storage migration, and retire the old paths. Claimwick splits payouts out of spending by moving the payout aggregate with its issue and reimburse use cases, its contracts, and its jobs into the new module, while spending reads payout state through the new public query alone. Each step keeps `model check` green, so the split lands as no large unverified move.
+
+### Operating Records
+
+Each operating fact lives in one file with one writer. The operations log is append-only. Each month gets one file under `.litespec/implementation/operations/log/`, named `YYYY-MM.md`, with earlier entries left in place. The log holds branch-protection bypasses, runbook rehearsals, restores, production deployments, and incidents.
+
+The secret inventory lives at `.litespec/implementation/operations/secrets.json`. Each entry names one secret, where it lives, and its next rotation date, with the value itself kept elsewhere. Each rotation date gets a review before it passes.
+
+The sub-processor list answers which providers touch customer data. It names each provider that processes personal data for the product. The builder renders it from the provider actor records to `.litespec/implementation/operations/sub-processors.md`, so it takes no hand edits. Production values live on the host, and the repository example file holds placeholders only, so the values stay with the deployment that needs them and out of each clone. A release calls only the providers the generated sub-processor list names from the project provider actors.
+
+### Execution Hosts
+
+A product can run recurring jobs and outbox processing inside the HTTP WebApi host, run them in a separate Worker host, or use both for different work. A single-host deployment keeps one scheduler lifetime, one shutdown sequence, and one set of delivery metrics beside the API. A separate Worker host earns its place when background work needs an independent release, scaling boundary, or shutdown policy; both hosts use the same leases, fencing values, retries, and idempotency rules, as the [automation page](automation.md) states.
+
+### Diagnostics, Health, and Tracing
+
+Hosts emit structured logs, traces, and metrics. Logs and traces carry timestamp, level, service, environment, trace identifier, and span identifier, while metrics carry service and environment labels. Shared identifiers let you follow one request across each host it touched.
+
+A pipeline stage reads the use-case identity from the generated registry once per message and stamps it on the span, the log scope, and the error report under one name: `litespec.use_case`. Reactions, jobs, and outbox consumers carry it alongside requests. Request metric instruments label by module instead, since a duration histogram labeled by each use case multiplies its series by hundreds.
+
+When Claimwick receives a request to submit an expense, the span and the log scope carry `litespec.use_case = use-case/spending.submit-expense`. A failure inside that request reaches the error tracker with the same tag, so the trail stays joined.
+
+Hosts read and write trace context as W3C Trace Context `traceparent` and `tracestate` headers, using one configured propagator. Two configured propagators produce two identifiers for one request, and the trace splits at the hop that reads the other one. The trace identifier in a Problem Details response is the `trace-id` field of the current `traceparent`.
+
+Each host exposes `/health/live` with no dependency checks and `/health/ready` with its critical dependencies. When a required dependency fails, readiness fails so the orchestrator stops sending traffic, while liveness stays true so the orchestrator keeps a healthy process running. Each host that runs jobs or outbox processing publishes liveness, readiness, processing rate, failure count, retry count, oldest pending age, and shutdown behavior, so a growing queue shows before it turns into an incident.
+
+An external-system record can set `optional: true` and state `whenDisabled` to permit an unconfigured capability. A production readiness body lists that capability under `disabledCapabilities`; `litespec verify production-smoke` accepts it only when it matches an optional external system. A required unconfigured capability still fails readiness, and an entry under `stubAdapters` still fails with `stub-adapter-shown` even when the system is optional.
+
+Network calls declare an explicit timeout and a cancellation path. Retries stay bounded and cover idempotent operations only, since a repeated call that acted repeats the act. Each HTTP client registration carries its resilience policy.
+
+### Compatibility Across Independent Consumer Releases
+
+Some consumers ship on their own schedule: public clients, partner clients, mobile apps, and readers of published events. Each contract change reaching an independently deployed consumer gets a verdict of breaking, compatible, or needs review, and each release retains its OpenAPI document as a baseline artifact that local verification and continuous integration compare with the current document. A breaking contract ships behind a new route or a documented media-type version serving both contracts at once for the declared support window, with each removal announced by a deprecation signal and a consumer changelog entry. The [HTTP API page](backend-api.md) states the verdict sort, the retained baseline comparison, and the dual-version serving rules.
+
 ## Standards
 
 ### Verify Connected Flows
@@ -199,6 +259,118 @@ Generated application contracts stay deterministic: no timestamps, machine paths
 **Example:** Before the Claimwick release, the team boots the production compose file with the example environment file, migrates the empty database, and sees the readiness path answer and the expense API answer behind the proxy, with no stub mail sender bound.
 
 **Checked by:** `litespec verify production-smoke` reports `production-readiness-failed`, `path-failed` and `stub-adapter-shown` for the project that names a production block in `verify`.
+
+### Keep Old Routes Redirecting After a Move
+
+**ID:** `litespec/core/release#keep-old-routes-redirecting-after-a-move`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** A moved or renamed web route MUST keep its old address as a permanent redirect to the new canonical address for at least one retention window, recorded in one reviewed redirect list with its source, target, and reason, until access logs show no use.
+
+**Rationale:** People save links, and other systems link to public addresses. A redirect list naming source, target, and reason lets a later cleanup remove the entries no traffic uses alone. The sitemap names the new address as the canonical one.
+
+**Example:** The Claimwick expense detail keeps `/expenses/{id}` as its canonical address, and an older `/expense/{id}` address redirects to it with a permanent status until the access logs show no use.
+
+**Reviewed for:** Does every moved or renamed route keep its old address as a permanent redirect in the reviewed redirect list, with the sitemap naming the new canonical address? Check the redirect list beside the routes and the sitemap.
+
+### Stage Permission Tightening in Audit Mode
+
+**ID:** `litespec/core/release#stage-permission-tightening-in-audit-mode`
+
+**Strength:** required
+
+**Applies to:** artifact: record:permission
+
+**Statement:** A new or tightened permission MUST start in audit mode, logging the callers the new rule refuses while still allowing them, with a named owner for each affected role before enforcement starts.
+
+**Rationale:** Enforcing a tightened grant on deploy locks out active employees or managers whose assignments the change has not reached. Logging first shows the team the affected roles while the calls still succeed, and a named owner carries each affected role to its updated assignment.
+
+**Example:** Claimwick tightens the approve-expense grant to managers in one workspace, logs the employees the new rule refuses for one week, updates their role assignments, and then enforces the rule.
+
+**Reviewed for:** Does every new or tightened permission start in audit mode with a named owner for each affected role, and list each affected role, its use cases, and its assignment migration? Check the permission change beside the audit logs and the role assignments.
+
+### Tag Each Span and Log with the Use Case
+
+**ID:** `litespec/core/release#tag-each-span-and-log-with-the-use-case`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** A pipeline stage MUST stamp the use-case identity on the span, the log scope, and the error report under `litespec.use_case`, read once per message from the generated registry.
+
+**Rationale:** Shared identifiers let a reader follow one request across each host it touched. Reactions, jobs, and outbox consumers carry the same stamp alongside requests, and a failure reaches the error tracker tagged with the use case that ran it.
+
+**Example:** When Claimwick receives a request to submit an expense, the span and the log scope carry `litespec.use_case = use-case/spending.submit-expense`. A failure inside that request reaches the error tracker with the same tag.
+
+**Reviewed for:** Does every span, log scope, and error report carry `litespec.use_case` from the generated registry? Check the spans and log scopes beside the registry.
+
+### Use One Trace Propagator Across Hosts
+
+**ID:** `litespec/core/release#use-one-trace-propagator-across-hosts`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** Hosts MUST propagate W3C Trace Context `traceparent` with one configured propagator.
+
+**Rationale:** Two configured propagators produce two identifiers for one request, and the trace splits at the hop that reads the other one. One propagator keeps one trace identifier across each host the request touches.
+
+**Example:** Claimwick hosts propagate `traceparent` with one configured propagator, so one expense submission keeps one trace identifier from the API host to the Worker host.
+
+**Reviewed for:** Does every host propagate `traceparent` with one configured propagator? Check the propagator configuration on each host.
+
+### Serve Liveness and Readiness Endpoints
+
+**ID:** `litespec/core/release#serve-liveness-and-readiness-endpoints`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** Each host MUST expose `/health/live` answering with no dependency checks and `/health/ready` answering on its critical dependencies.
+
+**Rationale:** When a required dependency fails, readiness fails so the orchestrator stops sending traffic, while liveness stays true so the orchestrator keeps a healthy process running.
+
+**Example:** A Claimwick host answers `/health/live` with no checks and `/health/ready` only while its database answers.
+
+**Checked by:** `litespec verify production-smoke` reports `production-readiness-failed` for the project that names a production block in `verify`.
+
+### Publish Processing Signals for Jobs and Outbox Work
+
+**ID:** `litespec/core/release#publish-processing-signals-for-jobs-and-outbox-work`
+
+**Strength:** required
+
+**Applies to:** artifact: endpoint
+
+**Statement:** A host running jobs or outbox processing MUST publish liveness, readiness, processing rate, failure count, retry count, oldest pending age, and shutdown behavior.
+
+**Rationale:** A growing queue shows in the published processing signals before it turns into an incident, so an operator sees processing stall while liveness still answers.
+
+**Example:** Claimwick outbox processing publishes the oldest pending age beside its failure count, so a growing backlog shows before payouts stall.
+
+**Reviewed for:** Does every host running jobs or outbox processing publish its processing rate, failure count, retry count, oldest pending age, and shutdown behavior? Check the published signals beside each such host.
+
+### Keep Each Operating Record in One File with One Writer
+
+**ID:** `litespec/core/release#keep-each-operating-record-in-one-file-with-one-writer`
+
+**Strength:** required
+
+**Applies to:** artifact: any
+
+**Statement:** The operations log, secret inventory, and sub-processor list MUST each live in one file with one writer: the log append-only by month, the secret inventory hand-edited with locations and rotation dates and no secret values, and the sub-processor list written by the builder from provider actor records.
+
+**Rationale:** Each operating fact in one file with one writer keeps the record decidable: earlier log entries stay in place, secret values stay with the deployment that needs them, and the sub-processor list takes no hand edits because the builder renders it from the provider actors.
+
+**Example:** Claimwick keeps one operations log file per month under `.litespec/implementation/operations/log/`, one secret inventory entry per secret with its next rotation date, and a builder-written sub-processor list naming each provider that processes personal data.
+
+**Reviewed for:** Does each operating record live in one file with one writer, with the log append-only by month, the inventory holding no secret values, and the sub-processor list builder-written? Check the three operating files.
 
 ## Conventions
 

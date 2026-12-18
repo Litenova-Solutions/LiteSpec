@@ -18,7 +18,7 @@ Under all five sits one deeper gap: no reliable record of what you intended, wha
 
 LiteSpec puts that information in version-controlled records, so it stops depending on one developer's memory or one agent's context. Someone new picks up the work and sees the requirements, decisions, and constraints as they stand. Parallel agents working at the same time read the same Intent and Behavior records, so one agent finishing does not lose what the next agent needs.
 
-Deterministic commands handle the repetitive fixed parts from the records. `litespec sync` generates pipeline definitions, typed identifiers, refusal codes, permissions, transport models, and Svelte use-case hooks, and `litespec scaffold` writes the locked folder and file shells for one use case. Parallel agents then implement the bounded domain rules, workflow steps, and screen composition inside those fixed boundaries, each agent owning one vertical slice and reporting unknown facts to an accountable person.
+Deterministic commands handle the repetitive fixed parts from the records. `litespec sync` generates sealed pipeline definitions, typed identifiers, refusal codes, permissions, transport models, and Svelte use-case hooks, and `litespec sync --scaffold <use-case-id>` writes the locked folder and file shells for one use case. Parallel agents then write only the eight hand-written slots the standard allows, each agent owning one vertical slice and reporting unknown facts to an accountable person.
 
 LiteSpec deliberately does not try to put 100 percent of business logic into YAML schemas. Records state use cases, rules, results, permissions, and scenarios that tools check mechanically, while handlers, aggregates, and screens carry the procedural steps, branching, and presentation choices that schemas express poorly. Putting every condition into YAML would make the records harder to read and change without proving more than the code and its tests already prove.
 
@@ -28,7 +28,7 @@ It has three parts.
 
 The standard defines the rules for building one [bounded-context business application](../core/scope.md). It covers how you describe product intent and behavior, with rules for code, tests, security, operations, and releases. The `dotnet` pack states the backend shape, the `svelte` pack states the frontend shape, and each screen passes its checks before it ships.
 
-Each rule, called a provision, carries a stable ID and states whether it binds you, offers a default you may replace, or advises you. People, agents, and tools cite the same rule instead of guessing how strictly it applies.
+Each rule, called a provision, carries a stable ID and states its strength: required provisions bind you, a default carries a narrow micro-default, and an advisory provision advises a maintainer or reviewer. People, agents, and tools cite the same rule instead of guessing how strictly it applies.
 
 [Read the Standard](reading-the-standard.md) explains how the standard is organized.
 
@@ -38,7 +38,7 @@ You describe your product in short YAML files with defined record types. They co
 
 The records live in git. Committed records are agreed decisions, and changes go through pull requests like code.
 
-### A Model Builder: How It Connects
+### The Command Line: How It Connects
 
 A command-line tool reads the records and the references to them in code and tests. It maps connections such as which handler implements a use case, which screen calls it, and which test proves the expected behavior. It reports the missing connections and renders the documentation from the model.
 

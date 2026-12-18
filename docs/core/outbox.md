@@ -51,7 +51,7 @@ The outbox record, storage, claim, and dispatch code live together under `Infras
 
 Each record update checks the current lease and fencing value, so a delivery host that lost its lease through a crash, a pause, or an expiry leaves the current owner's result intact. A claim whose lease expired returns to eligible work for a live delivery host, so one crash delays a message instead of losing it.
 
-Module facts consumed in process are scheduled through [Scheduled Jobs and Reports](jobs.md). Provider calls behind durable effects are isolated per the integrations design. Live push updates beyond polling belong to the `realtime` extension.
+Module facts consumed in process are scheduled through [Scheduled Jobs and Reports](automation.md). Provider calls behind durable effects follow the edges design. Live push updates beyond polling belong to the `realtime` extension.
 
 ## Standards
 
@@ -86,20 +86,6 @@ Module facts consumed in process are scheduled through [Scheduled Jobs and Repor
 **Example:** In Claimwick, the reporting module rebuilds its reimbursed-expense read model by replaying the kept expense-reimbursed module events, while the outbox deletes its delivery records after seven days. A retained event for an erased expense replays without the erased personal fields.
 
 **Reviewed for:** Is every module or integration event a read model names kept apart from delivery for as long as a rebuild may need it, with erased fields removed or the key shredded? Check the event log's retention beside the read models that read it.
-
-### Stage Messages with Business Work
-
-**ID:** `litespec/core/outbox#stage-messages-with-business-work`
-
-**Strength:** required
-
-**Applies to:** artifact: any
-
-**Statement:** A command post-handler MUST stage pending durable messages in the same scoped business session as its aggregate changes.
-
-**Rationale:** The business change and its message persist together or not at all. Staging the message in the same scoped session as the aggregate changes puts both under one commit.
-
-**Reviewed for:** Does every pending durable message stage inside the scoped session of its aggregate changes? Check each command post-handler and its session.
 
 ### Reject Independent Outbox Commits
 

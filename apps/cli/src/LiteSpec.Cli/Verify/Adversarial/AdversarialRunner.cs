@@ -20,7 +20,7 @@ namespace LiteSpec.Cli.Verify.Adversarial;
 ///     another mutating probe.
 /// </summary>
 /// <follows>litespec/core/backend-application#enforce-target-authorization-in-the-pipeline</follows>
-/// <follows>litespec/core/concurrency#store-idempotency-state-atomically</follows>
+/// <follows>litespec/core/backend-persistence#store-idempotency-state-atomically</follows>
 /// <follows>litespec/core/backend-application#separate-input-validation-from-invariants</follows>
 internal static class AdversarialRunner
 {

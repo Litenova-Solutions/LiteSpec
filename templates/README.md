@@ -70,7 +70,7 @@ Record authors copy templates by hand into the paths the [consumer template inde
 - For `.litespec/project.yaml` or a preset, keep both valid against the project schema. `litespec-maintain validate` checks the shipped template. Keep the [consumer/README.md](consumer/README.md) rows in sync: every row names a file that exists, and every shipped file appears in a row.
 - For a standard seed, keep it passing its virtual page contract. `litespec-maintain validate` parses each one.
 - When the shape changes, update the CLI reader and its tests, with one passing case and one failing case.
-- Run the checks in the [Verification section of AGENTS.md](../AGENTS.md#verification).
+- Run the checks in the [Authoring and Verification Workflow section of AGENTS.md](../AGENTS.md#authoring-and-verification-workflow).
 
 ## How to Test It
 

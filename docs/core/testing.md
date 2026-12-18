@@ -22,13 +22,13 @@ A test belongs to the tier whose boundary it proves, and proof belongs at the na
 
 A small project keeps the Domain and Module and Slice Integration tiers, and adds the plumbing and HTTP contract tiers for the boundaries it ships. A large project keeps every tier, and each use case carries at least one scenario with a passing proof at the narrowest fitting tier. At either size, each recorded scenario needs a passing proof at its tier.
 
-Business-readable acceptance classes in the LightBDD style stay optional at both sizes: a project selects LightBDD only where shared business language earns its cost, and plain xUnit tests prove the same scenarios without it. Structural rules that no analyzer or `model check` finding covers stay as static checks over compiled code beside the pyramid, in flat files with no production folder counterpart.
+Structural rules that no analyzer or `model check` finding covers stay as static checks over compiled code beside the pyramid, in flat files with no production folder counterpart.
 
 Domain behavior is deterministic: the same explicit inputs produce the same new state or the same refusal. A database, host, container, clock, or mock in a Domain test hides nondeterminism behind the call, so the same test passes and fails with no code change. The tier covers factories, every lifecycle state, allowed and rejected transitions, invariants, value equality, collections, money rules, exceptions, and raised events.
 
 Module and Slice Integration tests drive the real mediator against the real database provider. Background processors stay off in tests (`EnableBackgroundProcessors = false`, and `EnableRecurringJobs = false` where the project schedules jobs), so a reaction effect appears only when the test drains the outbox. One synchronous `IOutboxProcessor` drain primitive empties the outbox before the assertion, which replaces polling loops and `Task.Delay` waits: the test observes the same delivery every run, with no timing window in which it passes by luck.
 
-One `[AssemblyFixture]` migrated template database serves the whole run. The fixture applies the schema once to a template database, then clones it per test class, or per test where class isolation is not enough, and drops each clone when its owner finishes. A PostgreSQL clone takes milliseconds, so each test starts from an empty migrated schema with no second container. A SQLite project copies an isolated migrated database file per test class with `Pooling=False` in the connection string, so closing one test file never clears the pool the others share. A project that resets tables between tests instead records that strategy in its testing documentation.
+One `[AssemblyFixture]` migrated template database serves the whole run. The fixture applies the schema once to a template database, then clones it per test class, or per test where class isolation is not enough, and drops each clone when its owner finishes. A PostgreSQL clone takes milliseconds, so each test starts from an empty migrated schema with no second container. A SQLite project copies an isolated migrated database file per test class with `Pooling=False` in the connection string, so closing one test file never clears the pool the others share.
 
 One fixture, one host factory, and one drain helper give every integration test the same database and configuration. A container per test group multiplies run time by the group count and buys no isolation a cloned database lacks, so the fixture starts the pinned PostgreSQL once per run, or builds one migrated SQLite template file, and supplies each test group its database before the host builds.
 
@@ -59,7 +59,7 @@ An asynchronous effect travels in one chain: a command commits, the pipeline sta
 1. **Single use case, no drain.** The test sends one command or query through the mediator or the host and asserts its direct outcome: the result fields, a later query state, or the envelopes staged for it. It drains nothing, because no downstream effect is part of the claim. Where the scenario names the staged events, the test reads the staged envelopes and asserts that no other event type is staged. In Claimwick, the approve-expense scenario sends the approval, then asserts the expense state `approved` and the one staged approval envelope, and proves nothing about the payout the approval later triggers.
 2. **One-hop reaction.** The test fires the trigger through the mediator, delivers one hop, and asserts the reaction or job effect through a query, a read model, or the state the effect wrote. One hop means the envelope the commit staged reaches its consumer once, and no further chain runs. In Claimwick, the schedule-payout scenario approves the expense, delivers the approval envelope one hop, and asserts the payout the reaction wrote.
 3. **Redelivery of a real staged envelope.** The test reads a real envelope the harness staged, redelivers that same envelope by its message identifier, and asserts the effect landed once. The redelivered envelope is the captured row with its contract name, tenant, and payload, not a rebuilt event the test constructs. A reaction or an integration event that declares idempotency earns this pattern.
-4. **Port fault, retry, and dead-letter.** The test faults a real outside port through a substitute at that port, advances a manual clock past each retry time, and exhausts the declared attempts. It then asserts the dead-lettered envelope: its message identifier, contract name, attempt count, and last error, plus the absence of a duplicate effect. A scenario whose ending is a dead letter proves nothing without the drain, the clock advances, and the dead-letter read.
+4. **Port fault, retry, and dead-letter.** The test faults a real outside port through a hand-written stub at that port, advances a manual clock past each retry time, and exhausts the declared attempts. It then asserts the dead-lettered envelope: its message identifier, contract name, attempt count, and last error, plus the absence of a duplicate effect. A scenario whose ending is a dead letter proves nothing without the drain, the clock advances, and the dead-letter read.
 5. **Seam contract and declared process saga.** A seam contract proves the contract between a producer and a consumer at their seam, as the next section states. A declared process saga proves a process record instead: the test runs the process steps in their declared order across the participant modules, delivers between steps, and asserts each step effect and the final settled state. Several proved acts in one When block belong to this pattern alone, because the process record declares every step the scenario runs.
 
 A pattern that skips the delivery its claim needs proves the handler in isolation and misses the boundary where the effect is lost. A test that asserts before delivery, or that waits for a timer to deliver, passes and fails on scheduling alone.
@@ -96,23 +96,17 @@ A focused assertion fails when the behavior it covers breaks. A broad object sna
 
 ## Standards
 
-None.
-
-## Conventions
-
 ### Mirror Production Module Names
 
 **ID:** `litespec/core/testing#mirror-production-module-names`
 
-**Strength:** default
+**Strength:** required
 
-**Default:** Mirror the production module, aggregate, and use case folder names inside each test suite, with no layer segment.
-
-**Replacement:** A project names its test tree shape in its testing documentation.
+**Statement:** Each test suite MUST mirror the production module, aggregate, and use case folder names inside its test tree, with no layer segment.
 
 **Rationale:** When test folders mirror production folders, a reader finds the tests for a module without searching.
 
-Harness and flat files stay exempt: a `Support` folder and flat static-check files need no production counterpart. Adapter tests sit under the adapter's `Infrastructure/` path and are exempt by kind, since they prove a scenario through an adapter owning no use case folder.
+Harness and flat files stay exempt: a `Support` folder and flat static-check files need no production counterpart. Architecture tests stay flat at their project root, and adapter tests sit under the adapter's `Infrastructure/` path and are exempt by kind, since they prove a scenario through an adapter owning no use case folder.
 
 **Example:** Each test tree mirrors the production module folders, with no layer segment:
 
@@ -133,6 +127,10 @@ Static checks/
 The same module names appear in every test tree, apart from the exempt harness files and adapter tests.
 
 **Checked by:** `litespec model check` reports `code-placement-drift` for a test folder under `{Module}/{Aggregates}/` naming no declared aggregate or use case, and `use-case-unimplemented` for a use case with scenarios and no `Application/` folder.
+
+## Conventions
+
+None.
 
 ## Reference Example
 

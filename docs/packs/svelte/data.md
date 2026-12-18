@@ -65,15 +65,15 @@ The product API package exports generated Zod schemas, TanStack Query options an
 
 When `screen-data-slices` is configured, `litespec sync` writes per-screen slice files under `src/lib/screens/{screen}/` (or the configured `{screen}` target path) and the route loader `+page.ts`. `queries.generated.ts` exports `{camel}QueryOptions(params, auth?)`, `{Pascal}Params`, `{screenBase}Permissions` (`as const`), and re-exports `{camel}Contract`, `{camel}Keys`, and `{Pascal}RefusalCode`. `commands.generated.ts` carries `implements: "use-case/<id>#mutation"` marks, exports `{camel}MutationOptions(queryClient)` spreading `{camel}Mutation()` and invalidating affected queries via `{queryCamel}Keys.all`, plus `refusalCodeOf{Pascal}(error)` and an exhaustive `refusalCopyFor{Pascal}(code)` switch.
 
-`prefetch.generated.ts` exports `prefetch{Screen}(queryClient, params, auth?)`, catching errors per query so failed prefetches stay on the page error surface. When a screen has a route, at least one offered query, `transport` not equal to `server-session`, and `offlineCapable` not `true`, sync generates `+page.ts` to validate UUID route parameters (`error(404)`), parse declared `searchParameters` (`string`, `integer`, `boolean`, and `choice` with `choices` and `default`) from `url.searchParams`, and call `queryClient.prefetchQuery(...).catch(() => undefined)`.
+`prefetch.generated.ts` exports `prefetch{Screen}(queryClient, params, auth?)`, catching errors per query so a caught query failure draws the page error state. When a screen has a route and at least one offered query, sync generates `+page.ts` to validate UUID route parameters (`error(404)`), parse declared `searchParameters` (`string`, `integer`, `boolean`, and `choice` with `choices` and `default`) from `url.searchParams`, and call `queryClient.prefetchQuery(...).catch(() => undefined)`.
 
-The generated slice and loader follow the frontend `audience` profile: `session` forwards `{ fetch }`, `capability-token` sends `{ secret: capabilityToken }` as a bearer header, `device-key` sends `{ secret: deviceKey }` in `X-Device-Key` inside a `browser` guard, and `static` omits query builders and `+page.ts` (reporting a sync error if a static-frontend screen offers an HTTP query). Screens that set `slices: custom` opt out of slice generation, while `transport: server-session` (for BFF cookie-session screens) and `offlineCapable: true` (for hand-owned offline queues) emit only typed route parameter helpers and `{screenBase}Permissions` in `queries.generated.ts`.
+The generated slice and loader follow the frontend `audience` profile: `session` forwards `{ fetch }`, `capability-token` sends `{ secret: capabilityToken }` as a bearer header, `device-key` sends `{ secret: deviceKey }` in `X-Device-Key` inside a `browser` guard, and `static` omits query builders and `+page.ts` (reporting a sync error if a static-frontend screen offers an HTTP query). Generation is the default for every screen: `transport: server-session` and `offlineCapable: true` stay contract facts that state how the generated code reaches the API, and they turn no generation off. A screen that cannot read through its generated slices records a waiver or a decision record instead of naming an opt-out.
 
 ### How Headless Form Controllers Bind Schemas and Refusals
 
 When `screen-forms` is configured and `@tanstack/svelte-form` is in `package.json`, `litespec sync` writes `forms.generated.svelte.ts` under `src/lib/screens/{screen}/` for `form`, `wizard`, and `settings` screens. Each exported `create{Pascal}Form(queryClient, options?)` runes controller binds `@tanstack/svelte-form`'s `createForm` to HeyAPI's Zod body schema (`zodExportPattern`, defaulting to `z{Pascal}Body`) with an optional `extendSchema` hook, `validateOnChange`, `initial` values, and `fromRoute` seeding from `options.pathParams` or `page.params`.
 
-Each controller wires `createMutation(() => {camel}MutationOptions(queryClient))`, tracks `$state` `refusalCode`, `problem`, and `fieldErrors`, derives `refusalCopy` through `refusalCopyFor{Pascal}`, extracts RFC 7807 field errors (`fieldErrorsFromProblem`), calls `options.applyFieldProblems(form, error)`, and exposes `isSubmitting`, `isDirty`, `submit()`, `reset()`, and `leadsToHref()` (for `form` and `wizard` screens, returning `undefined` until required target parameters exist, and omitted on `settings` screens). Screens setting `forms: custom` (or `slices: custom` when `forms` is unset), `transport: server-session`, or `offlineCapable: true`, as well as non-form archetypes such as `workbench`, `list`, `detail`, and `report`, omit `forms.generated.svelte.ts`.
+Each controller wires `createMutation(() => {camel}MutationOptions(queryClient))`, tracks `$state` `refusalCode`, `problem`, and `fieldErrors`, derives `refusalCopy` through `refusalCopyFor{Pascal}`, extracts RFC 7807 field errors (`fieldErrorsFromProblem`), calls `options.applyFieldProblems(form, error)`, and exposes `isSubmitting`, `isDirty`, `submit()`, `reset()`, and `leadsToHref()` (for `form` and `wizard` screens, returning `undefined` until required target parameters exist, and omitted on `settings` screens). Sync writes the controller for every `form`, `wizard`, and `settings` screen the `screen-forms` target serves; a screen outside those archetypes, such as `workbench`, `list`, `detail`, or `report`, holds no form command and so writes no controller. A screen that cannot submit through its generated controller records a waiver or a decision record instead of naming an opt-out.
 
 ### How State Stays per Request
 
@@ -281,11 +281,11 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: route
 
-**Statement:** A screen served by a `screen-data-slices` target without `slices: custom`, `transport: server-session`, or `offlineCapable: true` MUST read its queries, mutations, invalidations, prefetches, and `searchParameters` route loading from its generated `queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts` files instead of hand-written copies.
+**Statement:** A screen served by a `screen-data-slices` target MUST read its queries, mutations, invalidations, prefetches, and `searchParameters` route loading from its generated `queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `+page.ts` files instead of hand-written copies.
 
-**Rationale:** Hand-written query option wrappers, manual invalidation lists, and duplicated search-parameter parsers drift from use-case inputs, refusal codes, and OpenAPI types whenever the backend contract changes. Generated slices keep query keys, mutation invalidations, exhaustive refusal switches, audience headers, and `searchParameters` defaults synchronized with the records, while `slices: custom`, `transport: server-session`, and `offlineCapable: true` preserve explicit opt-outs for BFF and offline screens.
+**Rationale:** Hand-written query option wrappers, manual invalidation lists, and duplicated search-parameter parsers drift from use-case inputs, refusal codes, and OpenAPI types whenever the backend contract changes. Generated slices keep query keys, mutation invalidations, exhaustive refusal switches, audience headers, and `searchParameters` defaults synchronized with the records for every screen. A screen that cannot read through its generated slices sets aside this provision through a waiver or a decision record that names the provision, the reason, and the scope, instead of carrying a value that turns generation off.
 
-**Example:** Claimwick's expense list route reads `listExpensesQueryOptions` and `expenseListPermissions` from `src/lib/screens/expense-list/queries.generated.ts` and receives parsed `searchParameters` from its generated `+page.ts` loader, while an offline check-in screen sets `offlineCapable: true` to keep its IndexedDB queue hand-owned.
+**Example:** Claimwick's expense list route reads `listExpensesQueryOptions` and `expenseListPermissions` from `src/lib/screens/expense-list/queries.generated.ts` and receives parsed `searchParameters` from its generated `+page.ts` loader.
 
 **Checked by:** `litespec model check` reports `sync-drift` (level S) when generated screen slice or loader files are missing or edited away from `litespec sync` output, and `pnpm eslint` reports `@litespec/route-permission-gate` when a route does not pass `{screenBase}Permissions` from `queries.generated.ts` to its permission gate.
 
@@ -297,7 +297,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Applies to:** artifact: form
 
-**Statement:** A `form`, `wizard`, or `settings` screen served by a `screen-forms` target without `forms: custom`, `slices: custom`, `transport: server-session`, or `offlineCapable: true` MUST drive submission through `forms.generated.svelte.ts` bound to HeyAPI's Zod body schema and RFC 7807 field problem mapping, extending client rules only through `extendSchema` and `applyFieldProblems`.
+**Statement:** A `form`, `wizard`, or `settings` screen served by a `screen-forms` target MUST drive submission through `forms.generated.svelte.ts` bound to HeyAPI's Zod body schema and RFC 7807 field problem mapping, extending client rules only through `extendSchema` and `applyFieldProblems`.
 
 **Rationale:** Hand-written form states reimplement Zod parsing, route parameter seeding, mutation error mapping, and `leadsTo` href building differently on every screen. Generated runes controllers share one `@tanstack/svelte-form` and `z{Pascal}Body` pipeline, map server RFC 7807 field errors onto fields via `applyFieldProblems`, and keep `leadsToHref()` synchronized with target route parameters.
 
@@ -305,19 +305,15 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for unvalidated `createForm` calls outside `./forms.generated.svelte.ts`, and `litespec model check` reports `sync-drift` (level S) when `forms.generated.svelte.ts` diverges from `litespec sync` output.
 
-## Conventions
-
 ### Read Route Words in the Reader's Language
 
 **ID:** `litespec/packs/svelte/data#read-route-words-in-the-readers-language`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: route
 
-**Default:** A scaffolded route reads its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
-
-**Replacement:** A project that holds its copy outside the locale dictionaries names its own reader.
+**Statement:** A scaffolded route MUST read its screen through `readerWords()` from `#lib/app/i18n/reader-words.svelte.ts` with `const words = readerWords();` once during initialization and `const screen = $derived(words.current.screens["<screen-name>"]);`, where `readerWords()` returns an object whose `current` getter yields the whole dictionary of the reader's current language in the shape of the first language's `words` and reads the language reactively so a deriving route follows a language change.
 
 **Rationale:** An import of one locale file freezes every screen in that language for readers of the other languages. One reader entry point gives every route the reader's language, so each label follows a language change with no route edit.
 
@@ -329,13 +325,11 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **ID:** `litespec/packs/svelte/data#export-the-generated-route-helpers-from-the-module-entry-point`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: route
 
-**Default:** The module entry point `#lib/modules/<module>/index.ts` exports each product cell component `<Name>` a column or field names in `as: cell:<Name>` and one helper per use case a scaffolded route names, named from the use case, and the route imports these from that entry point and no other module helper: `<useCase>QueryOptions(input?)` holds the TanStack query options with the route parameters and filter values keyed by input name, `<useCase>Command(input)` runs the command with the inputs the route passes, supplies each input the screen query also takes from the source of the query helper, and resolves with its output, `<useCase>Download(input)` saves the answer of an export query as a file, `to<UseCase>Rows(output)` with type `<UseCase>Row` shapes a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` shapes a detail answer into the page record.
-
-**Replacement:** A project that writes its routes by hand names its own exports.
+**Statement:** The module entry point `#lib/modules/<module>/index.ts` MUST export each cell component `<Name>` a column or field names in `as: cell:<Name>` and, per use case a scaffolded route names, `<useCase>QueryOptions(input?)` for TanStack query options with route parameters and filter values keyed by input name, `<useCase>Command(input)` to run the command with the route's inputs, supply each input the screen query also takes from the query helper source, and resolve with its output, `<useCase>Download(input)` to save an export query answer as a file, `to<UseCase>Rows(output)` with type `<UseCase>Row` to shape a list answer into rows, and `to<UseCase>Record(output)` with type `<UseCase>Record` to shape a detail answer into the page record, with the route importing only these from that entry point and no other module helper.
 
 **Rationale:** When each module invents its own exports, a generated route imports names that no page states. Names from the use case carry the intent through every layer, so each module answers the same imports in the same shape.
 
@@ -347,16 +341,18 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **ID:** `litespec/packs/svelte/data#supply-the-idempotency-key-value-in-generated-routes`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: route
 
-**Default:** In a scaffolded route, an identifier input named in the use case idempotency key that no route parameter and no field supplies is created with `crypto.randomUUID()` once per command run; an input a list `filters` or `moreFilters` entry names travels as the filter value, or `undefined` when unset, so the module helper applies the list query default; an input the screen query takes, or one identifying a record in the entry point `session.holds`, is left to the module helper; a record screen reads an input its loaded record holds as a top-level field from that record; and any other unsupplied input fails sync naming the screen, the command and the input.
-
-**Replacement:** A project that writes its routes by hand names its own supply.
+**Statement:** In a scaffolded route, an identifier input named in the use case idempotency key that no route parameter and no field supplies MUST be created with `crypto.randomUUID()` once per command run; an input a list `filters` or `moreFilters` entry names travels as the filter value, or `undefined` when unset, so the module helper applies the list query default; an input the screen query takes, or one identifying a record in the entry point `session.holds`, is left to the module helper; a record screen reads an input its loaded record holds as a top-level field from that record; and any other unsupplied input fails sync naming the screen, the command and the input.
 
 **Rationale:** A heuristic that creates every unsupplied identifier hides a missing value behind a random one, so a call needing an existing record sends a new identifier instead of failing. Reading the key states which value the caller creates fresh, so each created value is the retry key and each other missing value fails loud.
 
 **Example:** The Claimwick expense record runs attach-receipt in place with the expense from the address, the receipt created once per run, and the claimant's account from the spending module helper that also reads the expense, so a retried attach carries the same receipt. The library desk session holds the branch the librarian chose, so a generated renew-loan route leaves the branch to the module helper.
 
 **Reviewed for:** Does each scaffolded route create only key inputs and fail loud on other unsupplied inputs? Check the route command calls under `src/routes`.
+
+## Conventions
+
+None.

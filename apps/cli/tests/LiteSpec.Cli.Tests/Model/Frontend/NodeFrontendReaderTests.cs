@@ -115,7 +115,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>Calls Map A Client Export Through A PascalCase WithName.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void CallsMapAClientExportThroughAPascalCaseWithName()
     {
@@ -131,7 +131,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>Calls Map Through The Endpoints WithName Operation.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void CallsMapThroughTheEndpointsWithNameOperation()
     {
@@ -147,7 +147,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>Call Two Endpoints Map To Different Use Cases Is A Diagnostic.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void CallTwoEndpointsMapToDifferentUseCasesIsADiagnostic()
     {
@@ -167,7 +167,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>A Layout Call And Navigation Count As Reached Outside The Route's Own Use Cases.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void LayoutCallAndNavigationCountAsReachedOutsideTheRoutesOwnUseCases()
     {
@@ -194,7 +194,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>An Operation Reached By The Route And The Layout Counts Once As The Route's Own.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void OperationReachedByRouteAndLayoutCountsOnceAsOwn()
     {
@@ -244,7 +244,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>A Layout Call Naming An Unknown Operation Reaches No Use Case.</summary>
-    /// <proves>litespec/core/edges#match-a-screens-offers-to-its-calls</proves>
+    /// <proves>litespec/core/ui-ia#match-a-screens-offers-to-its-calls</proves>
     [Fact]
     public void LayoutCallNamingAnUnknownOperationReachesNoUseCase()
     {
@@ -300,7 +300,7 @@ public sealed class NodeFrontendReaderTests
     }
 
     /// <summary>Failed Facts Become One Reader Unavailable Finding.</summary>
-    /// <proves>litespec/core/edges#give-every-page-its-screen-record</proves>
+    /// <proves>litespec/core/ui-ia#give-every-page-its-screen-record</proves>
     [Fact]
     public void FailedFactsBecomeOneReaderUnavailableFinding()
     {

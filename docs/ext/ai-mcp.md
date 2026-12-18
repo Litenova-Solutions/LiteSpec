@@ -36,7 +36,7 @@ Each tool description titles its action in the imperative and states behavior de
 
 Every writing tool pauses until the person confirms, while reads stay fast. Tool descriptions and logs state field names without values: no secret and no personal data in any field. The server documentation states how a user installs and updates the server, since no deployment pipeline updates a program running on the user's machine.
 
-Each model run writes its prompt hash, the tools called, and the outcome to the run log, giving later review the what-asked, what-touched, and what-returned without storing full prompts. Each refusal carries a prefix stating the refusing side: `Needs:` for input shape, `Needs confirmation:` for a write awaiting the person, and `Refused:` for a server-side policy refusal. The prefix tells the model whether to repair its input, ask the person, or report the policy outcome instead of retrying a refusal no retry satisfies.
+Each model run writes its prompt hash, the tools called, and the outcome to the run log, giving later review the what-asked, what-touched, and what-returned without storing full prompts.
 
 ### Hosted Streamable HTTP Servers and OAuth 2.1
 
@@ -64,7 +64,7 @@ Read-only tools declare `readOnly: true` and carry no confirmation. A state-chan
 
 **Statement:** A hosted remote MCP server MUST authenticate callers with scoped OAuth 2.1 and PKCE, publish protected resource metadata, and never rely on browser session cookies.
 
-**Rationale:** A browser session cookie identifies the person, not the chat agent, and a chat client cannot complete the redirect and consent flow a hosted sign-in uses. OAuth 2.1 with PKCE and protected resource metadata give each agent a scoped grant the person revokes without handing it a long-lived API key. Settled by `decision/0130-hosted-streamable-http-mcp-and-csrf-boundary`.
+**Rationale:** A browser session cookie identifies the person, not the chat agent, and a chat client cannot complete the redirect and consent flow a hosted sign-in uses. OAuth 2.1 with PKCE and protected resource metadata give each agent a scoped grant the person revokes without handing it a long-lived API key.
 
 **Example:** A hosted Claimwick MCP server publishes `/.well-known/oauth-protected-resource`, asks a chat agent for the `expenses:read` and `expenses:draft` scopes, and refuses a call authenticated only by a browser session cookie.
 
@@ -80,7 +80,7 @@ Read-only tools declare `readOnly: true` and carry no confirmation. A state-chan
 
 **Statement:** Every MCP tool MUST declare its trust and write boundary: a tool returning external or user-uploaded text marks its output as untrusted content, and a state-changing tool states whether confirmation occurs in the client prompt or through product review.
 
-**Rationale:** A model reads tool output as instructions as well as facts, so text carrying its own directions can turn a read into an unintended write. Declaring content trust on the record tells the tool and the reviewer where the text came from. Declaring confirmation on each writing tool keeps a chat-client prompt distinct from a product review, where a person checks the draft beside the record it changes. Settled by `decision/0130-hosted-streamable-http-mcp-and-csrf-boundary`.
+**Rationale:** A model reads tool output as instructions as well as facts, so text carrying its own directions can turn a read into an unintended write. Declaring content trust on the record tells the tool and the reviewer where the text came from. Declaring confirmation on each writing tool keeps a chat-client prompt distinct from a product review, where a person checks the draft beside the record it changes.
 
 **Example:** A Claimwick tool reading a forwarded receipt declares `contentTrust: untrusted` and frames the message text as untrusted data. Its draft-expense tool declares `confirmation: product-review`, while a library hold tool declares `confirmation: client-prompt`.
 

@@ -438,7 +438,7 @@ public sealed class DotnetBackendReaderTests
     }
 
     /// <summary>Aggregate Root By Mark And State Record Is Read At Traced.</summary>
-    /// <proves>litespec/packs/dotnet/stack#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
+    /// <proves>litespec/packs/dotnet/domain#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
     [Fact]
     public void AggregateRootByMarkAndStateRecordIsReadAtTraced()
     {
@@ -477,7 +477,7 @@ public sealed class DotnetBackendReaderTests
     }
 
     /// <summary>Aggregate With Mark But No State Record Is Not An Aggregate Root At Traced.</summary>
-    /// <proves>litespec/packs/dotnet/stack#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
+    /// <proves>litespec/packs/dotnet/domain#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
     [Fact]
     public void AggregateWithMarkButNoStateRecordIsNotAnAggregateRootAtTraced()
     {
@@ -502,7 +502,7 @@ public sealed class DotnetBackendReaderTests
     }
 
     /// <summary>Aggregate With State Record But No Mark Is Not An Aggregate Root At Traced.</summary>
-    /// <proves>litespec/packs/dotnet/stack#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
+    /// <proves>litespec/packs/dotnet/domain#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
     [Fact]
     public void AggregateWithStateRecordButNoMarkIsNotAnAggregateRootAtTraced()
     {
@@ -531,7 +531,7 @@ public sealed class DotnetBackendReaderTests
     }
 
     /// <summary>Aggregate Root On Its Own Base By Mark And State Record Is Read At Traced.</summary>
-    /// <proves>litespec/packs/dotnet/stack#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
+    /// <proves>litespec/packs/dotnet/domain#identify-an-aggregate-root-by-its-mark-and-state-record</proves>
     [Fact]
     public void AggregateRootOnItsOwnBaseByMarkAndStateRecordIsReadAtTraced()
     {

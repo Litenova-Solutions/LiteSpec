@@ -156,7 +156,7 @@ The documentation for this release lives at [litespec.dev/7.0.0](https://litespe
 
 ## Contributing
 
-[CONTRIBUTING.md](CONTRIBUTING.md) covers the branch and review steps, and the [Verification section of AGENTS.md](AGENTS.md#verification) lists the checks to run. To report a defect or propose a change, use the issue forms in [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/).
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the branch and review steps, and the [Authoring and Verification Workflow section of AGENTS.md](AGENTS.md#authoring-and-verification-workflow) lists the checks to run. To report a defect or propose a change, use the issue forms in [.github/ISSUE_TEMPLATE/](.github/ISSUE_TEMPLATE/).
 
 ## Security
 

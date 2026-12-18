@@ -4,7 +4,7 @@
 
 **Concern:** tests
 
-This page states how a .NET backend proves its behavior through tests, for .NET developers writing backend tests at every tier. Plain xUnit v3 tests carrying a `proves` mark prove scenarios in the Domain, Module and Slice Integration, and HTTP Contract tiers, and LightBDD feature classes stay an optional style for cross-layer business scenarios. The page also states the deterministic harness integration tests run with, so a reaction effect appears on the drain the test calls instead of on a timer.
+This page states how a .NET backend proves its behavior through tests, for .NET developers writing backend tests at every tier. Plain xUnit v3 tests carrying a `proves` mark prove scenarios in the Domain, Module and Slice Integration, and HTTP Contract tiers. The page also states the deterministic harness integration tests run with, so a reaction effect appears on the drain the test calls instead of on a timer.
 
 ## Concepts
 
@@ -20,27 +20,23 @@ A one-hop reaction or job proof fires the trigger through the mediator, drains o
 
 ### Test Project Granularity and Closed Test Folders
 
-Test project granularity follows the project size the records declare. A small project keeps one Domain test project for every module. A large project splits Domain tests per module, so a compile or a failure points at one module, while integration and HTTP contract tests still compose the whole host in single projects.
+The closed test projects are explicit planes, the same at every project size. Each project proves one plane through its real boundary, so a failure points at the plane that broke.
 
-| Size | Test projects |
+| Test project | Proves |
 |:---|:---|
-| `size: small` | `{Product}.Domain.Tests`, `{Product}.Application.Tests`, `{Product}.WebApi.Tests`, and `.litespec/proof/withheld/{Product}.Withheld.Tests` |
-| `size: large` | `{Product}.{Module}.Domain.Tests` for each declared module, `{Product}.Kernel.Domain.Tests`, and optional `{Product}.{Rulebook}.Domain.Tests`; one `{Product}.Application.Tests`; one `{Product}.WebApi.Tests`; and `.litespec/proof/withheld/{Product}.Withheld.Tests` |
+| `{Product}.{Module}.UnitTests` | Domain behavior for one module with a `Domain/` folder, one project per declared module |
+| `{Product}.Kernel.UnitTests` | Shared kernel types and values |
+| `{Product}.{Rulebook}.UnitTests` | Rulebook rules, present when `Rulebooks/` exists |
+| `{Product}.IntegrationTests` | Module and slice integration through the real mediator and database, plus plumbing suites |
+| `{Product}.AcceptanceTests` | HTTP contract through the real host, plus cross-module flows |
+| `{Product}.ArchitectureTests` | Architecture rules over compiled code, with NetArchTest |
+| `.litespec/proof/withheld/{Product}.WithheldTests` | Withheld proof records and their runners |
 
-The optional split of an integration project into a shared test kit and per-module projects is a scale step past this base granularity. The pinned stack section states its activation thresholds.
+The optional split of the integration project into `{Product}.IntegrationTests.TestKit`, per-module `{Product}.{Module}.IntegrationTests` projects, and `{Product}.CrossModule.IntegrationTests` is a scale step past this base granularity. The pinned stack section states its activation thresholds.
 
 Every test project holds files only in the closed folder set for its kind. A folder outside the set, or a file of a named kind outside its folder, hides proof where no listing expects it. The tables below state the top-level set for each project kind.
 
-Single-project Domain tests, for `size: small`, hold these top-level folders:
-
-| Folder | Holds |
-|:---|:---|
-| `{Module}/` | Domain tests, one folder per declared module |
-| `Kernel/` | Tests for shared kernel types and values |
-| `Rulebooks/` | Tests for rulebook rules in the single Domain project |
-| `Support/` | Harness, fixtures, builders, and drivers, with no test methods |
-
-Per-module Domain tests, for `size: large`, hold these top-level folders in each `{Product}.{Module}.Domain.Tests` project:
+Unit tests in each `{Product}.{Module}.UnitTests` project hold these top-level folders:
 
 | Folder | Holds |
 |:---|:---|
@@ -50,7 +46,7 @@ Per-module Domain tests, for `size: large`, hold these top-level folders in each
 | `Generated/` | Synced calculation examples and aggregate transition tests |
 | `Support/` | Harness, fixtures, builders, and drivers, with no test methods |
 
-The `{Product}.Kernel.Domain.Tests` project holds `Domain/`, `Values/`, `Auditing/`, and `Support/`. The optional `{Product}.{Rulebook}.Domain.Tests` project holds `{Jurisdiction}/`, `Generated/`, and `Support/`.
+The `{Product}.Kernel.UnitTests` project holds `Domain/`, `Values/`, `Auditing/`, and `Support/`. The `{Product}.{Rulebook}.UnitTests` project, present when `Rulebooks/` exists, holds `{Jurisdiction}/`, `Generated/`, and `Support/`.
 
 Integration tests hold these top-level folders:
 
@@ -61,7 +57,7 @@ Integration tests hold these top-level folders:
 | `Plumbing/` | Harness plumbing, migration parity, and concurrency suites |
 | `Support/` | Harness, fixtures, builders, and drivers, with no test methods |
 
-HTTP Contract tests hold these top-level folders:
+Acceptance tests in `{Product}.AcceptanceTests` hold these top-level folders:
 
 | Folder | Holds |
 |:---|:---|
@@ -71,17 +67,24 @@ HTTP Contract tests hold these top-level folders:
 | `Surface/` | Route and contract surface tests with no business flow |
 | `Support/` | Harness, fixtures, builders, and drivers, with no test methods |
 
-Withheld proof holds record files under `.litespec/proof/withheld/` and their tests in `{Product}.Withheld.Tests`:
+Architecture tests in `{Product}.ArchitectureTests` hold flat files at the project root plus one `Support/` folder:
+
+| Folder or file | Holds |
+|:---|:---|
+| `{Topic}ArchitectureTests.cs` | One NetArchTest rule suite per file, flat with no production folder counterpart |
+| `Support/` | Shared architecture fixtures and type lists, with no test methods |
+
+Withheld proof holds record files under `.litespec/proof/withheld/` and their tests in `{Product}.WithheldTests`:
 
 | Folder or file | Holds |
 |:---|:---|
 | `.litespec/proof/withheld/{module}/{aggregate}.yaml` | One withheld aggregate proof record |
 | `.litespec/proof/withheld/{module}/{module}.yaml` | One withheld module proof record |
 | `.litespec/proof/withheld/platform/platform.yaml` | The withheld platform proof record |
-| `{Product}.Withheld.Tests/{Module}/{Aggregate}WithheldTests.cs` | Tests for one withheld aggregate record |
-| `{Product}.Withheld.Tests/{Module}/{Module}WithheldTests.cs` | Tests for one withheld module record |
-| `{Product}.Withheld.Tests/Platform/PlatformWithheldTests.cs` | Tests for the withheld platform record |
-| `{Product}.Withheld.Tests/Support/` | Harness and readers for withheld records, with no test methods |
+| `{Product}.WithheldTests/{Module}/{Aggregate}WithheldTests.cs` | Tests for one withheld aggregate record |
+| `{Product}.WithheldTests/{Module}/{Module}WithheldTests.cs` | Tests for one withheld module record |
+| `{Product}.WithheldTests/Platform/PlatformWithheldTests.cs` | Tests for the withheld platform record |
+| `{Product}.WithheldTests/Support/` | Harness and readers for withheld records, with no test methods |
 
 Inside a `{Module}/` folder, only these subfolders are listed:
 
@@ -103,7 +106,7 @@ A helper lives at the lowest folder that holds every test that uses it. A helper
 
 A helper used across modules goes to the top-level `Support/` folder. World builders and fixtures that arrange state go to `Support/World/`. Drivers that call a public boundary go to `Support/Drivers/`. Outside-port substitutes go to `Support/Ports/`, and host and outbox plumbing go to `Support/Host/` and `Support/Outbox/`.
 
-The [Naming and Code Style](../../workspace/naming.md) page lists the Test Role Suffixes table and the Test Support Suffixes table. A test class carries the suffix its role assigns there and matches its file name, and a support type carries its support suffix and matches its file name.
+Every test class in every test project ends in one closed role suffix: `DomainTests`, `TransitionsTests`, `CalculationExamplesTests`, `RuleTests`, `ScenarioTests`, `PipelineTests`, `ReactionTests`, `JobTests`, `ProcessTests`, `SeamContractTests`, `HttpTests`, `AdapterTests`, `PlumbingTests`, `ParityTests`, `ConcurrencyTests`, `WithheldTests`, `FlowFeatureTests`, or `ArchitectureTests`. A bare `*Tests.cs` name states no role and is not used anywhere. A test class carries the suffix its role assigns, matches its file name, and sits in the folder its role assigns in the Test Role Suffixes table on the shared [Naming and Code Style](../../workspace/naming.md) page, and a support type carries its support suffix from the Test Support Suffixes table on that page and matches its file name.
 
 Banned batch and vague name fragments stay out of test and support names, because they state storage order or a miscellaneous bucket instead of the subject. The banned fragments are `Part1`, `Part2`, `CoreScenario`, `EntriesA`, `Batch1`, `Slice1`, `Wave1`, `Helpers`, `Helper`, `Utils`, `Utility`, `Common`, `Shared`, `Misc`, `Other`, `General`, `Base`, `TestBase`, `Manager`, and `Stuff`.
 
@@ -111,7 +114,7 @@ A non-generated test file stays within a 500-line focus budget, because one file
 
 ### Arrange, Act, and Assert Phase Comments
 
-Every non-generated `[Fact]` and `[Theory]` method marks its three phases with single-line comments in ascending source order: `// Arrange`, `// Act`, and `// Assert`. The rule covers plain xUnit tests and `ScenarioRunner` tests. Generated files carry no such comments, and LightBDD `[Scenario]` methods carry none, because their step calls already name the phase each step runs.
+Every non-generated `[Fact]` and `[Theory]` method marks its three phases with single-line comments in ascending source order: `// Arrange`, `// Act`, and `// Assert`. The rule covers plain xUnit tests and `ScenarioRunner` tests. Generated files carry no such comments.
 
 `// Arrange` sets up the world and inputs. `// Act` performs the one command, query, or outbox act the test proves. `// Assert` checks the observable outcome. In a `ScenarioRunner` test, the three comments sit before the `Given`, `When`, and `Then` calls in that order, and the scopes keep the same boundary `LS4002` checks.
 
@@ -150,7 +153,7 @@ A project that declares a `scenario-harness` sync target receives one generated 
 
 The project hand-writes one harness implementation of `IOutboxTestHarness` in its test `Support` folder, over the same fixture, host factory, and cloned database the integration tier already uses, with background processors off. The generated contract stays fixed, so a test class never invents its own drain, polling helper, or envelope read. A harness implementation disposes its cloned database or pooled slot when its owner finishes, so class isolation keeps the cost of one clone instead of one container.
 
-Where the sync target sets `assertionScope: true`, the generated `Then` scope wraps its body in `AwesomeAssertions.Execution.AssertionScope`. Several assertions in one `Then` then report together on failure, instead of stopping at the first failed assertion. A target without `assertionScope: true` generates the plain `Then` scope, and the test keeps the same `// Assert` comment position.
+The generated `Then` scope always wraps its body in `AwesomeAssertions.Execution.AssertionScope`, with no opt-in toggle. Several assertions in one `Then` then report together on failure, instead of stopping at the first failed assertion, and the test keeps the same `// Assert` comment position.
 
 ### Event-Driven Outbox Testing Protocol in .NET Tests
 
@@ -159,7 +162,7 @@ Each scenario test chooses the pattern its claim needs and calls the harness mem
 1. **Single use case, no drain.** Send the one command or query through the mediator or the host. Assert the result fields or a later query state. Where the scenario names the staged events, call `ReadStagedAsync<TEvent>` for each named type and `AssertNothingElseStagedAsync` with exactly those types. Deliver nothing: the payout a Claimwick approval later triggers is a different scenario claim.
 2. **One-hop reaction.** Fire the trigger, call `DeliverOneHopAsync`, and assert the effect through a public query or read model. Call `DrainToSettledAsync` only where the claim covers the whole chain to its settled end. The reader records `UsesOutboxDrain` for a drain or one-hop call, and a trigger-home scenario derives no confirmation from an assertion alone without one, unless its ending states a before-delivery fact.
 3. **Redelivery of a real staged envelope.** Read the staged envelope with `ReadStagedAsync<TEvent>`, call `RedeliverAsync` with its `MessageId`, and assert the effect landed once. The reader records `UsesEnvelopeRedelivery`. A rebuilt event the test constructs proves its own payload, so the redelivery uses the captured `StagedEnvelope<TEvent>` row.
-4. **Port fault, retry, and dead-letter.** Substitute the outside port only, advance the manual clock (`Advance`, `AdvanceAsync`, or `SetUtcNow`, which the reader records as `UsesClockAdvance`), and drain after each attempt until the retries exhaust. Then call `AssertDeadLetteredAsync<TEvent>` with the declared attempt count, or read the dead letters with `ReadDeadLettersAsync<TEvent>`, and assert the attempt count and last error on the `DeadLetterEnvelope<TEvent>`. The reader records `AssertsDeadLetter`. A dead-letter scenario without the drain and the dead-letter read confirms nothing.
+4. **Port fault, retry, and dead-letter.** Fault the outside port only through its hand-written stub, advance the manual clock (`Advance`, `AdvanceAsync`, or `SetUtcNow`, which the reader records as `UsesClockAdvance`), and drain after each attempt until the retries exhaust. Then call `AssertDeadLetteredAsync<TEvent>` with the declared attempt count, or read the dead letters with `ReadDeadLettersAsync<TEvent>`, and assert the attempt count and last error on the `DeadLetterEnvelope<TEvent>`. The reader records `AssertsDeadLetter`. A dead-letter scenario without the drain and the dead-letter read confirms nothing.
 5. **Seam contract and declared process saga.** Drive the producer, assert the seam envelope as the next section states, and deliver one hop to the consumer. For a process scenario, run the steps the process record declares in order, deliver between steps, and assert each step effect and the final state. A process scenario is the one When block that may execute more than one proved act, because the process record declares each act.
 
 ### Seam Contract Tests in .NET Tests
@@ -175,7 +178,7 @@ The analyzers package reports ten test rules, all in the `LiteSpec.Tests` catego
 | `LS4001` | A test with no assertion, where an empty assertion helper or a literal tautology such as `Assert.True(true)` counts as no assertion |
 | `LS4002` | An assertion inside Given or When, a command dispatch inside Then, or world-builder setup inside When |
 | `LS4003` | More than one command or query send inside one When block of a single-use-case scenario; a declared process saga is exempt |
-| `LS4004` | A test outside the harness that constructs or resolves a type ending in `Handler` or `Repository`, directly or through the service provider, or that substitutes a type ending in `Handler`, `Repository`, `DbContext`, or `DocumentSession` through `Substitute.For` or `Substitute.ForPartsOf` |
+| `LS4004` | A test outside the harness that constructs or resolves a type ending in `Handler` or `Repository`, directly or through the service provider, or that fakes a type ending in `Handler`, `Repository`, `DbContext`, or `DocumentSession` through a hand-written stub or fake |
 | `LS4005` | A scenario test that references a persistence context, a document session, or raw SQL outside `Support` and plumbing tests |
 | `LS4006` | A polling or sleep wait, such as `Task.Delay`, `Thread.Sleep`, or an `EventuallyAsync` helper, in place of a harness drain or a manual clock advance |
 | `LS4007` | A tautological assertion, or a refusal code checked only with a negated assertion |
@@ -183,9 +186,9 @@ The analyzers package reports ten test rules, all in the `LiteSpec.Tests` catego
 | `LS4009` | A test or support type that violates the closed role suffixes, carries a banned batch or vague name fragment, or does not match its file name |
 | `LS4010` | A non-generated `[Fact]` or `[Theory]` method that omits `// Arrange`, `// Act`, or `// Assert`, or that places them outside ascending source order |
 
-Files under a `Support` folder and classes whose names end in `Fixture`, `Harness`, `WorldBuilder`, `Factory`, `PlumbingTests`, `ParityTests`, `ConcurrencyTests`, or `AuditAppendOnlyTriggerTests` are exempt from `LS4004` and `LS4005`, because the harness and the plumbing suites own those reaches. Every other test drives behavior through the mediator, the endpoint, or the Domain entry point its tier names, and observes state through public queries or the harness reads.
+Files under a `Support` folder and classes whose names end in `Fixture`, `Harness`, `WorldBuilder`, `Factory`, `PlumbingTests`, `ParityTests`, or `ConcurrencyTests` are exempt from `LS4004` and `LS4005`, because the harness and the plumbing suites own those reaches. Every other test drives behavior through the mediator, the endpoint, or the Domain entry point its tier names, and observes state through public queries or the harness reads.
 
-`LS4008` applies only inside `Support/` folders, where helpers live and tests do not. `LS4010` skips generated files and LightBDD `[Scenario]` methods, and `LS4009` reads the Test Role Suffixes and Test Support Suffixes tables on the [Naming and Code Style](../../workspace/naming.md) page. `LS2069` also runs in test projects: a type carrying a `seeds` mark compiles only in a build that defines `DEBUG`, so cast seed code stays out of release binaries.
+`LS4008` applies only inside `Support/` folders, where helpers live and tests do not. `LS4010` skips generated files, and `LS4009` reads the Test Role Suffixes and Test Support Suffixes tables on the [Naming and Code Style](../../workspace/naming.md) page and the closed suffix list in this page. `LS2069` also runs in test projects: a type carrying a `seeds` mark compiles only in a build that defines `DEBUG`, so cast seed code stays out of release binaries.
 
 The model builder reads the same discipline from the test body: a test confirms a scenario only when it actually dispatches the command or query type or requests the route, asserts an observable value beyond an HTTP status code, and keeps every helper it calls non-empty and non-tautological. A success test that asserts only a status code reports `then-assertion-vague`, a success HTTP probe for a use case with declared output fields that asserts only status reports `probe-assertion-vague`, and a refusal code that appears only inside a negated assertion confirms no refusal.
 
@@ -200,48 +203,48 @@ The required and default stack is:
 | `xunit.v3` | 4.x | Test host on `Microsoft.Testing.Platform` |
 | `Microsoft.Testing.Extensions.TrxReport` | 2.x | TRX result reports |
 | `Microsoft.Testing.Extensions.CodeCoverage` | 18.x | Code coverage collection |
-| `AwesomeAssertions` | 9.x | Assertions, with `AssertionScope` from `AwesomeAssertions.Execution.AssertionScope` |
+| `AwesomeAssertions` | 9.x | Assertions, always with `AssertionScope` from `AwesomeAssertions.Execution.AssertionScope` |
 | Synced `ScenarioRunner` | Generated by `litespec sync` | `Given`, `When`, and `Then` scopes and harness reads |
 | `Microsoft.Extensions.TimeProvider.Testing` | Pinned in the manifest | `FakeTimeProvider` and `FakeTimeProviderExtensions.AdvanceUntilCompletedAsync` |
-| `LiteBus.Testing.DurableMessaging` | 8.2+ | Deterministic outbox draining and envelope reads |
-| `LiteBus.Testing.Mediation` | 8.2+ | Mediator dispatch in tests |
+| `LiteBus.Testing.DurableMessaging` | 8.3.0 | Deterministic outbox draining and envelope reads |
+| `LiteBus.Testing.Mediation` | 8.3.0 | Mediator dispatch in tests |
 | `Microsoft.AspNetCore.Mvc.Testing` | 11.x | HTTP host factory for contract tests |
+| `NetArchTest` | Pinned in the manifest | Architecture rules in `{Product}.ArchitectureTests` |
 | `YamlDotNet` | 18.x | YAML record and withheld proof reads |
 
 A project adds an optional capability only where its stated activation holds, and the capability stays inside the folder home and boundary its entry names. An optional package never replaces a required stack entry, a synced row, or a withheld case.
 
 1. **`FsCheck` (3.x) for Domain invariants.** Activation: a Domain invariant or state machine spans an input space that a few examples cannot cover, such as amounts, dates, and state combinations together. Home: the Domain test project folder for the aggregate or use case it proves. Boundary: each property run records a deterministic seed and a bounded `MaxTest` with the default of `100`, runs in under one second per property (`< 1s`), and a failure shrinks to a readable case. Property tests never replace `CalculationExamplesTests` rows synced from records or withheld cases, which stay exact.
-2. **`WireMock.Net` (2.x) for external HTTP adapters.** Activation: a module owns an adapter that calls an external HTTP system. Home: `{Module}/Adapters/{ExternalSystem}/{ExternalSystem}AdapterTests.cs` in the Integration project. Boundary: one loopback server per test class proves the request shape, the mapped response, error mapping, timeout handling, and retry behavior. The tests reach no real internet address, so a run stays deterministic off the network.
-3. **Hand-written port stubs, with optional `NSubstitute` (6.x) for outside ports.** The default is a `{ExternalSystem}PortStub` in `Support/Ports/`, hand-written against the outside port interface. Activation for `NSubstitute`: a narrow single-test check where no shared stub exists. A large outside port surface does not by itself permit `NSubstitute`. Boundary: substitution covers outside ports only, never own handlers, repositories, `DbContext` instances, or document sessions, and `LS4004` reports substitution of a type ending in `Handler`, `Repository`, `DbContext`, or `DocumentSession`.
-4. **`LightBDD.XUnit3` (3.x) for stakeholder flow reports.** Activation: a cross-layer flow needs readable Gherkin text or an HTML report for people outside the team. Home: `WebApi.Tests/Flows/{Flow}/`, with `{Flow}FlowFeatureTests.cs` and `{Flow}FlowSteps.cs`. Boundary: LightBDD stays inside `Flows/`, and routine behavior stays in plain xUnit tests at the narrower tier.
-5. **`Testcontainers.PostgreSql` (4.x) for PostgreSQL consumers.** Activation: the product stores its data in PostgreSQL. Home: the `[AssemblyFixture]` in the integration and HTTP Contract projects starts one container and migrates one template database. Boundary: each test class clones its database inside that container with `CREATE DATABASE ... TEMPLATE`, so classes run in parallel with no shared rows and no database reset between tests.
-6. **`dotnet-stryker` (5.x) for mutation auditing.** Activation: a periodic or nightly run audits Domain and rulebook tests by mutating production code and checking that tests fail. Boundary: the run is a scheduled audit, not a pull-request gate, and its report guides new tests. Money-risk rules carry a mutation score of at least 85%, and a rule below that bound gains tests before the next audit.
-7. **Test kit split for a large integration project.** Activation: a `size: large` integration project grows past 400 test files or a 20s incremental compile time. Home: a shared `{Product}.Application.TestKit` holds the composed host, fixtures, and harness; per-module `{Product}.{Module}.Application.Tests` projects hold module tests; and `{Product}.CrossModule.Application.Tests` holds seam and cross-module tests. Boundary: below both thresholds, the single `{Product}.Application.Tests` project stays.
+2. **`WireMock.Net` (2.x) for external HTTP adapters.** Activation: HTTP external systems exist in the records. Home: `{Module}/Adapters/{ExternalSystem}/{ExternalSystem}AdapterTests.cs` in `{Product}.IntegrationTests`. Boundary: one loopback server per test class proves the request shape, the mapped response, error mapping, timeout handling, and retry behavior. The tests reach no real internet address, so a run stays deterministic off the network.
+3. **Hand-written port stubs for outside ports.** The stub is a `{ExternalSystem}PortStub` in `Support/Ports/`, hand-written against the outside port interface, with no mocking library. Boundary: stubbing covers outside ports only, never own handlers, repositories, `DbContext` instances, or document sessions, and `LS4004` reports a fake of a type ending in `Handler`, `Repository`, `DbContext`, or `DocumentSession`.
+4. **`Testcontainers.PostgreSql` (4.x) for PostgreSQL consumers.** Activation: `stackConfig.dotnet.persistence.provider` is `postgresql`. Home: the `[AssemblyFixture]` in `{Product}.IntegrationTests` and `{Product}.AcceptanceTests` starts one container and migrates one template database. Boundary: each test class clones its database inside that container with `CREATE DATABASE ... TEMPLATE`, so classes run in parallel with no shared rows and no database reset between tests.
+5. **`dotnet-stryker` (5.x) for mutation auditing.** Activation: a periodic or nightly run audits Domain and rulebook tests by mutating production code and checking that tests fail. Boundary: the run is a scheduled audit, not a pull-request gate, and its report guides new tests. Money-risk rules carry a mutation score of at least 85%, and a rule below that bound gains tests before the next audit.
+6. **Test kit split for a large integration project.** Activation: the integration project grows past 400 test files or a 20s incremental compile time. Home: a shared `{Product}.IntegrationTests.TestKit` holds the composed host, fixtures, and harness; per-module `{Product}.{Module}.IntegrationTests` projects hold module tests; and `{Product}.CrossModule.IntegrationTests` holds seam and cross-module tests. Boundary: below both thresholds, the single `{Product}.IntegrationTests` project stays.
 
-The stack excludes four library choices, each for a stated reason:
+The stack excludes six library choices, each for a stated reason:
 
 1. **`Verify` and snapshot approval libraries stay out.** An approval step lets a run accept a new snapshot as correct, so an agent can accept a buggy snapshot and the suite passes on its own word. That breaks the separation between the code author and the oracle that states the expected value. Persistence compatibility stays with `litespec verify persistence-compat`, which reads earlier snapshots through the product serializer.
 2. **`AutoFixture` and random `Bogus` generators stay out.** Random object generation hides the business edge cases a scenario exists to prove, varies between runs, and leaves a cold reader unable to reconstruct the input from the test text. A world builder that states each value in words keeps the input readable and repeatable.
 3. **`FluentAssertions` 8.x and `Shouldly` stay out.** `FluentAssertions` 8.x carries a commercial license, and a second assertion dialect splits one suite into two reading styles. The single assertion dialect is `AwesomeAssertions` 9.x, so a reader learns one assertion vocabulary for every test project.
 4. **`Respawn` stays out.** Resetting one shared database between tests serializes the suite and couples tests to a reset order. Per-class template database cloning gives each class its own rows, keeps lock-free parallelism, and drops the clone when its owner finishes.
+5. **`LightBDD.XUnit3` stays out.** A second scenario style beside plain xUnit tests splits one suite into two reading styles and two phase grammars. Plain `[Fact]` and `[Theory]` tests with `// Arrange`, `// Act`, and `// Assert` marks prove the same cross-layer flows in `{Product}.AcceptanceTests` under `Flows/{Flow}/` as `{Flow}FlowFeatureTests.cs` written in xUnit.
+6. **`NSubstitute` stays out.** A mocking library fakes own handlers and repositories as readily as outside ports, which breaks the public-boundary rule the analyzers enforce. Hand-written port stubs in `Support/Ports/` fault outside ports only, with the stub shape visible in the test tree.
 
-### Optional LightBDD Scenarios
+### Flow Tests in Acceptance Tests
 
-A project uses LightBDD only where business language improves shared understanding of cross-layer behavior, and at either project size the choice stays optional. A business scenario is then a C# method on a LightBDD feature class: its steps are calls to step methods, and its readable text is the scenario method, the step method names, and the generated report. LightBDD binds steps at compile time, so a step that no longer exists, or whose parameters changed, fails the build rather than the run. Routine behavior stays in plain xUnit tests at the narrower tier, where a failure points at the exact rule in milliseconds.
+A cross-layer flow is a plain xUnit test class `{Flow}FlowFeatureTests.cs` in `{Product}.AcceptanceTests` under `Flows/{Flow}/`, proving the flow through the HTTP endpoints of every module the flow crosses. Each test method carries the same `// Arrange`, `// Act`, and `// Assert` phase marks as every other non-generated test, and each step of the flow inside the one proved act still travels through the public HTTP boundary.
 
-Each scenario carries one `proves` claim naming the scenario record it proves, written as a mark on the scenario method in the declared style. The example below traces a cancellation scenario:
+Each scenario carries one `proves` claim naming the scenario record it proves, written as an XML doc mark on the test method. The example below traces a cancellation scenario:
 
 ```csharp
 /// <proves>scenario/cancel-order.canceling-twice-is-refused</proves>
 ```
 
-A plain `[Fact]` or `[Theory]` test proves the same way, with the same mark on the test method and a direct call through the mediator, the endpoint, or the domain entry point its tier names. The claim names the scenario, the steps call the proved use case through a public boundary, and the assertion checks its result. Without the claim, the model builder does not know which scenario the class proves.
-
-Where a project uses LightBDD, the feature class and its steps live in the HTTP Contract project under `Flows/{Flow}/`, as `{Flow}FlowFeatureTests.cs` and `{Flow}FlowSteps.cs`. The `[Scenario]` methods carry no `// Arrange`, `// Act`, or `// Assert` comments, because each step call already names its phase in business words.
+A `[Fact]` or `[Theory]` test proves the same way at every tier, with the same mark on the test method and a direct call through the mediator, the endpoint, or the domain entry point its tier names. The claim names the scenario, the act calls the proved use case through a public boundary, and the assertion checks its result. Without the claim, the model builder does not know which scenario the class proves.
 
 ### Step Boundaries and Assertions
 
-Each LightBDD step calls the HTTP API or another declared public system boundary, and each plain test calls the boundary its tier names: domain inputs, the mediator message, or the HTTP endpoint. A test reaching past the boundary depends on implementation detail, so a refactoring breaks the scenario without breaking the behavior. Each step definition translates its business phrase into a typed test-driver call, keeping HTTP mechanics, JSON shapes, and assertion mechanics in the driver while the scenario stays readable. Step definitions resolve no repositories, handlers, sessions, or the production service provider.
+Each plain test calls the boundary its tier names: domain inputs, the mediator message, or the HTTP endpoint. A test reaching past the boundary depends on implementation detail, so a refactoring breaks the scenario without breaking the behavior. A typed HTTP test driver in `Support/Drivers/` translates the act into its HTTP mechanics, keeping JSON shapes and assertion mechanics in the driver while the scenario stays readable. No test resolves a repository, handler, session, or the production service provider outside the exempt harness files.
 
 Each scenario asserts an observable outcome: a response, a later read, a durable event, an audit record, or another observable outcome. A run asserting nothing proves only that nothing threw. Direct database assertions appear only for a documented durable boundary, such as an outbox row, where the stored row is itself the promised evidence.
 
@@ -249,17 +252,17 @@ Each scenario asserts an observable outcome: a response, a later read, a durable
 
 Each scenario owns its identifiers, actor context, requests, responses, and expected state. A scenario borrowing identifiers or state prepared elsewhere breaks when that other setup changes. Owning everything keeps each scenario self-contained and runnable alone.
 
-The suite resets database state between scenarios and avoids order dependencies. State left by one scenario becomes a hidden precondition of the next, and the suite then passes only in one order. Hooks await asynchronous setup and cleanup without replacing the original scenario failure, so the evidence stays trustworthy.
+Each scenario runs against its own cloned migrated database from the `[AssemblyFixture]` template and avoids order dependencies. State left by one scenario becomes a hidden precondition of the next only when scenarios share rows, so cloning per test class keeps every scenario runnable alone in any order. Fixture setup and cleanup await without replacing the original scenario failure, so the evidence stays trustworthy.
 
 ### Suite Layout
 
-Plain test classes group under the closed folders for their project kind: aggregate and use case folders in Domain projects, module, seam, and plumbing folders in Integration projects, and module, flow, security, and surface folders in HTTP Contract projects. A test filed by business module and aggregate sits beside the vocabulary it exercises, so a reader finds every example of one aggregate in one folder.
+Plain test classes group under the closed folders for their project kind: aggregate and use case folders in `{Product}.{Module}.UnitTests` projects, module, seam, and plumbing folders in `{Product}.IntegrationTests`, module, flow, security, and surface folders in `{Product}.AcceptanceTests`, and flat files in `{Product}.ArchitectureTests`. A test filed by business module and aggregate sits beside the vocabulary it exercises, so a reader finds every example of one aggregate in one folder.
 
-Reusable step definitions stay narrow and serve one business vocabulary. A step reused across vocabularies, such as a generic success step, means something subtly different in each place and couples unrelated modules to one definition. Each scenario context object holds only scenario state; resolving services from it turns it into a service locator hiding what the scenario depends on.
+Reusable drivers and world builders stay narrow and serve one business vocabulary. A helper reused across vocabularies, such as a generic success driver, means something subtly different in each place and couples unrelated modules to one definition. Each scenario context object holds only scenario state; resolving services from it turns it into a service locator hiding what the scenario depends on.
 
-The small pull-request subset carries a critical test trait on the test, separate from the `proves` claim, whether the test is plain xUnit or a LightBDD scenario. The trait selects the small subset whose failure stops a release, for fast pull-request feedback. The subset keeps a stated size bound and an owner keeping it within that bound.
+The small pull-request subset carries a critical test trait on the test, separate from the `proves` claim. The trait selects the small subset whose failure stops a release, for fast pull-request feedback. The subset keeps a stated size bound and an owner keeping it within that bound.
 
-Every .NET test project runs xUnit v3 4.x (`xunit.v3`) on `Microsoft.Testing.Platform` with `Microsoft.Testing.Extensions.TrxReport`, each pinned in the manifest. A project adding LightBDD takes `LightBDD.XUnit3` beside the same host, so plain tests and feature classes share one test host and one result format.
+Every .NET test project runs xUnit v3 4.x (`xunit.v3`) on `Microsoft.Testing.Platform` with `Microsoft.Testing.Extensions.TrxReport`, each pinned in the manifest, so every project shares one test host and one result format. `{Product}.ArchitectureTests` additionally takes `NetArchTest` for its architecture rules.
 
 ### Persistence Snapshot Harness
 
@@ -271,11 +274,11 @@ In Claimwick, the harness holds one submitted expense and one payout outbox enve
 
 A calculation scenario table, an aggregate transition table, and executable scenario tests reach their xUnit suites directly from the records through `litespec sync`. Declaring a `calculation-examples` sync target emits `<Module>CalculationExamples.generated.cs` with one strongly typed row record and `TheoryData` factory per scenario carrying `examples`, rendering numeric money outputs as exact `decimal` literals so tests bind `[MemberData]` straight to the specification rather than copying expected values by hand.
 
-Declaring an `aggregate-transitions` sync target emits `<Module>AggregateTransitions.generated.cs` with `States`, `AllowedTransitions()`, `DisallowedTransitions()`, and `IsAllowed(...)` per stateful aggregate so model-based lifecycle tests stay locked to the aggregate record. Declaring a `scenario-tests` sync target emits continuous partial xUnit classes (`<Module>ScenarioTests.generated.cs`) from `scenario.probe`, typed `examples`, and `competesWith` concurrency race declarations (running competing commands against a cloned store and asserting one winner, the exact concurrency refusal, and final state). Each `proves` mark carries an optional proof-plane facet (`#domain`, `#integration`, `#http`, or `#live`) matching the tier and `scenarioEntry.minPlane` where declared, and `LS5016` rejects any other plane word.
+Declaring an `aggregate-transitions` sync target emits `<Module>AggregateTransitions.generated.cs` with `States`, `AllowedTransitions()`, `DisallowedTransitions()`, and `IsAllowed(...)` per stateful aggregate so model-based lifecycle tests stay locked to the aggregate record. Declaring a `scenario-tests` sync target emits sealed generated xUnit classes (`<Module>ScenarioTests.generated.cs`) from `scenario.probe`, typed `examples`, and `competesWith` concurrency race declarations (running competing commands against a cloned store and asserting one winner, the exact concurrency refusal, and final state). Each `proves` mark carries an optional proof-plane facet (`#domain`, `#integration`, `#http`, or `#live`) matching the tier and `scenarioEntry.minPlane` where declared, and `LS5016` rejects any other plane word.
 
-### LiteBus Testing Host, LightBDD, and Test Results
+### LiteBus Testing Host and Test Results
 
-A .NET test project that needs the mediator pipeline references `LiteBus.Testing.Hosting` at `8.2` or later. LightBDD scenarios use `LightBDD.XUnit3` delegate step tracing, and the `proves-unreached` finding reports a step no test reaches. Unified test-support exemptions cover `Support/`, `*Steps`, `*Fixture`, `*Harness`, `*WorldBuilder`, `*Factory`, `PlumbingTests`, `ParityTests`, `ConcurrencyTests`, and `AuditAppendOnlyTriggerTests`. When `TestResults/` holds no `.trx` files, `model check` emits one summary `test-results-missing` finding instead of one finding per scenario.
+A .NET test project that needs the mediator pipeline references `LiteBus.Testing.Hosting` at `8.3.0` or later, and the `proves-unreached` finding reports a scenario that no test reaches. Unified test-support exemptions cover `Support/`, `*Fixture`, `*Harness`, `*WorldBuilder`, `*Factory`, `PlumbingTests`, `ParityTests`, and `ConcurrencyTests`. When `TestResults/` holds no `.trx` files, `model check` emits one summary `test-results-missing` finding instead of one finding per scenario.
 
 ## Standards
 
@@ -299,13 +302,13 @@ A .NET test project that needs the mediator pipeline references `LiteBus.Testing
 
 **Strength:** required
 
-**Statement:** A `Support/` folder in a .NET test project MUST NOT declare any `[Fact]`, `[Theory]`, or `[Scenario]` test method.
+**Statement:** A `Support/` folder in a .NET test project MUST NOT declare any `[Fact]` or `[Theory]` test method.
 
 **Rationale:** `Support/` holds the harness, fixtures, builders, and drivers every other test uses, so a test declared there runs beside its own helpers with no module home. Keeping tests in business folders keeps each proof beside the vocabulary it exercises and keeps helpers reusable in both directions.
 
 **Example:** In Claimwick, the outbox drain helper lives in `Support/Outbox/` and the expense world builder lives in `Support/World/`, while the approval scenario test lives in the spending module folder. A `[Fact]` moved into `Support/` to sit beside its builder draws a build error.
 
-**Checked by:** `dotnet build` reports `LS4008` when any `[Fact]`, `[Theory]`, or `[Scenario]` test method is declared inside a `Support/` folder.
+**Checked by:** `dotnet build` reports `LS4008` when any `[Fact]` or `[Theory]` test method is declared inside a `Support/` folder.
 
 ### Use Test and Support Role Suffixes
 
@@ -327,7 +330,7 @@ A .NET test project that needs the mediator pipeline references `LiteBus.Testing
 
 **Strength:** required
 
-**Statement:** Every non-generated `[Fact]` or `[Theory]` test method outside LightBDD `[Scenario]` methods MUST mark its phases with `// Arrange`, `// Act`, and `// Assert` comments in ascending order.
+**Statement:** Every non-generated `[Fact]` or `[Theory]` test method MUST mark its phases with `// Arrange`, `// Act`, and `// Assert` comments in ascending order.
 
 **Rationale:** The three comments let a reader see the setup, the one proved act, and the checks in order, without reading each line to tell them apart. An assertion placed in setup or a second act placed after the first breaks that reading order, and the phase boundary is where the analyzer and the reader both look.
 
@@ -341,44 +344,28 @@ A .NET test project that needs the mediator pipeline references `LiteBus.Testing
 
 **Strength:** required
 
-**Statement:** Every .NET test project MUST use the manifest-pinned testing stack centered on `xunit.v3`, `AwesomeAssertions`, `FakeTimeProvider`, and deterministic outbox draining, without `FluentAssertions`, `Shouldly`, `Verify`, `AutoFixture`, `Bogus`, or `Respawn`.
+**Statement:** Every .NET test project MUST use the single manifest-pinned testing stack: `xunit.v3` on `Microsoft.Testing.Platform`, `AwesomeAssertions` always with `AssertionScope`, `FakeTimeProvider`, `LiteBus.Testing.*` at `8.3.0`, `Microsoft.AspNetCore.Mvc.Testing`, and `NetArchTest` in `{Product}.ArchitectureTests`, plus `Testcontainers.PostgreSql` only when `provider: postgresql` and `WireMock.Net` only when HTTP external systems exist, without `FluentAssertions`, `Shouldly`, `Verify`, `AutoFixture`, `Bogus`, `Respawn`, `LightBDD.XUnit3`, or `NSubstitute`.
 
 **Rationale:** One pinned stack gives every project one host, one assertion dialect, and one clock, so a test written in one project reads the same in each other project. The excluded libraries weaken that result in different ways: a second dialect splits the reading style, snapshot approval accepts output as its own oracle, random generators vary between runs, and a shared database reset serializes the suite.
 
 **Example:** In Claimwick, the test projects reference `AwesomeAssertions` for assertions and the durable messaging test packages for drains, with `FakeTimeProvider` advancing retry waits by hand. Adding a second assertion library for one test class splits the dialect, so the project keeps the one pinned set.
 
-**Reviewed for:** Do every test `.csproj` file and `Directory.Packages.props` reference only the pinned testing libraries (`xunit.v3`, `AwesomeAssertions`, `Microsoft.Extensions.TimeProvider.Testing`, and documented optional packages) with zero references to rejected assertion, snapshot, random-data, or database-reset libraries? Inspect `Directory.Packages.props` and `apps/api/tests/**/*.csproj`.
-
-## Conventions
-
-### Split Domain Tests by Module at Large Size
-
-**ID:** `litespec/packs/dotnet/testing#split-domain-tests-by-module-at-large-size`
-
-**Strength:** default
-
-**Default:** Split Domain tests at `size: large` into one `{Product}.{Module}.Domain.Tests` project per declared module beside `{Product}.Kernel.Domain.Tests` and any `{Product}.{Rulebook}.Domain.Tests` project, while keeping `{Product}.Application.Tests` and `{Product}.WebApi.Tests` as single composed-host assemblies until integration scale warrants `{Product}.Application.TestKit`.
-
-**Replacement:** A consumer can replace this default with an explicit local convention.
-
-**Rationale:** A per-module Domain project keeps the compile and the failure for one module apart from each other module, and a reader finds that module's Domain tests in one assembly. Integration and HTTP Contract tests compose the whole host, so they stay single projects until their own file count or compile time warrants the test kit split.
-
-**Example:** In a large library product solution, each module carries its own Domain test project beside the Kernel Domain tests, while checkout integration tests stay in the one Application test project that composes the lending and catalog modules into a host.
-
-**Reviewed for:** Does a `size: large` solution split Domain tests into per-module test projects beside `Kernel` and any rulebook test project, or record a local convention? Inspect `apps/api/tests/` and the solution file.
+**Reviewed for:** Do every test `.csproj` file and `Directory.Packages.props` reference only the pinned testing libraries (`xunit.v3`, `AwesomeAssertions`, `Microsoft.Extensions.TimeProvider.Testing`, `LiteBus.Testing.*`, `Microsoft.AspNetCore.Mvc.Testing`, `NetArchTest`, and documented optional packages) with zero references to `FluentAssertions`, `Shouldly`, `Verify`, `AutoFixture`, `Bogus`, `Respawn`, `LightBDD.XUnit3`, or `NSubstitute`? Inspect `Directory.Packages.props` and `apps/api/tests/**/*.csproj`.
 
 ### Name Scenario Methods from Scenario Slugs
 
 **ID:** `litespec/packs/dotnet/testing#name-scenario-methods-from-scenario-slugs`
 
-**Strength:** default
+**Strength:** required
 
-**Default:** Name every test method proving `scenario/<home>.<slug>` in PascalCase directly from `<slug>` without repeating the enclosing class's use-case or aggregate name, and name non-scenario tests `{Subject}_{Condition}_{ExpectedOutcome}`.
-
-**Replacement:** A consumer can replace this default with an explicit local convention.
+**Statement:** Every test method MUST follow its naming pattern: a method proving `scenario/<home>.<slug>` is named in PascalCase directly from `<slug>` without repeating the enclosing class's use-case or aggregate name, and a non-scenario method is named `{Subject}_{Condition}_{ExpectedOutcome}`.
 
 **Rationale:** The class already states the use case or aggregate, so a method name taken from the scenario slug alone states the condition and outcome with no repeated words. A reader who follows the `proves` mark from a scenario record lands on a method whose name restates that scenario, and a non-scenario name states its subject, condition, and outcome in one pattern.
 
 **Example:** A test proving `scenario/cancel-order.canceling-twice-is-refused` from its enclosing feature class is named `CancelingTwiceIsRefused`, with no repetition of the class name. In Claimwick, a plain approval test follows the non-scenario pattern as `ApproveExpense_PendingExpense_ReturnsApprovedResult`.
 
 **Reviewed for:** Do scenario test methods derive their PascalCase names from their `<proves>` scenario slug without repeating the enclosing class name? Inspect test methods carrying `<proves>` marks in `apps/api/tests/`.
+
+## Conventions
+
+None.

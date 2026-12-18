@@ -14,7 +14,7 @@ internal static class GeneratorDiagnostics
     private static readonly Provision RegistryPermissionsAndRoles =
         Provision.Of("packs/dotnet/stack", "generate-the-registry-permissions-and-roles-from-the-records");
 
-    /// <summary>The provision the exception descriptor enforces: define the shared domain contracts once (litespec/packs/dotnet/domain#define-the-shared-domain-contracts-once).</summary>
+    /// <summary>The provision the exception descriptor enforces: define the shared domain contracts once (litespec/packs/dotnet/domain#declare-shared-domain-contracts-once-in-the-kernel).</summary>
     private static readonly Provision SharedDomainContracts =
         Provision.Of("packs/dotnet/domain", "define-the-shared-domain-contracts-once");
 

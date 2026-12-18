@@ -286,7 +286,6 @@ test.describe("registry manifest", () => {
       "litespec-settings-page",
       "litespec-workbench-page",
       "litespec-capacity-meter",
-      "litespec-hold-timer",
       "litespec-public-shell",
       "litespec-permission-matrix",
       "litespec-reconciliation-matcher",
@@ -527,76 +526,6 @@ test.describe("litespec-capacity-meter", () => {
     }
     expect(heights[0], "capacity-frame-height").toBeGreaterThan(0);
     expect(new Set(heights).size, "capacity-frame-height-changes").toBe(1);
-  });
-});
-
-test.describe("litespec-hold-timer", () => {
-  // The demo clock starts at 10:00:00. The warning hold expires at 10:00:45, so it reads 0:45 in the warning window.
-  const WARNING = "Time is running out: 0:45";
-
-  test("draws the clock as text in a timer that is not live, and speaks a moment only when it arrives", async ({
-    page,
-  }) => {
-    const collected = collectPageErrors(page);
-    await gotoPreview(page, "litespec-hold-timer", { theme: "light", stress: false, viewport: VIEWPORTS[2] });
-    // The Riverside copy is the warning hold; its name changes with the phase text, so it is found by its title.
-    const hold = page.locator("div", { has: page.getByText("Copy on hold at the Riverside branch", { exact: true }) }).last();
-    const timer = hold.getByRole("timer");
-    await expect(timer, "hold-timer-clock-missing").toHaveText("0:45");
-    await expect(timer, "hold-timer-live-off").not.toHaveAttribute("aria-live", /.+/);
-    // The warning moment (sixty seconds) passed before the demo mounted, so the region is silent at the start.
-    const status = hold.getByRole("status");
-    await expect(status, "hold-timer-spoke-without-a-moment").toHaveText("");
-    await page.getByRole("button", { name: "Advance 30 s", exact: true }).click();
-    await expect(timer, "hold-timer-did-not-advance").toHaveText("0:15");
-    await expect(status, "hold-timer-spoke-between-moments").toHaveText("");
-    expectNoCollectedErrors(collected, "litespec-hold-timer");
-  });
-
-  test("reads the hour clock as h:mm:ss and marks the warning window by its word", async ({ page }) => {
-    await gotoPreview(page, "litespec-hold-timer", { theme: "light", stress: false, viewport: VIEWPORTS[2] });
-    // Eleven hundred two and five seconds: 11:02:05 less 10:00:00 is 1:02:05.
-    await expect(page.getByRole("timer", { name: "1:02:05 left", exact: true }), "hold-timer-hour-clock").toHaveText("1:02:05");
-    await expect(page.getByText("Time is running out: 0:45", { exact: true }), "hold-timer-warning-word").toBeVisible();
-  });
-
-  test("offers the extend action only in the warning window, and runs it once per press", async ({ page }) => {
-    await gotoPreview(page, "litespec-hold-timer", { theme: "light", stress: false, viewport: VIEWPORTS[2] });
-    // Two holds are in the warning window at the start: the Riverside copy and the Harbour copy.
-    const extend = page.getByRole("button", { name: "Extend the hold", exact: true });
-    await expect(extend, "hold-timer-extend-count").toHaveCount(2);
-    await extend.first().click();
-    await expect(page.getByRole("button", { name: "Extending the hold", exact: true }), "hold-timer-extend-not-held").toBeVisible();
-    // The Riverside hold moves from 10:00:45 to 10:05:45, which is 5:45 left and no longer in the warning window.
-    await expect(page.getByRole("timer", { name: "5:45 left", exact: true }), "hold-timer-extend-did-not-move").toHaveText("5:45");
-    await expect(extend, "hold-timer-extend-still-offered").toHaveCount(1);
-  });
-
-  test("shows a refused extension beside the button and keeps the hold in the warning window", async ({ page }) => {
-    await gotoPreview(page, "litespec-hold-timer", { theme: "light", stress: false, viewport: VIEWPORTS[2] });
-    const harbour = page.locator("div", { has: page.getByText("Copy on hold at the Harbour branch", { exact: true }) }).last();
-    await harbour.getByRole("button", { name: "Extend the hold", exact: true }).click();
-    await expect(
-      page.getByRole("alert").filter({ hasText: "The hold cannot be extended: another member has it on reserve." }),
-      "hold-timer-refusal-missing",
-    ).toBeVisible();
-    await expect(harbour.getByRole("button", { name: "Extend the hold", exact: true }), "hold-timer-refused-hold-left-warning").toBeVisible();
-  });
-
-  test("expires once: the expired text replaces the clock and the expiry is reported one time", async ({ page }) => {
-    await gotoPreview(page, "litespec-hold-timer", { theme: "light", stress: false, viewport: VIEWPORTS[2] });
-    // The seat hold expires at mount, so one report is made then; the Advance to the end control expires the Riverside hold.
-    await expect(page.getByText("Expiry reports: 1", { exact: true }), "hold-timer-expiry-not-reported").toBeVisible();
-    await expect(page.getByRole("timer").filter({ hasText: "The hold has expired." }), "hold-timer-expired-text-count").toHaveCount(1);
-    await page.getByRole("button", { name: "Advance to the end", exact: true }).click();
-    await expect(page.getByRole("timer").filter({ hasText: "The hold has expired." }), "hold-timer-second-expired-missing").toHaveCount(2);
-    await page.waitForTimeout(2200); // Two real ticks, so a report made again on a tick would show.
-    await expect(page.getByText("Expiry reports: 1", { exact: true }), "hold-timer-expiry-reported-twice").toBeVisible();
-  });
-
-  test("keeps a long title inside the frame at a phone width", async ({ page }) => {
-    await gotoPreview(page, "litespec-hold-timer", { theme: "light", stress: true, viewport: VIEWPORTS[0] });
-    await expectNoHorizontalOverflow(page, "litespec-hold-timer long title at 390 px");
   });
 });
 
@@ -1114,102 +1043,6 @@ test.describe("combobox listbox identity", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect(page.locator(`[id="${controlsId}"]`)).toHaveCount(1);
     await page.keyboard.press("Escape");
-  });
-});
-
-test.describe("litespec-check-in-panel", () => {
-  async function gotoCheckIn(page: Page, extra: string, viewport: { width: number; height: number }): Promise<void> {
-    await page.setViewportSize(viewport);
-    await page.goto(`/preview/litespec-check-in-panel/?theme=light&stress=0&locale=en${extra}`);
-    await page.waitForFunction(
-      () => !document.body.innerText.includes("Loading preview"),
-      null,
-      { timeout: 15_000 },
-    );
-  }
-
-  test("admits a typed code and shows the word Admitted with the member's name", async ({ page }) => {
-    const collected = collectPageErrors(page);
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "light", stress: false, viewport: VIEWPORTS[0] });
-    await page.getByLabel("Member card code or name", { exact: true }).fill("lb 1042");
-    await page.getByRole("button", { name: "Check in", exact: true }).click();
-    const card = page.getByRole("status").filter({ hasText: "Admitted" });
-    await expect(card, "check-in-admit-word-missing").toContainText("Ava Brandt");
-    await expectNoCollectedErrors(collected, "litespec-check-in-panel admit");
-  });
-
-  test("keeps a not-found code in the field, selected, and shows its own text", async ({ page }) => {
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "light", stress: false, viewport: VIEWPORTS[0] });
-    const field = page.getByLabel("Member card code or name", { exact: true });
-    await field.fill("LB9999");
-    await page.getByRole("button", { name: "Check in", exact: true }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Not found" }), "check-in-not-found-missing").toContainText("LB9999");
-    await expect(field, "check-in-not-found-value-lost").toHaveValue("LB9999");
-    const selected = await field.evaluate((element) => {
-      const input = element as HTMLInputElement;
-      return input.selectionStart === 0 && input.selectionEnd === input.value.length;
-    });
-    expect(selected, "check-in-not-found-not-selected").toBe(true);
-  });
-
-  test("queues a check made offline, shows Queued and never Admitted, and the sync line counts it", async ({ page }) => {
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "light", stress: false, viewport: VIEWPORTS[0] });
-    await page.getByRole("button", { name: "Go offline", exact: true }).click();
-    await page.getByLabel("Member card code or name", { exact: true }).fill("LB1042");
-    await page.getByRole("button", { name: "Check in", exact: true }).click();
-    const card = page.getByRole("status").filter({ hasText: "Queued" });
-    await expect(card, "check-in-queued-missing").toBeVisible();
-    await expect(page.getByText("Admitted", { exact: true }), "check-in-queued-as-admitted").toHaveCount(0);
-    const sync = page.getByRole("status").filter({ hasText: "Offline" });
-    await expect(sync, "check-in-offline-missing").toBeVisible();
-    await expect(page.getByText("1 pending", { exact: true }), "check-in-pending-count").toBeVisible();
-  });
-
-  test("draws no Scan button without a barcode detector", async ({ page }) => {
-    await gotoCheckIn(page, "&scan=none", VIEWPORTS[0]);
-    await expect(page.getByRole("button", { name: "Scan a code", exact: true }), "check-in-scan-drawn-without-detector").toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Check in", exact: true }), "check-in-manual-search-missing").toBeVisible();
-  });
-
-  test("a fake scan fills the result and returns focus to the Scan button", async ({ page }) => {
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "light", stress: false, viewport: VIEWPORTS[0] });
-    const scan = page.getByRole("button", { name: "Scan a code", exact: true });
-    await scan.click();
-    await expect(page.getByRole("dialog"), "check-in-scan-dialog-missing").toBeVisible();
-    await expect(page.getByRole("status").filter({ hasText: "Admitted" }), "check-in-scan-result-missing").toContainText("Ava Brandt");
-    await expect(page.getByRole("dialog"), "check-in-scan-dialog-open").toHaveCount(0);
-    await expect(scan, "check-in-scan-focus-not-returned").toBeFocused();
-  });
-
-  test("a second press during a pending lookup makes one lookup", async ({ page }) => {
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "light", stress: false, viewport: VIEWPORTS[0] });
-    await page.getByLabel("Member card code or name", { exact: true }).fill("LB2210");
-    const submit = page.getByRole("button", { name: "Check in", exact: true });
-    await submit.click();
-    await submit.click();
-    await expect(page.getByRole("status").filter({ hasText: "Already admitted" }), "check-in-lookup-missing").toBeVisible();
-    await expect(page.getByRole("listitem").filter({ hasText: "LB2210" }), "check-in-double-lookup").toHaveCount(1);
-  });
-
-  test("keeps the phone screen free of horizontal overflow at 320 and 390 px", async ({ page }) => {
-    const collected = collectPageErrors(page);
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "light", stress: true, viewport: { width: 320, height: 700 } });
-    await expectNoHorizontalOverflow(page, "litespec-check-in-panel at 320 px");
-    await gotoPreview(page, "litespec-check-in-panel", { theme: "dark", stress: true, viewport: VIEWPORTS[0] });
-    await expectNoHorizontalOverflow(page, "litespec-check-in-panel at 390 px");
-    expectNoCollectedErrors(collected, "litespec-check-in-panel");
-  });
-});
-
-test.describe("litespec-sync-status", () => {
-  test("draws the four states as words and the Retry button only in the failed state", async ({ page }) => {
-    await gotoPreview(page, "litespec-sync-status", { theme: "light", stress: false, viewport: VIEWPORTS[0] });
-    await expect(page.getByRole("status").filter({ hasText: "Offline" }), "sync-status-offline-missing").toBeVisible();
-    await expect(page.getByText("999 pending", { exact: true }), "sync-status-pending-missing").toBeVisible();
-    const retry = page.getByRole("button", { name: "Retry", exact: true });
-    await expect(retry, "sync-status-retry-missing").toHaveCount(1);
-    await retry.click();
-    await expect(page.getByText("Retries requested: 1", { exact: true }), "sync-status-retry-not-run").toBeVisible();
   });
 });
 
@@ -4291,34 +4124,6 @@ test.describe("configurable option interaction contracts", () => {
     await expect(page.getByText("Loading dates", { exact: true }).first(), "calendar-loading-missing").toBeAttached();
     await expectNoHorizontalOverflow(page, "litespec-calendar-view states at 768 px");
     expectNoCollectedErrors(collected, "litespec-calendar-view states");
-  });
-
-  test("litespec-ticket-view prints without its actions, keeps the reference as selectable text, and draws no graphic for a cancelled ticket", async ({
-    page,
-  }) => {
-    const collected = collectPageErrors(page);
-    await gotoPreview(page, "litespec-ticket-view", {
-      theme: "light",
-      stress: false,
-      viewport: VIEWPORTS[2],
-    });
-    const cancelled = page.locator("article", {
-      has: page.getByRole("heading", { name: "Reading room reservation, cancelled", exact: true }),
-    });
-    await expect(cancelled.getByText("This ticket was cancelled. It is not valid for entry."), "ticket-void-banner-missing").toBeVisible();
-    await expect(cancelled.getByRole("img", { name: "Placeholder code graphic" }), "ticket-void-draws-a-graphic").toHaveCount(0);
-    const reference = page.getByText("RR-2612-4471-0093", { exact: true }).first();
-    await expect(reference, "ticket-reference-not-text").toBeVisible();
-    await expect(reference, "ticket-reference-not-selectable").toHaveCSS("user-select", "all");
-    await expect(page.getByRole("button", { name: "Print", exact: true }).first(), "ticket-print-button-missing-on-screen").toBeVisible();
-    await page.emulateMedia({ media: "print" });
-    await expect(page.getByRole("button", { name: "Print", exact: true }).first(), "ticket-print-button-still-drawn").toBeHidden();
-    await expect(reference, "ticket-reference-hidden-in-print").toBeVisible();
-    await expect(page.getByRole("heading", { name: "Reading room reservation", exact: true }).first(), "ticket-title-hidden-in-print").toBeVisible();
-    await page.emulateMedia({ media: "screen" });
-    await page.setViewportSize(VIEWPORTS[0]);
-    await expectNoHorizontalOverflow(page, "litespec-ticket-view at 390 px");
-    expectNoCollectedErrors(collected, "litespec-ticket-view");
   });
 
   test("litespec-theme-contrast-helpers shows a failing pair as text with its ratio, and a suggestion makes it pass", async ({

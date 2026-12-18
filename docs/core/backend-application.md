@@ -12,11 +12,9 @@ An application turns each message into one use case run: a command changes one a
 ```text
 Spending/
   Application/
-    Contexts/
-      ExpenseApprovalContextLoader.cs  read-only PreStage.ContextLoad loader
     UseCases/
       Expenses/
-        ApproveExpense/      command, result, validator, handler, mapping, definitions
+        ApproveExpense/      command, result, validator, handler, mapping, definitions, generated context and context loader
       Module/
         ReadExpenseDirectory/  a module-level query under the Module segment
     Notifications/
@@ -29,12 +27,12 @@ Spending/
     Expenses/
       ApproveExpense/      endpoint with request and response in Requests/ and Responses/
   Ports/
-    ReceiptPdf/            IReceiptPdf with its signature types in Models/
+    ReceiptRenderer/       IReceiptRenderer.generated.cs with its signature types in Models/
 ```
 
 ### How Use Cases Fill Their Folders
 
-Each command or query lives in one folder inside the plural aggregate folder of its aggregate in `Application/UseCases/`, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level use case takes the `Module` segment and sits in `Application/UseCases/Module/{UseCase}/`, with its matching `WebApi/Module/{UseCase}/`, `Mcp/Module/{UseCase}/`, and `Contracts/Module/{UseCase}/` folders. Shared read-only context loaders live in `Application/Contexts/{Context}ContextLoader.cs`. The matching WebApi folder holds the endpoint with its request and response in `Requests/` and `Responses/` when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
+Each command or query lives in one folder inside the plural aggregate folder of its aggregate in `Application/UseCases/`, with its message, result, validator, handler, optional parser, mapping, and pipeline-read definitions together. A module-level use case takes the `Module` segment and sits in `Application/UseCases/Module/{UseCase}/`, with its matching `WebApi/Module/{UseCase}/`, `Mcp/Module/{UseCase}/`, and `Contracts/Module/{UseCase}/` folders. A use case that needs shared multi-aggregate reads carries generated sealed `{UseCase}Context.generated.cs` and `{UseCase}ContextLoader.generated.cs` inside its own use-case folder, never a shared contexts folder. The matching WebApi folder holds the endpoint with its request and response in `Requests/` and `Responses/` when the use case answers over HTTP, and a use case with no WebApi folder answers through events or jobs instead.
 
 Complex message or parsed-input sub-types live in a mandatory `Inputs/` subfolder with one top-level type per file, and complex result sub-types live in a mandatory `Outputs/` subfolder with one top-level type per file. The pipeline definition classes live in an optional `Definitions/` subfolder, with the hold definition beside commands that guard shared state. The matching `Contracts/` use-case folders hold mandatory `Inputs/` and `Outputs/` subfolders, and the matching `WebApi/` use-case folders hold mandatory `Requests/` and `Responses/` subfolders, with the same one-file-per-type shape.
 
@@ -44,27 +42,27 @@ Commands, queries, results, and validation errors travel as immutable values. Pr
 
 Commands and queries travel through two separate Application-facing entry points, one for the write path and one for the read path, with each stack pinning the library behind its entry points. Each message carries a value or an exemption for every pipeline position the baseline and the selected extensions need, starting with authorization from the access on the message, with the audit extension adding its own position. A command needing exclusive access carries its hold definition beside the message with its key and its patience, taken after validation and released on completion, with a timeout ending as a conflict. The definition names the shared state the command guards and the patience the pipeline waits before refusing.
 
-A command passes validation, authorization, idempotency, audit, timestamp, holds, parsing, context loading (`PreStage.ContextLoad`), the handler, commit, and fault classification in a fixed order, with one commit after the handler. First-class context loaders (`Application/Contexts/{Context}ContextLoader.cs`) run in `PreStage.ContextLoad` strictly after holds and parsing, stay strictly read-only, replace repeated multi-aggregate loading, and forbid repository-bag interfaces. The handler loads or creates one aggregate, calls one domain method, stages it through its repository, and returns the result, relying on `WithTargetFromResult` instead of manual `IAuditScope.WithTarget` calls when the audit target comes from the result. Each domain event the act raises leaves the commit as a module event or an outbound integration event through the one staging step, built from the domain event alone.
+A command passes validation, authorization, idempotency, audit, timestamp, holds, parsing, context loading, the handler, commit, and fault classification in a fixed order, with one commit after the handler. The generated sealed `{UseCase}ContextLoader.generated.cs` in the use-case folder runs strictly after holds and parsing, stays strictly read-only, replaces repeated multi-aggregate loading, and forbids repository-bag interfaces. The handler loads or creates one aggregate, calls one domain method, stages it through its repository, and returns the result, relying on `WithTargetFromResult` instead of manual `IAuditScope.WithTarget` calls when the audit target comes from the result. Each domain event the act raises leaves the commit as a module event or an outbound integration event through the one staging step, built from the domain event alone.
 
 Each setting reaches handlers through a typed options value the host validates at startup, carrying the type, default, range, unit, and bound behavior from its record, while tenant-set values live in stored tenant state. Handlers use the bound options value instead of reading configuration directly. Each handler reads the message timestamp from the scoped clock the pipeline stamps once per message, so every decision in one handling answers to the same time.
 
 ### Generated Command and Query Handlers and Pipeline Sync
 
-When a project configures `command-handlers`, `litespec sync` generates partial `ICommandHandler<TCommand, TResult>` files at `Application/UseCases/{Aggregates|Module}/{Stem}/{Message}Handler.generated.cs` using explicit `private readonly` constructor-injected fields so hand-written partial companions reference dependencies directly. The renderer binds the aggregate named in `writes`, resolves the loader input from `{Aggregate}Id`, detects creation acts from `transitions` with `from: "-"` (or stateless aggregates with no states and no transitions), stages `_repository.Remove(aggregate)` for removal verbs (`remove`, `delete`, `erase`), and emits conditional persistence (`if (aggregate.{Act}(...)) { _repository.Store(aggregate); }`) when the aggregate act returns `bool`.
+When a project configures `command-handlers`, `litespec sync` generates sealed non-partial `ICommandHandler<TCommand, TResult>` files at `Application/UseCases/{Aggregates|Module}/{Stem}/{Message}Handler.generated.cs` using explicit `private readonly` constructor-injected fields, with zero hand-written companion allowed. Only a use case whose YAML record sets `customHandler: true` generates a partial handler exposing `partial Task<TResult> ExecuteAsync(...)`, implemented in hand-written `{Message}Handler.cs` beside it. The renderer binds the aggregate named in `writes`, resolves the loader input from `{Aggregate}Id`, detects creation acts from `transitions` with `from: "-"` (or stateless aggregates with no states and no transitions), stages `_repository.Remove(aggregate)` for removal verbs (`remove`, `delete`, `erase`), and emits conditional persistence (`if (aggregate.{Act}(...)) { _repository.Store(aggregate); }`) when the aggregate act returns `bool`.
 
-Clock injection follows the target `clockAbstraction` option when the act or creation factory takes a timestamp parameter (`handledAt`, `now`, `utcNow`, `occurredAt`): `time-provider` (default) injects `TimeProvider` and evaluates `_timeProvider.GetUtcNow()`, `execution-context` injects `IExecutionContext` and evaluates `_executionContext.HandledAt`, and `handled-clock` injects `IHandledClock` and evaluates `_handledClock.Now`. To avoid C# `CS8795` compiler errors from unimplemented non-void partial declarations, sync emits always-declared sync hooks as `partial void` (`OnAfterAct(TCommand command, TAggregate aggregate)` and `ConfigureAudit(TCommand command, TAggregate aggregate, IAuditScope auditScope)`) and uses Roslyn folder inspection (`InspectUseCaseFolder`) to emit `await BeforeActAsync(...).ConfigureAwait(false);`, `await AfterActAsync(...).ConfigureAwait(false);`, or `await BeforeQueryAsync(...).ConfigureAwait(false);` only when a hand-written partial companion defines those async methods.
+Clock injection follows the target `clockAbstraction` option when the act or creation factory takes a timestamp parameter (`handledAt`, `now`, `utcNow`, `occurredAt`): `time-provider` (default) injects `TimeProvider` and evaluates `_timeProvider.GetUtcNow()`, `execution-context` injects `IExecutionContext` and evaluates `_executionContext.HandledAt`, and `handled-clock` injects `IHandledClock` and evaluates `_handledClock.Now`. A sealed generated handler carries no partial hook. A `customHandler: true` handler declares only `partial Task<TResult> ExecuteAsync(...)` in generated code and implements that one method in its hand-written companion, so no other partial hook name exists.
 
-Command results use a closed mapping table covering `{variable}.Id` (identifying the written aggregate), `{variable}.{Property}` matching typed `aggregate.data` members, and `command.{Property}` matching exact name and type, mirroring positional or `init-properties` record style. `command-handlers` supports hold definitions (`consistency.guards` and hold settings), `ICommandParser` / `IParsedMessage` parsers, and `PreStage.ContextLoad` context loaders.
+Command results use a closed mapping table covering `{variable}.Id` (identifying the written aggregate), `{variable}.{Property}` matching typed `aggregate.data` members, and `command.{Property}` matching exact name and type, mirroring positional or `init-properties` record style. `command-handlers` supports hold definitions (`consistency.guards` and hold settings), `ICommandParser` / `IParsedMessage` parsers, and per-slice generated context loaders.
 
-When `--skip-refused` is passed, `litespec sync` skips refused use cases and continues syncing supported targets instead of failing the run; without `--skip-refused`, sync refuses unsupported shapes with an actionable error. Sync suppresses generation and records `sync-suppressed` when a non-generated `{Message}Handler.cs` declares a non-partial handler, defines `HandleAsync`, or any type in the use-case subtree implements `ICommandHandler<{Message}>`.
+When `--skip-refused` is passed, `litespec sync` skips refused use cases and continues syncing supported targets instead of failing the run; without `--skip-refused`, sync refuses unsupported shapes with an actionable error. Sync suppresses generation and records `sync-suppressed` when a hand-written companion exists without `customHandler: true`, or when any type in the use-case subtree implements `ICommandHandler<{Message}>` outside the generated file and its one `customHandler: true` partial companion.
 
-When a project configures `query-handlers`, `litespec sync` generates partial `IQueryHandler<TQuery, TResult>` files for `ReadById` (`paging.mode: none`, up to three include groups from one source, no `visibleWhen`, one identifying input mapped to a single aggregate or read-model source) and `ListPaged` (`paging.mode: pages`, one include group holding one row-list field, `order` naming a source member plus an identity tie-breaker, `1 <= defaultLimit <= maxLimit`, and optional equality and `in`-list scalar filters). `ListPaged` honors `pagingStyle`: `offset` (default) slices with `Skip` and `Take`, while `opaque-cursor` slices with `OpaqueCursor` and `Take(limit + 1)` keyset continuation.
+When a project configures `query-handlers`, `litespec sync` generates sealed non-partial `IQueryHandler<TQuery, TResult>` files for `ReadById` (`paging.mode: none`, up to three include groups from one source, no `visibleWhen`, one identifying input mapped to a single aggregate or read-model source) and `ListPaged` (`paging.mode: pages`, one include group holding one row-list field, `order` naming a source member plus an identity tie-breaker, `1 <= defaultLimit <= maxLimit`, and optional equality and `in`-list scalar filters). `ListPaged` honors `pagingStyle`: `offset` (default) slices with `Skip` and `Take`, while `opaque-cursor` slices with `OpaqueCursor` and `Take(limit + 1)` keyset continuation. Only a use case whose YAML record sets `customHandler: true` generates a partial query handler exposing `partial Task<TResult> ExecuteAsync(...)`, implemented in hand-written `{Message}Handler.cs` beside it.
 
-Query handlers support `IQueryParser` / `IParsedMessage` query parsers, `PreStage.ContextLoad` context loaders, `partial void ApplyCustomFilter(TQuery query, ref IQueryable<TSource> source);` on EF Core `relational`, `partial void ApplyCustomFilter(TQuery query, ref IMartenQueryable<TSource> source);` on Marten, and `partial void ApplyPostLoadFilter(TQuery query, ref IEnumerable<TSource> rows);` on `hybrid-sqlite`, alongside optional companion-defined `BeforeQueryAsync`. Sync suppresses generation (`sync-suppressed`) when a hand-written handler or `IQueryHandler<TQuery>` exists in the use-case subtree, and refuses (or skips under `--skip-refused`) multi-source queries, `visibleWhen`, `setting` or `rule-table` sources, unmapped fields, read-model classification drift, or invalid limits. Persistence dialect behavior, `hybrid-sqlite` SQL-vs-payload splitting, Marten `DocumentSql.StateIs*` checks, and EF Core tenancy preconditions are specified on the [.NET Persistence](../packs/dotnet/persistence.md#how-a-query-reads) page.
+Query handlers support `IQueryParser` / `IParsedMessage` query parsers and per-slice generated context loaders. Custom filter or post-load shaping beyond the declared filters requires `customHandler: true` and lives in the one `ExecuteAsync` partial implementation, never in a separate named partial hook. Sync suppresses generation (`sync-suppressed`) when a hand-written companion exists without `customHandler: true`, and refuses (or skips under `--skip-refused`) multi-source queries, `visibleWhen`, `setting` or `rule-table` sources, unmapped fields, read-model classification drift, or invalid limits. Persistence dialect behavior, `hybrid-sqlite` SQL-vs-payload splitting, Marten `DocumentSql.StateIs*` checks, and EF Core tenancy preconditions are specified on the [.NET Persistence](../packs/dotnet/persistence.md#how-a-query-reads) page.
 
-Alongside handler generation, `pipeline-definitions` emits `{Message}AuthorizationDefinition`, `{Message}AuditDefinition` (using `WithTargetFromResult` when `audit.target` resolves from outputs or templates), `{Message}TenancyDefinition`, `{Message}IdempotencyDefinition`, and `{Message}HoldDefinition` (for `consistency.guards` and hold definitions). `validators` emits `{Message}Validator.generated.cs` from `inputs[]`, `usesShapes` / `shape`, bounded nested inputs, discriminated `variants`, and `inputConstraints`, calling `partial void ValidateAdditional(...)`.
+Alongside handler generation, `pipeline-definitions` emits `{Message}AuthorizationDefinition`, `{Message}AuditDefinition` (using `WithTargetFromResult` when `audit.target` resolves from outputs or templates), `{Message}TenancyDefinition`, `{Message}IdempotencyDefinition`, and `{Message}HoldDefinition` (for `consistency.guards` and hold definitions) as sealed generated files. `validators` emits sealed `{Message}Validator.generated.cs` from `inputs[]`, `usesShapes` / `shape`, bounded nested inputs, discriminated `variants`, and `inputConstraints`, exposing `partial void ValidateCrossFieldRules(...)` for optional hand-written cross-field checks in `{Message}Validator.cs`.
 
-`webapi-transport` emits Minimal API endpoints, `Requests/`, and `Responses/` records honoring `callerKinds`, and `reaction-dispatch` emits partial event handlers, job schedules, batch sources, and process orchestrators dispatching `sends`, `calls`, and `runs` through `ICommandMediator` and generated dispatch factories, recording `sync-suppressed` when replaced by hand-written companions. In Claimwick, `use-case/spending.approve-expense` generates `ApproveExpenseCommandHandler.generated.cs` using the configured `clockAbstraction`, while `use-case/spending.list-expenses` generates its paged query handler with `OpaqueCursor` slicing when `pagingStyle: opaque-cursor` is selected.
+`webapi-transport` emits sealed generated Minimal API endpoints, `Requests/`, and `Responses/` records honoring `callerKinds`, and `reaction-dispatch` emits sealed generated event handlers, job schedules, batch sources, and process orchestrators such as `CloseCompanyDataProcessOrchestrator.generated.cs` dispatching `sends`, `calls`, and `runs` through `ICommandMediator` and generated dispatch factories, recording `sync-suppressed` when replaced by hand-written companions without `customHandler: true`. In Claimwick, `use-case/spending.approve-expense` generates `ApproveExpenseCommandHandler.generated.cs` using the configured `clockAbstraction`, while `use-case/spending.list-expenses` generates its paged query handler with `OpaqueCursor` slicing when `pagingStyle: opaque-cursor` is selected.
 
 ### How Input Checks Share the Work
 
@@ -93,7 +91,7 @@ A result carrying a Domain closed set repeats the Domain shape case by case, so 
 
 ### Where Outside Work Lives
 
-Each external port is a public interface with a noun or verb name, one method or one purpose, and project-owned types. Provider names and transport models stay in Infrastructure, so a provider change stops at the adapter. In Claimwick, Spending declares IReceiptPdf in Ports/ReceiptPdf and implements it in Infrastructure/ReceiptPdf, because writing the receipt file reaches outside the process.
+Each external port is a sealed generated interface `I{Port}.generated.cs` in `Ports/{Port}/` with one method or one purpose, project-owned signature types in `Ports/{Port}/Models/`, and `{Port}` spelled `{Capability}{Role}` where `{Role}` is one closed singular suffix: `Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`. A name ending in `Port`, a bare noun, or a plural suffix is forbidden. Provider names and transport models stay in Infrastructure, so a provider change stops at the adapter. In Claimwick, Spending declares `IReceiptRenderer.generated.cs` in `Ports/ReceiptRenderer/` and implements it in `Infrastructure/ReceiptRenderer/`, because writing the receipt file reaches outside the process.
 
 Each calls effect runs in an event handler or job after the commit through the port operation its record names, counted through a marked port. A provider answer the command needs before answering stays a waiver: the use case records its intent first, for example a pending charge, and an event handler calls the provider after the commit. Each sends effect runs in an event handler or job through the messenger port after the commit.
 
@@ -101,7 +99,7 @@ The notification record owns the template, the audience, the channel, the consen
 
 ### Generated External System Ports and Clients
 
-When `external-systems` is configured, `litespec sync` reads `request` and `response` fields on each `externalOperation` (emitting `Task` when `response` is absent and `Task<{Pascal}{Op}Response>` when present) and `httpClient` (`name`, `sectionName`, `resilience: standard | none`) on each module-owned `externalSystemPage`. For typed `send` operations (ignoring `receive` operations), sync emits `Ports/{Pascal}/I{Pascal}.generated.cs` marked with `external-system/<id>#<operation>`, port models in `Ports/{Pascal}/Models/`, and `Infrastructure/{Pascal}/` artifacts: `{Pascal}AdapterOptions.generated.cs`, `{Pascal}AdapterException.generated.cs` (`OutcomeUnknown`, `RequiresReconciliation`, `StatusCode`, `Operation`), `{Pascal}Adapter.generated.cs` with `WireRequest` and `WireResponse` models and `partial void Build{Op}Request(TRequest request, ref HttpRequestMessage? message);`, and `{Pascal}HttpClientRegistration.generated.cs`.
+When `external-systems` is configured, `litespec sync` reads `request` and `response` fields on each `externalOperation` (emitting `Task` when `response` is absent and `Task<{Pascal}{Op}Response>` when present) and `httpClient` (`name`, `sectionName`, `resilience: standard | none`) on each module-owned `externalSystemPage`. For typed `send` operations (ignoring `receive` operations), sync emits `Ports/{Pascal}/I{Pascal}.generated.cs` marked with `external-system/<id>#<operation>`, where `{Pascal}` ends in one closed singular role suffix (`Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`) and never ends in `Port`, port models in `Ports/{Pascal}/Models/`, and `Infrastructure/{Pascal}/` artifacts: `{Pascal}AdapterOptions.generated.cs`, `{Pascal}AdapterException.generated.cs` (`OutcomeUnknown`, `RequiresReconciliation`, `StatusCode`, `Operation`), `{Pascal}Adapter.generated.cs` with `WireRequest` and `WireResponse` models and `partial void Build{Op}Request(TRequest request, ref HttpRequestMessage? message);`, and `{Pascal}HttpClientRegistration.generated.cs`.
 
 `Add{Pascal}HttpClient(this IServiceCollection services, IConfiguration configuration)` binds `sectionName`, sets `HttpClient.Timeout` from the ISO 8601 duration, attaches `AddStandardResilienceHandler()` unless `httpClient.resilience` is `none`, and calls `partial void ConfigurePrimaryHandler(HttpClientHandler handler);` so SSRF IP pinning or custom TLS checks attach without replacing the registration. When `portStubPath` is configured, sync emits `{Pascal}PortStub.generated.cs` (supporting `FaultInjecting*Stub` test doubles) to record requests per operation, return arranged values, inject faults via `{Op}ExceptionToThrow` or `FailNext{Op}With(...)`, throw `InvalidOperationException` when unarranged, and reject empty `DeduplicationKey` values when `onUnknown` is `dedupe-key`.
 
@@ -133,7 +131,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: any
 
-**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/UseCases/` folder of its module, or under the `Module/` segment in `Application/UseCases/Module/{UseCase}/` when its record is module-level, holding its message, result, validator, handler, optional parser, mapping, and definition of pipeline-read values, with shared read-only context loaders in `Application/Contexts/`, complex message sub-types in a mandatory `Inputs/` subfolder, complex result sub-types in a mandatory `Outputs/` subfolder, and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
+**Statement:** Each command or query MUST own one folder named for its use case inside the plural aggregate folder of its aggregate in the `Application/UseCases/` folder of its module, or under the `Module/` segment in `Application/UseCases/Module/{UseCase}/` when its record is module-level, holding its message, result, validator, handler, optional parser, mapping, generated context and context loader when the use case needs shared reads, and definition of pipeline-read values, with complex message sub-types in a mandatory `Inputs/` subfolder, complex result sub-types in a mandatory `Outputs/` subfolder, and pipeline definition classes in an optional `Definitions/` subfolder, one top-level type per file.
 
 **Rationale:** Scattered behavior turns one change into edits across many folders, and review misses one of them. One folder per use case keeps the message, the checks, the handling, and the mapping together, so a reviewer judges the whole behavior from that folder.
 
@@ -201,7 +199,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Statement:** The authorization guard, not the handler, MUST authorize every message from the `access` its use-case record declares.
 
-**Rationale:** Per-handler authorization drifts, while one guard decides from one record for every message. The guard reads the presented kinds, the grant, the scope, and the tenant reach from the record, resolves ownership and delegation against the target through a scope owner lookup, and evaluates one composable policy per cited condition in order. Coarse authenticated, role, or scope checks stay at the endpoint and replace no decision that depends on business data. This follows decision/0108-composable-access-policies, which holds each shared condition in one factory the guard evaluates.
+**Rationale:** Per-handler authorization drifts, while one guard decides from one record for every message. The guard reads the presented kinds, the grant, the scope, and the tenant reach from the record, resolves ownership and delegation against the target through a scope owner lookup, and evaluates one composable policy per cited condition in order. Coarse authenticated, role, or scope checks stay at the endpoint and replace no decision that depends on business data.
 
 **Example:** The Claimwick approve-expense message carries its `access` with the spending permission, and the guard authorizes the caller before the handler loads the expense. The handler compares no caller with any target.
 
@@ -217,7 +215,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Statement:** An access condition shared by several use cases MUST be one composable authorization policy declared in each use case's authorization definition and evaluated by the one authorization guard.
 
-**Rationale:** A security rule copied per use case drifts: one copy checks before the permission and one after, and a new sensitive use case silently gets none. One policy factory beside the permission policy holds the condition, each citing use case declares it in its authorization definition, and the one guard evaluates it for all of them. This follows decision/0108-composable-access-policies, which holds shared conditions in one factory instead of copies.
+**Rationale:** A security rule copied per use case drifts: one copy checks before the permission and one after, and a new sensitive use case silently gets none. One policy factory beside the permission policy holds the condition, each citing use case declares it in its authorization definition, and the one guard evaluates it for all of them.
 
 **Example:** Sensitive Claimwick spending use cases such as reimburse-expense declare `RecentSignIn(permission)` in their authorization definitions. The guard checks the sign-in presence, then its age against the window from the identity contract, then the permission.
 
@@ -233,29 +231,13 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Statement:** A command handler MUST load or create the aggregate its use case changes, call one domain method on it, stage it through its repository, and return the result, staying within thin orchestration budgets and sending no command or event.
 
-**Rationale:** Validation, authorization, idempotency, audit, the timestamp, holds, parsing, context loading, the commit, and fault classification each have an owner in the pipeline. A handler doing more widens the unit of work, throws `DomainException` in Application, reads through `IReadDbContext` or `IQuerySession`, resolves services through `IServiceProvider`, or calls `IAuditScope.WithTarget` when `WithTargetFromResult` applies. A handler sending a command nests one use case inside another, with the inner commit surviving an outer failure, and a handler publishing an event announces state its act left undescribed.
+**Rationale:** Validation, authorization, idempotency, audit, the timestamp, holds, parsing, context loading, the commit, and fault classification each have an owner in the pipeline. A handler doing more widens the unit of work, reads through `IReadDbContext` or `IQuerySession`, resolves services through `IServiceProvider`, or calls `IAuditScope.WithTarget` when `WithTargetFromResult` applies. Throwing a `DomainException` with its stable refusal code stays allowed from Application handlers, validators, and context loaders, while constructing an aggregate root or entity directly stays blocked. A handler sending a command nests one use case inside another, with the inner commit surviving an outer failure, and a handler publishing an event announces state its act left undescribed.
 
 **Example:** In Claimwick, the approve-expense command flows from the endpoint through validation and the guard to a handler loading the expense, calling Approve, staging it, and returning. The pipeline commits once after the handler.
 
 ![An HTTP request reaches the endpoint, which maps it to a command and dispatches it through the command mediator. Validation checks structural input, then the authorization guard checks the permission and the target. The handler loads or creates one aggregate through its repository, calls one domain method, and stages it. The repository stages the aggregate, and exactly one commit post-handler commits the session once.](../assets/diagrams/backend-command-pipeline.svg)
 
 **Checked by:** `dotnet build` reports `LS2021` for a command or event mediator a handler, validator, step or domain type holds, `LS2022` for an event published outside the platform, `LS2062` for a handler calling `SaveChanges` or `SaveChangesAsync` on a document session, a database context, or a unit of work, `LS2065` for a handler calling more than one act on one loaded root or branching on the root state, and `LS2067` for a commit called outside the single Platform post-handler.
-
-### Load Shared Context with Read-Only Context Loaders
-
-**ID:** `litespec/core/backend-application#load-shared-context-with-read-only-context-loaders`
-
-**Strength:** required
-
-**Applies to:** artifact: command-handler, query-handler
-
-**Statement:** Shared multi-aggregate context loaded for a command or query MUST live in a strictly read-only context loader under `Application/Contexts/{Context}ContextLoader.cs` executing in `PreStage.ContextLoad` strictly after holds and parsing, with zero repository-bag interfaces.
-
-**Rationale:** Repeating multi-aggregate loading across handlers duplicates orchestration, while bundling repositories or sessions into a repository-bag interface hides constructor dependencies and bypasses pipeline order. Running a dedicated read-only context loader in `PreStage.ContextLoad` after holds acquire and parsers run keeps handler constructors focused and snapshots consistent without mutating state.
-
-**Example:** Claimwick places shared approval context loading in `Application/Contexts/ExpenseApprovalContextLoader.cs`, loading the employee and policy snapshot in `PreStage.ContextLoad` after the period hold succeeds.
-
-**Checked by:** `dotnet build` reports `LS2073` for a handler injecting an Application dependency bag, and `LS5017` for an Application type outside recognized roles and folders.
 
 ### Bound Handlers to Thin Orchestration Budgets
 
@@ -265,7 +247,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: command-handler, query-handler
 
-**Statement:** A command or query handler MUST stay within its thin orchestration budget, with zero `DomainException` throws in Application, zero `IReadDbContext` or `IQuerySession` dependencies in command handlers, zero `IServiceProvider` service locators, and zero manual `IAuditScope.WithTarget` calls when `WithTargetFromResult` applies.
+**Statement:** A command or query handler MUST stay within its thin orchestration budget, with zero `IReadDbContext` or `IQuerySession` dependencies in command handlers, zero `IServiceProvider` service locators, and zero manual `IAuditScope.WithTarget` calls when `WithTargetFromResult` applies, while `DomainException` throws with stable refusal codes stay allowed from handlers, validators, and generated context loaders.
 
 **Rationale:** Oversized handlers hide business invariants, query shaping, and imperative service lookups in Application code where Domain rules and pipeline stages cannot guard them. Keeping handlers thin forces domain rules onto aggregates or Domain services, raw input conversion onto parsers, pure shaping onto `{UseCase}Mappings`, and result-derived audit targets onto `WithTargetFromResult`.
 
@@ -335,7 +317,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick list-expenses query projects its rows from the store and read models and takes no domain repository. Its shape follows the result record, not the aggregate.
 
-**Reviewed for:** Does any query handler take a domain repository, load an aggregate, or send another module's public query without a declared `queries` edge? Look at each query handler's constructor and body.
+**Checked by:** `dotnet build` reports `LS2053` for a bulk list load with no `Where` predicate.
 
 ### Keep Query Handlers Free of Writes
 
@@ -369,7 +351,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick list-expenses mapping turns each stored row into its result item, and the submit-expense mapping translates inbound line items into Domain value inputs, while the handler stays at its three steps.
 
-**Reviewed for:** Does any handler carry a large mapping its `{UseCase}Mappings` should own, and does any mapping throw, perform I/O, render XML/CSV/JS, or filter/aggregate collections? Look at each mapping beside its handler.
+**Checked by:** `dotnet build` reports `LS2049` for a `{UseCase}Mappings` class that renders formats, filters or aggregates collections, or throws a Domain exception, `LS2075` for a handler building a large inline mapping, and `LS2076` for an `InvalidOperationException` throw from a handler or mapping.
 
 ### Declare Every Port in the Module Ports Folder
 
@@ -379,13 +361,13 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: port
 
-**Statement:** Every port of a module MUST live in its own `Ports/{Port}/` folder holding the interface `I{Port}` with the types its signatures name in `Models/`, with its adapter in its `Infrastructure/{Port}/` folder holding its wire types in `Models/`, spelling for an external system the record name in PascalCase.
+**Statement:** Every port of a module MUST live in its own `Ports/{Port}/` folder holding the sealed generated interface `I{Port}.generated.cs` with the types its signatures name in `Models/`, with its adapter in its `Infrastructure/{Port}/` folder holding its wire types in `Models/`, where `{Port}` is spelled `{Capability}{Role}` and `{Role}` is one closed singular suffix (`Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`), a port name ending in `Port`, a bare noun, or a plural suffix is not used, and no concrete class lives in `Ports/`.
 
-**Rationale:** One folder per port shows every outside dependency in one listing, instead of scattered interfaces across use case folders. The folder name spells the external-system record name in PascalCase, and each port pairs with its adapter in Infrastructure.
+**Rationale:** One folder per port shows every outside dependency in one listing, instead of scattered interfaces across use case folders. The closed suffix table states the operation kind in the name, so a reader tells a sender from a store without opening the file, and each port pairs with its adapter in Infrastructure.
 
-**Example:** Claimwick Spending declares `IReceiptPdf` in `Ports/ReceiptPdf/` with its adapter in `Infrastructure/ReceiptPdf/`.
+**Example:** Claimwick Spending declares `IReceiptRenderer.generated.cs` in `Ports/ReceiptRenderer/` with its adapter in `Infrastructure/ReceiptRenderer/`.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a port folder that does not spell its external-system record name, and for a port or adapter folder naming a declared module.
+**Checked by:** `dotnet build` reports `LS2061` for a port name outside the closed suffix table, a name ending in `Port`, a bare noun or plural suffix, a folder that differs from the interface stem, an `AggregateRoot` parameter, or a concrete class in `Ports/`; `litespec model check` reports `code-placement-drift` for a port folder that does not spell its external-system record name, and for a port or adapter folder naming a declared module.
 
 ### Declare a Port Only for What the Module Does Not Compute
 
@@ -399,7 +381,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Rationale:** A `Ports/` folder accepting in-process helpers turns into the place for whatever fits nowhere else, and a reader stops telling what the module depends on. Each port earns its folder by reaching outside the process: an external system, a file format, a platform service, or the clock.
 
-**Example:** In Claimwick, the receipt PDF renderer is a port: Spending declares `IReceiptPdf` in `Ports/ReceiptPdf/` and implements it in `Infrastructure/ReceiptPdf/`. The mapping from an `Expense` to an export row runs in memory behind one implementation, so it stays in the use case folder.
+**Example:** In Claimwick, the receipt PDF renderer is a port: Spending declares `IReceiptRenderer.generated.cs` in `Ports/ReceiptRenderer/` and implements it in `Infrastructure/ReceiptRenderer/`. The mapping from an `Expense` to an export row runs in memory behind one implementation, so it stays in the use case folder.
 
 **Reviewed for:** Does every interface in the module `Ports/` folders reach outside the process, with no in-process logic, store read, duplicate platform interface, permission constant, domain exception, or enum among them? Look at each port beside its callers and its Infrastructure implementation.
 
@@ -493,7 +475,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Statement:** A module that needs to know downstream work finished where no downstream driver and no process module can exist MUST learn it through its own public command that the downstream module calls, never by reacting to a downstream fact, following `litespec/core/backend-architecture#run-every-spanning-process-from-its-most-downstream-participant` where a driver exists.
 
-**Rationale:** An upstream module reacting to a downstream fact depends on the downstream module, breaking the one direction each module relationship keeps. Facts flow downstream alone, while completion confirmations travel upstream as commands through the upstream own pipeline. The standard stays the spanning-process driver: the most downstream participant or a process module running the participant's public commands. The upstream command remains only for the case where neither driver can exist. Settled by [decision/0109-module-contracts-publish-data](decision/0109-module-contracts-publish-data) and amended by [decision/0134-process-record-and-module-kinds](decision/0134-process-record-and-module-kinds).
+**Rationale:** An upstream module reacting to a downstream fact depends on the downstream module, breaking the one direction each module relationship keeps. Facts flow downstream alone, while completion confirmations travel upstream as commands through the upstream own pipeline. The standard stays the spanning-process driver: the most downstream participant or a process module running the participant's public commands. The upstream command remains only for the case where neither driver can exist.
 
 **Example:** Where no downstream driver and no process module can exist and a Claimwick erasure spanning modules finishes its spending part, spending calls the owning module's public confirm command naming the spending module, instead of the owner reacting to a spending fact.
 
@@ -507,9 +489,9 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Applies to:** artifact: aggregate
 
-**Statement:** Each module event and each outbound integration event MUST leave the commit only through the one pipeline step that stages raised domain events, built from the domain event its record `translates`, so no user code publishes an event.
+**Statement:** Each module event and each outbound integration event MUST leave the commit only through the one pipeline step that stages raised domain events in the same transaction as the business change, built from the domain event its record `translates`, so no user code publishes an event.
 
-**Rationale:** User code publishing events produces two payloads for one fact and emits state the act left unannounced. One global step before the commit stages each raised Domain event for its own module reactions, each module event translating it, and each outbound integration event translating it, all committing with the business work.
+**Rationale:** User code publishing events produces two payloads for one fact and emits state the act left unannounced. One global step before the commit stages each raised Domain event for its own module reactions, each module event translating it, and each outbound integration event translating it, all committing with the business work. Staging in that same transaction keeps the business change and its message together, so a crash leaves neither an accepted change without its message nor a message without its change.
 
 **Example:** The Claimwick expense raises its reimbursed fact, and the staging step stages it, `module-event/spending.expense-reimbursed`, and the outbound `integration-event/expense-reimbursed`, each built from that fact, in the same commit. The reimburse handler publishes nothing.
 
@@ -577,7 +559,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick approve handler stamps its approval with the handled clock, instead of a fresh clock read.
 
-**Reviewed for:** Which handlers read the system clock directly, or take more than one timestamp for one message? Look at the clock reads in each handler.
+**Checked by:** `dotnet build` reports `LS2036` for a static clock read outside composition, such as `DateTime.UtcNow` or `TimeProvider.System`.
 
 ### Refuse a Lost Race as a Conflict
 
@@ -643,21 +625,17 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Checked by:** `litespec model check` reports `repository-read-invalid` (level S) for a repository read inside a loop body.
 
-## Conventions
-
 ### Use This Use-Case Layout
 
 **ID:** `litespec/core/backend-application#use-this-use-case-layout`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: any
 
-**Default:** Place each use case in one folder per serving layer inside its plural aggregate folder, and each module-level use case under the `Module/` segment of that layer: `Application/UseCases/{Aggregates}/{UseCase}/` and `Application/UseCases/Module/{UseCase}/` hold the message, result, handler, validator, optional parser, mapping, and definitions, with mandatory `Inputs/` and `Outputs/` subfolders and an optional `Definitions/` subfolder (one top-level type per file, no nested DTO records); shared context loaders live in `Application/Contexts/{Context}ContextLoader.cs`; `Contracts/{Aggregates}/{UseCase}/` and `Contracts/Module/{UseCase}/` follow the same shape with mandatory `Inputs/` and `Outputs/`; `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` hold the endpoint with mandatory `Requests/` and `Responses/`; each port lives in `Ports/{Port}/` with its adapter in `Infrastructure/{Port}/`, each reaction lives in `Application/Reactions/On{Fact}/`, each job lives in `Application/Jobs/{Job}/`, and each read model lives in `ReadModels/{Plural}/`.
+**Statement:** Each use case MUST live in one folder per serving layer inside its plural aggregate folder, or under the `Module/` segment when module-level: `Application/UseCases/{Aggregates}/{UseCase}/` or `Application/UseCases/Module/{UseCase}/` holds the message, result, handler, validator, optional parser, mapping, generated context files, and definitions, with mandatory `Inputs/` and `Outputs/` and optional `Definitions/` subfolders at one top-level type per file with no nested DTO records; `Contracts/{Aggregates}/{UseCase}/` and `Contracts/Module/{UseCase}/` hold mandatory `Inputs/` and `Outputs/`; `WebApi/{Aggregates}/{UseCase}/` and `WebApi/Module/{UseCase}/` hold the endpoint with mandatory `Requests/` and `Responses/`; each port lives in `Ports/{Port}/` as sealed `I{Port}.generated.cs` with signature types in `Models/` and its adapter in `Infrastructure/{Port}/`; each reaction lives in `Application/Reactions/On{Fact}/`, each job in `Application/Jobs/{Job}/`, and each read model in `ReadModels/{Plural}/`.
 
-**Replacement:** A project names its own Application folder layout in its documentation.
-
-**Rationale:** One folder per use case inside the plural aggregate folder in each serving layer holds everything a reviewer needs in one set of folders. The module tree moves a reader from a handler to its endpoint without a map, and the `Ports/` folder lists every outside dependency with its adapter. Reactions sit in `Reactions/` and jobs in `Jobs/`, so the use-case folder shows the behavior while the trigger folders show every way the use case starts.
+**Rationale:** One folder per use case inside the plural aggregate folder in each serving layer holds everything a reviewer needs in one set of folders. The module tree moves a reader from a handler to its endpoint without a map, and the `Ports/` folder lists every outside dependency with its adapter. Reactions sit in `Reactions/` and jobs in `Jobs/`, so the use-case folder shows the behavior while the trigger folders show every way the use case starts. The `Application/` folder holds only `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, and `Startup/`.
 
 **Example:** The layout reads as follows:
 
@@ -666,12 +644,10 @@ Work over many records runs as a job that selects the records and sends one comm
   Application/                            product layer folder: pipeline positions and pipeline stages, and nothing else
   Posts/                                  one aggregate: every layer holds the plural aggregate folder
     Contracts/
-      Posts/          PostId, OnPostPublished/PostPublishedModuleEvent, ReadPost/ (query and result with Inputs/ and Outputs/ subfolders)
+      Posts/          PostId, Events/PostPublishedModuleEvent, ReadPost/ (query and result with Inputs/ and Outputs/ subfolders)
     Domain/
       Posts/                              Post, PostState, and the post repository contract
     Application/
-      Contexts/
-        PostPublishContextLoader.cs       read-only PreStage.ContextLoad loader
       UseCases/
         Posts/
           CreateDraft/                    Command, Result, Handler, Validator, Parser, mapping
@@ -695,11 +671,11 @@ Work over many records runs as a job that selects the records and sends one comm
           ArchiveStalePostsSchedule.cs
           ArchiveStalePostsSelection.cs
     Ports/
-      PostsArchive/                       IPostsArchive with its signature types in Models/
+      ArchiveWriter/                      IArchiveWriter.generated.cs with its signature types in Models/
     Infrastructure/
       Persistence/                        module-wide store setup, with one folder per aggregate
         Posts/                            PostRepository with its stored documents and mapping
-      PostsArchive/                       PostsArchiveWriter, one writer per section
+      ArchiveWriter/                      ArchiveWriterAdapter, one writer per section
     WebApi/
       Posts/
         CreateDraft/                      Endpoint, Request, Response, mandatory Requests/ and Responses/
@@ -708,14 +684,12 @@ Work over many records runs as a job that selects the records and sends one comm
         ExportPosts/                      endpoint
   Customers/                              two aggregates: Domain holds one plural folder per aggregate
     Contracts/
-      CustomerAccounts/  CustomerAccountId, one On{Fact}/ folder per fact, and the public queries and public commands of the account aggregate
-      Consents/          ConsentId, one On{Fact}/ folder per fact, and the public queries and public commands of the consent aggregate
+      CustomerAccounts/  CustomerAccountId, Events/ holding one generated module event per fact, and the public queries and public commands of the account aggregate
+      Consents/          ConsentId, Events/ holding one generated module event per fact, and the public queries and public commands of the consent aggregate
     Domain/
       CustomerAccounts/
       Consents/
     Application/
-      Contexts/
-        PostPublishContextLoader.cs       read-only PreStage.ContextLoad loader
       UseCases/
         CustomerAccounts/
           RestrictAccount/
@@ -733,3 +707,7 @@ Work over many records runs as a job that selects the records and sends one comm
 Module, aggregate, and use case order follows `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`. A use case own models stay in its folder, and any other type sits in the layer folder owning it, as `litespec/core/backend-architecture#place-a-type-at-the-lowest-folder-that-holds-its-consumers` states. An event handler sits in the `Reactions/` folder named for the fact it answers and a job sits in its `Jobs/` folder, and each carries the mark naming its reaction. Only `Inputs/`, `Outputs/`, and `Definitions/` subfolders sit inside an `Application/` use-case folder, only `Inputs/` and `Outputs/` sit inside a `Contracts/` use-case folder, and only `Requests/` and `Responses/` sit inside a `WebApi/` use-case folder.
 
 **Reviewed for:** Does every use-case path, layer folder, trigger folder, and result part name follow the layout? Look at each path under the modules.
+
+## Conventions
+
+None.

@@ -15,7 +15,7 @@ A behavioral pattern category names a recurring interface job in stack-agnostic 
 
 **Application Shells** carry the skip link, the single main landmark, the workspace switch, the command palette, and the theme toggle. Claimwick's shell holds its workspace switcher and its `Ctrl+K` palette outside the expense list.
 
-**Page Layouts** carry one visible `h1` per state, the seven lifecycle states `loading`, `empty`, `signedOut`, `noBusiness`, `forbidden`, `error`, and `ready`, and at most four commands outside a hub screen. A library catalogue page shows its one `h1` in the ready state and in the empty state alike. Each screen type pattern is realised by one page template of the stack pack, and the Svelte pack names them on its [UI Package page](../packs/svelte/ui-package.md).
+**Page Layouts** carry one visible `h1` per state, the seven lifecycle states `loading`, `empty`, `signedOut`, `noBusiness`, `forbidden`, `error`, and `ready`, and at most four commands on each screen, counted per mode on a `workbench`. A library catalogue page shows its one `h1` in the ready state and in the empty state alike. Each screen type pattern is realised by one page template of the stack pack, and the Svelte pack names them on its [UI Package page](../packs/svelte/ui-package.md).
 
 **Data Display** carries neutral right-aligned money with `tabular-nums`, row actions shown inline or as one menu decided per table, keyboard sort, selection, and paging, and a narrow-screen reflow that keeps row actions reachable. Claimwick's expense rows align amounts at the right edge and open one expense per row.
 
@@ -71,7 +71,7 @@ Each multi-option pattern states one default and the conditions for each support
 
 | Choice | When to Pick It |
 |:---|:---|
-| Attention-First Queue with KPI Cards (default) | Daily operational hubs, such as Claimwick approvals or library holds |
+| Attention-First Queue with KPI Cards (default) | Daily operational queues, such as Claimwick approvals or library holds |
 | Queue-First Inbox | High-volume triage desks |
 
 **Table Presentation and Density**
@@ -108,7 +108,7 @@ A consumer that uses another UI library or design system records a project waive
 
 **Statement:** Each stack UI Registry MUST map every registry item to one behavioral pattern category on this page and state the pattern the item implements for that stack.
 
-**Rationale:** One mapping table per pack stops each stack from inventing its own pattern names for the same job. A reader who learns the eight categories on this page finds the same category names on every pack page, and a reviewer checks one mapping instead of re-deriving it per stack. Settled by [decision/0136-core-ui-patterns-and-stack-ui-registries](../intent/decisions/0136-core-ui-patterns-and-stack-ui-registries/0136-core-ui-patterns-and-stack-ui-registries.md).
+**Rationale:** One mapping table per pack stops each stack from inventing its own pattern names for the same job. A reader who learns the eight categories on this page finds the same category names on every pack page, and a reviewer checks one mapping instead of re-deriving it per stack.
 
 **Example:** The Svelte UI Registry maps its page frame item to Page Layouts, its data table item to Data Display, and its shell items to Application Shells. Claimwick's expense list then reads the mapping on the pack page and finds the same category names on this page.
 
@@ -162,21 +162,17 @@ A consumer that uses another UI library or design system records a project waive
 
 **Reviewed for:** Does a consumer that waives the stack UI Registry still generate screen contracts and navigation and still run route-health, accessibility, and journey checks? Check the waiver record beside the generated contracts and the verification suite.
 
-## Conventions
-
 ### Document Defaults and Alternatives for Multi-Option Patterns
 
 **ID:** `litespec/core/ui-patterns#document-defaults-and-alternatives-for-multi-option-patterns`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: component
 
-**Default:** Each stack UI Registry documents the default choice and the conditions for each supported alternative for every multi-option pattern it maps.
+**Statement:** Each stack UI Registry MUST document the default choice and the conditions for each supported alternative for every multi-option pattern it maps.
 
-**Replacement:** A stack pack can replace this default with an explicit local convention that names its own default and alternative conditions in its pack page.
-
-**Rationale:** A pack that lists alternatives without a default leaves each product to re-decide the same surface choice. The decision guides in Concepts settle the common defaults once, and a pack restates them beside its items so the reader meets the default where the item stands. The field counts and option counts in those guides are `default` thresholds that match no external source, so a pack may set its own threshold and state it.
+**Rationale:** A pack that lists alternatives without a default leaves each product to re-decide the same surface choice. The decision guides in Concepts settle the common defaults once, and a pack restates them beside its items so the reader meets the default where the item stands. The field counts and option counts in those guides are thresholds that match no external source, so this page states them in full.
 
 **Example:** The Svelte UI Registry documents Dialog as the default create surface and Full Page Form for a Claimwick expense with receipt lines and 5 or more fields.
 
@@ -186,13 +182,11 @@ A consumer that uses another UI library or design system records a project waive
 
 **ID:** `litespec/core/ui-patterns#undo-reversible-removals-and-confirm-irreversible-commands`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: component
 
-**Default:** A reversible removal, archive, or void takes effect at once with an undo action, a confirmation step guards only an irreversible command, and a permanent deletion also requires the reader to type the record's name.
-
-**Replacement:** A stack pack can replace this default with an explicit local convention that names its own default in its pack page.
+**Statement:** A reversible removal, archive, or void MUST take effect at once with an undo action, with a confirmation step guarding only an irreversible command and a permanent deletion also requiring the reader to type the record's name.
 
 **Rationale:** A confirmation before every removal slows the reader and trains them to click through the question. Undo recovers from the same mistake without the question, and a confirmation keeps its force where no undo exists.
 
@@ -204,13 +198,11 @@ A consumer that uses another UI library or design system records a project waive
 
 **ID:** `litespec/core/ui-patterns#place-each-feedback-message-beside-its-cause`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: component
 
-**Default:** A message about one field sits inline beside that field, a message about the whole page is one banner per page placed before the page heading, a message that confirms a finished action is a toast, and a critical message never dismisses itself.
-
-**Replacement:** A stack pack can replace this default with an explicit local convention that names its own feedback surfaces in its pack page.
+**Statement:** Each feedback message MUST sit beside its cause, inline beside its field for a field message, as one banner per page before the page heading for a page message, as a toast for a message that confirms a finished action, and never dismissing itself when it is critical.
 
 **Rationale:** A message the reader cannot connect to its cause gets missed, and a toast that clears itself hides a failure that still needs a fix. One surface for each kind of message lets the reader learn where to look.
 
@@ -222,16 +214,18 @@ A consumer that uses another UI library or design system records a project waive
 
 **ID:** `litespec/core/ui-patterns#decide-row-actions-per-table`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: component
 
-**Default:** A table shows its row actions as inline icon buttons when it offers up to two distinct actions and as one menu per row from three, decided once from the union of its rows' actions so that the actions column keeps one shape.
-
-**Replacement:** A stack pack can replace this default with an explicit local convention that names its own threshold in its pack page.
+**Statement:** A table MUST show its row actions as inline icon buttons when it offers up to two distinct actions and as one menu per row from three, decided once from the union of its rows' actions so that the actions column keeps one shape.
 
 **Rationale:** Two icon buttons fit beside a row and stay visible, while a third crowds the row and hides its action behind a menu. A table that mixes both shapes changes its column width from row to row.
 
 **Example:** A Claimwick expense table with Edit and Delete shows two inline icon buttons, and a library loans table with Renew, Return, Extend, and Report lost shows one menu per row.
 
 **Reviewed for:** Does each table show inline icon buttons for up to two distinct row actions and one menu from three, with no mix within one table? Check the row action columns in the stack pack's routes and items.
+
+## Conventions
+
+None.

@@ -25,7 +25,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 |:---|:---|:---|:---|
 | Application Shells | AppShell | `litespec-shell-sidebar` | Sidebar shell with one main landmark, breadcrumbs, current path, palette trigger, theme toggle, skip link, and navigation badges |
 | Application Shells | ShellTopbar | `litespec-shell-topbar` | Topbar shell with horizontal navigation, skip link, and theme toggle |
-| Application Shells | PublicShell | `litespec-public-shell` | Shell of an anonymous or customer-facing page: a skip link, a header with brand, navigation with the current link marked, and actions, one main region at the frame or form-body width, and a footer of legal links, with no sidebar. Navigation wraps below 40rem and never sits behind a menu button. Optional `banner`, `locale` and `footer` snippets supply top notices, locale controls and legal links. Setting `embedded` omits the outer chrome for an iframe embed while keeping inherited theme tokens, and the shell holds no hardcoded colors, so tenant theme variables flow by inheritance from the nearest ancestor. Owned by the public-surfaces extension |
+| Application Shells | PublicShell | `litespec-public-shell` | Shell of an anonymous or customer-facing page: a skip link, a header with brand, navigation with the current link marked, and actions, one main region at the frame or form-body width, and a footer of legal links, with no sidebar. Navigation wraps below 40rem and never sits behind a menu button. Optional `banner`, `locale` and `footer` snippets supply top notices, locale controls and legal links. The shell holds no hardcoded colors, so tenant theme variables flow by inheritance from the nearest ancestor. Owned by the public-surfaces extension |
 | Application Shells | AuthPage | `litespec-auth-page` | Auth page template: one centered card with one h1, the sign-in fields with their autocomplete values and a password reveal toggle, an error summary that takes focus, a refusal sentence, and a recovery link; a `providers` snippet draws provider buttons above the credential form and a `body` snippet replaces the credential form and its submit region; states ready, submitting, refused, error and forbidden |
 | Page Layouts | PageFrame | `litespec-page-frame` | Page header with one heading, description, back link, badge, actions, and tabs, plus a state surface for ready, loading, empty, error, signed out, no business, and forbidden, with the guard action of the drawn guard state; the header command cap counts `data-command` markers and warns in development only; no width option |
 | Page Layouts | FormPage | `litespec-form-page` | Form page template: a header, an error summary that takes focus, field groups whose controls come from each record type, an optional review, one submit per submitted command with secondary commands, where `forms` lists every submitted command and `commandId` selects the one drawn, and an unsaved-changes guard; states ready, submitting, refused, error, and forbidden; the body is capped at the form width |
@@ -52,11 +52,8 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Data Display | MetricStrip | `litespec-metric-strip` | Figure list of any count with an optional typed comparison, badges, help text, and a truncate or wrap label mode |
 | Data Display | BreakdownList | `litespec-breakdown-list` | Amount breakdown with a share bar per row and an optional prior value with a change badge |
 | Data Display | CapacityMeter | `litespec-capacity-meter` | Capacity per entry as a bar of used and held counts, each with its count, room left and a state word beside the bar, grouped under headings with an optional total row, and loading, empty and error states in one frame that keeps its height |
-| Input Controls | CheckInPanel | `litespec-check-in-panel` | Door check-in on one phone screen: a manual search field, a camera scan where the browser offers a barcode detector or the route supplies a camera decoder, the last result as a word with an icon, the recent checks and the sync line; a check made offline reads queued in `queue` mode and as a manifest verdict in `offlineMode: 'manifest'` mode. Owned by the check-in extension |
-| Workflow and Feedback | SyncStatus | `litespec-sync-status` | Sync state as a word with an icon (online, offline, syncing, failed), the pending count as text, and a Retry button in the failed state. Owned by the check-in extension |
 | Data Display | QueueList | `litespec-queue-list` | Work queue in sections shown as tabs, each row with one inline action and the rest in a menu, with per-section loading, empty, and error states |
 | Data Display | EmptyState | `litespec-empty-state` | Empty state with a first-use or no-results kind, density variants, an optional icon and description, and an actions slot, built on the stock Empty parts |
-| Data Display | TicketView | `litespec-ticket-view` | Printable ticket or receipt of a confirmed thing: a status, its facts through FactList, its reference code as selectable text, and an optional consumer code graphic; a void ticket draws a banner and no graphic, and print hides the actions. Owned by the public-surfaces extension |
 | Data Display | FactList | `litespec-fact-list` | Record facts as a label and a value in a description list, formatted by column kind: money and moments by the entry point patterns, a status as a badge, and a missing value as a dash; an optional change link per fact, an anchor or a button |
 | Data Display | ReconciliationMatcher | `litespec-reconciliation-matcher` | Statement lines and ledger entries in two lists of toggle rows: a suggested pair for the selected line accepted in one action, an exact split of one line over entries, create and unmatch, and the exact difference of the unmatched amounts; suggestions need the same currency and exact amount |
 | Data Display | ReportTree | `litespec-report-tree` | Report tree of hierarchical rows that expand and collapse in a native table with disclosure buttons, each parent with its exact subtotal in the money and quantity columns, a total at the foot, a drill link or button on each leaf, Expand all and Collapse all, `hideZeroRows` for zero leaves, `imbalanceMessage` for a caller-computed imbalance, and loading, empty and error states in one frame |
@@ -91,10 +88,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 | Workflow and Feedback | ReviewAndConfirm | `litespec-review-and-confirm` | Check answers before a final command: each section's answers with a change link per answer, a declaration the reader accepts by confirming, one primary confirm command, a refusal or failed-check alert before the heading, and a pending state that holds a second press |
 | Workflow and Feedback | UnsavedChangesGuard | `litespec-unsaved-changes-guard` | Unsaved-changes guard: while the draft differs from its saved value, leaving asks to stay or leave in a dialog, and the browser asks before the tab closes |
 | Workflow and Feedback | ActionBannerStrip | `litespec-action-banner-strip` | Tonal banner, as an inline alert or a call-to-action bar, with a title, description, attention-chip pills, and actions |
-| Workflow and Feedback | HoldTimer | `litespec-hold-timer` | Countdown of a resource held for the person: the clock as text in a timer that is not live, a phase word, an extend action in the warning window that the item never runs by itself, non-extendable text in words when the route supplies no `onExtend`, an expired state that reports once, and a status region that speaks at the warning threshold, at thirty and at ten seconds, and at expiry. Owned by the public-surfaces extension |
-| Headless Library | Hold Timer Helpers | `litespec-hold-timer-helpers` | Pure helpers of the hold timer: the whole seconds left from an expiry and an instant, the phase, the m:ss or h:mm:ss clock, and the four moments a screen reader is told about. Owned by the public-surfaces extension |
 | Headless Library | Capacity Helpers | `litespec-capacity-helpers` | Pure helpers of the capacity meter: the state of an entry against its capacity, the room left, whole-percent bar widths, the meter value and the grouping of entries |
-| Headless Library | Check-In Helpers | `litespec-check-in-helpers` | Pure helpers of the check-in panel: the normalized code, the queue of checks made offline, the sync summary and the scan support test. Owned by the check-in extension |
 | Headless Library | Layout Helpers | `litespec-layout-helpers` | Pure maps from gap, justify, item width, and aside width tokens to static class strings, and the heading level of a nesting depth |
 | Headless Library | Money Input Helpers | `litespec-money-input-helpers` | Parse a typed amount into exact decimal text in the currency's decimals, draw an amount for editing in the locale's separator, and compare two amounts by value |
 | Headless Library | Line Items Helpers | `litespec-line-items-helpers` | Row model of the line items editor: exact money totals and debit and credit balance, one check per cell, and add, remove, restore and move of lines at their bounds |
@@ -130,7 +124,7 @@ Only an item that owns stateful behavior or a strict cross-screen invariant earn
 
 The table above names each UI Registry item with the behavior that earns its place, grouped by the job a route reaches for first. Date entry is one UI Registry item, DateInput, because typed entry and the calendar are two ways to set one value and share one validation. Combobox chooses one grouped value, MultiSelectCombobox chooses many values shown as removable badges, and DateRangePicker chooses a start and end with presets.
 
-Thirty-five helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `fact-list-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, `money-input-helpers`, `line-items-helpers`, `file-upload-helpers`, `document-viewer-helpers`, `timeline-helpers`, `review-and-confirm-helpers`, `permission-matrix-helpers`, `capacity-helpers`, `period-helpers`, `calendar-helpers`, `condition-helpers`, `report-tree-helpers`, `import-helpers`, `reconciliation-helpers`, `chart-recipe-helpers`, `date-time-helpers`, `report-page-helpers`, `hold-timer-helpers`, `theme-contrast-helpers`, `check-in-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
+Thirty-three helper modules and one type module sit beside the items. Each is installed with the items that import it, and no route imports one directly: `shell-helpers`, `overlay-helpers`, `combobox-helpers`, `chart-helpers`, `table-helpers`, `table-toolbar-helpers`, `fact-list-helpers`, `workflow-helpers`, `date-input-helpers`, `layout-list-detail-helpers`, `layout-flow-helpers`, `home-page-helpers`, `layout-roles`, `template-helpers`, `money-input-helpers`, `line-items-helpers`, `file-upload-helpers`, `document-viewer-helpers`, `timeline-helpers`, `review-and-confirm-helpers`, `permission-matrix-helpers`, `capacity-helpers`, `period-helpers`, `calendar-helpers`, `condition-helpers`, `report-tree-helpers`, `import-helpers`, `reconciliation-helpers`, `chart-recipe-helpers`, `date-time-helpers`, `report-page-helpers`, `theme-contrast-helpers`, and `value-format` hold pure functions, and `status-tone` holds the `StatusTone` type that the status badge and the workflow items share.
 
 Eleven page templates draw a page each from the screen contract and the typed data a route passes: ListPage, DetailPage, HomePage, FormPage, WizardPage, SettingsPage, WorkbenchPage, ReportPage, AuthPage, OutcomePage and LandingPage. A route fills a template's inputs instead of hand-drawing the page frame again, and a page that no template fits composes PageFrame with the layout primitives.
 
@@ -202,18 +196,18 @@ Determinate progress renders through the stock `Progress` primitive with a clamp
 
 A route composes the shared frame with the named UI Registry items in hand-written markup bound to its generated screen contract, so the record stays the source of truth and the route stays plain code. Each state of the screen draws through the frame with one heading, and empty states never duplicate header actions. The Claimwick expense list renders `ListPage`, which composes PageFrame with DataTable and TableToolbar, and the route reads its contract for its route, offers, and permissions, so a renamed use case fails the build at the route.
 
-### How Opt-In CRUD Screen Shells Compose Floorplans
+### How Generated CRUD Screen Shells Compose Page Templates
 
-When `screen-shells` is configured, `litespec sync` writes slot-composed Svelte 5 archetype shells (`ListScreenShell.generated.svelte`, `DetailScreenShell.generated.svelte`, `FormScreenShell.generated.svelte`, and `SettingsScreenShell.generated.svelte`) once per frontend inside `src/`. A shell file is emitted only when at least one page-placed screen of that frontend opts in with `shell: generated`; unused shells are omitted, and existing bespoke screens keep `shell: custom` by default.
+When `screen-shells` is configured, `litespec sync` writes slot-composed Svelte 5 archetype shells (`ListScreenShell.generated.svelte`, `DetailScreenShell.generated.svelte`, `FormScreenShell.generated.svelte`, and `SettingsScreenShell.generated.svelte`) once per frontend inside `src/`. A shell file is emitted when at least one page-placed screen of that frontend has the archetype and the template facts the shell needs; unused shells are omitted. Generation is the default: no screen names a value that turns it off, and a screen that cannot use its generated shell records a waiver or a decision record instead.
 
-Each shell wraps its floorplan (`ListPage`, `DetailPage`, `FormPage`, or `SettingsPage`), inherits the display states and `?litespec-state=` sweep hooks, gates rendering through `screen.canRender`, renders inline `Alert` problem feedback with `onRetry`, and opens shared `{#snippet}` slots (`notice`, `headerActions`, `tabs`, `dialogs`) beside archetype-specific props and snippets:
+Each shell wraps its page template (`ListPage`, `DetailPage`, `FormPage`, or `SettingsPage`), inherits the display states and `?litespec-state=` sweep hooks, gates rendering through `screen.canRender`, renders inline `Alert` problem feedback with `onRetry`, and opens shared `{#snippet}` slots (`notice`, `headerActions`, `tabs`, `dialogs`) beside archetype-specific props and snippets:
 
 - `ListScreenShell`: `rows`, `total`, `rowKey`, `rowHref`, `columns`, `paging`, `sorting`, `appliedFilters`, `onFilter`, `facets`, `searchValue`, `onSearch`, `onClearFilters`, `exportable`, `compact`, `highlight`, plus snippets `cells`, `rowActions`, `bulkBar`, `summary`, `toolbarExtra`, `empty`, and `detailDrawer`.
 - `DetailScreenShell`: `record`, `titleFact`, `statusFact`, `refusal`, `narrowView`, `detailHref`, plus snippets `status`, `summary`, `facts`, `main`, `aside`, `activity`, and `master`.
 - `FormScreenShell`: `controller` (binding a `forms.generated.svelte.ts` controller), `values`, `errors`, `refusal`, `options`, `uploads`, `cancelTo`, `onCancel`, `onSubmit`, `width`, plus snippets `fields`, `beforeFields`, `afterFields`, `review`, `problem`, and `actions`.
 - `SettingsScreenShell`: `sections`, `controllers`, `values`, `errors`, `refusals`, `layout` (`"rail" | "directory"`), `onSave`, `onChange`, `onDiscard`, plus snippets `sectionBody`, `sectionActions`, and `directoryGroups`.
 
-Bespoke and non-CRUD screens (`workbench`, `report`, `wizard`, `home`, `outcome`, `auth`, `landing`, `custom`), multi-line editors, calendars, storefronts, offline scanners, and auth or onboarding flows stay `shell: custom` so generated shells never flatten domain interactions into generic layouts. Setting `shell: generated` on a non-CRUD archetype, non-`page` placement (`modal`, `sheet`, `tab`, or `wizard-step`), or a screen missing required list, detail, form, or settings template facts records a sync error without silent fallback.
+Screens outside the four CRUD archetypes (`workbench`, `report`, `wizard`, `home`, `outcome`, `auth`, `landing`, `custom`) compose their mapped page template directly, so no generated shell flattens their domain interactions into generic layouts. A generated shell on a non-CRUD archetype, a non-`page` placement (`modal`, `sheet`, `tab`, or `wizard-step`), or a screen missing required list, detail, form, or settings template facts records a sync error without silent fallback.
 
 ### Which Lint Rules Guard the Boundary
 
@@ -239,13 +233,13 @@ export default [...litespec.configs.recommended];
 | `@litespec/no-block-outer-margin` | An outer margin, `mx-auto`, or a fixed width on the root of a UI Registry item | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/block-chrome` | A frame on the root of an item whose usage contract says it owns no chrome | `src/lib/components/blocks/**` and `registry/blocks/**` |
 | `@litespec/route-template` | A route that does not render the template its screen's contract names in `template`, or a `+page.svelte` with no `litespec` screen mark or no contract entry for its screen when a generated screen contract file exists | `src/routes/**/+page.svelte` |
-| `@litespec/no-raw-fetch` | A call to the global `fetch` outside transport glue, so reads and writes go through the generated client | `src/**/*.svelte`, `src/**/*.ts`, except `src/lib/app/api/**` and `**/*.gen.ts` |
+| `@litespec/no-raw-fetch` | A call to the global `fetch` outside transport glue, so reads and writes go through the generated client | `src/**/*.svelte`, `src/**/*.ts`, except `src/lib/app/api/**` and `**/*.generated.ts` |
 | `@litespec/no-manual-query-keys` | A hand-written query key array in a route, screen, or module file, where keys come from the generated query options | `src/routes/**`, `src/lib/screens/**`, `src/lib/modules/**`, except `**/*.generated.ts` |
 | `@litespec/no-legacy-svelte-stores` | An import from `svelte/store` or `$app/stores`, where state lives in runes and app state reads through `$app/state` | `src/**/*.svelte`, `src/**/*.ts` |
 | `@litespec/no-state-sync-effect` | An `$effect` whose whole body assigns one value into a `$state` variable instead of deriving it with `$derived` | `src/**/*.svelte`, `src/**/*.svelte.ts` |
 | `@litespec/module-entry-imports` | An import in a module or screen file that reaches into another module past its `index` entry point, or into another screen slice | `src/lib/modules/**`, `src/lib/screens/**` |
 | `@litespec/use-shared-form-creator` | A `<form>` element in a route, screen, or module component whose file imports no shared form creator | `src/routes/**/*.svelte`, `src/lib/screens/**/*.svelte`, `src/lib/modules/**/*.svelte` |
-| `@litespec/exhaustive-refusal-handling` | A switch on a refusal code, status, kind, state, or problem value with no `default` case, or an else-if chain on one refusal code with no final `else` | `src/routes/**`, `src/lib/screens/**`, `src/lib/modules/**` |
+| `@litespec/exhaustive-refusal-handling` | A switch on a refusal code, status, kind, state, or problem value that omits a declared case or hides one behind a bare `default:` branch, or an else-if chain on one refusal code with no final `else` naming the remaining case | `src/routes/**`, `src/lib/screens/**`, `src/lib/modules/**` |
 | `@litespec/route-permission-gate` | A route or screen component implementing a screen whose generated contract names permissions, while the file carries no permission gate | `src/routes/**/*.svelte`, `src/lib/screens/**/*.svelte`, `src/lib/modules/**/screens/**` |
 | `@litespec/thin-route-script` | A data call, a `$state` declaration, or a function declaration in a `+page.svelte` instance script, where screen logic lives in the screen slice | `src/routes/**/+page.svelte` |
 
@@ -337,9 +331,9 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Checked by:** `pnpm eslint` fails on any raw color literal outside the application stylesheet.
 
-### Compose Each Route from the Frame and Named Blocks
+### Compose Each Route from the Frame and Named UI Registry Items
 
-**ID:** `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-blocks`
+**ID:** `litespec/packs/svelte/ui-package#compose-each-route-from-the-frame-and-named-ui-registry-items`
 
 **Strength:** required
 
@@ -369,9 +363,9 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Reviewed for:** Does every UI Registry item own state or a cross-screen invariant with no rename-only alias in the tree? Check the UI Registry item folder beside the installed primitives.
 
-### Install Registry Blocks as Editable Source
+### Install UI Registry Items as Editable Source
 
-**ID:** `litespec/packs/svelte/ui-package#install-registry-blocks-as-editable-source`
+**ID:** `litespec/packs/svelte/ui-package#install-ui-registry-items-as-editable-source`
 
 **Strength:** required
 
@@ -409,13 +403,13 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Applies to:** artifact: component, route
 
-**Statement:** A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as `sidebar-07` and `dashboard-01`), and the Tailwind v4 stylesheet before customizing through Tailwind tokens, layout composition, or shared UI Registry blocks where a user job or UX reference requires it, keeping zero `<style>` blocks, zero raw colors, and zero thin wrappers around upstream primitives.
+**Statement:** A Svelte frontend MUST solve layout, spacing, state styling, and visual defects through stock shadcn-svelte primitives, established upstream templates (such as `sidebar-07` and `dashboard-01`), and the Tailwind v4 stylesheet before customizing through Tailwind tokens, layout composition, or shared UI Registry items where a user job or UX reference requires it, keeping zero `<style>` blocks, zero raw colors, and zero thin wrappers around upstream primitives.
 
 **Rationale:** Custom CSS and compensatory wrapper props fight upstream updates, hide missing Tailwind v4 variants or stock layout usage, and multiply drift across routes, so starting with stock defaults keeps every screen consistent and upgradeable. A user job or a UX reference that stock defaults cannot meet takes the change to Tailwind tokens, layout composition, or a shared UI Registry block in the same change instead of a weaker screen.
 
-**Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper. When no stock composition meets a Claimwick user job, the developer upgrades the shared UI Registry block with Tailwind tokens and layout composition and keeps zero `<style>` blocks, zero raw colors, and zero thin wrappers.
+**Example:** When a Claimwick switch or tab renders without active styling or a toolbar dropdown stretches too wide, the developer checks the Tailwind v4 `@custom-variant` rules in `app.css` and composes stock primitives directly instead of adding a `<style>` block or a custom filter wrapper. When no stock composition meets a Claimwick user job, the developer upgrades the shared UI Registry item with Tailwind tokens and layout composition and keeps zero `<style>` blocks, zero raw colors, and zero thin wrappers.
 
-**Reviewed for:** Did the change start with stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens, introduce custom CSS or wrapper props only where a user job or a UX reference required layout composition, Tailwind tokens, or a shared UI Registry block, and keep zero `<style>` blocks, zero raw colors, and zero thin wrappers? Check the route, UI Registry item, and stylesheet diff.
+**Reviewed for:** Did the change start with stock shadcn-svelte primitives, upstream layout templates, and `app.css` tokens, introduce custom CSS or wrapper props only where a user job or a UX reference required layout composition, Tailwind tokens, or a shared UI Registry item, and keep zero `<style>` blocks, zero raw colors, and zero thin wrappers? Check the route, UI Registry item, and stylesheet diff.
 
 ### Keep One Stable Shell Frame Width
 
@@ -641,9 +635,9 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Reviewed for:** Does any workbench, dialog, or form stack help cards or explainer boxes in its body, or render a disclosure trigger with no detail content? Check the workbench and explainer components.
 
-### Switch Block Layout at Container Breakpoints
+### Switch UI Registry Item Layout at Container Breakpoints
 
-**ID:** `litespec/packs/svelte/ui-package#switch-block-layout-at-container-breakpoints`
+**ID:** `litespec/packs/svelte/ui-package#switch-ui-registry-item-layout-at-container-breakpoints`
 
 **Strength:** required
 
@@ -815,7 +809,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Example:** The `DataTable` row checkboxes in the Claimwick expense list sit in a 44 px label target at 390 px, and its filter buttons reach 44 px without a class on the route.
 
-**Checked by:** `litespec ui audit` reports `target-too-small` for an interactive element under 24 px, or under 44 px below 40 rem, and `pnpm --dir apps/registry test:stress` measures every UI Registry item at 390 px.
+**Checked by:** `litespec verify --ui` reports `target-too-small` for an interactive element under 24 px, or under 44 px below 40 rem, and `pnpm --dir apps/registry test:stress` measures every UI Registry item at 390 px.
 
 ### Keep Visible Text at 12 Pixels or Larger
 
@@ -831,7 +825,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Example:** The Claimwick expense table sets its figures and labels in `body` at 14 px and its column hints in `meta` at 13 px.
 
-**Checked by:** `litespec ui audit` reports `text-too-small` for visible text under 12 px, skipping text only a screen reader reads.
+**Checked by:** `litespec verify --ui` reports `text-too-small` for visible text under 12 px, skipping text only a screen reader reads.
 
 ### Declare the Usage Contract of Each UI Registry Item
 
@@ -861,7 +855,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Rationale:** A project that does not select an extension never receives its items, so a core item that imports one would install broken, and an item that imports another extension's item would install under the wrong switch.
 
-**Example:** A door-work extension's check-in panel may import `litespec-stack` and its own sync status item. `litespec-list-page` may not import the check-in panel, because a project without the extension would receive a list page that fails to build.
+**Example:** The public-surfaces extension's `litespec-public-shell` may import `litespec-stack` and `litespec-theme-contrast-helpers`. `litespec-list-page` may not import the public shell, because a project without the extension would receive a list page that fails to build.
 
 **Checked by:** `litespec-maintain validate` reports `REGISTRY_EXTENSION_DEPENDENCY` for a core item or a foreign extension item in the dependencies of an item, scoped to `registry/registry.json`.
 
@@ -873,7 +867,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Applies to:** artifact: component
 
-**Statement:** The UI Registry MUST name the default page template of each of the twelve screen archetypes in the `defaultTemplateFor` field of the `meta` of exactly one `registry:block` item.
+**Statement:** The UI Registry MUST name the default page template of each of the twelve screen archetypes in the `defaultTemplateFor` field of the `meta` of exactly one UI Registry item.
 
 **Rationale:** `litespec sync`, `litespec scaffold`, the task packet and the route template rule each need the same answer to which template draws a screen. One field on the item holds it, so no tool keeps a copy that can drift, and an archetype with no template or with two leaves every tool to guess.
 
@@ -943,7 +937,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Example:** The Claimwick expense list declares `first-use`, `no-results`, `loading`, and `error`. `ListPage` marks its root `data-state="first-use"` and draws no toolbar when the address carries `litespec-state=first-use`.
 
-**Checked by:** `litespec ui audit` reports `state-missing` for each state a screen record declares that the page does not draw when visited with `litespec-state`, and a note when the page marks no state.
+**Checked by:** `litespec verify --ui` reports `state-missing` for each state a screen record declares that the page does not draw when visited with `litespec-state`, and a note when the page marks no state.
 
 ### Render Each Offered Command with Its Use Case Marker
 
@@ -959,7 +953,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Example:** `ListPage` draws "New expense" in its header with `data-command="use-case/spending.submit-expense"`, and draws no other control for that use case.
 
-**Checked by:** `litespec ui audit` reports `command-missing` for an offered command with no visible control marked with its use case, and `command-zone` for commands in more than one region.
+**Checked by:** `litespec verify --ui` reports `command-missing` for an offered command with no visible control marked with its use case, and `command-zone` for commands in more than one region.
 
 ### Write Money and Moments Through the Value Format Helper
 
@@ -1057,9 +1051,9 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Checked by:** The unit tests of `value-format` and `table-helpers` sum decimal text for every currency in their cases, and the stress suite compares the drawn totals row with the sum of the rows of `litespec-report-page`.
 
-### Verify Every Registry Block and Its Configurable Options
+### Verify Every UI Registry Item and Its Configurable Options
 
-**ID:** `litespec/packs/svelte/ui-package#verify-every-registry-block-and-its-configurable-options`
+**ID:** `litespec/packs/svelte/ui-package#verify-every-ui-registry-item-and-its-configurable-options`
 
 **Strength:** required
 
@@ -1099,7 +1093,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Statement:** Each UI Registry item MUST carry `pattern`, `source` and `departures` in its `registry.json` `meta`, where `source` names one primary source with the date it was read and `departures` lists each place the item differs from that source with what, why and the evidence.
 
-**Rationale:** An item that copies a recognized pattern inherits what many products learned about it, and an item that departs silently loses that without anyone noticing. Naming the pattern, one primary source and each departure lets a reviewer judge the item against the norm instead of re-deriving the norm, and lets an agent that copies the item see where it bends. Settled by [decision/0137-render-pages-from-templates](../../intent/decisions/0137-render-pages-from-templates/0137-render-pages-from-templates.md).
+**Rationale:** An item that copies a recognized pattern inherits what many products learned about it, and an item that departs silently loses that without anyone noticing. Naming the pattern, one primary source and each departure lets a reviewer judge the item against the norm instead of re-deriving the norm, and lets an agent that copies the item see where it bends.
 
 **Example:** The `DataTable` entry in `registry/registry.json` names the pattern `data table`, cites the shadcn-svelte data table page with the date read, and lists the grouping and summary cells it adds as departures, each with the reason and the file that shows it.
 
@@ -1169,41 +1163,103 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Reviewed for:** Does a date-time field use `DateTimeInput`, so the skipped and repeated wall times of the product's zones are handled? Type the two times above and check that the first is refused and the second asks which one.
 
-### Keep Non-CRUD and Bespoke Screens on Custom Composition
+### Generate Shells for Page-Placed CRUD Screens Only
 
-**ID:** `litespec/packs/svelte/ui-package#keep-non-crud-and-bespoke-screens-on-custom-composition`
+**ID:** `litespec/packs/svelte/ui-package#generate-shells-for-page-placed-crud-screens-only`
 
 **Strength:** required
 
 **Applies to:** artifact: route, record:screen
 
-**Statement:** A screen MUST stay on `shell: custom` when its archetype is outside `list`, `detail`, `form`, and `settings`, when its placement is not `page`, or when it implements a workbench, multi-line editor, report, wizard, calendar, storefront, offline scanner, or auth and onboarding flow, restricting `shell: generated` to standard page-placed CRUD screens with complete template facts.
+**Statement:** A generated shell MUST serve only a page-placed `list`, `detail`, `form`, or `settings` screen with complete template facts, with every other screen, including one at a placement other than `page` or implementing a workbench, multi-line editor, report, wizard, calendar, storefront, offline scanner, or auth and onboarding flow, composing its mapped page template directly, carrying no shell value that turns generation off, and recording a waiver or a decision record when it cannot use the generated code.
 
-**Rationale:** Generating generic shells for bespoke workflows forces multi-line editors, reconciliation matchers, wizards, calendars, and offline scanners into rigid CRUD chrome. Keeping `shell: custom` as the default and limiting `shell: generated` to `list`, `detail`, `form`, and `settings` pages with verified template facts gives CRUD screens slot-composed Svelte 5 consistency without flattening domain-rich screens.
+**Rationale:** Generating generic shells for bespoke workflows forces multi-line editors, reconciliation matchers, wizards, calendars, and offline scanners into rigid CRUD chrome. Generating shells for `list`, `detail`, `form`, and `settings` pages with verified template facts gives CRUD screens slot-composed Svelte 5 consistency without flattening domain-rich screens, and a recorded waiver keeps each exception visible instead of hiding it in a record value.
 
-**Example:** Claimwick's expense list sets `shell: generated` to compose `ListScreenShell.generated.svelte` with custom `cells` and `rowActions` snippets, while its flagged-expense review workbench, mileage wizard, and spending report keep `shell: custom`.
+**Example:** Claimwick's expense list composes `ListScreenShell.generated.svelte` with custom `cells` and `rowActions` snippets, while its flagged-expense review workbench, mileage wizard, and spending report compose `WorkbenchPage`, `WizardPage`, and `ReportPage` directly.
 
-**Checked by:** `litespec model check` reports `sync-drift` (level S) when `shell: generated` is declared on a non-CRUD archetype, non-`page` placement, or a screen missing required template facts, and `pnpm eslint` reports `@litespec/route-template` when a route omits the component matching its contract `template` or non-null `shell`.
-
-## Conventions
+**Checked by:** `litespec model check` reports `sync-drift` (level S) when a generated shell serves a non-CRUD archetype, a non-`page` placement, or a screen missing required template facts, and `pnpm eslint` reports `@litespec/route-template` when a route omits the component matching its contract `template` or non-null `shell`.
 
 ### Hide Chrome When Each Page Template Prints
 
 **ID:** `litespec/packs/svelte/ui-package#hide-chrome-when-each-page-template-prints`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: component
 
-**Default:** A page template drawn through `PageFrame` prints without its back link, header actions and retry control, with the frame width cap and the body shadows removed, the report template also hiding its parameters and exports, and the starter stylesheet hiding `aside`, `header`, the sidebar and any `.no-print` element.
-
-**Replacement:** A consumer can replace this default with an explicit local convention that names what its printed pages hide.
+**Statement:** A page template drawn through `PageFrame` MUST print without its back link, header actions and retry control, with the frame width cap and the body shadows removed, the report template also hiding its parameters and exports, and the starter stylesheet hiding `aside`, `header`, the sidebar and any `.no-print` element.
 
 **Rationale:** A reader holding a printed page cannot press a command or follow a back link, so those controls add noise on paper. The heading and the content stay, because they are what the reader prints.
 
 **Example:** A printed Claimwick expense list keeps its rows and drops the Submit Expense command from its header.
 
 **Reviewed for:** Does printing a page template from the browser hide its back link, header actions and retry control while the heading and content stay? Print a detail page and a report page, then compare each with its screen.
+
+### Derive Each Form Control from the Field Type
+
+**ID:** `litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type`
+
+**Strength:** required
+
+**Applies to:** artifact: component, route
+
+**Statement:** A form MUST draw each field with the control that its record type and option count select: a single choice of two to five options as a radio group, six to fifteen as a select, and more as a combobox; several values up to seven options as a checkbox group, and more as a multi-select combobox; a decimal or integer as a numeric input; a boolean as a checkbox; a reference to another record as a combobox; an amount as a money field with its currency; a file as an upload field; a list of objects as a line editor; and a date with a time as a date and time field that holds one instant.
+
+**Rationale:** The record already states the type, so a route that picks its own control lets two forms in one product ask for the same value in two ways. The option counts match no published source, so this page states them in full.
+
+**Example:** Claimwick's submit expense form draws the description as a text input, the amount as a money field, and the receipt, a reference to a receipt record, as a combobox.
+
+**Reviewed for:** Does each form field use the control that `controlOf` returns for its type and option count, with no route choice? Compare the form's controls with its command inputs.
+
+### Check a Chosen File Before It Uploads and Keep the Previous One on a Refusal
+
+**ID:** `litespec/packs/svelte/ui-package#check-a-chosen-file-before-it-uploads-and-keep-the-previous-one-on-a-refusal`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A file field MUST check the chosen file's type and size against its limits before the upload starts and keep the file it already holds when it refuses the new one.
+
+**Rationale:** An upload that fails after a long transfer wastes the person's time, and a refusal that clears the field loses a file that was fine. The GOV.UK file upload page states the accepted types and size in the hint, and `FileUpload` follows it and adds the check, which that page does not describe.
+
+**Example:** Claimwick's expense form states a PDF or an image of up to 5 MB, refuses a 12 MB photo before it uploads, and keeps the receipt that was already attached.
+
+**Reviewed for:** Does the field run `validateFile` before any upload, show a refusal as the field's error, and keep the previous file? Choose a file of a refused type and one that is too large, and check both.
+
+### Show a Record's Activity as Read-Only Entries in Time Order
+
+**ID:** `litespec/packs/svelte/ui-package#show-a-records-activity-as-read-only-entries-in-time-order`
+
+**Strength:** required
+
+**Applies to:** artifact: component
+
+**Statement:** A record's activity MUST draw as an ordered list of entries, newest first, each moment in a `time` element that carries its instant, with no control that edits or deletes an entry.
+
+**Rationale:** Activity is what happened, so an entry the reader can change stops being evidence. A `time` element gives assistive technology and the page's own scripts the instant without parsing the words around it.
+
+**Example:** Claimwick's expense record lists Submitted, Returned for a missing receipt and Approved with their times, and offers no way to remove one.
+
+**Reviewed for:** Does the activity use `Timeline`, with its entries in time order and no edit or delete control? Open the record and check the order and the time elements.
+
+### Commit an Import Only When Its Review Lists No Row Error
+
+**ID:** `litespec/packs/svelte/ui-package#commit-an-import-only-when-its-review-lists-no-row-error`
+
+**Strength:** required
+
+**Applies to:** artifact: route
+
+**Statement:** An import wizard MUST refuse its commit until every required field has a column and the review lists no row error, say why beside the commit, and name the row, the field and the reason in each error line.
+
+**Rationale:** `ImportMapper` holds the review while a required field has no column but counts and lists row errors without blocking, because some products accept a partial import. A product that does not accept one has to hold the commit itself, so a file with a bad row does not half-load.
+
+**Example:** An expense import in Claimwick would map the Dutch headers, show three rows with a date that does not exist, and refuse Import expenses with the number of rows to fix until the file is corrected and read again.
+
+**Reviewed for:** Does the commit of each import wizard wait on `onReadyChange` and on a review with zero row errors, and refuse with a reason otherwise? Load a file with one bad row and press the commit.
+
+## Conventions
 
 ### Decide Row Actions per Table
 
@@ -1222,24 +1278,6 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 **Example:** The Claimwick expense table shows Edit and Delete as two inline icon buttons, because its rows have two actions.
 
 **Reviewed for:** Does a DataTable choose its row action control from the union of its rows' actions? Check `rowActionMode` in the table helpers and the DataTable callers.
-
-### Derive Each Form Control from the Field Type
-
-**ID:** `litespec/packs/svelte/ui-package#derive-each-form-control-from-the-field-type`
-
-**Strength:** default
-
-**Applies to:** artifact: component, route
-
-**Default:** A form draws each field with the control that its record type and option count select: a single choice of two to five options as a radio group, six to fifteen as a select, and more as a combobox; several values up to seven options as a checkbox group, and more as a multi-select combobox; a decimal or integer as a numeric input; a boolean as a checkbox; a reference to another record as a combobox; an amount as a money field with its currency; a file as an upload field; a list of objects as a line editor; and a date with a time as a date and time field that holds one instant.
-
-**Replacement:** A consumer can replace this default with an explicit local convention that states other option counts.
-
-**Rationale:** The record already states the type, so a route that picks its own control lets two forms in one product ask for the same value in two ways. The option counts are defaults that match no published source, so a product with long option labels can move them.
-
-**Example:** Claimwick's submit expense form draws the description as a text input, the amount as a money field, and the receipt, a reference to a receipt record, as a combobox.
-
-**Reviewed for:** Does each form field use the control that `controlOf` returns for its type and option count, with no route choice? Compare the form's controls with its command inputs.
 
 ### Draw a Section Save as Primary Only While Its Section Has Changes
 
@@ -1276,60 +1314,6 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 **Example:** The Claimwick home page shows its pending expenses once, in the attention chips, and its one command zone is the page header.
 
 **Reviewed for:** Does each UI Registry Preview demo state each fact once and hold one command zone? Check the demo file under `apps/registry/src/lib/demos/`.
-
-### Check a Chosen File Before It Uploads and Keep the Previous One on a Refusal
-
-**ID:** `litespec/packs/svelte/ui-package#check-a-chosen-file-before-it-uploads-and-keep-the-previous-one-on-a-refusal`
-
-**Strength:** default
-
-**Applies to:** artifact: component
-
-**Default:** A file field checks the chosen file's type and size against its limits before the upload starts, and keeps the file it already holds when it refuses the new one.
-
-**Replacement:** A consumer can replace this default with an explicit local convention, such as a check by the document service after the upload.
-
-**Rationale:** An upload that fails after a long transfer wastes the person's time, and a refusal that clears the field loses a file that was fine. The GOV.UK file upload page states the accepted types and size in the hint, and `FileUpload` follows it and adds the check, which that page does not describe.
-
-**Example:** Claimwick's expense form states a PDF or an image of up to 5 MB, refuses a 12 MB photo before it uploads, and keeps the receipt that was already attached.
-
-**Reviewed for:** Does the field run `validateFile` before any upload, show a refusal as the field's error, and keep the previous file? Choose a file of a refused type and one that is too large, and check both.
-
-### Show a Record's Activity as Read-Only Entries in Time Order
-
-**ID:** `litespec/packs/svelte/ui-package#show-a-records-activity-as-read-only-entries-in-time-order`
-
-**Strength:** default
-
-**Applies to:** artifact: component
-
-**Default:** A record's activity draws as an ordered list of entries, newest first, each moment in a `time` element that carries its instant, with no control that edits or deletes an entry.
-
-**Replacement:** A consumer can replace this default with an explicit local convention, such as oldest first for a log that the reader follows from the start.
-
-**Rationale:** Activity is what happened, so an entry the reader can change stops being evidence. A `time` element gives assistive technology and the page's own scripts the instant without parsing the words around it.
-
-**Example:** Claimwick's expense record lists Submitted, Returned for a missing receipt and Approved with their times, and offers no way to remove one.
-
-**Reviewed for:** Does the activity use `Timeline`, with its entries in time order and no edit or delete control? Open the record and check the order and the time elements.
-
-### Commit an Import Only When Its Review Lists No Row Error
-
-**ID:** `litespec/packs/svelte/ui-package#commit-an-import-only-when-its-review-lists-no-row-error`
-
-**Strength:** default
-
-**Applies to:** artifact: route
-
-**Default:** An import wizard refuses its commit until every required field has a column and the review lists no row error, says why beside the commit, and each error line names the row, the field and the reason.
-
-**Replacement:** A consumer can replace this default with an explicit local convention that commits the valid rows and reports the rest, when the product's record states that partial import.
-
-**Rationale:** `ImportMapper` holds the review while a required field has no column but counts and lists row errors without blocking, because some products accept a partial import. A product that does not accept one has to hold the commit itself, so a file with a bad row does not half-load.
-
-**Example:** An expense import in Claimwick would map the Dutch headers, show three rows with a date that does not exist, and refuse Import expenses with the number of rows to fix until the file is corrected and read again.
-
-**Reviewed for:** Does the commit of each import wizard wait on `onReadyChange` and on a review with zero row errors, and refuse with a reason otherwise, unless a local convention names a partial import? Load a file with one bad row and press the commit.
 
 ### Draw Part-to-Whole Quantities as Bars, Never as a Pie or Donut
 

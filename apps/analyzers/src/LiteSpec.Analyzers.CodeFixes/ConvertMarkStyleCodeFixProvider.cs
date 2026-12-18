@@ -15,7 +15,7 @@ namespace LiteSpec.Analyzers.CodeFixes;
 ///     tag becomes an attribute, and an attribute becomes a documentation tag
 ///     inside the existing trivia block. Fix All converts every mark in scope.
 /// </summary>
-/// <follows>litespec/packs/dotnet/stack#write-each-mark-in-the-declared-style</follows>
+/// <follows>litespec/packs/dotnet/stack#read-net-code-through-the-stack-reader</follows>
 [ExportCodeFixProvider(LanguageNames.CSharp, Name = nameof(ConvertMarkStyleCodeFixProvider))]
 [Shared]
 public sealed class ConvertMarkStyleCodeFixProvider : CodeFixProvider

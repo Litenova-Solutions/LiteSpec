@@ -20,6 +20,7 @@ apps/{frontend}/
       components/product/  shared product components
       screens/   one folder per screen slice, with unprefixed commands, queries, and view files
       modules/   one folder per backend module and use case
+      hooks/     shared hooks
   tests/
     unit/      logic tests
     routes/    the route contract suite
@@ -29,6 +30,8 @@ apps/{frontend}/
 ```
 
 The tree above shows the frame with client configuration, session, language, permissions, formatting, and shell data. Modules mirror the backend use cases, and generated route artifacts, build output, and dependency folders stay untracked. SvelteKit configuration lives in `vite.config.ts`, with no `svelte.config.js`.
+
+Under `apps/web/src/lib/`, only five top-level folders exist: `app`, `components`, `modules`, `screens`, and `hooks`. No flat file sits beside them, so a reader who opens `src/lib/` sees the whole whitelist and nothing else. A non-generated `.svelte` component file and a non-generated `.ts` logic file outside `+page.svelte` holds at most 300 lines; a file past the budget splits by the role it mixes, with decision logic moving to its pure `.ts` module.
 
 ### How the Frame Groups Its Values
 
@@ -48,7 +51,7 @@ A route entry exports the same typed constant from the `<script module>` of its 
 
 ### How Modules Separate API Slices from Components
 
-A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts` (or omits dummy `command.ts` and `query.ts` files when routes import `@*/api` composition hooks directly).
+A module folder holds verb-named use-case API slices beside UI component and panel folders under `src/lib/modules/{module}/{aggregate}/`. Each use-case slice holds `command.ts` for a command or `query.ts` for a query with `types.ts` and `litespec.ts`; routes read the slice through the module entry point and never import a composition hook past it.
 
 Screen slices live under `src/lib/screens/{screen}/` as unprefixed `commands.ts`, `queries.ts`, `view.ts`, `state.svelte.ts`, `prefetch.ts`, and `{part}-cell.svelte`, alongside sync-owned `queries.generated.ts`, `commands.generated.ts`, `prefetch.generated.ts`, and `forms.generated.svelte.ts` when `screen-data-slices` and `screen-forms` targets are active. Hand-written slice parts may carry `FrontendPart` facet marks (`use-case/<id>#query | #mutation | #form | #refusal-handler` or `screen/<id>#route | #cell | #permission-gate | #prefetch`), and `litespec sync` deletes orphaned `*.generated.ts` and `*.generated.svelte.ts` files under `src/lib/screens/`.
 
@@ -62,7 +65,7 @@ Custom drawings live in the component that needs them and hold no form, field, b
 
 A route mark carries only the screen facet it proves; facet-stripping removes any facet beyond the screen from a route mark. A `+layout.svelte` file is scoped in `screen-offers-drift` to the screen it serves, so a layout offers no commands of its own. One-hop tracing follows `lib/screens/<screen>/queries*.ts` to the screen's query without crossing further modules.
 
-`@litespec/eslint-plugin` enforces `thin-route-script` (forbidding data calls, `$state`, function declarations, and `createForm` in `+page.svelte` instance scripts), `route-template` (accepting either the contract `template` or non-null `shell`), `route-permission-gate` (resolving `{screenBase}Permissions` from `./queries.generated.ts` across `screen.permissions`), `exhaustive-refusal-handling` without a bare `default:` branch bypass, `use-shared-form-creator` (accepting `./forms.generated.svelte.ts` and checking schema binding on hand `createForm` calls), glob and app-relative `allowFiles`, and `createRecommendedConfig` / `recommendedWith` helpers.
+`@litespec/eslint-plugin` enforces `thin-route-script` (forbidding data calls, `$state`, function declarations, and `createForm` in `+page.svelte` instance scripts), `route-template` (accepting either the contract `template` or non-null `shell`), `route-permission-gate` (resolving `{screenBase}Permissions` from `./queries.generated.ts` across `screen.permissions`), `exhaustive-refusal-handling` (a switch on a refusal code, status, kind, state, or problem value that omits a declared case or hides one behind a bare `default:` branch, or an else-if chain on one refusal code with no final `else` naming the remaining case), `use-shared-form-creator` (accepting `./forms.generated.svelte.ts` and checking schema binding on hand `createForm` calls), glob and app-relative `allowFiles`, and `createRecommendedConfig` / `recommendedWith` helpers.
 
 ## Standards
 
@@ -74,7 +77,7 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Applies to:** artifact: any
 
-**Statement:** A frontend MUST use the frame, routes, and modules layout its stack page states.
+**Statement:** A frontend MUST use the frame, routes, and modules layout its stack page states, with only `app`, `components`, `modules`, `screens`, and `hooks` under `apps/web/src/lib/` and no flat file beside them.
 
 **Rationale:** The frame, routes, and modules layout gives every file one predictable home. Cross-route values sit in the frame, each address maps to one route file or folder, and use-case code sits under the module that owns it. A reader moves from a use case to its code by path alone.
 
@@ -183,7 +186,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick web frontend holds its session read and permissions in `session/`, its language dictionaries in `i18n/`, its API client setup in `api/`, and its formatting and shell data in `ui/`. Each value sits under the capability it serves.
 
-**Checked by:** `litespec model check` reports `folder-ungrouped` for a frame folder past 20 files that holds none of its allowed groupings.
+**Checked by:** `litespec model check` reports `folder-ungrouped` for a frame folder that holds a folder outside `session/`, `i18n/`, `api/`, and `ui/`.
 
 ### Use the Stack File Extension
 
@@ -357,7 +360,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Rationale:** When a route declares `state` and also calls `$state(...)`, `svelte-check` reads `$state` as a store subscription of the variable and reports the rune call as used before its declaration, although the compiler accepts the file. A name for what the variable holds, such as `pageState`, keeps the check quiet and states the intent.
 
-**Example:** The starter check-in list names its template state `pageState` and passes `state={pageState}` to `ListPage`, so a route of the same shape can also hold form values with `$state`.
+**Example:** The starter list names its template state `pageState` and passes `state={pageState}` to `ListPage`, so a route of the same shape can also hold form values with `$state`.
 
 **Checked by:** `svelte-check` reports the error "Block-scoped variable '$state' used before its declaration" for each use of a rune in a route file that declares a variable of the same name.
 
@@ -377,20 +380,20 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Reviewed for:** Is a `knip` step part of the web gate, and does its last run list no unused export, file or dependency? Check the gate command list and the latest `knip` output.
 
-## Conventions
-
 ### Use the Generated Route Tree
 
 **ID:** `litespec/packs/svelte/structure#use-the-generated-route-tree`
 
-**Strength:** default
+**Strength:** required
 
 **Applies to:** artifact: route
 
-**Default:** Generate the typed route artifacts from the files under `src/routes` with the router's own command, and keep them untracked.
-
-**Replacement:** A consumer can replace this default with an explicit local convention.
+**Statement:** The typed route artifacts from the files under `src/routes` MUST be generated with the router's own command and kept untracked.
 
 **Rationale:** The typed route artifacts derive from the files under `src/routes`. Generating them with the router command and leaving them untracked keeps one source of truth. Committed artifacts form a second copy that goes stale on rename.
 
 **Reviewed for:** Does every build and type-check script run the router's generate command, with no generated artifact staying tracked? Check the package scripts and the version control status.
+
+## Conventions
+
+None.

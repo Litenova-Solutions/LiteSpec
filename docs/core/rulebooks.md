@@ -25,7 +25,7 @@ Claimwick's receipt threshold lives on the policy aggregate because managers cha
 
 ### Single-Module Tables Live in the Owning Module
 
-A release-shipped dated table read by one module only lives in that module's `Domain/Rulebooks/` folder, beside the code reading it. The table ships with the release, reads as written, and changes through a new release only. Lifting it into a shared top-level project invites other modules to read values they never owned, and each new reader ties its own release to another module's table.
+A release-shipped dated table read by one module only lives in that module's `Domain/` tree, beside the code reading it, as dated static data with no interfaces and no dependency injection. The table ships with the release, reads as written, and changes through a new release only. Lifting it into a shared top-level project invites other modules to read values they never owned, and each new reader ties its own release to another module's table.
 
 Claimwick's decision-target table lives in the spending module: only spending reads the standard target, so only spending ships it. A table that two modules read leaves the module and becomes a cross-module rulebook.
 
@@ -219,7 +219,7 @@ Values written as code travel with the release, compile with the model, and need
 
 **Statement:** Every rule-table row carrying explanations on a table a screen reads MUST carry a non-empty explanation for every language that screen's entry point declares.
 
-**Rationale:** Partial translations silently drop legal or policy explanations for users in secondary languages. Checking explanation completeness against entry-point `languages` keeps every dated row complete before shipping. Settled by [decision/0132-dated-rulebook-provenance-and-explanations](decision/0132-dated-rulebook-provenance-and-explanations).
+**Rationale:** Partial translations silently drop legal or policy explanations for users in secondary languages. Checking explanation completeness against entry-point `languages` keeps every dated row complete before shipping.
 
 **Example:** Claimwick's travel per-diem table is read by a screen on claimwick-app (languages: [en, nl]), so each explained row carries both en and nl text alongside its statutory citation and sourceUrl.
 

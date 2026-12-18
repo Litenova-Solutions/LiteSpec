@@ -57,7 +57,7 @@ sources:
     name: record-schema
     note: The record schema, re-read on 31 October 2026 with the web citations kept.
 question: Which Intent links does LiteSpec require and check? How should Intent group its requirements and name their reasons? What do outside tools and the largest consumer show?
-conclusion: Above the requirements, LiteSpec's hierarchy is rationale prose rather than required or checked links. In the largest consumer, 719 of 928 requirements name no origin while every enforced Intent check passes. Outside tools group each promise with the unit its author writes. Authors follow the page rather than the parent, so each feature holds its requirements as entries and reasons become one cites list.
+conclusion: Above the requirements, pre-reset hierarchy checks rested on rationale prose rather than enforced links, leaving 719 of 928 requirements in the largest consumer without an origin. Outside tools group each promise with the unit its author writes. Authors follow the page rather than the parent, so LiteSpec 7.0.0 keeps each feature's requirements as entries with one cites list and enforces strict closed-world Intent links via litespec check.
 findings:
 - statement: Above the requirements, LiteSpec hierarchy rests on rationale prose rather than on required or checked links.
   sources:

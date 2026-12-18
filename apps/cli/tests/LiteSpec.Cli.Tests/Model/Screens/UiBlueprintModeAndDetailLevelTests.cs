@@ -11,12 +11,12 @@ namespace LiteSpec.Cli.Tests.Model.Screens;
 ///     The decision branch budget and browser navigation detail levels, each proved on a
 ///     small model that holds one passing, one failing and one boundary case.
 /// </summary>
-/// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+/// <proves>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</proves>
 /// <proves>litespec/core/ui-ia#declare-navigation-on-each-browser-entry-point</proves>
 public sealed class UiBlueprintModeAndDetailLevelTests
 {
     /// <summary>A screen with two modes of three commands each reports no command-limit finding.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</proves>
     [Fact]
     public void TwoModesOfThreeCommandsReportNothing()
     {
@@ -32,7 +32,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
     }
 
     /// <summary>A mode with five commands reports screen-command-limit.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</proves>
     [Fact]
     public void ModeWithFiveCommandsReportsScreenCommandLimit()
     {
@@ -49,7 +49,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
     }
 
     /// <summary>A mode holding exactly four commands reports no command-limit finding.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</proves>
     [Fact]
     public void ModeAtTheCommandLimitReportsNothing()
     {
@@ -63,7 +63,7 @@ public sealed class UiBlueprintModeAndDetailLevelTests
     }
 
     /// <summary>A screen whose project sets a two-command limit reports a three-command screen.</summary>
-    /// <proves>litespec/core/ui-ia#cap-each-non-hub-screen-at-four-offered-commands</proves>
+    /// <proves>litespec/core/ui-ia#limit-each-screen-to-four-offered-commands</proves>
     [Fact]
     public void ConfiguredOfferLimitReplacesTheDefault()
     {
