@@ -8,18 +8,30 @@ namespace LiteSpec.Cli.Tests.Verify.Full;
 /// <proves>litespec/core/release#report-verification-exactly</proves>
 public sealed class FullVerifyStagesTests
 {
-    /// <summary>A project that configures none of the new stages reports exactly the six original stages.</summary>
+    /// <summary>A project that configures no required verify field fails the backend-tests, persistence-compat, and ui-audit stages.</summary>
     [Fact]
-    public void UnconfiguredProjectReportsSixStages()
+    public void UnconfiguredProjectFailsStrictStages()
     {
         using var temp = ModelFixture.Prepare("small");
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
         Assert.Equal(
-            ["model-check", "sync-check", "scenario-probes", "adversarial-probes", "ui-audit", "filmstrip"],
+            ["backend-tests", "model-check", "sync-check", "persistence-compat", "scenario-probes", "adversarial-probes", "ui-audit", "filmstrip"],
             StageNames(report));
+
+        var backendTests = FullVerifyCommandTests.StageOf(report, "backend-tests");
+        Assert.Equal("fail", backendTests["status"]!.GetValue<string>());
+        Assert.Contains("verify.tests", backendTests["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        var persistenceCompat = FullVerifyCommandTests.StageOf(report, "persistence-compat");
+        Assert.Equal("fail", persistenceCompat["status"]!.GetValue<string>());
+        Assert.Contains("verify.persistence", persistenceCompat["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+
+        var uiAudit = FullVerifyCommandTests.StageOf(report, "ui-audit");
+        Assert.Equal("fail", uiAudit["status"]!.GetValue<string>());
+        Assert.Contains("verify.uiBaseUrl", uiAudit["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     /// <summary>Configured tests, persistence and withheld stages run in order and pass.</summary>
@@ -30,7 +42,7 @@ public sealed class FullVerifyStagesTests
         AddStageBlock(temp.Path, "process.exit(0)", "process.exit(0)", passing: true);
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
         Assert.Equal(
             ["backend-tests", "model-check", "sync-check", "persistence-compat", "withheld-proofs", "scenario-probes", "adversarial-probes", "ui-audit", "filmstrip"],
@@ -48,7 +60,7 @@ public sealed class FullVerifyStagesTests
         AddStageBlock(temp.Path, "process.exit(0)", "process.exit(0)", passing: true);
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var names = StageNames(FullVerifyCommandTests.ReportOf(temp.Path));
         Assert.True(Array.IndexOf(names, "backend-tests") < Array.IndexOf(names, "model-check"));
     }
@@ -66,7 +78,8 @@ public sealed class FullVerifyStagesTests
         var backend = FullVerifyCommandTests.StageOf(report, "backend-tests");
         Assert.Equal("fail", backend["status"]!.GetValue<string>());
         Assert.Contains("exited with 1", backend["detail"]!.GetValue<string>(), StringComparison.Ordinal);
-        Assert.Equal("pass", FullVerifyCommandTests.StageOf(report, "model-check")["status"]!.GetValue<string>());
+        Assert.Contains(StageNames(report), name => name == "model-check");
+        Assert.Contains(StageNames(report), name => name == "sync-check");
     }
 
     /// <summary>A failing withheld command fails the withheld-proofs stage.</summary>
@@ -97,22 +110,20 @@ public sealed class FullVerifyStagesTests
         Assert.Contains("exited with 1", persistence["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
-    /// <summary>--skip-tests, --skip-persistence and --skip-withheld skip their configured stages.</summary>
+    /// <summary>Every stage skip flag is refused as an unknown option with exit 2.</summary>
     [Fact]
-    public void SkipFlagsSkipConfiguredStages()
+    public void SkipFlagsAreUsageErrors()
     {
         using var temp = ModelFixture.Prepare("small");
         AddStageBlock(temp.Path, "process.exit(1)", "process.exit(1)", passing: false);
-        var result = FullVerifyCommandTests.RunFull(temp.Path, "--skip-tests", "--skip-persistence", "--skip-withheld");
 
-        Assert.Equal(0, result.Status);
-        var report = FullVerifyCommandTests.ReportOf(temp.Path);
-        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "backend-tests")["status"]!.GetValue<string>());
-        Assert.Contains("--skip-tests", FullVerifyCommandTests.StageOf(report, "backend-tests")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
-        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "persistence-compat")["status"]!.GetValue<string>());
-        Assert.Contains("--skip-persistence", FullVerifyCommandTests.StageOf(report, "persistence-compat")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
-        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "withheld-proofs")["status"]!.GetValue<string>());
-        Assert.Contains("--skip-withheld", FullVerifyCommandTests.StageOf(report, "withheld-proofs")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        foreach (var skip in new[] { "--skip-tests", "--skip-persistence", "--skip-withheld", "--skip-ui", "--skip-filmstrip" })
+        {
+            var result = FullVerifyCommandTests.RunFull(temp.Path, skip);
+
+            Assert.Equal(2, result.Status);
+            Assert.Contains($"Unknown option '{skip}'.", result.Stdout + result.Stderr, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>The stage names of one report, in report order.</summary>
@@ -139,6 +150,7 @@ public sealed class FullVerifyStagesTests
             root,
             $"  tests: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand(testsScript))}",
             $"  withheld: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand(withheldScript))}",
+            "  uiBaseUrl: http://127.0.0.1:9",
             "  persistence:",
             $"    command: {FullVerifyCommandTests.YamlSingleQuote("node harness.js")}");
     }

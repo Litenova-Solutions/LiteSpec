@@ -11,84 +11,92 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 /// <summary>Proves the closed test folder check: each .NET test project kind holds only its listed folders, each module and aggregate folder holds only its listed subfolders, and the withheld proof folder holds only its listed folders and files.</summary>
 public sealed class ClosedTestFolderChecksTests
 {
-    /// <summary>A single Domain test project with module, Kernel, Rulebooks and Support folders reports nothing.</summary>
+    /// <summary>Per-module, Kernel and rulebook UnitTests projects with their listed folders report nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void SingleDomainValidLayoutPasses()
+    public void DomainUnitProjectsValidLayoutPasses()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Domain.Tests", "Library.Domain.Tests.csproj");
-        TestFile(temp.Path, "Library.Domain.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyTests.cs");
-        TestFile(temp.Path, "Library.Domain.Tests", "Lending", "ReserveCopy", "ReserveCopyTests.cs");
-        TestFile(temp.Path, "Library.Domain.Tests", "Lending", "Rules", "LoanRuleTests.cs");
-        TestFile(temp.Path, "Library.Domain.Tests", "Kernel", "KernelValueTests.cs");
-        TestFile(temp.Path, "Library.Domain.Tests", "Rulebooks", "Travel", "TravelRatesTests.cs");
-        TestFile(temp.Path, "Library.Domain.Tests", "Support", "Ports", "LoanPortStub.cs");
+        Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel");
+        Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel.Germany");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "ReserveCopy", "ReserveCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Rules", "LoanRuleTests.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Support", "Ports", "LoanPortStub.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Domain", "DomainExceptionTests.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Values", "MoneyDomainTests.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Auditing", "AuditEntryDomainTests.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Support", "Outbox", "OutboxDrain.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Travel", "TravelRatesScenarioTests.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Germany", "GermanyRatesScenarioTests.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Generated", "TravelExamples.generated.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Support", "TravelWorld.cs");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A per-module Domain test project with aggregate, module use case, Rules, Generated and Support folders reports nothing.</summary>
+    /// <summary>A per-module UnitTests test project with aggregate, module use case, Rules, Generated and Support folders reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void PerModuleDomainValidLayoutPasses()
+    public void PerModuleUnitValidLayoutPasses()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "Library.Lending.Domain.Tests.csproj");
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "Loans", "BorrowCopy", "BorrowCopyTests.cs");
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "ReserveCopy", "ReserveCopyTests.cs");
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "Rules", "LoanRuleTests.cs");
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "Generated", "LendingCalculationExamples.generated.cs");
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "Support", "World", "LoanWorld.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "ReserveCopy", "ReserveCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Rules", "LoanRuleTests.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Generated", "LendingCalculationExamples.generated.cs");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Support", "World", "LoanWorld.cs");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Kernel Domain test project with Domain, Values, Auditing and Support folders reports nothing.</summary>
+    /// <summary>A Kernel UnitTests test project with Domain, Values, Auditing and Support folders reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void KernelDomainValidLayoutPasses()
+    public void KernelUnitValidLayoutPasses()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Domain", "DomainExceptionTests.cs");
-        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Values", "MoneyTests.cs");
-        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Auditing", "AuditEntryTests.cs");
-        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Support", "Outbox", "OutboxDrain.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Domain", "DomainExceptionTests.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Values", "MoneyDomainTests.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Auditing", "AuditEntryDomainTests.cs");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Support", "Outbox", "OutboxDrain.cs");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Generated folder at the top of the Kernel Domain test project reports drift on that folder.</summary>
+    /// <summary>A Generated folder at the top of the Kernel UnitTests test project reports drift on that folder.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void KernelDomainGeneratedFolderReportsDrift()
+    public void KernelUnitGeneratedFolderReportsDrift()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Kernel.Domain.Tests", "Generated");
-        TestFile(temp.Path, "Library.Kernel.Domain.Tests", "Generated", "KernelExamples.generated.cs");
+        var folder = TestFolder(temp.Path, "Library.Kernel.UnitTests", "Generated");
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Generated", "KernelExamples.generated.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(folder, finding.Path);
     }
 
-    /// <summary>A rulebook Domain test project with one folder per jurisdiction folder under Rulebooks reports nothing.</summary>
+    /// <summary>A rulebook UnitTests test project with one folder per jurisdiction folder under Rulebooks reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void RulebookDomainValidLayoutPasses()
+    public void RulebookUnitValidLayoutPasses()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
         Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel");
         Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel.Germany");
-        TestFile(temp.Path, "Library.Travel.Domain.Tests", "Travel", "TravelRatesTests.cs");
-        TestFile(temp.Path, "Library.Travel.Domain.Tests", "Germany", "GermanyRatesTests.cs");
-        TestFile(temp.Path, "Library.Travel.Domain.Tests", "Generated", "TravelExamples.generated.cs");
-        TestFile(temp.Path, "Library.Travel.Domain.Tests", "Support", "TravelWorld.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Travel", "TravelRatesScenarioTests.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Germany", "GermanyRatesScenarioTests.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Generated", "TravelExamples.generated.cs");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Support", "TravelWorld.cs");
 
         Assert.Empty(Run(model));
     }
@@ -96,42 +104,42 @@ public sealed class ClosedTestFolderChecksTests
     /// <summary>An Integration test project with module trigger, process, adapter, seam, plumbing and support folders reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void ApplicationValidLayoutPasses()
+    public void IntegrationValidLayoutPasses()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Application.Tests", "Library.Application.Tests.csproj");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "ReserveCopy", "ReserveCopyTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "NightlyFeeRun", "NightlyFeeRunTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Processes", "LoanApproval", "LoanApprovalTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Adapters", "MailRelay", "MailRelayAdapterTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Generated", "LendingCalculationExamples.generated.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Support", "LendingWorld.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Catalog", "Books", "BookTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Seams", "LendingToCatalog", "LoanSeamTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Plumbing", "MigrationParityTests.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Support", "Host", "TestHost.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Support", "World", "LoanWorld.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "ReserveCopy", "ReserveCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRun", "NightlyFeeRunJobTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Processes", "LoanApproval", "LoanApprovalProcessTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Adapters", "MailRelay", "MailRelayAdapterTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Generated", "LendingCalculationExamples.generated.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Support", "LendingWorld.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Catalog", "Books", "BookScenarioTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Seams", "LendingToCatalog", "LoanSeamContractTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Plumbing", "MigrationParityTests.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Support", "Host", "TestHost.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Support", "World", "LoanWorld.cs");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>An HTTP Contract test project with module, flow, security, surface and support folders reports nothing.</summary>
+    /// <summary>An Acceptance test project with module, flow, security, surface and support folders reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void WebApiValidLayoutPasses()
+    public void AcceptanceValidLayoutPasses()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.WebApi.Tests", "Library.WebApi.Tests.csproj");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyTests.cs");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Lending", "ReserveCopy", "ReserveCopyTests.cs");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowAndReturn", "BorrowAndReturnFlowTests.cs");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Security", "SecurityTests.cs");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Surface", "SurfaceTests.cs");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Support", "Drivers", "LoanDriver.cs");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Library.AcceptanceTests.csproj");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Lending", "ReserveCopy", "ReserveCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowAndReturn", "BorrowAndReturnFlowFeatureTests.cs");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Security", "SecurityScenarioTests.cs");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Surface", "SurfaceScenarioTests.cs");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Support", "Drivers", "LoanDriver.cs");
 
         Assert.Empty(Run(model));
     }
@@ -143,14 +151,14 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Application.TestKit", "Host", "ComposedTestHost.cs");
-        TestFile(temp.Path, "Library.Application.TestKit", "Outbox", "OutboxDrain.cs");
-        TestFile(temp.Path, "Library.Application.TestKit", "Ports", "MailRelayPortStub.cs");
-        TestFile(temp.Path, "Library.Application.TestKit", "World", "LoanWorld.cs");
-        TestFile(temp.Path, "Library.Application.TestKit", "Support", "Host", "TestHostBuilder.cs");
-        TestFile(temp.Path, "Library.CrossModule.Application.Tests", "Seams", "CatalogToLending", "BookSeamTests.cs");
-        TestFile(temp.Path, "Library.CrossModule.Application.Tests", "Plumbing", "MigrationParityTests.cs");
-        TestFile(temp.Path, "Library.CrossModule.Application.Tests", "Support", "CrossModuleWorld.cs");
+        TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Host", "ComposedTestHost.cs");
+        TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Outbox", "OutboxDrain.cs");
+        TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Ports", "MailRelayPortStub.cs");
+        TestFile(temp.Path, "Library.IntegrationTests.TestKit", "World", "LoanWorld.cs");
+        TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Support", "Host", "TestHostBuilder.cs");
+        TestFile(temp.Path, "Library.CrossModule.IntegrationTests", "Seams", "CatalogToLending", "BookSeamContractTests.cs");
+        TestFile(temp.Path, "Library.CrossModule.IntegrationTests", "Plumbing", "MigrationParityTests.cs");
+        TestFile(temp.Path, "Library.CrossModule.IntegrationTests", "Support", "CrossModuleWorld.cs");
 
         Assert.Empty(Run(model));
     }
@@ -162,11 +170,11 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Lending.Application.Tests", "Loans", "BorrowCopy", "BorrowCopyTests.cs");
-        TestFile(temp.Path, "Library.Lending.Application.Tests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
-        TestFile(temp.Path, "Library.Lending.Application.Tests", "Jobs", "NightlyFeeRun", "NightlyFeeRunTests.cs");
-        TestFile(temp.Path, "Library.Lending.Application.Tests", "Generated", "LendingCalculationExamples.generated.cs");
-        TestFile(temp.Path, "Library.Lending.Application.Tests", "Support", "LendingWorld.cs");
+        TestFile(temp.Path, "Library.Lending.IntegrationTests", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        TestFile(temp.Path, "Library.Lending.IntegrationTests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
+        TestFile(temp.Path, "Library.Lending.IntegrationTests", "Jobs", "NightlyFeeRun", "NightlyFeeRunJobTests.cs");
+        TestFile(temp.Path, "Library.Lending.IntegrationTests", "Generated", "LendingCalculationExamples.generated.cs");
+        TestFile(temp.Path, "Library.Lending.IntegrationTests", "Support", "LendingWorld.cs");
 
         Assert.Empty(Run(model));
     }
@@ -181,27 +189,33 @@ public sealed class ClosedTestFolderChecksTests
         WithheldFile(temp.Path, "lending", "loan.yaml");
         WithheldFile(temp.Path, "lending", "lending.yaml");
         WithheldFile(temp.Path, "platform", "platform.yaml");
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Library.Withheld.Tests.csproj");
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Lending", "LoanWithheldTests.cs");
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Lending", "LendingWithheldTests.cs");
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Platform", "PlatformWithheldTests.cs");
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Support", "WithheldYamlLoader.cs");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Library.WithheldTests.csproj");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Lending", "LoanWithheldTests.cs");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Lending", "LendingWithheldTests.cs");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Platform", "PlatformWithheldTests.cs");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Support", "WithheldYamlLoader.cs");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Test projects whose names state no .NET test project kind report nothing, whatever folders they hold.</summary>
+    /// <summary>Test projects outside the closed test project list report code-placement-drift on the project folder.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void LegacyAcceptanceProjectsPass()
+    public void UnlistedTestProjectsReportDrift()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        var acceptance = TestFolder(temp.Path, "Library.Acceptance.Tests");
+        var plain = TestFolder(temp.Path, "Library.Tests");
         TestFile(temp.Path, "Library.Acceptance.Tests", "Reactions", "FlatReactionTests.cs");
-        TestFile(temp.Path, "Library.Acceptance.Tests", "Whatever", "Nested", "NestedTests.cs");
-        TestFile(temp.Path, "Library.Tests", "Anything", "AnythingTests.cs");
+        TestFile(temp.Path, "Library.Acceptance.Tests", "Whatever", "Nested", "NestedScenarioTests.cs");
+        TestFile(temp.Path, "Library.Tests", "Anything", "AnythingScenarioTests.cs");
 
-        Assert.Empty(Run(model));
+        var findings = Run(model);
+        Assert.Equal(2, findings.Count);
+        Assert.All(findings, finding => Assert.Equal("code-placement-drift", finding.Code));
+        Assert.Contains(findings, finding => finding.Path == acceptance);
+        Assert.Contains(findings, finding => finding.Path == plain);
     }
 
     /// <summary>A Support folder holding twelve C# files directly reports nothing.</summary>
@@ -214,21 +228,21 @@ public sealed class ClosedTestFolderChecksTests
 
         for (var index = 1; index <= 12; index++)
         {
-            TestFile(temp.Path, "Library.Application.Tests", "Support", $"SupportPart{index:00}.cs");
+            TestFile(temp.Path, "Library.IntegrationTests", "Support", $"SupportPart{index:00}.cs");
         }
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>An unlisted top-level folder in the HTTP Contract test project reports drift on that folder.</summary>
+    /// <summary>An unlisted top-level folder in the Acceptance test project reports drift on that folder.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void UnlistedTopLevelFolderInWebApiReportsDrift()
+    public void UnlistedTopLevelFolderInAcceptanceReportsDrift()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var stray = TestFolder(temp.Path, "Library.WebApi.Tests", "WebApi");
-        TestFile(temp.Path, "Library.WebApi.Tests", "WebApi", "WebApiTests.cs");
+        var stray = TestFolder(temp.Path, "Library.AcceptanceTests", "WebApi");
+        TestFile(temp.Path, "Library.AcceptanceTests", "WebApi", "WebApiHttpTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -238,12 +252,12 @@ public sealed class ClosedTestFolderChecksTests
     /// <summary>A Reactions folder at the top of the Integration test project reports drift on that folder.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void RootReactionsFolderInApplicationReportsDrift()
+    public void RootReactionsFolderInIntegrationReportsDrift()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var stray = TestFolder(temp.Path, "Library.Application.Tests", "Reactions");
-        TestFile(temp.Path, "Library.Application.Tests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
+        var stray = TestFolder(temp.Path, "Library.IntegrationTests", "Reactions");
+        TestFile(temp.Path, "Library.IntegrationTests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -257,7 +271,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Reactions", "LoanApprovedReactionTests.cs");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "LoanApprovedReactionTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -271,8 +285,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Reactions", "OnLoanReturned");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Reactions", "OnLoanReturned", "LoanReturnedReactionTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "OnLoanReturned");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "OnLoanReturned", "LoanReturnedReactionTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -286,7 +300,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "NightlyFeeRunTests.cs");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRunJobTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -300,8 +314,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "WeeklyCleanup");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "WeeklyCleanup", "WeeklyCleanupTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "WeeklyCleanup");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "WeeklyCleanup", "WeeklyCleanupJobTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -315,8 +329,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Processes", "OrderApproval");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Processes", "OrderApproval", "OrderApprovalTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Processes", "OrderApproval");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Processes", "OrderApproval", "OrderApprovalProcessTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -330,8 +344,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Adapters", "PaymentRelay");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Adapters", "PaymentRelay", "PaymentRelayAdapterTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Adapters", "PaymentRelay");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Adapters", "PaymentRelay", "PaymentRelayAdapterTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -345,8 +359,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.WebApi.Tests", "Flows", "ReturnBook");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "ReturnBook", "ReturnBookFlowTests.cs");
+        var folder = TestFolder(temp.Path, "Library.AcceptanceTests", "Flows", "ReturnBook");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "ReturnBook", "ReturnBookFlowFeatureTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -360,8 +374,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Seams", "LendingToArchive");
-        TestFile(temp.Path, "Library.Application.Tests", "Seams", "LendingToArchive", "LoanSeamTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Seams", "LendingToArchive");
+        TestFile(temp.Path, "Library.IntegrationTests", "Seams", "LendingToArchive", "LoanSeamContractTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -375,11 +389,12 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Seams", "LoanSeamTests.cs");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Seams", "LoanSeamContractTests.cs");
 
-        var finding = Assert.Single(Run(model));
-        Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal(file, finding.Path);
+        var findings = Run(model);
+        Assert.Equal(2, findings.Count);
+        Assert.All(findings, finding => Assert.Equal("code-placement-drift", finding.Code));
+        Assert.All(findings, finding => Assert.Equal(file, finding.Path));
     }
 
     /// <summary>A hand-written C# file in a Generated folder reports drift on that file.</summary>
@@ -389,7 +404,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Generated", "HandWrittenTests.cs");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Generated", "HandWrittenScenarioTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -403,8 +418,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Lending.Domain.Tests", "Generated", "Examples");
-        TestFile(temp.Path, "Library.Lending.Domain.Tests", "Generated", "Examples", "ExampleTests.generated.cs");
+        var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "Generated", "Examples");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Generated", "Examples", "ExampleTests.generated.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -418,8 +433,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Support", "Cache");
-        TestFile(temp.Path, "Library.Application.Tests", "Support", "Cache", "LoanCache.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Support", "Cache");
+        TestFile(temp.Path, "Library.IntegrationTests", "Support", "Cache", "LoanCache.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -436,10 +451,10 @@ public sealed class ClosedTestFolderChecksTests
 
         for (var index = 1; index <= 13; index++)
         {
-            TestFile(temp.Path, "Library.Application.Tests", "Support", $"SupportPart{index:00}.cs");
+            TestFile(temp.Path, "Library.IntegrationTests", "Support", $"SupportPart{index:00}.cs");
         }
 
-        var support = TestFolder(temp.Path, "Library.Application.Tests", "Support");
+        var support = TestFolder(temp.Path, "Library.IntegrationTests", "Support");
         var finding = Assert.Single(Run(model));
         Assert.Equal("folder-ungrouped", finding.Code);
         Assert.Equal(support, finding.Path);
@@ -453,23 +468,23 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Domain.Tests", "Lending", "Reactions");
-        TestFile(temp.Path, "Library.Domain.Tests", "Lending", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
+        var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "Reactions");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(folder, finding.Path);
     }
 
-    /// <summary>A Rules folder in an Application module folder reports drift on that folder.</summary>
+    /// <summary>A Rules folder in an Integration module folder reports drift on that folder.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void RulesFolderInApplicationReportsDrift()
+    public void RulesFolderInIntegrationReportsDrift()
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Rules");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Rules", "LoanRuleTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Rules");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Rules", "LoanRuleTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -483,8 +498,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Domain.Tests", "Lending", "Loans", "UnknownAction");
-        TestFile(temp.Path, "Library.Domain.Tests", "Lending", "Loans", "UnknownAction", "UnknownActionTests.cs");
+        var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "Loans", "UnknownAction");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Loans", "UnknownAction", "UnknownActionScenarioTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -498,8 +513,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var folder = TestFolder(temp.Path, "Library.Domain.Tests", "Lending", "ReserveCopy", "Nested");
-        TestFile(temp.Path, "Library.Domain.Tests", "Lending", "ReserveCopy", "Nested", "NestedTests.cs");
+        var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "ReserveCopy", "Nested");
+        TestFile(temp.Path, "Library.Lending.UnitTests", "ReserveCopy", "Nested", "NestedScenarioTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -544,8 +559,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Library.Withheld.Tests.csproj");
-        var file = WithheldFile(temp.Path, "Library.Withheld.Tests", "EntriesAWithheldTests.cs");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Library.WithheldTests.csproj");
+        var file = WithheldFile(temp.Path, "Library.WithheldTests", "EntriesAWithheldTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -559,9 +574,9 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        WithheldFile(temp.Path, "Library.Withheld.Tests", "Library.Withheld.Tests.csproj");
-        var first = WithheldFile(temp.Path, "Library.Withheld.Tests", "Lending", "EntriesBWithheldTests.cs");
-        var second = WithheldFile(temp.Path, "Library.Withheld.Tests", "Lending", "OtherWithheldTests.cs");
+        WithheldFile(temp.Path, "Library.WithheldTests", "Library.WithheldTests.csproj");
+        var first = WithheldFile(temp.Path, "Library.WithheldTests", "Lending", "EntriesBWithheldTests.cs");
+        var second = WithheldFile(temp.Path, "Library.WithheldTests", "Lending", "OtherWithheldTests.cs");
 
         var findings = Run(model);
         Assert.Equal(2, findings.Count);
@@ -592,7 +607,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "BorrowCopyTests.cs");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "BorrowCopyScenarioTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -606,10 +621,10 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        TestFile(temp.Path, "Library.Application.Tests", "GlobalUsings.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "AssemblyInfo.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "ModuleInitializer.cs");
-        TestFile(temp.Path, "Library.Application.Tests", "Library.AssemblyAttributes.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "GlobalUsings.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "AssemblyInfo.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "ModuleInitializer.cs");
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.AssemblyAttributes.cs");
 
         Assert.Empty(Run(model));
     }
@@ -622,8 +637,8 @@ public sealed class ClosedTestFolderChecksTests
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
         model.Records.RemoveAll(record => record.Type == RecordTypes.Job);
-        var folder = TestFolder(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "NightlyFeeRun");
-        TestFile(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "NightlyFeeRun", "NightlyFeeRunTests.cs");
+        var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRun");
+        TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRun", "NightlyFeeRunJobTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -638,8 +653,8 @@ public sealed class ClosedTestFolderChecksTests
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
         model.Records.RemoveAll(record => record.Type == RecordTypes.Flow);
-        var folder = TestFolder(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowAndReturn");
-        TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowAndReturn", "BorrowAndReturnFlowTests.cs");
+        var folder = TestFolder(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowAndReturn");
+        TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowAndReturn", "BorrowAndReturnFlowFeatureTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
@@ -653,7 +668,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);

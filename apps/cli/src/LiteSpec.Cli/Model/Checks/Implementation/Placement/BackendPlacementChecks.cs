@@ -529,7 +529,9 @@ internal static class BackendPlacementChecks
     ///     Reports the folder a port interface or adapter misses: the module Ports folder named for the port for
     ///     an interface, and the same-named Infrastructure folder for an adapter, whether one use case or many
     ///     call the port. The port folder takes the interface name; an adapter takes the folder of the port
-    ///     it implements. An interface in module contracts is reported by the closed-folder check, so it is
+    ///     it implements. A port name outside the closed singular suffix table, and a port interface whose
+    ///     file is not its exact generated interface file in the right folder, report drift here. An
+    ///     interface in module contracts is reported by the closed-folder check, so it is
     ///     left out here. The finding names the expected folder.
     /// </summary>
     /// <param name="model">The loaded project model whose configuration names the module roots.</param>
@@ -553,10 +555,22 @@ internal static class BackendPlacementChecks
         var layer = element.Kind == CodeKind.Port ? "Ports" : "Infrastructure";
         var folders = raw[1..^1];
 
+        if (PortSuffixProblem(port) is { } problem)
+        {
+            findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' marks '{mark.RecordId}', but its port name '{port}' {problem}; a port name is '{{Capability}}{{Role}}' with one closed singular role ({string.Join(", ", ClosedPortRoles)}), and its interface file is 'I{port}.generated.cs'.", mark.File, mark.Line, mark.RecordId));
+            return;
+        }
+
         if (folders.Length == 2
             && string.Equals(folders[0], layer, StringComparison.OrdinalIgnoreCase)
             && SameName(folders[1], port))
         {
+            if (element.Kind == CodeKind.Port
+                && !string.Equals(Path.GetFileName(element.File), $"I{port}.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{folders[1]}' in file '{Path.GetFileName(element.File)}', but marks '{mark.RecordId}', so its exact interface file is 'I{port}.generated.cs' in '{raw[0]}/Ports/{port}/'.", mark.File, mark.Line, mark.RecordId));
+            }
+
             return;
         }
 
@@ -565,7 +579,46 @@ internal static class BackendPlacementChecks
         findings.Add(new Finding("code-placement-drift", $"{KindName(element.Kind)} '{DisplayName(element)}' sits in folder '{where}', but marks '{mark.RecordId}', so it belongs in '{raw[0]}/{layer}/{port}/'.", mark.File, mark.Line, mark.RecordId));
     }
 
-    /// <summary>The port folder a port interface takes: its own name without the leading I. No Port suffix is required or stripped, so ITextGateway sits in TextGateway/ and ITextGatewayPort sits in TextGatewayPort/.</summary>
+    /// <summary>The closed singular port roles of the Ports suffix table, in declaration order.</summary>
+    static readonly string[] ClosedPortRoles = ["Gateway", "Client", "Store", "Reader", "Writer", "Sender", "Parser", "Renderer", "Scanner", "Registry", "Provider"];
+
+    /// <summary>Reports why a port name sits outside the closed suffix table, or null when the name is a capability with one closed singular role suffix.</summary>
+    /// <param name="name">The port name to read: a port interface stem or an adapter port folder name.</param>
+    /// <returns>The problem the name states, or null when the name carries one closed singular role suffix after a capability.</returns>
+    private static string? PortSuffixProblem(string name)
+    {
+        if (name.EndsWith("ScopeLookup", StringComparison.Ordinal))
+        {
+            return "is a '*ScopeLookup' name with no closed singular role suffix";
+        }
+
+        if (name.EndsWith("Port", StringComparison.Ordinal))
+        {
+            return "ends in 'Port', a forbidden *Port suffix";
+        }
+
+        foreach (var role in ClosedPortRoles)
+        {
+            var plural = string.Equals(role, "Registry", StringComparison.Ordinal) ? "Registries" : role + "s";
+
+            if (name.Length > plural.Length && name.EndsWith(plural, StringComparison.Ordinal))
+            {
+                return $"ends in the plural suffix '{plural}', which is not the closed singular role '{role}'";
+            }
+        }
+
+        foreach (var role in ClosedPortRoles)
+        {
+            if (name.Length > role.Length && name.EndsWith(role, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        return "is a bare noun with no closed singular role suffix";
+    }
+
+    /// <summary>The port folder a port interface takes: its own name without the leading I, so ITextGateway sits in TextGateway/.</summary>
     /// <param name="className">The interface name, such as ITextGateway.</param>
     /// <returns>The port folder name, such as TextGateway.</returns>
     private static string PortOf(string className) =>

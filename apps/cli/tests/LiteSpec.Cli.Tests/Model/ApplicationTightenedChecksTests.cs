@@ -544,10 +544,10 @@ public sealed class ApplicationTightenedChecksTests
         return string.Join("\n", lines);
     }
 
-    /// <summary>An Application Contexts folder holding only context and context loader files reports nothing.</summary>
+    /// <summary>An Application Contexts folder holding context and context loader files reports drift on the Contexts folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ContextsFolderWithContextFilesReportsNothing()
+    public void ContextsFolderWithContextFilesReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
@@ -556,10 +556,13 @@ public sealed class ApplicationTightenedChecksTests
         File.WriteAllText(Path.Combine(contexts, "ExpenseContext.cs"), "namespace Library.Spending.Application.Contexts;\n\npublic sealed class ExpenseContext\n{\n}\n");
         File.WriteAllText(Path.Combine(contexts, "ExpenseContextLoader.cs"), "namespace Library.Spending.Application.Contexts;\n\npublic sealed class ExpenseContextLoader\n{\n}\n");
 
-        Assert.Empty(RunClosed(model));
+        var finding = Assert.Single(RunClosed(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(contexts, finding.Path);
+        Assert.Contains("holds only UseCases/", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>An Application Contexts folder holding a file outside its context files reports drift.</summary>
+    /// <summary>An Application Contexts folder holding a foreign file reports drift on the Contexts folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
     public void ContextsFolderWithForeignFileReportsDrift()
@@ -573,23 +576,26 @@ public sealed class ApplicationTightenedChecksTests
 
         var finding = Assert.Single(RunClosed(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal(file, finding.Path);
-        Assert.Contains("Contexts/", finding.Message, StringComparison.Ordinal);
+        Assert.Equal(contexts, finding.Path);
+        Assert.Contains("Application/Contexts", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>An Application Contexts concept subfolder holding context and context loader files reports nothing.</summary>
+    /// <summary>An Application Contexts concept subfolder holding context and context loader files reports drift on the Contexts folder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ContextsConceptSubfolderWithContextFilesReportsNothing()
+    public void ContextsConceptSubfolderWithContextFilesReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
+        var contexts = ModuleFolder(temp.Path, "Application", "Contexts");
         var concept = ModuleFolder(temp.Path, "Application", "Contexts", "Expenses");
         Directory.CreateDirectory(concept);
         File.WriteAllText(Path.Combine(concept, "ExpenseContext.cs"), "namespace Library.Spending.Application.Contexts.Expenses;\n\npublic sealed class ExpenseContext\n{\n}\n");
         File.WriteAllText(Path.Combine(concept, "ExpenseContextLoader.cs"), "namespace Library.Spending.Application.Contexts.Expenses;\n\npublic sealed class ExpenseContextLoader\n{\n}\n");
 
-        Assert.Empty(RunClosed(model));
+        var finding = Assert.Single(RunClosed(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(contexts, finding.Path);
     }
 
     /// <summary>A file in an Inputs concept subfolder that names no input of the use case reports drift.</summary>

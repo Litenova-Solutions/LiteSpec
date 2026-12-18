@@ -115,8 +115,8 @@ public sealed class SharedTypePlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Holds", "Values", "HoldQueue.cs"), "Library.Lending.Domain.Holds.Values", "HoldQueue");
-        WriteService(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs"), "LoanFees", "Loan", "HoldQueue");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Holds", "Hold.cs"), "Library.Lending.Domain.Holds", "Hold");
+        WriteService(ProductFile(temp.Path, "Lending", "Domain", "Services", "LoanFees.cs"), "LoanFees", "Loan", "Hold");
         WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy");
 
         Assert.Empty(Run(model));
@@ -231,9 +231,9 @@ public sealed class SharedTypePlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Holds", "Values", "HoldQueue.cs"), "Library.Lending.Domain.Holds.Values", "HoldQueue");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Holds", "Hold.cs"), "Library.Lending.Domain.Holds", "Hold");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Models", "FeeBreakdown.cs"), "Library.Lending.Domain.Services.Fees.Models", "FeeBreakdown");
-        WriteService(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "LoanFees", "Loan", "HoldQueue", "FeeBreakdown");
+        WriteService(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFees.cs"), "LoanFees", "Loan", "Hold", "FeeBreakdown");
         WriteConsumer(ProductFile(temp.Path, "Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs"), "Library.Lending.Application.UseCases.Loans.BorrowCopy");
 
         Assert.Empty(Run(model));

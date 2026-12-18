@@ -6,16 +6,13 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the module project files: the files a module project root holds beside its layer folders, and the project references its Contracts project declares.</summary>
+/// <summary>The closed-folder check for the module project files: the files a module project root holds beside its layer folders, the generated files its Generated folder holds, and the project references its Contracts project declares.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>The file name suffixes of the files the sync command writes at the module root: the refusal codes, permissions, event decisions, module wiring and closed sets beside the module entry class.</summary>
-    static readonly string[] GeneratedSyncSuffixes = ["RefusalCodes.cs", "Permissions.cs", "EventDecisions.cs", "ModuleWiring.cs", "ClosedSets.cs"];
-
     /// <summary>
-    ///     Reports every file directly in a module project root outside its allowed closed set: the module entry
-    ///     class, the project file and the files the sync command writes. A module root keeps its wiring in the
-    ///     module entry class and the generated sync files, so a helper beside them is drift.
+    ///     Reports every file directly in a module project root outside its allowed closed set: the optional
+    ///     module entry class and the project file only. Generated wiring sits in the Generated folder, so a
+    ///     helper or a generated file beside the entry class is drift.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="module">The absolute module folder.</param>
@@ -31,24 +28,64 @@ internal static partial class ClosedFolderChecks
             var fileName = Path.GetFileName(file);
 
             if (IsProjectBuildFile(fileName)
-                || string.Equals(fileName, entry, StringComparison.OrdinalIgnoreCase)
-                || IsGeneratedSyncFile(moduleName, fileName))
+                || string.Equals(fileName, entry, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the module root, which holds only layer folders, '{entry}' and generated sync files.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the module root, which holds only layer folders, '{entry}', the project file and 'Generated/*.generated.cs' files.", file, 1, null));
         }
+
+        CheckModuleGeneratedFolder(config, module, findings);
     }
 
-    /// <summary>Whether the file is one the sync command writes at the module root: a legacy generated file, or a module refusal codes, permissions, event decisions, module wiring or closed sets file of the module.</summary>
-    /// <param name="moduleName">The module folder name as written on disk.</param>
-    /// <param name="fileName">The file name as written on disk.</param>
-    /// <returns>True when the sync command writes the file; otherwise false.</returns>
-    private static bool IsGeneratedSyncFile(string moduleName, string fileName) =>
-        fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-        || (fileName.StartsWith(moduleName, StringComparison.OrdinalIgnoreCase)
-            && GeneratedSyncSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)));
+    /// <summary>
+    ///     Reports every file under the Generated folder of one module that is not a generated file. The folder
+    ///     holds only generated files, so a hand-written file there is drift even under a generated name.
+    /// </summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="module">The absolute module folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
+    private static void CheckModuleGeneratedFolder(ConsumerConfig config, string module, List<Finding> findings)
+    {
+        string? generated = null;
+
+        foreach (var child in ChildFolders(module))
+        {
+            if (string.Equals(Path.GetFileName(child), "Generated", StringComparison.OrdinalIgnoreCase))
+            {
+                generated = child;
+                break;
+            }
+        }
+
+        if (generated is null)
+        {
+            return;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(generated, "*", SearchOption.AllDirectories)
+                .Order(StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            if (!Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{PathText.Relative(config.Root, generated)}/', which holds only generated files ('*.generated.cs').", file, 1, null));
+            }
+        }
+    }
 
     /// <summary>
     ///     Reports every project reference of a Contracts project that reaches the Platform project. A Contracts

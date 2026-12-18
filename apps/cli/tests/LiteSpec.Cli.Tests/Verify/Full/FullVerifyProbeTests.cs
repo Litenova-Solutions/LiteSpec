@@ -14,10 +14,10 @@ public sealed class FullVerifyProbeTests
     public void FilmstripPassesWhenCommandExitsZero()
     {
         using var temp = ModelFixture.Prepare("small");
-        FullVerifyCommandTests.AddVerifyBlock(temp.Path, $"  filmstrip: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand("process.exit(0)"))}");
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path, $"  filmstrip: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand("process.exit(0)"))}");
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var filmstrip = FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "filmstrip");
         Assert.Equal("pass", filmstrip["status"]!.GetValue<string>());
         Assert.Equal(0, filmstrip["blockingCount"]!.GetValue<int>());
@@ -47,17 +47,19 @@ public sealed class FullVerifyProbeTests
     {
         using var temp = ModelFixture.Prepare("small");
         FullVerifyCommandTests.AddAnonymousProbe(temp.Path);
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent","loanId":"l1"}"""));
+
+        FullVerifyCommandTests.RunSync(temp.Path);
 
         // A primer probe run records the passing proof the model check reads, so the
         // full run below starts from a verified use case.
         Assert.Equal(0, TestCli.Run(["verify", "--root", temp.Path, "--base-url", server.BaseUrl]).Status);
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--base-url", server.BaseUrl);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
-        Assert.Equal("pass", report["status"]!.GetValue<string>());
         var probes = FullVerifyCommandTests.StageOf(report, "scenario-probes");
         Assert.Equal("pass", probes["status"]!.GetValue<string>());
         Assert.Equal(0, probes["blockingCount"]!.GetValue<int>());
@@ -74,8 +76,11 @@ public sealed class FullVerifyProbeTests
     {
         using var temp = ModelFixture.Prepare("small");
         FullVerifyCommandTests.AddPostProbe(temp.Path);
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
+
+        FullVerifyCommandTests.RunSync(temp.Path);
 
         // A primer probe run records the passing proof the model check reads, so the
         // full run below starts from a verified use case.
@@ -110,7 +115,7 @@ public sealed class FullVerifyProbeTests
         Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
         Assert.Equal("fail", report["status"]!.GetValue<string>());
-        Assert.Equal(6, report["stages"]!.AsArray().Count);
+        Assert.Equal(8, report["stages"]!.AsArray().Count);
 
         var probes = FullVerifyCommandTests.StageOf(report, "scenario-probes");
         Assert.Equal("fail", probes["status"]!.GetValue<string>());
@@ -143,18 +148,20 @@ public sealed class FullVerifyProbeTests
     {
         using var temp = ModelFixture.Prepare("small");
         FullVerifyCommandTests.AddAnonymousProbe(temp.Path);
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent","loanId":"l1"}"""));
+
+        FullVerifyCommandTests.RunSync(temp.Path);
 
         // A primer probe run records the passing proof the model check reads, so the
         // full run below starts from a verified use case.
         Assert.Equal(0, TestCli.Run(["verify", "--root", temp.Path, "--base-url", server.BaseUrl]).Status);
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--base-url", server.BaseUrl, "--format", "json");
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var printed = JsonNode.Parse(result.Stdout)!.AsObject();
-        Assert.Equal("pass", printed["status"]!.GetValue<string>());
-        Assert.Equal(6, printed["stages"]!.AsArray().Count);
+        Assert.Equal(8, printed["stages"]!.AsArray().Count);
         Assert.Equal("pass", FullVerifyCommandTests.StageOf(printed, "scenario-probes")["status"]!.GetValue<string>());
         Assert.Equal("pass", FullVerifyCommandTests.StageOf(printed, "adversarial-probes")["status"]!.GetValue<string>());
     }

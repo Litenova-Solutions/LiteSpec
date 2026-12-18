@@ -7,7 +7,7 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed test folder check: each .NET test project kind holds only its listed top-level folders, each module folder holds only its listed subfolders, each trigger, seam, flow and adapter folder holds only its declared folders, and the withheld proof folder holds only its module, platform and withheld-tests folders.</summary>
+/// <summary>The closed test folder check: test project folders stay inside the closed explicit-plane list, every module with a Domain folder holds its per-module UnitTests project, each .NET test project kind holds only its listed top-level folders, each module folder holds only its listed subfolders, each trigger, seam, flow and adapter folder holds only its declared folders, and the withheld proof folder holds only its module, platform and withheld-tests folders.</summary>
 /// <follows>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</follows>
 internal static class ClosedTestFolderChecks
 {
@@ -35,8 +35,8 @@ internal static class ClosedTestFolderChecks
         /// <summary>Application tests: aggregates, module use cases, triggers, processes, adapters, generated suites and support.</summary>
         Application,
 
-        /// <summary>WebApi tests: aggregates, module use cases and support.</summary>
-        WebApi,
+        /// <summary>Acceptance tests: aggregates, module use cases and support.</summary>
+        Acceptance,
     }
 
     /// <summary>Reports every folder or file outside the closed test folder sets, in each test project under the configured test roots and under the withheld proof folder.</summary>
@@ -59,6 +59,7 @@ internal static class ClosedTestFolderChecks
             }
         }
 
+        CheckRequiredUnitProjects(context);
         CheckWithheld(context);
     }
 
@@ -72,6 +73,8 @@ internal static class ClosedTestFolderChecks
         {
             Config = model.Config;
             Findings = findings;
+            var product = SourceRoots.ProductName(model.Config);
+            Product = product.IndexOfAny(['*', '?']) >= 0 ? "" : product;
             Modules = ClosedFolderChecks.DeclaredModules(model);
             Aggregates = ClosedFolderChecks.DeclaredAggregates(model);
             UseCases = ClosedFolderChecks.DeclaredUseCases(model);
@@ -92,6 +95,9 @@ internal static class ClosedTestFolderChecks
 
         /// <summary>Gets the list that receives each finding this check raises.</summary>
         internal List<Finding> Findings { get; }
+
+        /// <summary>Gets the product name the configured source roots state, or an empty string when no root names one without a wildcard.</summary>
+        internal string Product { get; }
 
         /// <summary>Gets the declared module names.</summary>
         internal List<string> Modules { get; }
@@ -147,36 +153,39 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under one test project outside the closed set of its kind, classified from the project folder name. A project folder that names no .NET test project kind holds no rule here.</summary>
+    /// <summary>Reports every folder under one test project outside the closed set of its kind, classified from the project folder name. A project folder outside the closed explicit-plane list reports that list.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="project">The absolute test project folder.</param>
     private static void CheckProject(Context context, string project)
     {
         if (Classify(context, Path.GetFileName(project)) is not { } classified)
         {
+            // Report directly: Drift would suppress the project folder as an ancestor of its own Support/Ports stub folder.
+            context.Findings.Add(new Finding("code-placement-drift", UnknownProjectMessage(context, project), project, 1, null));
             return;
+        }
+
+        if (classified.Kind != "Architecture")
+        {
+            CheckProjectRootFiles(context, project);
         }
 
         if (classified.Kind != "Withheld")
         {
-            CheckProjectRootFiles(context, project);
             CheckAdapterAndSeamFiles(context, project);
             CheckPortStubFiles(context, project);
         }
 
         switch (classified.Kind)
         {
-            case "SingleDomain":
-                CheckSingleDomain(context, project);
+            case "KernelUnit":
+                CheckKernelUnit(context, project);
                 break;
-            case "KernelDomain":
-                CheckKernelDomain(context, project);
-                break;
-            case "PerModuleDomain":
+            case "PerModuleUnit":
                 CheckModuleContents(context, project, classified.Module!, TestLayer.Domain);
                 break;
-            case "RulebookDomain":
-                CheckRulebookDomain(context, project, classified.Rulebook!);
+            case "RulebookUnit":
+                CheckRulebookUnit(context, project, classified.Rulebook!);
                 break;
             case "Integration":
                 CheckIntegration(context, project);
@@ -190,8 +199,11 @@ internal static class ClosedTestFolderChecks
             case "CrossModuleIntegration":
                 CheckCrossModule(context, project);
                 break;
-            case "WebApi":
-                CheckWebApi(context, project);
+            case "Acceptance":
+                CheckAcceptance(context, project);
+                break;
+            case "Architecture":
+                CheckArchitecture(context, project);
                 break;
             case "Withheld":
                 CheckWithheldProject(context, project);
@@ -199,87 +211,115 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>The test project kind a project folder name states, with the declared module or rulebook segment it carries, or null when the name states no .NET test project kind.</summary>
-    /// <param name="context">The declared records of the run, which name the modules a per-module project serves.</param>
+    /// <summary>The finding message for one test project folder outside the closed explicit-plane list.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute test project folder.</param>
+    /// <returns>The message naming the closed list with the product the run states.</returns>
+    private static string UnknownProjectMessage(Context context, string project)
+    {
+        var product = context.Product.Length > 0 ? context.Product : Path.GetFileName(project).Split('.')[0];
+
+        return $"Folder '{Relative(context, project)}' is a test project outside the closed test project list; test projects are '{product}.{{Module}}.UnitTests' one per declared module, '{product}.Kernel.UnitTests', '{product}.{{Rulebook}}.UnitTests', '{product}.IntegrationTests', '{product}.AcceptanceTests' and '{product}.ArchitectureTests', with withheld tests in '{product}.WithheldTests' under '.litespec/proof/withheld/' and the integration split into '{product}.IntegrationTests.TestKit', '{product}.{{Module}}.IntegrationTests' and '{product}.CrossModule.IntegrationTests'.";
+    }
+
+    /// <summary>The closed explicit-plane test project kind a project folder name states, with the declared module or rulebook segment it carries, or null when the name opens with another product or states no plane in the closed list: a per-module, kernel or rulebook UnitTests project, an IntegrationTests project or its TestKit, per-module or cross-module split, an AcceptanceTests project, an ArchitectureTests project, or the withheld tests project.</summary>
+    /// <param name="context">The declared records of the run, which name the modules and rulebooks a per-module or rulebook project serves, and the product the project name opens with.</param>
     /// <param name="name">The test project folder name as written on disk.</param>
     /// <returns>The kind, the declared module of a per-module project, and the rulebook segment of a rulebook project.</returns>
     private static (string Kind, string? Module, string? Rulebook)? Classify(Context context, string name)
     {
         var parts = name.Split('.');
 
-        if (parts.Length < 3 || parts.Any(part => part.Length == 0))
+        if (parts.Length < 2 || parts.Any(part => part.Length == 0))
+        {
+            return null;
+        }
+
+        if (context.Product.Length > 0 && !SameName(parts[0], context.Product))
         {
             return null;
         }
 
         bool Segment(int at, string wanted) => string.Equals(parts[at], wanted, StringComparison.OrdinalIgnoreCase);
 
-        if (parts.Length == 3 && Segment(1, "Withheld") && Segment(2, "Tests"))
+        if (parts.Length == 2)
         {
-            return ("Withheld", null, null);
-        }
-
-        if (Segment(parts.Length - 1, "Tests") && Segment(parts.Length - 2, "Domain"))
-        {
-            if (parts.Length == 3)
+            if (Segment(1, "WithheldTests"))
             {
-                return ("SingleDomain", null, null);
+                return ("Withheld", null, null);
             }
 
-            if (parts.Length == 4)
-            {
-                if (Segment(1, "Kernel"))
-                {
-                    return ("KernelDomain", null, null);
-                }
-
-                if (DeclaredModuleOf(context, parts[1]) is { } module)
-                {
-                    return ("PerModuleDomain", module, null);
-                }
-
-                if (IsRulebookSegment(context, parts[1]))
-                {
-                    return ("RulebookDomain", null, parts[1]);
-                }
-
-                return null;
-            }
-
-            return null;
-        }
-
-        if (Segment(parts.Length - 1, "Tests") && Segment(parts.Length - 2, "Application"))
-        {
-            if (parts.Length == 3)
+            if (Segment(1, "IntegrationTests"))
             {
                 return ("Integration", null, null);
             }
 
-            if (parts.Length == 4)
+            if (Segment(1, "AcceptanceTests"))
             {
-                if (Segment(1, "CrossModule"))
-                {
-                    return ("CrossModuleIntegration", null, null);
-                }
+                return ("Acceptance", null, null);
+            }
 
-                if (DeclaredModuleOf(context, parts[1]) is { } module)
-                {
-                    return ("PerModuleIntegration", module, null);
-                }
+            if (Segment(1, "ArchitectureTests"))
+            {
+                return ("Architecture", null, null);
             }
 
             return null;
         }
 
-        if (parts.Length == 3 && Segment(1, "Application") && Segment(2, "TestKit"))
+        if (parts.Length != 3)
+        {
+            return null;
+        }
+
+        if (Segment(1, "Kernel") && Segment(2, "UnitTests"))
+        {
+            return ("KernelUnit", null, null);
+        }
+
+        if (Segment(1, "IntegrationTests") && Segment(2, "TestKit"))
         {
             return ("TestKit", null, null);
         }
 
-        if (parts.Length == 3 && Segment(1, "WebApi") && Segment(2, "Tests"))
+        if (Segment(2, "UnitTests"))
         {
-            return ("WebApi", null, null);
+            if (DeclaredModuleOf(context, parts[1]) is { } module)
+            {
+                return ("PerModuleUnit", module, null);
+            }
+
+            if (IsRulebookSegment(context, parts[1]))
+            {
+                return ("RulebookUnit", null, parts[1]);
+            }
+
+            if (context.Modules.Count == 0)
+            {
+                return ("PerModuleUnit", parts[1], null);
+            }
+
+            return null;
+        }
+
+        if (Segment(2, "IntegrationTests"))
+        {
+            if (Segment(1, "CrossModule"))
+            {
+                return ("CrossModuleIntegration", null, null);
+            }
+
+            if (DeclaredModuleOf(context, parts[1]) is { } module)
+            {
+                return ("PerModuleIntegration", module, null);
+            }
+
+            if (context.Modules.Count == 0)
+            {
+                return ("PerModuleIntegration", parts[1], null);
+            }
+
+            return null;
         }
 
         return null;
@@ -316,6 +356,92 @@ internal static class ClosedTestFolderChecks
         }
 
         return false;
+    }
+
+    /// <summary>Reports every declared module that holds a Domain folder on disk but no per-module UnitTests project under any test root.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    private static void CheckRequiredUnitProjects(Context context)
+    {
+        if (context.Product.Length == 0 || context.Modules.Count == 0)
+        {
+            return;
+        }
+
+        var existing = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in context.Config.TestRoots)
+        {
+            if (root.Length == 0 || !Directory.Exists(root))
+            {
+                continue;
+            }
+
+            foreach (var project in ChildFolders(root))
+            {
+                existing.Add(Path.GetFileName(project));
+            }
+        }
+
+        foreach (var module in context.Modules.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (ModuleDomainFolder(context, module) is not { } domain)
+            {
+                continue;
+            }
+
+            var expected = $"{context.Product}.{Naming.Pascal(module)}.UnitTests";
+
+            if (!existing.Contains(expected))
+            {
+                Drift(context, domain, $"Module '{Naming.Pascal(module)}' has a Domain folder but no '{expected}' test project; every module with a Domain folder has one '{expected}' project under the test roots.");
+            }
+        }
+    }
+
+    /// <summary>The Domain folder a declared module holds on disk: under its module project root, under a single modules root in a folder named for the module, or under the Modules folder in a product folder named for the module, whichever the configured roots state first.</summary>
+    /// <param name="context">The declared records of the run.</param>
+    /// <param name="module">The declared module name.</param>
+    /// <returns>The first Domain folder that exists, or null when the module holds none on disk.</returns>
+    private static string? ModuleDomainFolder(Context context, string module)
+    {
+        var pascal = Naming.Pascal(module);
+        var candidates = new List<string>();
+
+        foreach (var root in context.Config.ModulesRoots)
+        {
+            if (root.Length == 0)
+            {
+                continue;
+            }
+
+            if (SourceRoots.IsSingleModulesProject(root))
+            {
+                candidates.Add(Path.Combine(root, pascal, "Domain"));
+            }
+            else
+            {
+                if (!SourceRoots.IsContractsProject(root)
+                    && SourceRoots.ModuleNameOf(root) is { } owner
+                    && SameName(owner, module))
+                {
+                    candidates.Add(Path.Combine(root, "Domain"));
+                }
+
+                candidates.Add(Path.Combine(root, pascal, "Domain"));
+
+                if (context.Product.Length > 0)
+                {
+                    candidates.Add(Path.Combine(root, context.Product + "." + pascal, "Domain"));
+                }
+            }
+        }
+
+        if (context.Product.Length > 0)
+        {
+            candidates.Add(Path.Combine(context.Config.Root, "apps", "api", "src", "Modules", context.Product + "." + pascal, "Domain"));
+        }
+
+        return candidates.FirstOrDefault(candidate => Directory.Exists(candidate));
     }
 
     /// <summary>Reports every hand-written C# file directly at one test project root, outside the framework files the project root may hold.</summary>
@@ -539,44 +665,10 @@ internal static class ClosedTestFolderChecks
         return files;
     }
 
-    /// <summary>Reports every top-level folder of the single Domain test project outside its closed set: one folder per declared module, Kernel, Rulebooks and Support.</summary>
+    /// <summary>Reports every top-level folder of the Kernel UnitTests test project outside its closed set: Domain, Values, Auditing and Support.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
-    /// <param name="project">The absolute single Domain test project folder.</param>
-    private static void CheckSingleDomain(Context context, string project)
-    {
-        foreach (var child in ChildFolders(project))
-        {
-            var name = Path.GetFileName(child);
-
-            if (string.Equals(name, "Kernel", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (string.Equals(name, "Support", StringComparison.OrdinalIgnoreCase))
-            {
-                CheckSupport(context, child);
-                continue;
-            }
-
-            if (DeclaredModuleOf(context, name) is { } module)
-            {
-                CheckModuleContents(context, child, module, TestLayer.Domain);
-                continue;
-            }
-
-            if (context.Modules.Count > 0)
-            {
-                Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Domain test project, which holds one folder per declared module, Kernel/, Rulebooks/ and Support/.");
-            }
-        }
-    }
-
-    /// <summary>Reports every top-level folder of the Kernel Domain test project outside its closed set: Domain, Values, Auditing and Support.</summary>
-    /// <param name="context">The declared records and findings of the run.</param>
-    /// <param name="project">The absolute Kernel Domain test project folder.</param>
-    private static void CheckKernelDomain(Context context, string project)
+    /// <param name="project">The absolute Kernel UnitTests test project folder.</param>
+    private static void CheckKernelUnit(Context context, string project)
     {
         foreach (var child in ChildFolders(project))
         {
@@ -595,15 +687,15 @@ internal static class ClosedTestFolderChecks
                 continue;
             }
 
-            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Kernel Domain test project, which holds Domain/, Values/, Auditing/ and Support/.");
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Kernel UnitTests test project, which holds Domain/, Values/, Auditing/ and Support/.");
         }
     }
 
-    /// <summary>Reports every top-level folder of the rulebook Domain test project outside its closed set: one folder per jurisdiction of its rulebook, Generated and Support.</summary>
+    /// <summary>Reports every top-level folder of the rulebook UnitTests test project outside its closed set: one folder per jurisdiction of its rulebook, Generated and Support.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
-    /// <param name="project">The absolute rulebook Domain test project folder.</param>
+    /// <param name="project">The absolute rulebook UnitTests test project folder.</param>
     /// <param name="rulebook">The rulebook segment of the project folder name.</param>
-    private static void CheckRulebookDomain(Context context, string project, string rulebook)
+    private static void CheckRulebookUnit(Context context, string project, string rulebook)
     {
         var jurisdictions = JurisdictionsOf(context, Path.GetFileName(project), rulebook);
 
@@ -628,11 +720,11 @@ internal static class ClosedTestFolderChecks
                 continue;
             }
 
-            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the rulebook Domain test project, which holds one folder per jurisdiction of '{rulebook}', Generated/ and Support/.");
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the rulebook UnitTests test project, which holds one folder per jurisdiction of '{rulebook}', Generated/ and Support/.");
         }
     }
 
-    /// <summary>The jurisdiction folder names a rulebook Domain test project holds: the rulebook segment and each variant segment of the rulebook folders under the Rulebooks root, or an empty set when the root holds none of this rulebook.</summary>
+    /// <summary>The jurisdiction folder names a rulebook UnitTests test project holds: the rulebook segment and each variant segment of the rulebook folders under the Rulebooks root, or an empty set when the root holds none of this rulebook.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="projectName">The test project folder name as written on disk.</param>
     /// <param name="rulebook">The rulebook segment of the project folder name.</param>
@@ -775,10 +867,29 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>Reports every top-level folder of the HTTP Contract test project outside its closed set: one folder per declared module, Flows, Security, Surface and Support.</summary>
+    /// <summary>Reports every top-level folder of the Architecture test project outside its closed set: flat architecture test files at the root and one Support folder.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
-    /// <param name="project">The absolute HTTP Contract test project folder.</param>
-    private static void CheckWebApi(Context context, string project)
+    /// <param name="project">The absolute Architecture test project folder.</param>
+    private static void CheckArchitecture(Context context, string project)
+    {
+        foreach (var child in ChildFolders(project))
+        {
+            var name = Path.GetFileName(child);
+
+            if (string.Equals(name, "Support", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckSupport(context, child);
+                continue;
+            }
+
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Architecture test project, which holds flat '{{Topic}}ArchitectureTests.cs' files at its root and one Support/ folder.");
+        }
+    }
+
+    /// <summary>Reports every top-level folder of the Acceptance test project outside its closed set: one folder per declared module, Flows, Security, Surface and Support.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute Acceptance test project folder.</param>
+    private static void CheckAcceptance(Context context, string project)
     {
         foreach (var child in ChildFolders(project))
         {
@@ -810,13 +921,13 @@ internal static class ClosedTestFolderChecks
 
             if (DeclaredModuleOf(context, name) is { } module)
             {
-                CheckModuleContents(context, child, module, TestLayer.WebApi);
+                CheckModuleContents(context, child, module, TestLayer.Acceptance);
                 continue;
             }
 
             if (context.Modules.Count > 0)
             {
-                Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the HTTP Contract test project, which holds one folder per declared module, Flows/, Security/, Surface/ and Support/.");
+                Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Acceptance test project, which holds one folder per declared module, Flows/, Security/, Surface/ and Support/.");
             }
         }
     }
@@ -872,7 +983,7 @@ internal static class ClosedTestFolderChecks
                 }
                 else
                 {
-                    Drift(context, child, $"Folder '{Relative(context, child)}' sits in module '{module}', which holds no Generated folder in HTTP Contract tests.");
+                    Drift(context, child, $"Folder '{Relative(context, child)}' sits in module '{module}', which holds no Generated folder in Acceptance tests.");
                 }
 
                 continue;
@@ -1253,8 +1364,8 @@ internal static class ClosedTestFolderChecks
         var name = Path.GetFileName(folder);
         var product = SourceRoots.ProductName(context.Config);
         var nameMatch = product.Length > 0
-            ? string.Equals(name, product + ".Withheld.Tests", StringComparison.OrdinalIgnoreCase)
-            : name.EndsWith(".Withheld.Tests", StringComparison.OrdinalIgnoreCase);
+            ? string.Equals(name, product + ".WithheldTests", StringComparison.OrdinalIgnoreCase)
+            : name.EndsWith(".WithheldTests", StringComparison.OrdinalIgnoreCase);
 
         if (!nameMatch)
         {

@@ -1,3 +1,4 @@
+using System.Globalization;
 using LiteSpec.Analyzers.Records;
 using LiteSpec.Analyzers.Rules.Traceability;
 using LiteSpec.Analyzers.Tests.Support;
@@ -78,7 +79,7 @@ public sealed class SeverityMatrixTests
                 {
                 }
                 """)],
-            [ProjectFile(), UseCase(), Waiver(["mark-style-invalid"], paths: ["Shop.Spending/Application/Source.cs"])]);
+            [ProjectFile(), UseCase(), Waiver(["mark-style-invalid"], paths: ["Shop.Spending/Application/Source.cs"], expiresOn: GapExpiry())]);
 
     /// <summary>A lasting waiver, with no expiry date, covers the file and stays silent.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -136,7 +137,7 @@ public sealed class SeverityMatrixTests
                 {
                 }
                 """)],
-            [ProjectFile(), UseCase(), Waiver(["mark-style-invalid"], subjects: ["use-case/spending.submit-expense"])]);
+            [ProjectFile(), UseCase(), Waiver(["mark-style-invalid"], subjects: ["use-case/spending.submit-expense"], expiresOn: GapExpiry())]);
 
     /// <summary>An expired waiver covers nothing.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
@@ -168,7 +169,18 @@ public sealed class SeverityMatrixTests
     [Fact(DisplayName = "The hoisted covered sets match the records")]
     public void HoistedCoveredSetsMatchRecords()
     {
-        var records = RecordsWith([ProjectFile(), UseCase(), Waiver(["mark-missing"], paths: ["Source.cs"], id: "waiver/marks-deferred"), Waiver(["mark-style-invalid"], subjects: ["use-case/spending.submit-expense"], id: "waiver/marks-styled"), Waiver(["mark-missing"], paths: ["Old.cs"], id: "waiver/old-marks", expiresOn: "2000-01-01")]);
+        var records = RecordsWith(
+        [
+            ProjectFile(),
+            UseCase(),
+            Waiver(["mark-missing"], paths: ["Source.cs"], id: "waiver/marks-deferred", expiresOn: null),
+            Waiver(["mark-style-invalid"], subjects: ["use-case/spending.submit-expense"], id: "waiver/marks-styled", expiresOn: GapExpiry()),
+            Waiver(["mark-missing"], paths: ["Old.cs"], id: "waiver/old-marks", expiresOn: "2000-01-01"),
+            Waiver(["mark-missing"], paths: ["src/**"], id: "waiver/glob-marks", expiresOn: GapExpiry()),
+            Waiver(["mark-missing", "mark-style-invalid"], subjects: ["use-case/spending.submit-expense"], id: "waiver/two-codes", expiresOn: GapExpiry()),
+            Waiver(["mark-folder-drift"], subjects: ["use-case/spending.submit-expense"], id: "waiver/folder-drift", expiresOn: null),
+            Waiver(["mark-missing"], paths: ["Year.cs"], id: "waiver/year-marks", expiresOn: "2099-01-01"),
+        ]);
         var compilation = CSharpCompilation.Create("Shop.Application");
         var context = TraceabilityContext.GetOrCreate(compilation, records);
 
@@ -176,16 +188,33 @@ public sealed class SeverityMatrixTests
         var byGap = new Finding("mark-style-invalid", "Mixed.", "Other.cs", 1, "use-case/spending.submit-expense");
         var open = new Finding("mark-missing", "Missing.", "Other.cs", 1, "use-case/spending.submit-expense");
         var expired = new Finding("mark-missing", "Missing.", "Old.cs", 1, null);
+        var globbed = new Finding("mark-missing", "Missing.", "src/Source.cs", 1, null);
+        var placementLasting = new Finding("mark-folder-drift", "Drifted.", "Other.cs", 1, "use-case/spending.submit-expense");
+        var yearGap = new Finding("mark-missing", "Missing.", "Year.cs", 1, null);
+        var invalid = new Finding("waiver-invalid", "Invalid.", "Source.cs", 1, "use-case/spending.submit-expense");
 
         Assert.True(context.IsKnown(byFile));
         Assert.True(context.IsKnown(byGap));
         Assert.False(context.IsKnown(open));
         Assert.False(context.IsKnown(expired));
+        Assert.False(context.IsKnown(globbed));
+        Assert.False(context.IsKnown(placementLasting));
+        Assert.False(context.IsKnown(yearGap));
+        Assert.False(context.IsKnown(invalid));
         Assert.Equal(records.IsKnown(byFile), context.IsKnown(byFile));
         Assert.Equal(records.IsKnown(byGap), context.IsKnown(byGap));
         Assert.Equal(records.IsKnown(open), context.IsKnown(open));
         Assert.Equal(records.IsKnown(expired), context.IsKnown(expired));
+        Assert.Equal(records.IsKnown(globbed), context.IsKnown(globbed));
+        Assert.Equal(records.IsKnown(placementLasting), context.IsKnown(placementLasting));
+        Assert.Equal(records.IsKnown(yearGap), context.IsKnown(yearGap));
+        Assert.Equal(records.IsKnown(invalid), context.IsKnown(invalid));
     }
+
+    /// <summary>The expiry date of a live gap waiver fixture: ten days from today, inside the thirty-day span.</summary>
+    /// <returns>The expiry date text.</returns>
+    private static string GapExpiry() =>
+        DateTime.UtcNow.AddDays(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static CompilationRecords RecordsWith(IReadOnlyList<(string Path, string Source)> files)
     {

@@ -314,9 +314,9 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = TestFile(temp.Path, "Controls", "ReadFeatureFlag", "ReadFeatureFlagScenarios.cs");
-        WriteCode(file, "Library.Acceptance.Tests.Controls.ReadFeatureFlag", "ReadFeatureFlagScenarios");
-        model.Code.Elements.Add(TestElement("ReadFeatureFlagScenarios", "Reading_a_flag_succeeds", file, "scenario/read-feature-flag.reading-a-flag-succeeds"));
+        var file = TestFile(temp.Path, "Controls", "ReadFeatureFlag", "ReadFeatureFlagScenarioTests.cs");
+        WriteCode(file, "Library.Controls.ReadFeatureFlag", "ReadFeatureFlagScenarioTests");
+        model.Code.Elements.Add(TestElement("ReadFeatureFlagScenarioTests", "Reading_a_flag_succeeds", file, "scenario/read-feature-flag.reading-a-flag-succeeds"));
 
         Assert.Empty(Run(model));
     }
@@ -328,9 +328,9 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = TestFile(temp.Path, "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarios.cs");
-        WriteCode(file, "Library.Acceptance.Tests.Lending.Loans.BorrowCopy", "BorrowCopyScenarios");
-        model.Code.Elements.Add(TestElement("BorrowCopyScenarios", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
+        var file = TestFile(temp.Path, "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "BorrowCopyScenarioTests");
+        model.Code.Elements.Add(TestElement("BorrowCopyScenarioTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         Assert.Empty(Run(model));
     }
@@ -497,10 +497,10 @@ public sealed class PlacementDriftModuleLayoutTests
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>The Contracts project file in a module Contracts folder reports nothing, while a type beside it still reports the aggregate folders.</summary>
+    /// <summary>The Contracts project file in a module Contracts folder reports the closed solution folders, while a type beside it still reports the aggregate folders.</summary>
     /// <proves>litespec/packs/dotnet/architecture#compile-each-contracts-folder-as-its-own-project</proves>
     [Fact]
-    public void ContractsProjectFileReportsNothing()
+    public void ContractsProjectFileReportsSolutionDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
@@ -512,8 +512,9 @@ public sealed class PlacementDriftModuleLayoutTests
 
         var placed = Run(model);
 
-        var finding = Assert.Single(placed);
-        Assert.Equal("File 'apps/api/src/Library.Modules/Lending/Contracts/LoanId.cs' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.", finding.Message);
+        Assert.Equal(2, placed.Count);
+        Assert.Contains(placed, finding => finding.Message == "File 'apps/api/src/Library.Modules/Lending/Contracts/LoanId.cs' sits directly in Contracts/, which holds only one folder per aggregate with a Module/ folder for module-level use cases.");
+        Assert.Contains(placed, finding => finding.Message == "Project 'apps/api/src/Library.Modules/Lending/Contracts/Library.Lending.Contracts.csproj' sits outside the closed solution folders; 'apps/api/' holds only the Kernel and Platform projects under 'src/', the WebApi and Worker hosts under 'src/Hosts/', one project per declared module under 'src/Modules/', rulebook projects under 'src/Rulebooks/', the optional DevelopmentShortcuts project under 'dev/' and test projects under 'tests/'.");
     }
 
     /// <summary>A flat model, a flat row, a handler and an Mcp tool in a use case WebApi folder report, and a flat result part in an Application use case folder reports.</summary>
@@ -728,7 +729,7 @@ public sealed class PlacementDriftModuleLayoutTests
     /// <returns>The full path to the file.</returns>
     static string TestFile(string root, params string[] segments)
     {
-        var parts = new List<string> { root, "apps", "api", "tests", "Library.Acceptance.Tests" };
+        var parts = new List<string> { root, "apps", "api", "tests", "Library.AcceptanceTests" };
         parts.AddRange(segments);
 
         return Path.Combine([.. parts]);

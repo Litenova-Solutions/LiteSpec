@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <summary>The closed-folder check for the layer folders: the fixed Application folder set with its use case, reaction and job homes, each WebApi and Mcp folder with its aggregate and use case folders, and each use case folder with its layer files.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Reports every folder directly under a module Application folder outside its fixed closed set, every file directly beside them, and every file in a Contexts folder outside its context files.</summary>
+    /// <summary>Reports every folder directly under a module Application folder outside its fixed closed set and every file directly beside them: Application holds no Contexts folder, so a Contexts folder draws the same drift as every other folder outside the closed set.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="application">The absolute Application folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -23,12 +23,6 @@ internal static partial class ClosedFolderChecks
         foreach (var child in ChildFolders(application))
         {
             var name = Path.GetFileName(child);
-
-            if (string.Equals(name, "Contexts", StringComparison.OrdinalIgnoreCase))
-            {
-                CheckContextsLevel(config, child, findings);
-                continue;
-            }
 
             if (ApplicationFolders.Contains(name))
             {
@@ -744,49 +738,6 @@ internal static partial class ClosedFolderChecks
                 && !fileName.EndsWith("SettingAccessor.cs", StringComparison.OrdinalIgnoreCase))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Settings/', which holds only '{options}' and setting accessors.", file, 1, null));
-            }
-        }
-    }
-
-    /// <summary>Reports every folder under a module Contexts folder outside one level of PascalCase concept folders, every subfolder inside a concept folder, and every file in Contexts/ or a concept folder that is no context or context loader.</summary>
-    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="contexts">The absolute Contexts folder of one module.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckContextsLevel(ConsumerConfig config, string contexts, List<Finding> findings)
-    {
-        foreach (var child in ChildFolders(contexts))
-        {
-            var name = Path.GetFileName(child);
-
-            if (!IsConceptFolder(name))
-            {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no concept in PascalCase; 'Contexts/' holds context files and one level of PascalCase concept folders.", child, 1, null));
-                continue;
-            }
-
-            CheckUseCaseFilesOnly(config, child, "concept", findings);
-            CheckContextsFiles(config, child, findings);
-        }
-
-        CheckContextsFiles(config, contexts, findings);
-    }
-
-    /// <summary>Reports every file directly in a Contexts folder or one of its concept folders that is no context or context loader.</summary>
-    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
-    /// <param name="folder">The absolute Contexts folder or concept subfolder.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckContextsFiles(ConsumerConfig config, string folder, List<Finding> findings)
-    {
-        foreach (var file in ChildFiles(folder))
-        {
-            var fileName = Path.GetFileName(file);
-
-            if (!fileName.EndsWith("ContextLoader.cs", StringComparison.Ordinal)
-                && !fileName.EndsWith("ContextLoader.generated.cs", StringComparison.Ordinal)
-                && !fileName.EndsWith("Context.cs", StringComparison.Ordinal)
-                && !fileName.EndsWith("Context.generated.cs", StringComparison.Ordinal))
-            {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Contexts/', which holds only '*ContextLoader.cs' and '*Context.cs' files.", file, 1, null));
             }
         }
     }

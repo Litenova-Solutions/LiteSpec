@@ -112,10 +112,10 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>A paths glob holds a finding on a matching file, even with no subject.</summary>
+    /// <summary>An exact paths entry holds a subjectless finding, and a glob or folder path holds nothing.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void PathsGlobCoversASubjectlessFinding()
+    public void ExactPathCoversASubjectlessFinding()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -124,14 +124,40 @@ public sealed class SuppressionTests
             Path.Combine(root, "src", "Shop", "LegacyHandler.cs"),
             3,
             null);
-        IReadOnlyList<IRecordFields> records =
+        var today = new DateTime(2026, 10, 28);
+
+        IReadOnlyList<IRecordFields> exact =
         [
             new FakeRecord(
                 "waiver",
                 "waiver/legacy-shop",
                 fields: new Dictionary<string, string>
                 {
-                    ["expiresOn"] = "2035-06-01",
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["behavior-unrecorded"],
+                    ["paths"] = ["src/Shop/LegacyHandler.cs"],
+                }),
+        ];
+
+        var exactPartition = Suppression.Partition(
+            [finding], exact, root, today, _ => null);
+
+        Assert.Empty(exactPartition.Findings);
+        Assert.Single(exactPartition.Covered);
+
+        IReadOnlyList<IRecordFields> glob =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/legacy-shop",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
@@ -140,17 +166,40 @@ public sealed class SuppressionTests
                 }),
         ];
 
-        var partition = Suppression.Partition(
-            [finding], records, root, new DateTime(2026, 10, 28), _ => null);
+        var globPartition = Suppression.Partition(
+            [finding], glob, root, today, _ => null);
 
-        Assert.Empty(partition.Findings);
-        Assert.Single(partition.Covered);
+        Assert.Single(globPartition.Findings);
+        Assert.Empty(globPartition.Covered);
+
+        IReadOnlyList<IRecordFields> folder =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/legacy-shop",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["behavior-unrecorded"],
+                    ["paths"] = ["src/Shop/"],
+                }),
+        ];
+
+        var folderPartition = Suppression.Partition(
+            [finding], folder, root, today, _ => null);
+
+        Assert.Single(folderPartition.Findings);
+        Assert.Empty(folderPartition.Covered);
     }
 
-    /// <summary>A paths glob keeps a finding on a file outside the glob reported.</summary>
+    /// <summary>An exact paths entry naming another file keeps the finding reported.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void PathsGlobMissesAnotherFolder()
+    public void ExactPathMissesAnotherFile()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -166,12 +215,13 @@ public sealed class SuppressionTests
                 "waiver/legacy-docs",
                 fields: new Dictionary<string, string>
                 {
-                    ["expiresOn"] = "2035-06-01",
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
                     ["waives"] = ["behavior-unrecorded"],
-                    ["paths"] = ["docs/**"],
+                    ["paths"] = ["src/Shop/OtherHandler.cs"],
                 }),
         ];
 
@@ -182,10 +232,10 @@ public sealed class SuppressionTests
         Assert.Empty(partition.Covered);
     }
 
-    /// <summary>A waiver holds the codes its provision governs.</summary>
+    /// <summary>A waiver holds only its one exact finding code, and a provision, page, or multi-code waiver holds nothing.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
-    public void WaiverCoversItsProvisionsCodes()
+    public void WaiverCoversOnlyItsOneExactCode()
     {
         var root = Path.Combine(Path.GetTempPath(), "litespec-suppression-test");
         var finding = new Finding(
@@ -194,14 +244,40 @@ public sealed class SuppressionTests
             Path.Combine(root, "docs", "list-loans.md"),
             3,
             "use-case/lending.list-loans");
-        IReadOnlyList<IRecordFields> records =
+        var today = new DateTime(2026, 10, 28);
+
+        IReadOnlyList<IRecordFields> exact =
         [
             new FakeRecord(
                 "waiver",
                 "waiver/list-loans-waiver",
                 fields: new Dictionary<string, string>
                 {
-                    ["expiresOn"] = "2035-06-01",
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["use-case-unimplemented"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
+                }),
+        ];
+
+        var exactPartition = Suppression.Partition(
+            [finding], exact, root, today, _ => null);
+
+        Assert.Empty(exactPartition.Findings);
+        Assert.Single(exactPartition.Covered);
+
+        IReadOnlyList<IRecordFields> provision =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/list-loans-waiver",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
                 },
                 lists: new Dictionary<string, IReadOnlyList<string>>
                 {
@@ -210,18 +286,64 @@ public sealed class SuppressionTests
                 }),
         ];
 
-        var partition = Suppression.Partition(
+        var provisionPartition = Suppression.Partition(
             [finding],
-            records,
+            provision,
             root,
-            new DateTime(2026, 10, 28),
+            today,
             _ => null,
-            provision => provision == "litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"
+            item => item == "litespec/core/model#implement-each-mapped-behavior-record-behind-a-mark"
                 ? ["use-case-unimplemented"]
                 : Array.Empty<string>());
 
-        Assert.Empty(partition.Findings);
-        Assert.Single(partition.Covered);
+        Assert.Single(provisionPartition.Findings);
+        Assert.Empty(provisionPartition.Covered);
+
+        IReadOnlyList<IRecordFields> page =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/list-loans-waiver",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["litespec/core/model"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
+                }),
+        ];
+
+        var pagePartition = Suppression.Partition(
+            [finding], page, root, today, _ => null);
+
+        Assert.Single(pagePartition.Findings);
+        Assert.Empty(pagePartition.Covered);
+
+        IReadOnlyList<IRecordFields> several =
+        [
+            new FakeRecord(
+                "waiver",
+                "waiver/list-loans-waiver",
+                fields: new Dictionary<string, string>
+                {
+                    ["kind"] = "gap",
+                    ["expiresOn"] = "2026-11-10",
+                },
+                lists: new Dictionary<string, IReadOnlyList<string>>
+                {
+                    ["waives"] = ["use-case-unimplemented", "mark-missing"],
+                    ["appliesTo"] = ["use-case/lending.list-loans"],
+                }),
+        ];
+
+        var severalPartition = Suppression.Partition(
+            [finding], several, root, today, _ => null);
+
+        Assert.Single(severalPartition.Findings);
+        Assert.Empty(severalPartition.Covered);
     }
 
     /// <summary>A waiver holds nothing when no provision lookup is given.</summary>

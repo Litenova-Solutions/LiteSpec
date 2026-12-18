@@ -1,3 +1,4 @@
+using System.Globalization;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Links;
 using LiteSpec.Cli.Tests.Support;
@@ -400,6 +401,11 @@ public sealed class ReachCheckTests
         Assert.Equal("permission/ghost-read", finding.Subject);
     }
 
+
+    /// <summary>An expiry date fourteen days from today, inside the thirty-day gap span.</summary>
+    /// <returns>The live expiry date in year-month-day form.</returns>
+    private static string LiveExpiry() => DateTime.UtcNow.Date.AddDays(14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     /// <summary>Parked Intent Unreached Reports Known.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
@@ -409,7 +415,7 @@ public sealed class ReachCheckTests
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             TestModel.Record("problem", "problem/ghost-pain", Path.Combine(temp.Path, "ghost-pain.yaml"), "{}"),
-            TestModel.Record("waiver", "waiver/ghost-pain-parked", Path.Combine(temp.Path, "ghost-pain-parked.yaml"), """{"kind": "gap", "waives": ["intent-unreached"], "appliesTo": ["problem/ghost-pain"], "reason": "Ghost work waits.", "closedBy": ["problem/ghost-pain"], "exitWhen": "The gap closes.", "expiresOn": "2999-01-01"}"""));
+            TestModel.Record("waiver", "waiver/ghost-pain-parked", Path.Combine(temp.Path, "ghost-pain-parked.yaml"), $$"""{"kind": "gap", "waives": ["intent-unreached"], "appliesTo": ["problem/ghost-pain"], "reason": "Ghost work waits.", "closedBy": ["problem/ghost-pain"], "exitWhen": "The gap closes.", "expiresOn": "{{LiveExpiry()}}"}"""));
 
         var (findings, known) = Checker.Check(model);
 

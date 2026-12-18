@@ -463,7 +463,7 @@ public sealed class ProbeStrictTests
         Assert.DoesNotContain(findings, finding => finding.Code == "withheld-execution-missing");
     }
 
-    /// <summary>Every skip flag beside --factory is a usage error, under both spellings of the full command.</summary>
+    /// <summary>Every skip flag is refused as an unknown option, with or without --factory, under both spellings of the full command.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
     [Fact]
     public void FactoryRejectsEverySkipFlag()
@@ -473,13 +473,18 @@ public sealed class ProbeStrictTests
             var result = TestCli.Run(["verify", "--full", "--factory", skip]);
 
             Assert.Equal(2, result.Status);
-            Assert.Contains($"--factory cannot be combined with {skip}", result.Stdout + result.Stderr, StringComparison.Ordinal);
+            Assert.Contains($"Unknown option '{skip}'.", result.Stdout + result.Stderr, StringComparison.Ordinal);
+
+            var plain = TestCli.Run(["verify", "--full", skip]);
+
+            Assert.Equal(2, plain.Status);
+            Assert.Contains($"Unknown option '{skip}'.", plain.Stdout + plain.Stderr, StringComparison.Ordinal);
         }
 
         var named = TestCli.Run(["verify", "full", "--factory", "--skip-ui"]);
 
         Assert.Equal(2, named.Status);
-        Assert.Contains("--factory cannot be combined with --skip-ui", named.Stdout + named.Stderr, StringComparison.Ordinal);
+        Assert.Contains("Unknown option '--skip-ui'.", named.Stdout + named.Stderr, StringComparison.Ordinal);
     }
 
     /// <summary>The full command help names the factory flag and its non-skippable stages.</summary>
@@ -515,12 +520,12 @@ public sealed class ProbeStrictTests
     public void FactoryPassesBackendTestsWhenVerifyTestsIsConfigured()
     {
         using var temp = ModelFixture.Prepare("small");
-        FullVerifyCommandTests.AddVerifyBlock(
-            temp.Path,
-            $"  tests: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand("process.exit(0)"))}");
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
         FullVerifyCommandTests.AddAnonymousProbe(temp.Path);
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent","loanId":"l1"}"""));
+
+        FullVerifyCommandTests.RunSync(temp.Path);
 
         // A primer probe run records the passing proof the model check reads, so the
         // full run below starts from a verified use case.
@@ -528,7 +533,7 @@ public sealed class ProbeStrictTests
 
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--factory");
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var backendTests = FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "backend-tests");
         Assert.Equal("pass", backendTests["status"]!.GetValue<string>());
     }
@@ -556,7 +561,7 @@ public sealed class ProbeStrictTests
         Assert.Contains("verify.withheld", withheld["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
-    /// <summary>A factory run that collects zero probes beside a declared HTTP endpoint fails the scenario-probes stage, where a plain run skips it.</summary>
+    /// <summary>A factory run that collects zero probes beside a declared HTTP endpoint fails the scenario-probes stage, and a plain strict run fails it the same way.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
     [Fact]
     public void FactoryRequiresProbesWhenHttpEndpointsExist()
@@ -576,8 +581,8 @@ public sealed class ProbeStrictTests
 
         FullVerifyCommandTests.RunFull(temp.Path);
         var plainProbes = FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "scenario-probes");
-        Assert.Equal("skipped", plainProbes["status"]!.GetValue<string>());
-        Assert.Contains("No scenario probes exist", plainProbes["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("fail", plainProbes["status"]!.GetValue<string>());
+        Assert.Contains("Factory mode requires scenario probes", plainProbes["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
     /// <summary>Covered withheld cases under an own proof layer report no withheld-execution-missing, because the execution demand binds the LiteSpec proof layer.</summary>

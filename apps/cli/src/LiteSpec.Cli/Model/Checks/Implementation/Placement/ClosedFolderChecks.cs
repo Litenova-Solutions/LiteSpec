@@ -85,16 +85,16 @@ internal static partial class ClosedFolderChecks
     /// <summary>The sorted C# source files of each model, built once per model so a folder lookup slices the sorted files instead of scanning every file.</summary>
     static readonly ConditionalWeakTable<ProjectModel, SourceFileIndex> SourceFileIndexes = new();
 
-    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, and the agent tool adapters beside the HTTP endpoints.</summary>
+    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, the agent tool adapters beside the HTTP endpoints, and the Generated folder that holds only generated files.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Generated",
     };
 
-    /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, typed identifiers, events, refusals, and the use case folders under UseCases.</summary>
+    /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, typed identifiers, events, refusals, policies, and the use case folders under UseCases.</summary>
     static readonly HashSet<string> AggregateSubFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "States", "Entities", "Values", "Identifiers", "Events", "Exceptions", "UseCases",
+        "States", "Entities", "Values", "Identifiers", "Events", "Exceptions", "Policies", "UseCases",
     };
 
     /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its process homes, its notifications, its settings and its startup validators.</summary>
@@ -207,6 +207,8 @@ internal static partial class ClosedFolderChecks
         }
 
         tasks.Add(local => CheckSharedComponents(model.Config, local));
+
+        tasks.Add(local => CheckSolutionProjects(model, local));
 
         if (tasks.Count < ParallelThreshold)
         {

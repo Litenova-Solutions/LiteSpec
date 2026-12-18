@@ -38,6 +38,7 @@ internal static partial class ClosedFolderChecks
                 findings.Add(new Finding("code-placement-drift", $"Port folder '{PathText.Relative(config.Root, child)}' names the module '{provider}'; a module reaches another module through its Contracts, not a port.", child, 1, null));
             }
 
+            CheckPortNameSuffix(config, child, name, findings);
             CheckPortRecordName(config, child, name, portMarks, externalNames, findings);
             CheckPortFolder(config, child, findings, model);
 
@@ -51,6 +52,60 @@ internal static partial class ClosedFolderChecks
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Ports/, which holds only one folder per port.", file, 1, null));
         }
+    }
+
+    /// <summary>Reports the port folder whose name is not a capability with one closed singular role suffix: a name ending in Port, a bare noun, and a plural role suffix are forbidden, and a '*ScopeLookup' name carries no closed role.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="port">The absolute port folder under Ports.</param>
+    /// <param name="name">The port folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckPortNameSuffix(ConsumerConfig config, string port, string name, List<Finding> findings)
+    {
+        if (PortSuffixProblem(name) is not { } problem)
+        {
+            return;
+        }
+
+        findings.Add(new Finding("code-placement-drift", $"Port folder '{PathText.Relative(config.Root, port)}' is named '{name}', which {problem}; a port folder is '{{Capability}}{{Role}}' with one closed singular role ({string.Join(", ", ClosedPortRoles)}), and its interface file is 'I{name}.generated.cs'.", port, 1, null));
+    }
+
+    /// <summary>The closed singular port roles of the Ports suffix table, in declaration order.</summary>
+    static readonly string[] ClosedPortRoles = ["Gateway", "Client", "Store", "Reader", "Writer", "Sender", "Parser", "Renderer", "Scanner", "Registry", "Provider"];
+
+    /// <summary>Reports why a port name sits outside the closed suffix table, or null when the name is a capability with one closed singular role suffix.</summary>
+    /// <param name="name">The port folder or interface stem name to read.</param>
+    /// <returns>The problem the name states, or null when the name carries one closed singular role suffix after a capability.</returns>
+    private static string? PortSuffixProblem(string name)
+    {
+        if (name.EndsWith("ScopeLookup", StringComparison.Ordinal))
+        {
+            return "is a '*ScopeLookup' name with no closed singular role suffix";
+        }
+
+        if (name.EndsWith("Port", StringComparison.Ordinal))
+        {
+            return "ends in 'Port', a forbidden *Port suffix";
+        }
+
+        foreach (var role in ClosedPortRoles)
+        {
+            var plural = string.Equals(role, "Registry", StringComparison.Ordinal) ? "Registries" : role + "s";
+
+            if (name.Length > plural.Length && name.EndsWith(plural, StringComparison.Ordinal))
+            {
+                return $"ends in the plural suffix '{plural}', which is not the closed singular role '{role}'";
+            }
+        }
+
+        foreach (var role in ClosedPortRoles)
+        {
+            if (name.Length > role.Length && name.EndsWith(role, StringComparison.Ordinal))
+            {
+                return null;
+            }
+        }
+
+        return "is a bare noun with no closed singular role suffix";
     }
 
     /// <summary>Reports the port folder whose interface marks an external-system record the folder spells under another name: the folder spells the record name in PascalCase. An in-process port carries no mark and keeps the name of its capability.</summary>
@@ -74,7 +129,7 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        var allowedSuffixes = new[] { "Reader", "Writer", "Client", "Gateway", "Sender", "Publisher", "Consumer" };
+        var allowedSuffixes = ClosedPortRoles;
 
         foreach (var id in marked)
         {
@@ -114,16 +169,18 @@ internal static partial class ClosedFolderChecks
     /// <summary>File count past which a port Models folder groups its types into concept subfolders.</summary>
     const int PortConceptThreshold = 10;
 
-    /// <summary>Marker texts of an Entity Framework reference, which never sits under a port: a port states its capability, and the adapter maps it.</summary>
-    static readonly string[] PortBannedTexts = ["Microsoft.EntityFrameworkCore", "DbContext", "IReadDbContext", "EntityTypeConfiguration", "ModelBuilder"];
+    /// <summary>The simple Entity Framework type names a port never names, read from type syntax or a resolved symbol: a port states its capability, and the adapter maps it.</summary>
+    static readonly string[] PortBannedTypeNames = ["DbContext", "DbSet", "IEntityTypeConfiguration", "EntityTypeBuilder", "IReadDbContext", "ModelBuilder"];
 
     /// <summary>
     ///     Reports the shape of one port folder: a subfolder outside Models/, no interface or more than
-    ///     one, an interface whose name is not the folder name with an I prefix,
-    ///     a type beside the interface instead of Models/, a Models/ type no member signature of the
-    ///     interface names through its transitive type graph and that derives from no named type,
-    ///     a nested record in Models/, and an Entity Framework reference anywhere under the port.
-    ///     The top keeps the interface with its optional port exceptions; every type its signatures
+    ///     one, an interface whose name is not the folder name with an I prefix or whose file is not
+    ///     the exact generated interface file, an interface signature naming an aggregate root,
+    ///     a type beside the interface instead of Models/ (a port exception or a scope lookup
+    ///     included), a Models/ type no member signature of the interface names through its
+    ///     transitive type graph and that derives from no named type, a nested record in Models/,
+    ///     and an Entity Framework type symbol anywhere under the port.
+    ///     The top keeps only the exact generated interface file; every type its signatures
     ///     name, with every case deriving from one of them, sits in Models/, grouped into concept
     ///     subfolders past ten files.
     /// </summary>
@@ -154,14 +211,23 @@ internal static partial class ClosedFolderChecks
 
         if (faces.Count == 0)
         {
-            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}' with the types its signatures name in Models/.", port, 1, null));
+            var scopeLookup = types.Any(type => type.Name.Contains("ScopeLookup", StringComparison.Ordinal))
+                || ChildFiles(port).Any(file => Path.GetFileName(file).Contains("ScopeLookup", StringComparison.Ordinal));
+            var message = $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}' with the types its signatures name in Models/. The exact interface file is 'I{name}.generated.cs'.";
+
+            if (scopeLookup)
+            {
+                message += " A '*ScopeLookup.cs' file without an interface is not a port folder; the port holds only 'I" + name + ".generated.cs' with its signature types in Models/.";
+            }
+
+            findings.Add(new Finding("code-placement-drift", message, port, 1, null));
             return;
         }
 
         if (faces.Count > 1)
         {
             var held = string.Join(", ", faces.Select(face => $"'{face.Name}'"));
-            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds {faces.Count} interfaces ({held}); it holds only the interface 'I{name}' with the types its signatures name in Models/.", port, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Port folder '{relative}' holds {faces.Count} interfaces ({held}); it holds only the interface 'I{name}' with the types its signatures name in Models/. The exact interface file is 'I{name}.generated.cs'.", port, 1, null));
             return;
         }
 
@@ -169,8 +235,14 @@ internal static partial class ClosedFolderChecks
 
         if (!string.Equals(face.Name, "I" + name, StringComparison.OrdinalIgnoreCase))
         {
-            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}'.", face.File, face.Line, null));
+            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}', whose interface is 'I{name}'. The exact interface file is 'I{name}.generated.cs'.", face.File, face.Line, null));
         }
+        else if (!string.Equals(Path.GetFileName(face.File), $"I{name}.generated.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Interface '{face.Name}' sits in port folder '{relative}' in file '{Path.GetFileName(face.File)}', but its exact interface file is 'I{name}.generated.cs': the port folder holds 'I{name}.generated.cs' with the types its signatures name in Models/.", face.File, face.Line, null));
+        }
+
+        CheckPortAggregateRootSignatures(face, relative, findings, model);
 
         // A named type keeps its own parts: the check follows the interface signatures
         // transitively into the types they name, so a part the interface names only
@@ -223,6 +295,13 @@ internal static partial class ClosedFolderChecks
             {
                 if (type.Name.EndsWith("PortException", StringComparison.Ordinal))
                 {
+                    findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in port folder '{relative}' sits beside the interface '{face.Name}'; no '*PortException.cs' file sits at the port root: the port root holds only 'I{name}.generated.cs'.", type.File, type.Line, null));
+                    continue;
+                }
+
+                if (type.Name.Contains("ScopeLookup", StringComparison.Ordinal))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"Type '{type.Name}' in port folder '{relative}' sits beside the interface '{face.Name}'; it belongs in 'Models/', and a '*ScopeLookup.cs' file without an interface is not a port.", type.File, type.Line, null));
                     continue;
                 }
 
@@ -240,6 +319,31 @@ internal static partial class ClosedFolderChecks
             {
                 findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into 'Models/' under its port name.", file, 1, null));
             }
+        }
+    }
+
+    /// <summary>Reports a port interface whose signatures name an aggregate root type: a port states plain capability types and never takes an AggregateRoot parameter.</summary>
+    /// <param name="face">The single interface declared directly in the port folder.</param>
+    /// <param name="relative">The port folder path relative to the consumer root.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the declared aggregates, or null when the caller holds none.</param>
+    private static void CheckPortAggregateRootSignatures(PortDeclaredType face, string relative, List<Finding> findings, ProjectModel? model = null)
+    {
+        var roots = new HashSet<string>(StringComparer.Ordinal) { "AggregateRoot" };
+
+        if (model is not null)
+        {
+            foreach (var record in model.RecordsOfType(RecordTypes.Aggregate))
+            {
+                roots.Add(Naming.Pascal(NameOf(record)));
+            }
+        }
+
+        var named = face.SignatureNames.Where(roots.Contains).Order(StringComparer.Ordinal).ToList();
+
+        if (named.Count > 0)
+        {
+            findings.Add(new Finding("code-placement-drift", $"Port interface '{face.Name}' in port folder '{relative}' names the aggregate root type '{named[0]}' (an AggregateRoot) in a signature; a port states plain capability types in Models/, never an AggregateRoot parameter.", face.File, face.Line, null));
         }
     }
 
@@ -293,7 +397,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in files)
         {
-            string text;
+            SyntaxTree tree;
 
             try
             {
@@ -302,18 +406,95 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                text = TextOf(model, file);
+                tree = TreeOf(model, file);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
             {
                 continue;
             }
 
-            if (PortBannedTexts.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
+            if (UsesEntityFramework(tree, model))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' references Entity Framework under a port; it belongs in the adapter under Infrastructure/.", file, 1, null));
             }
         }
+    }
+
+    /// <summary>Whether one C# file references Entity Framework through its syntax: an Entity Framework using directive, a resolved Entity Framework type symbol, or, when no compilation resolves the type, an Entity Framework type name in type syntax. Comments and string literals name no type syntax, so they never count.</summary>
+    /// <param name="tree">The parsed tree of the file.</param>
+    /// <param name="model">The loaded project model holding the backend compilation, or null when the caller holds none.</param>
+    /// <returns>True when a using directive or a type syntax node names Entity Framework.</returns>
+    private static bool UsesEntityFramework(SyntaxTree tree, ProjectModel? model = null)
+    {
+        var root = tree.GetRoot();
+
+        foreach (var usingDirective in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+        {
+            if (usingDirective.Name is { } imported && IsEntityFrameworkNamespace(imported.ToString()))
+            {
+                return true;
+            }
+        }
+
+        var semantic = model?.BackendSemantics?.ModelFor(tree);
+
+        foreach (var type in root.DescendantNodes().OfType<TypeSyntax>())
+        {
+            if (IsEntityFrameworkType(type, semantic))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether one type syntax node names Entity Framework: the resolved symbol sits in the Entity Framework namespace when a semantic model resolves it, and otherwise the simple names the type syntax states include a banned Entity Framework type name or the qualified name opens with the Entity Framework namespace.</summary>
+    /// <param name="type">The type syntax to read.</param>
+    /// <param name="semantic">The semantic model of the file, or null when no compilation was built.</param>
+    /// <returns>True when the type is an Entity Framework type.</returns>
+    private static bool IsEntityFrameworkType(TypeSyntax type, SemanticModel? semantic = null)
+    {
+        if (semantic is not null && semantic.GetSymbolInfo(type).Symbol is INamedTypeSymbol named)
+        {
+            return named.ContainingNamespace is { } owner
+                && IsEntityFrameworkNamespace(owner.ToDisplayString());
+        }
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        AddSignatureNames(type, names);
+
+        if (names.Overlaps(PortBannedTypeNames))
+        {
+            return true;
+        }
+
+        var written = type.ToString();
+
+        if (written.StartsWith("global::", StringComparison.Ordinal))
+        {
+            written = written["global::".Length..];
+        }
+
+        return IsEntityFrameworkNamespace(written)
+            || written.StartsWith("Microsoft.EntityFrameworkCore<", StringComparison.Ordinal)
+            || written.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether a namespace name as written is the Entity Framework namespace or one under it.</summary>
+    /// <param name="namespaceName">The namespace name as written, with any leading global qualifier dropped by the caller where one is stated.</param>
+    /// <returns>True when the name is Microsoft.EntityFrameworkCore or a namespace under it.</returns>
+    private static bool IsEntityFrameworkNamespace(string namespaceName)
+    {
+        var written = namespaceName;
+
+        if (written.StartsWith("global::", StringComparison.Ordinal))
+        {
+            written = written["global::".Length..];
+        }
+
+        return string.Equals(written, "Microsoft.EntityFrameworkCore", StringComparison.Ordinal)
+            || written.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal);
     }
 
     /// <summary>The nested type names one C# file declares inside another type: each record a port Models file nests instead of placing beside its owner.</summary>

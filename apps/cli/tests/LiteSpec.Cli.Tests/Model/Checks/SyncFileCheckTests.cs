@@ -17,9 +17,9 @@ public sealed class SyncFileCheckTests
         WriteProject(temp.Path, "refusal-codes", "dotnet", "apps/gen", "Library.{Module}");
         var model = ModelWithRefusal(temp.Path);
 
-        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift");
+        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("LendingRefusalCodes.cs", drift.Message, StringComparison.Ordinal);
+        Assert.Contains("/Generated/RefusalCodes.generated.cs", drift.Message, StringComparison.Ordinal);
         Assert.Contains("missing", drift.Message, StringComparison.Ordinal);
     }
 
@@ -31,11 +31,11 @@ public sealed class SyncFileCheckTests
         using var temp = TestCli.Temp("checks");
         WriteProject(temp.Path, "refusal-codes", "dotnet", "apps/gen", "Library.{Module}");
         var model = ModelWithRefusal(temp.Path);
-        var file = ExpectedFile(temp.Path);
+        var file = PlannedRefusalCodes(model).AbsolutePath;
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "// edited by hand\n");
 
-        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift");
+        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
 
         Assert.Contains("differs", drift.Message, StringComparison.Ordinal);
     }
@@ -48,14 +48,14 @@ public sealed class SyncFileCheckTests
         using var temp = TestCli.Temp("checks");
         WriteProject(temp.Path, "refusal-codes", "dotnet", "apps/gen", "Library.{Module}");
         var model = ModelWithRefusal(temp.Path);
-        var planned = SyncPlan.Build(model);
-
-        Assert.Empty(planned.Errors);
-        var file = planned.Files.Single();
+        var file = PlannedRefusalCodes(model);
         Directory.CreateDirectory(Path.GetDirectoryName(file.AbsolutePath)!);
         File.WriteAllText(file.AbsolutePath, file.Content);
 
-        Assert.DoesNotContain("sync-drift", TestModel.Codes(model));
+        Assert.DoesNotContain(
+            Checker.Check(model).Findings,
+            finding => finding.Code == "sync-drift"
+                && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>A project with no generate targets reports no sync drift.</summary>
@@ -95,13 +95,23 @@ public sealed class SyncFileCheckTests
         return model;
     }
 
-    /// <summary>The file the plan renders for the written target.</summary>
-    /// <param name="root">The consumer root folder.</param>
-    /// <returns>The absolute expected file path.</returns>
-    static string ExpectedFile(string root) =>
-        Path.Combine(root, "apps", "gen", "Lending", "LendingRefusalCodes.cs");
+    /// <summary>The refusal codes file the sync plan renders for the model, under the module Generated folder.</summary>
+    /// <param name="model">The project model holding the refusal.</param>
+    /// <returns>The planned refusal codes file.</returns>
+    static SyncPlan.SyncedFile PlannedRefusalCodes(ProjectModel model)
+    {
+        var plan = SyncPlan.Build(model);
 
-    /// <summary>Writes a project file with one generate target.</summary>
+        Assert.Empty(plan.Errors);
+
+        return Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Generated", "RefusalCodes.generated.cs"),
+                StringComparison.Ordinal));
+    }
+
+    /// <summary>Writes a dotnet project file whose derived sync targets render the refusal codes file, or a minimal project file with one declared target for a non-dotnet stack.</summary>
     /// <param name="root">The consumer root folder.</param>
     /// <param name="kind">The target kind.</param>
     /// <param name="stack">The target stack.</param>
@@ -110,6 +120,17 @@ public sealed class SyncFileCheckTests
     static void WriteProject(string root, string kind, string stack, string path, string @namespace)
     {
         Directory.CreateDirectory(Path.Combine(root, ".litespec"));
+
+        if (string.Equals(stack, "dotnet", StringComparison.Ordinal))
+        {
+            File.WriteAllText(
+                Path.Combine(root, ".litespec", "project.yaml"),
+                "selectedExtensions: []\n"
+                + "stacks:\n- dotnet\n"
+                + "stackConfig:\n  dotnet:\n    modules: apps/api/src/Modules/Library.Lending\n");
+            return;
+        }
+
         File.WriteAllText(
             Path.Combine(root, ".litespec", "project.yaml"),
             "selectedExtensions: []\n"

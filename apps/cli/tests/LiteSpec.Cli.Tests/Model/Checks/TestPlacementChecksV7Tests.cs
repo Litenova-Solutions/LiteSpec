@@ -8,7 +8,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the test placement check for trigger, process and flow scenario homes, per-module Domain test projects, seam and plumbing homes, and closed or banned test file names.</summary>
+/// <summary>Proves the test placement check for trigger, process and flow scenario homes, per-module UnitTests test projects, seam and plumbing homes, and closed or banned test file names.</summary>
 public sealed class TestPlacementChecksV7Tests
 {
     /// <summary>A reaction scenario test in its module Reactions On fact folder reports nothing.</summary>
@@ -22,8 +22,8 @@ public sealed class TestPlacementChecksV7Tests
         model.Records.Add(Rec(RecordTypes.Reaction, "reaction/lending.send-due-notice", "lending/reaction/send-due-notice", temp.Path,
             """{"status": "reviewed", "triggeredBy": ["domain-event/loan.loan-borrowed"]}""", "reaction/lending.send-due-notice"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/send-due-notice.reminder-sends", "lending/reaction/send-due-notice/scenario/reminder-sends", temp.Path, pageId: "reaction/lending.send-due-notice"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Reactions", "OnLoanBorrowed", "SendDueNoticeReactionTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Reactions.OnLoanBorrowed", "SendDueNoticeReactionTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "OnLoanBorrowed", "SendDueNoticeReactionTests.cs");
+        WriteCode(file, "Library.Lending.Reactions.OnLoanBorrowed", "SendDueNoticeReactionTests");
         model.Code.Elements.Add(TestElement("SendDueNoticeReactionTests", "Reminder_sends", file, "scenario/send-due-notice.reminder-sends"));
 
         Assert.Empty(Run(model));
@@ -40,8 +40,8 @@ public sealed class TestPlacementChecksV7Tests
         model.Records.Add(Rec(RecordTypes.Reaction, "reaction/lending.send-due-notice", "lending/reaction/send-due-notice", temp.Path,
             """{"status": "reviewed", "triggeredBy": ["domain-event/loan.loan-borrowed"]}""", "reaction/lending.send-due-notice"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/send-due-notice.reminder-sends", "lending/reaction/send-due-notice/scenario/reminder-sends", temp.Path, pageId: "reaction/lending.send-due-notice"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "SendDueNoticeReactionTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "SendDueNoticeReactionTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "SendDueNoticeReactionTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "SendDueNoticeReactionTests");
         model.Code.Elements.Add(TestElement("SendDueNoticeReactionTests", "Reminder_sends", file, "scenario/send-due-notice.reminder-sends"));
 
         var finding = Assert.Single(Run(model));
@@ -60,8 +60,8 @@ public sealed class TestPlacementChecksV7Tests
         model.Records.Add(Rec(RecordTypes.Job, "job/lending.erase-expired", "lending/job/erase-expired", temp.Path,
             """{"status": "reviewed", "effects": [{"runs": "use-case/lending.borrow-copy"}]}""", "job/lending.erase-expired"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/erase-expired.expired-erased", "lending/job/erase-expired/scenario/expired-erased", temp.Path, pageId: "job/lending.erase-expired"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Jobs", "EraseExpired", "EraseExpiredJobTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Jobs.EraseExpired", "EraseExpiredJobTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "EraseExpired", "EraseExpiredJobTests.cs");
+        WriteCode(file, "Library.Lending.Jobs.EraseExpired", "EraseExpiredJobTests");
         model.Code.Elements.Add(TestElement("EraseExpiredJobTests", "Expired_erased", file, "scenario/erase-expired.expired-erased"));
 
         Assert.Empty(Run(model));
@@ -78,8 +78,8 @@ public sealed class TestPlacementChecksV7Tests
         model.Records.Add(Rec(RecordTypes.Job, "job/lending.erase-expired", "lending/job/erase-expired", temp.Path,
             """{"status": "reviewed", "effects": [{"runs": "use-case/lending.borrow-copy"}]}""", "job/lending.erase-expired"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/erase-expired.expired-erased", "lending/job/erase-expired/scenario/expired-erased", temp.Path, pageId: "job/lending.erase-expired"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "EraseExpiredJobTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "EraseExpiredJobTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "EraseExpiredJobTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "EraseExpiredJobTests");
         model.Code.Elements.Add(TestElement("EraseExpiredJobTests", "Expired_erased", file, "scenario/erase-expired.expired-erased"));
 
         var finding = Assert.Single(Run(model));
@@ -97,8 +97,8 @@ public sealed class TestPlacementChecksV7Tests
         AddBorrowCopy(model, temp.Path);
         model.Records.Add(Rec(RecordTypes.Process, "process/lending.settle-batch", "lending/process/settle-batch", temp.Path, pageId: "process/lending.settle-batch"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/settle-batch.batch-settles", "lending/process/settle-batch/scenario/batch-settles", temp.Path, pageId: "process/lending.settle-batch"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Processes", "SettleBatch", "SettleBatchProcessTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Processes.SettleBatch", "SettleBatchProcessTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Processes", "SettleBatch", "SettleBatchProcessTests.cs");
+        WriteCode(file, "Library.Lending.Processes.SettleBatch", "SettleBatchProcessTests");
         model.Code.Elements.Add(TestElement("SettleBatchProcessTests", "Batch_settles", file, "scenario/settle-batch.batch-settles"));
 
         Assert.Empty(Run(model));
@@ -114,8 +114,8 @@ public sealed class TestPlacementChecksV7Tests
         AddBorrowCopy(model, temp.Path);
         model.Records.Add(Rec(RecordTypes.Process, "process/lending.settle-batch", "lending/process/settle-batch", temp.Path, pageId: "process/lending.settle-batch"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/settle-batch.batch-settles", "lending/process/settle-batch/scenario/batch-settles", temp.Path, pageId: "process/lending.settle-batch"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "SettleBatchProcessTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "SettleBatchProcessTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "SettleBatchProcessTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "SettleBatchProcessTests");
         model.Code.Elements.Add(TestElement("SettleBatchProcessTests", "Batch_settles", file, "scenario/settle-batch.batch-settles"));
 
         var finding = Assert.Single(Run(model));
@@ -134,11 +134,11 @@ public sealed class TestPlacementChecksV7Tests
         model.Records.Add(Rec(RecordTypes.Flow, "flow/borrow-a-copy", "borrow-a-copy", temp.Path,
             """{"status": "reviewed", "steps": [{"id": "step/borrow-a-copy.borrow", "title": "Borrow"}]}"""));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/borrow-a-copy.flow-completes", "borrow-a-copy/scenario/flow-completes", temp.Path, pageId: "flow/borrow-a-copy"));
-        var http = TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowACopy", "BorrowACopyHttpTests.cs");
-        WriteCode(http, "Library.WebApi.Tests.Flows.BorrowACopy", "BorrowACopyHttpTests");
+        var http = TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowACopy", "BorrowACopyHttpTests.cs");
+        WriteCode(http, "Library.Flows.BorrowACopy", "BorrowACopyHttpTests");
         model.Code.Elements.Add(TestElement("BorrowACopyHttpTests", "Borrowing_over_http_succeeds", http, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
-        var feature = TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowACopy", "BorrowACopyFlowFeatureTests.cs");
-        WriteCode(feature, "Library.WebApi.Tests.Flows.BorrowACopy", "BorrowACopyFlowFeatureTests");
+        var feature = TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowACopy", "BorrowACopyFlowFeatureTests.cs");
+        WriteCode(feature, "Library.Flows.BorrowACopy", "BorrowACopyFlowFeatureTests");
         model.Code.Elements.Add(TestElement("BorrowACopyFlowFeatureTests", "Flow_completes", feature, "scenario/borrow-a-copy.flow-completes"));
 
         Assert.Empty(Run(model));
@@ -154,8 +154,8 @@ public sealed class TestPlacementChecksV7Tests
         AddBorrowCopy(model, temp.Path, """{"status": "reviewed", "serves": ["step/borrow-a-copy.borrow"]}""");
         model.Records.Add(Rec(RecordTypes.Flow, "flow/borrow-a-copy", "borrow-a-copy", temp.Path,
             """{"status": "reviewed", "steps": [{"id": "step/borrow-a-copy.borrow", "title": "Borrow"}]}"""));
-        var file = TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "UnknownFlow", "UnknownFlowHttpTests.cs");
-        WriteCode(file, "Library.WebApi.Tests.Flows.UnknownFlow", "UnknownFlowHttpTests");
+        var file = TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "UnknownFlow", "UnknownFlowHttpTests.cs");
+        WriteCode(file, "Library.Flows.UnknownFlow", "UnknownFlowHttpTests");
         model.Code.Elements.Add(TestElement("UnknownFlowHttpTests", "Borrowing_over_http_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         var finding = Assert.Single(Run(model));
@@ -163,50 +163,50 @@ public sealed class TestPlacementChecksV7Tests
         Assert.Equal("scenario/borrow-copy.borrowing-an-available-copy-succeeds", finding.Subject);
     }
 
-    /// <summary>A Domain test in a per-module Domain test project, under its aggregate and use case folders, reports nothing.</summary>
+    /// <summary>A UnitTests test in a per-module UnitTests test project, under its aggregate and use case folders, reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void PerModuleDomainTestInUseCaseFolderReportsNothing()
+    public void PerModuleUnitTestInUseCaseFolderReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Lending.Domain.Tests", "Loans", "BorrowCopy", "BorrowCopyDomainTests.cs");
-        WriteCode(file, "Library.Lending.Domain.Tests.Loans.BorrowCopy", "BorrowCopyDomainTests");
+        var file = TestFile(temp.Path, "Library.Lending.UnitTests", "Loans", "BorrowCopy", "BorrowCopyDomainTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "BorrowCopyDomainTests");
         model.Code.Elements.Add(TestElement("BorrowCopyDomainTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A Domain test in a per-module Domain test project under a folder that names no declared aggregate reports that folder and its use case home.</summary>
+    /// <summary>A UnitTests test in a per-module UnitTests test project under a folder that names no declared aggregate reports that folder and its use case home.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void PerModuleDomainTestInWrongAggregateFolderReportsPlacementDrift()
+    public void PerModuleUnitTestInWrongAggregateFolderReportsPlacementDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Lending.Domain.Tests", "Holds", "BorrowCopy", "BorrowCopyDomainTests.cs");
-        WriteCode(file, "Library.Lending.Domain.Tests.Holds.BorrowCopy", "BorrowCopyDomainTests");
+        var file = TestFile(temp.Path, "Library.Lending.UnitTests", "Holds", "BorrowCopy", "BorrowCopyDomainTests.cs");
+        WriteCode(file, "Library.Lending.Holds.BorrowCopy", "BorrowCopyDomainTests");
         model.Code.Elements.Add(TestElement("BorrowCopyDomainTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         var placed = Run(model);
 
         Assert.Equal(2, placed.Count);
         Assert.Single(placed, finding => finding.Message == "Test 'BorrowCopyDomainTests.Borrowing_an_available_copy_succeeds' sits in folder 'Holds', but marks 'scenario/borrow-copy.borrowing-an-available-copy-succeeds', so it belongs in 'Lending/Loans/BorrowCopy/'.");
-        Assert.Single(placed, finding => finding.Message == "Folder 'apps/api/tests/Library.Lending.Domain.Tests/Holds' names no declared aggregate or module-level use case of module 'Lending'.");
+        Assert.Single(placed, finding => finding.Message == "Folder 'apps/api/tests/Library.Lending.UnitTests/Holds' names no declared aggregate or module-level use case of module 'Lending'.");
     }
 
-    /// <summary>A transitions test directly in its aggregate folder of a per-module Domain test project reports nothing.</summary>
+    /// <summary>A transitions test directly in its aggregate folder of a per-module UnitTests test project reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
-    public void PerModuleDomainTransitionsTestInAggregateFolderReportsNothing()
+    public void PerModuleUnitTransitionsTestInAggregateFolderReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Lending.Domain.Tests", "Loans", "LoanTransitionsTests.cs");
-        WriteCode(file, "Library.Lending.Domain.Tests.Loans", "LoanTransitionsTests");
+        var file = TestFile(temp.Path, "Library.Lending.UnitTests", "Loans", "LoanTransitionsTests.cs");
+        WriteCode(file, "Library.Lending.Loans", "LoanTransitionsTests");
         model.Code.Elements.Add(TestElement("LoanTransitionsTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         Assert.Empty(Run(model));
@@ -220,8 +220,8 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Seams", "LendingToBilling", "BorrowCopySeamContractTests.cs");
-        WriteCode(file, "Library.Application.Tests.Seams.LendingToBilling", "BorrowCopySeamContractTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Seams", "LendingToBilling", "BorrowCopySeamContractTests.cs");
+        WriteCode(file, "Library.Seams.LendingToBilling", "BorrowCopySeamContractTests");
         model.Code.Elements.Add(TestElement("BorrowCopySeamContractTests", "Loan_envelope_crosses_the_seam", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         Assert.Empty(Run(model));
@@ -235,8 +235,8 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Plumbing", "BorrowCopyPlumbingTests.cs");
-        WriteCode(file, "Library.Application.Tests.Plumbing", "BorrowCopyPlumbingTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Plumbing", "BorrowCopyPlumbingTests.cs");
+        WriteCode(file, "Library.Plumbing", "BorrowCopyPlumbingTests");
         model.Code.Elements.Add(TestElement("BorrowCopyPlumbingTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         Assert.Empty(Run(model));
@@ -250,11 +250,11 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyPart1ScenarioTests.cs"), "Library.Application.Tests.Lending.Loans.BorrowCopy", "BorrowCopyPart1ScenarioTests");
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyCoreScenarioTests.cs"), "Library.Application.Tests.Lending.Loans.BorrowCopy", "BorrowCopyCoreScenarioTests");
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Support", "LendingHelpers.cs"), "Library.Application.Tests.Support", "LendingHelpers");
-        var withheld = Path.Combine(temp.Path, ".litespec", "proof", "withheld", "Library.Withheld.Tests", "Loans", "LoansEntriesAWithheldTests.cs");
-        WriteCode(withheld, "Library.Withheld.Tests.Loans", "LoansEntriesAWithheldTests");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyPart1ScenarioTests.cs"), "Library.Lending.Loans.BorrowCopy", "BorrowCopyPart1ScenarioTests");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyCoreScenarioTests.cs"), "Library.Lending.Loans.BorrowCopy", "BorrowCopyCoreScenarioTests");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Support", "LendingHelpers.cs"), "Library.Support", "LendingHelpers");
+        var withheld = Path.Combine(temp.Path, ".litespec", "proof", "withheld", "Library.WithheldTests", "Loans", "LoansEntriesAWithheldTests.cs");
+        WriteCode(withheld, "Library.Loans", "LoansEntriesAWithheldTests");
 
         var placed = Run(model);
 
@@ -274,8 +274,8 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyTests.cs"), "Library.Application.Tests.Lending.Loans.BorrowCopy", "BorrowCopyTests");
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Support", "LendingBuilder.cs"), "Library.Application.Tests.Support", "LendingBuilder");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyTests.cs"), "Library.Lending.Loans.BorrowCopy", "BorrowCopyTests");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Support", "LendingBuilder.cs"), "Library.Support", "LendingBuilder");
 
         var placed = Run(model);
 
@@ -292,8 +292,8 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Support", "LendingTemplateDatabase.cs"), "Library.Application.Tests.Support", "LendingTemplateDatabase");
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyAnotherScenarioTests.cs"), "Library.Application.Tests.Lending.Loans.BorrowCopy", "BorrowCopyAnotherScenarioTests");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Support", "LendingTemplateDatabase.cs"), "Library.Support", "LendingTemplateDatabase");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyAnotherScenarioTests.cs"), "Library.Lending.Loans.BorrowCopy", "BorrowCopyAnotherScenarioTests");
 
         Assert.Empty(Run(model));
     }
@@ -309,8 +309,8 @@ public sealed class TestPlacementChecksV7Tests
         model.Records.Add(Rec(RecordTypes.Reaction, "reaction/lending.send-due-notice", "lending/reaction/send-due-notice", temp.Path,
             """{"status": "reviewed", "triggeredBy": ["domain-event/loan.loan-borrowed"]}""", "reaction/lending.send-due-notice"));
         model.Records.Add(Rec(RecordTypes.Scenario, "scenario/send-due-notice.reminder-sends", "lending/reaction/send-due-notice/scenario/reminder-sends", temp.Path, pageId: "reaction/lending.send-due-notice"));
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Plumbing", "SendDueNoticeReactionTests.cs");
-        WriteCode(file, "Library.Application.Tests.Plumbing", "SendDueNoticeReactionTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Plumbing", "SendDueNoticeReactionTests.cs");
+        WriteCode(file, "Library.Plumbing", "SendDueNoticeReactionTests");
         model.Code.Elements.Add(TestElement("SendDueNoticeReactionTests", "Reminder_sends", file, "scenario/send-due-notice.reminder-sends"));
 
         var finding = Assert.Single(Run(model));
@@ -327,8 +327,8 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "PayoutGatewayAdapterTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "PayoutGatewayAdapterTests");
         model.Code.Elements.Add(TestElement("PayoutGatewayAdapterTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         var finding = Assert.Single(Run(model));
@@ -347,8 +347,8 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        var file = TestFile(temp.Path, "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "ExpenseApprovedSeamContractTests.cs");
-        WriteCode(file, "Library.Application.Tests.Lending.Loans.BorrowCopy", "ExpenseApprovedSeamContractTests");
+        var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "ExpenseApprovedSeamContractTests.cs");
+        WriteCode(file, "Library.Lending.Loans.BorrowCopy", "ExpenseApprovedSeamContractTests");
         model.Code.Elements.Add(TestElement("ExpenseApprovedSeamContractTests", "Borrowing_an_available_copy_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         var finding = Assert.Single(Run(model));
@@ -371,8 +371,8 @@ public sealed class TestPlacementChecksV7Tests
             """{"status": "reviewed", "steps": [{"id": "step/borrow-a-copy.borrow", "title": "Borrow"}]}"""));
         model.Records.Add(Rec(RecordTypes.Flow, "flow/return-a-copy", "return-a-copy", temp.Path,
             """{"status": "reviewed", "steps": [{"id": "step/return-a-copy.return", "title": "Return"}]}"""));
-        var file = TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowACopy", "BorrowCopyHttpTests.cs");
-        WriteCode(file, "Library.WebApi.Tests.Flows.BorrowACopy", "BorrowCopyHttpTests");
+        var file = TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowACopy", "BorrowCopyHttpTests.cs");
+        WriteCode(file, "Library.Flows.BorrowACopy", "BorrowCopyHttpTests");
         model.Code.Elements.Add(TestElement("BorrowCopyHttpTests", "Borrowing_over_http_succeeds", file, "scenario/borrow-copy.borrowing-an-available-copy-succeeds"));
 
         var finding = Assert.Single(Run(model));
@@ -390,7 +390,7 @@ public sealed class TestPlacementChecksV7Tests
         using var temp = TestCli.Temp("placement");
         var model = BaseModel(temp.Path);
         AddBorrowCopy(model, temp.Path);
-        WriteCode(TestFile(temp.Path, "Library.Application.Tests", "Support", "FooHarness.cs"), "Library.Application.Tests.Support", "FooHarness");
+        WriteCode(TestFile(temp.Path, "Library.IntegrationTests", "Support", "FooHarness.cs"), "Library.Support", "FooHarness");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);

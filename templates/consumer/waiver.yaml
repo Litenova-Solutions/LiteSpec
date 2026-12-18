@@ -6,7 +6,7 @@ kind: <gap|lasting>
 terms:
 - <term id, or remove this line>
 waives:
-- <provision id, page id or finding code>
+- <one finding code, or exact analyzer rule id or MSBuild property name for an analyzer waiver>
 appliesTo:
 - <record id>
 paths:

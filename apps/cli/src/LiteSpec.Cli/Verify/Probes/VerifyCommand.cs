@@ -20,8 +20,8 @@ internal static class VerifyCommand
     public const string Usage = """
         Usage: litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty] [--help]
                litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty] [--help]
-               litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
-               litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
+               litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--format json] [--help]
+               litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--format json] [--help]
                litespec verify persistence-compat [--root <consumer>] [--record --release <name>] [--help]
                litespec verify production-smoke [--root <consumer>] [--base-url <url>] [--help]
 
@@ -45,11 +45,6 @@ internal static class VerifyCommand
           --full              Run every verification stage in order. The full form runs the same stages.
           --ui-url            Only --full reads it. The web UI host address. Overrides verify.uiBaseUrl.
           --concurrency       Only --full reads it. Browser routes the UI audit audits at one time.
-          --skip-ui           Only --full reads it. Skip the UI audit stage.
-          --skip-filmstrip    Only --full reads it. Skip the filmstrip stage.
-          --skip-tests        Only --full reads it. Skip the backend-tests stage.
-          --skip-persistence  Only --full reads it. Skip the persistence-compat stage.
-          --skip-withheld     Only --full reads it. Skip the withheld-proofs stage.
           --format json       Only --full reads it. Print the full report as JSON instead of text lines.
           persistence-compat  Run the persistence harness check, or record one release with --record --release <name>.
           production-smoke    Boot the production configuration and probe it.

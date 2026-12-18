@@ -11,14 +11,19 @@ namespace LiteSpec.Cli.Tests.Model.Checks.Placement;
 /// <summary>Proves the placement contract rules for port names, typed identifiers, Mcp use case folders, use case part subfolders, frontend screen slices and i18n dictionaries, persistence mappings, read model folders, and test support suffixes.</summary>
 public sealed class PlacementV7ContractTests
 {
-    /// <summary>A port folder whose interface is the folder name with an I prefix reports nothing.</summary>
+    /// <summary>A port folder with a closed singular role suffix whose generated interface is the folder name with an I prefix reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
     public void PortFolderWithInterfaceNamedForFolderPasses()
     {
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
-        WritePort(temp.Path, "IReceiptPdf.cs", "IReceiptPdf");
+        WriteSource(
+            ModuleFile(temp.Path, "Ports", "ReceiptPdfRenderer", "IReceiptPdfRenderer.generated.cs"),
+            "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic interface IReceiptPdfRenderer\n{\n}\n");
+        WriteSource(
+            ModuleFile(temp.Path, "Infrastructure", "ReceiptPdfRenderer", "ReceiptPdfRenderer.cs"),
+            "namespace Library.Spending.Infrastructure.ReceiptPdfRenderer;\n\ninternal sealed class ReceiptPdfRenderer : Library.Spending.Ports.ReceiptPdfRenderer.IReceiptPdfRenderer\n{\n}\n");
 
         Assert.Empty(ClosedDrift(model));
     }
@@ -329,8 +334,8 @@ public sealed class PlacementV7ContractTests
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
         WriteSource(
-            TestFile(temp.Path, "Library.WebApi.Tests", "Flows", "BorrowACopy", "BorrowACopyFlowSteps.cs"),
-            "namespace Library.WebApi.Tests.Flows.BorrowACopy;\n\npublic sealed class BorrowACopyFlowSteps\n{\n}\n");
+            TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowACopy", "BorrowACopyFlowSteps.cs"),
+            "namespace Library.AcceptanceTests.Flows.BorrowACopy;\n\npublic sealed class BorrowACopyFlowSteps\n{\n}\n");
 
         Assert.Empty(TestDrift(model));
     }
@@ -343,8 +348,8 @@ public sealed class PlacementV7ContractTests
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
         WriteSource(
-            TestFile(temp.Path, "Library.WebApi.Tests", "Spending", "Expenses", "SubmitExpense", "BorrowACopyFlowSteps.cs"),
-            "namespace Library.WebApi.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed class BorrowACopyFlowSteps\n{\n}\n");
+            TestFile(temp.Path, "Library.AcceptanceTests", "Spending", "Expenses", "SubmitExpense", "BorrowACopyFlowSteps.cs"),
+            "namespace Library.AcceptanceTests.Spending.Expenses.SubmitExpense;\n\npublic sealed class BorrowACopyFlowSteps\n{\n}\n");
 
         Assert.Contains(TestDrift(model), finding => finding.Message.Contains("carries no closed test suffix in 'BorrowACopyFlowSteps'; rename it with a closed test role suffix.", StringComparison.Ordinal));
     }
@@ -454,19 +459,19 @@ public sealed class PlacementV7ContractTests
         Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("sits in screen 'expense-list', which holds only 'commands.ts'", StringComparison.Ordinal));
     }
 
-    /// <summary>Generated port stubs in the folder the portStubPath option names report nothing.</summary>
+    /// <summary>Generated port stubs in Support/Ports report nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
     public void PortStubsInConfiguredFolderPass()
     {
         using var temp = TestCli.Temp("placement");
-        var model = TestStubModel(temp.Path, "apps/api/tests/Library.Application.Tests/Spending/PortStubs");
+        var model = TestStubModel(temp.Path, null);
         WriteSource(
-            TestFile(temp.Path, "Library.Application.Tests", "Spending", "PortStubs", "ReceiptPortStub.generated.cs"),
-            "namespace Library.Application.Tests.Spending.PortStubs;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+            TestFile(temp.Path, "Library.IntegrationTests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
+            "namespace Library.IntegrationTests.Support.Ports;\n\npublic sealed class ReceiptPortStub\n{\n}\n");
         WriteSource(
-            TestFile(temp.Path, "Library.Application.Tests", "Spending", "PortStubs", "FaultInjectingReceiptPortStub.generated.cs"),
-            "namespace Library.Application.Tests.Spending.PortStubs;\n\npublic sealed partial class FaultInjectingReceiptPortStub\n{\n}\n");
+            TestFile(temp.Path, "Library.IntegrationTests", "Support", "Ports", "FaultInjectingReceiptPortStub.generated.cs"),
+            "namespace Library.IntegrationTests.Support.Ports;\n\npublic sealed class FaultInjectingReceiptPortStub\n{\n}\n");
 
         Assert.Empty(ClosedTestDrift(model));
     }
@@ -477,13 +482,13 @@ public sealed class PlacementV7ContractTests
     public void PortStubsOutsideStubFoldersReportDrift()
     {
         using var temp = TestCli.Temp("placement");
-        var model = TestStubModel(temp.Path, "apps/api/tests/Library.Application.Tests/Spending/PortStubs");
+        var model = TestStubModel(temp.Path, "apps/api/tests/Library.IntegrationTests/Spending/PortStubs");
         WriteSource(
-            TestFile(temp.Path, "Library.Application.Tests", "Spending", "Expenses", "SubmitExpense", "ReceiptPortStub.generated.cs"),
-            "namespace Library.Application.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+            TestFile(temp.Path, "Library.IntegrationTests", "Spending", "Expenses", "SubmitExpense", "ReceiptPortStub.generated.cs"),
+            "namespace Library.IntegrationTests.Spending.Expenses.SubmitExpense;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
         WriteSource(
-            TestFile(temp.Path, "Library.Application.Tests", "Spending", "Expenses", "SubmitExpense", "FaultInjectingReceiptPortStub.generated.cs"),
-            "namespace Library.Application.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed partial class FaultInjectingReceiptPortStub\n{\n}\n");
+            TestFile(temp.Path, "Library.IntegrationTests", "Spending", "Expenses", "SubmitExpense", "FaultInjectingReceiptPortStub.generated.cs"),
+            "namespace Library.IntegrationTests.Spending.Expenses.SubmitExpense;\n\npublic sealed partial class FaultInjectingReceiptPortStub\n{\n}\n");
 
         var drift = ClosedTestDrift(model);
         Assert.Contains(drift, finding => finding.Message.Contains("ReceiptPortStub.generated.cs", StringComparison.Ordinal) && finding.Message.Contains("is a generated port stub", StringComparison.Ordinal));
@@ -498,24 +503,193 @@ public sealed class PlacementV7ContractTests
         using var temp = TestCli.Temp("placement");
         var model = TestStubModel(temp.Path, null);
         WriteSource(
-            TestFile(temp.Path, "Library.Application.Tests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
-            "namespace Library.Application.Tests.Support.Ports;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+            TestFile(temp.Path, "Library.IntegrationTests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
+            "namespace Library.IntegrationTests.Support.Ports;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
 
         Assert.Empty(ClosedTestDrift(model));
     }
 
-    /// <summary>A configured port stub folder under a test module passes the test mirror check.</summary>
+    /// <summary>Generated port stubs in Support/Ports pass the test mirror check.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]
     public void ConfiguredPortStubFolderPassesTestMirrorCheck()
     {
         using var temp = TestCli.Temp("placement");
-        var model = TestStubModel(temp.Path, "apps/api/tests/Library.Application.Tests/Spending/PortStubs");
+        var model = TestStubModel(temp.Path, null);
         WriteSource(
-            TestFile(temp.Path, "Library.Application.Tests", "Spending", "PortStubs", "ReceiptPortStub.generated.cs"),
-            "namespace Library.Application.Tests.Spending.PortStubs;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
+            TestFile(temp.Path, "Library.IntegrationTests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
+            "namespace Library.IntegrationTests.Support.Ports;\n\npublic sealed class ReceiptPortStub\n{\n}\n");
 
         Assert.Empty(TestDrift(model));
+    }
+
+    /// <summary>A bare Tests file in a project outside the closed list reports no closed test suffix, so no project name skips the suffix rule.</summary>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact]
+    public void BareTestFileInUnlistedProjectReportsNoClosedSuffix()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.Legacy.Tests", "Spending", "Expenses", "SubmitExpense", "BorrowCopyTests.cs"),
+            "namespace Library.Legacy.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed class BorrowCopyTests\n{\n}\n");
+
+        Assert.Contains(TestDrift(model), finding => finding.Message.Contains("carries no closed test suffix in 'BorrowCopyTests'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A bare Tests file in a per-module UnitTests project reports no closed test suffix.</summary>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact]
+    public void BareTestFileInUnitTestsProjectReportsNoClosedSuffix()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.Spending.UnitTests", "Expenses", "BorrowCopyTests.cs"),
+            "namespace Library.Spending.UnitTests.Expenses;\n\npublic sealed class BorrowCopyTests\n{\n}\n");
+
+        Assert.Contains(TestDrift(model), finding => finding.Message.Contains("carries no closed test suffix in 'BorrowCopyTests'", StringComparison.Ordinal));
+    }
+
+    /// <summary>A closed suffix file in a project outside the closed list passes the test placement check, which owns file names and not the project list.</summary>
+    /// <proves>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</proves>
+    [Fact]
+    public void ClosedSuffixFileInUnlistedProjectPassesTestPlacement()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.Legacy.Tests", "Spending", "Expenses", "SubmitExpense", "SubmitExpenseScenarioTests.cs"),
+            "namespace Library.Legacy.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseScenarioTests\n{\n}\n");
+
+        Assert.Empty(TestDrift(model));
+    }
+
+    /// <summary>Test project folders outside the closed explicit-plane list, under a legacy name and under a retired Domain Tests name, report the closed list.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void UnlistedTestProjectFoldersReportClosedListDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.Legacy.Tests", "Spending", "Expenses", "SubmitExpense", "SubmitExpenseScenarioTests.cs"),
+            "namespace Library.Legacy.Tests.Spending.Expenses.SubmitExpense;\n\npublic sealed class SubmitExpenseScenarioTests\n{\n}\n");
+        WriteSource(
+            TestFile(temp.Path, "Library.Spending.Domain.Tests", "Expenses", "ExpenseDomainTests.cs"),
+            "namespace Library.Spending.Domain.Tests.Expenses;\n\npublic sealed class ExpenseDomainTests\n{\n}\n");
+
+        var drift = ClosedTestDrift(model);
+        Assert.Contains(drift, finding => finding.Message.Contains("Folder 'apps/api/tests/Library.Legacy.Tests' is a test project outside the closed test project list", StringComparison.Ordinal));
+        Assert.Contains(drift, finding => finding.Message.Contains("Folder 'apps/api/tests/Library.Spending.Domain.Tests' is a test project outside the closed test project list", StringComparison.Ordinal));
+    }
+
+    /// <summary>A module with a Domain folder and no per-module UnitTests project reports the missing project.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ModuleWithDomainFolderWithoutUnitTestsProjectReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Domain", "Expenses", "Expense.cs"),
+            "namespace Library.Spending.Domain.Expenses;\n\npublic sealed class Expense\n{\n}\n");
+
+        Assert.Contains(ClosedTestDrift(model), finding => finding.Message.Contains("Module 'Spending' has a Domain folder but no 'Library.Spending.UnitTests' test project", StringComparison.Ordinal));
+    }
+
+    /// <summary>A module with a Domain folder and its per-module UnitTests project reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ModuleWithDomainFolderAndUnitTestsProjectPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            ModuleFile(temp.Path, "Domain", "Expenses", "Expense.cs"),
+            "namespace Library.Spending.Domain.Expenses;\n\npublic sealed class Expense\n{\n}\n");
+        WriteSource(
+            TestFile(temp.Path, "Library.Spending.UnitTests", "Expenses", "ExpenseDomainTests.cs"),
+            "namespace Library.Spending.UnitTests.Expenses;\n\npublic sealed class ExpenseDomainTests\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+    }
+
+    /// <summary>A flat ArchitectureTests file at the ArchitectureTests project root reports nothing in either test check.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void ArchitectureTestsProjectWithFlatFilePasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.ArchitectureTests", "LayerBoundaryArchitectureTests.cs"),
+            "namespace Library.ArchitectureTests;\n\npublic sealed class LayerBoundaryArchitectureTests\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+        Assert.Empty(TestDrift(model));
+    }
+
+    /// <summary>A Kernel UnitTests project with its Domain folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void KernelUnitTestsProjectPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.Kernel.UnitTests", "Domain", "MoneyDomainTests.cs"),
+            "namespace Library.Kernel.UnitTests.Domain;\n\npublic sealed class MoneyDomainTests\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+    }
+
+    /// <summary>A rulebook UnitTests project with its jurisdiction folder and Generated folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void RulebookUnitTestsProjectPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel", "Library.Travel.csproj"), "<Project></Project>\n");
+        WriteSource(
+            TestFile(temp.Path, "Library.Travel.UnitTests", "Travel", "TravelRatesDomainTests.cs"),
+            "namespace Library.Travel.UnitTests.Travel;\n\npublic sealed class TravelRatesDomainTests\n{\n}\n");
+        WriteSource(
+            TestFile(temp.Path, "Library.Travel.UnitTests", "Generated", "TravelCalculationExamples.generated.cs"),
+            "namespace Library.Travel.UnitTests.Generated;\n\npublic sealed partial class TravelCalculationExamples\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+    }
+
+    /// <summary>An IntegrationTests TestKit project with its Host folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void IntegrationTestKitProjectPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Host", "ComposedTestHost.cs"),
+            "namespace Library.IntegrationTests.TestKit.Host;\n\npublic sealed class ComposedTestHost\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
+    }
+
+    /// <summary>A WithheldTests project under the withheld proof folder with its project file and module folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
+    [Fact]
+    public void WithheldTestsProjectInWithheldFolderPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        var project = Path.Combine(temp.Path, ".litespec", "proof", "withheld", "Library.WithheldTests");
+        WriteSource(Path.Combine(project, "Library.WithheldTests.csproj"), "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(project, "Spending", "ExpenseWithheldTests.cs"),
+            "namespace Library.WithheldTests.Spending;\n\npublic sealed class ExpenseWithheldTests\n{\n}\n");
+
+        Assert.Empty(ClosedTestDrift(model));
     }
 
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>

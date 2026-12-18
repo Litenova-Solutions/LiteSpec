@@ -1,3 +1,4 @@
+using System.Globalization;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Tests.Support;
@@ -293,6 +294,11 @@ public sealed class HandlerShapeCheckTests
         Assert.EndsWith(" inline.", finding.Message, StringComparison.Ordinal);
     }
 
+
+    /// <summary>An expiry date fourteen days from today, inside the thirty-day gap span.</summary>
+    /// <returns>The live expiry date in year-month-day form.</returns>
+    private static string LiveExpiry() => DateTime.UtcNow.Date.AddDays(14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     /// <summary>Waiver Holds An Inline Call On Its Subject.</summary>
     /// <proves>litespec/core/backend-application#dispatch-only-declared-effect-edges</proves>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
@@ -303,7 +309,7 @@ public sealed class HandlerShapeCheckTests
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             TestModel.Record("use-case", "use-case/spending.reimburse-expense", Path.Combine(temp.Path, "reimburse.yaml"), """{"kind": "command", "effects": [{"calls": "external-system/bank#pay", "timing": "inline"}]}"""),
-            TestModel.Record("waiver", "waiver/reimburse-expense-inline-call", Path.Combine(temp.Path, "inline.yaml"), """{"kind": "gap", "waives": ["effect-timing-invalid"], "appliesTo": ["use-case/spending.reimburse-expense"], "reason": "The spender sees the bank's answer at once.", "closedBy": ["use-case/spending.reimburse-expense"], "exitWhen": "The gap closes.", "expiresOn": "2999-01-01"}"""));
+            TestModel.Record("waiver", "waiver/reimburse-expense-inline-call", Path.Combine(temp.Path, "inline.yaml"), $$"""{"kind": "gap", "waives": ["effect-timing-invalid"], "appliesTo": ["use-case/spending.reimburse-expense"], "reason": "The spender sees the bank's answer at once.", "closedBy": ["use-case/spending.reimburse-expense"], "exitWhen": "The gap closes.", "expiresOn": "{{LiveExpiry()}}"}"""));
 
         var (findings, known) = Checker.Check(model);
 

@@ -10,13 +10,13 @@ namespace LiteSpec.Cli.Scaffold;
 /// <summary>
 ///     Renders the test files <c>litespec scaffold</c> writes beside the
 ///     production files of one use case, reaction, job, or process: a scenario test
-///     class in the application test project, an HTTP contract test class in the web
+///     class in the integration test project, an HTTP contract test class in the acceptance
 ///     test project for a use case a web entry point reaches, and the reaction, job,
 ///     and process test classes in their trigger homes. A use-case test is written
 ///     under its existing test project when one exists under a declared test root,
 ///     and otherwise under the canonical test project folder below the first declared
 ///     test root, as reaction and job tests already are. A process test is written
-///     only when its application test project already exists.
+///     only when its integration test project already exists.
 /// </summary>
 /// <follows>litespec/core/backend-application#organize-application-by-use-case</follows>
 internal static class TestScaffoldRender
@@ -35,22 +35,22 @@ internal static class TestScaffoldRender
         var aggregates = resolved.AggregateName is null ? null : Naming.PluralPascal(resolved.AggregateName);
         var stem = resolved.Stem;
 
-        if (PlannedTestProject(model, ".Application.Tests", product) is { } applicationProject)
+        if (PlannedTestProject(model, ".IntegrationTests", product) is { } integrationProject)
         {
-            var assembly = AssemblyOf(applicationProject);
+            var assembly = AssemblyOf(integrationProject);
             var segments = TestSegments(moduleFolder, aggregates, stem);
-            var directory = Path.Combine([RelativeOf(model, applicationProject), .. segments]);
+            var directory = Path.Combine([RelativeOf(model, integrationProject), .. segments]);
             var space = $"{assembly}.{moduleFolder}{(aggregates is null ? "" : $".{aggregates}")}.{stem}";
             var title = TitleOf(resolved.Title, stem + "ScenarioTests");
             var content = ScenarioFile(space, stem + "ScenarioTests", title, ProductScenarioOf(assembly), scenarios);
             files.Add(new ScaffoldPlan.ScaffoldFile(Path.Combine(directory, stem + "ScenarioTests.cs"), content));
         }
 
-        if (resolved.WriteEndpoint && PlannedTestProject(model, ".WebApi.Tests", product) is { } webProject)
+        if (resolved.WriteEndpoint && PlannedTestProject(model, ".AcceptanceTests", product) is { } acceptanceProject)
         {
-            var assembly = AssemblyOf(webProject);
+            var assembly = AssemblyOf(acceptanceProject);
             var segments = TestSegments(moduleFolder, aggregates, stem);
-            var directory = Path.Combine([RelativeOf(model, webProject), .. segments]);
+            var directory = Path.Combine([RelativeOf(model, acceptanceProject), .. segments]);
             var space = $"{assembly}.{moduleFolder}{(aggregates is null ? "" : $".{aggregates}")}.{stem}";
             var title = TitleOf(resolved.Title, stem + "HttpTests");
             var content = HttpFile(space, stem + "HttpTests", title, ProductScenarioOf(assembly), scenarios, resolved.HttpMethod, resolved.HttpRoute);
@@ -60,13 +60,13 @@ internal static class TestScaffoldRender
         return files;
     }
 
-    /// <summary>Renders the process test file of one process, when the application test project exists.</summary>
+    /// <summary>Renders the process test file of one process, when the integration test project exists.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <param name="resolved">The resolved process scaffold.</param>
-    /// <returns>The rendered test files in write order; empty when no application test project exists.</returns>
+    /// <returns>The rendered test files in write order; empty when no integration test project exists.</returns>
     public static IReadOnlyList<ScaffoldPlan.ScaffoldFile> RenderProcessTests(ProjectModel model, ProcessScaffoldPlan.ScaffoldedProcess resolved)
     {
-        if (FindTestProject(model, ".Application.Tests", ProductOf(model, resolved.NamespaceBase)) is not { } project)
+        if (FindTestProject(model, ".IntegrationTests", ProductOf(model, resolved.NamespaceBase)) is not { } project)
         {
             return [];
         }
@@ -125,7 +125,7 @@ internal static class TestScaffoldRender
             return false;
         }
 
-        var project = ApplicationTestProjectOf(model, module, out error);
+        var project = IntegrationTestProjectOf(model, module, out error);
 
         if (project is null)
         {
@@ -183,7 +183,7 @@ internal static class TestScaffoldRender
             return true;
         }
 
-        var project = ApplicationTestProjectOf(model, module, out error);
+        var project = IntegrationTestProjectOf(model, module, out error);
 
         if (project is null)
         {
@@ -206,7 +206,7 @@ internal static class TestScaffoldRender
 
     /// <summary>Finds an existing test project under a declared test root whose folder name ends with the suffix.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
-    /// <param name="suffix">The project folder suffix, such as <c>.Application.Tests</c>.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.IntegrationTests</c>.</param>
     /// <returns>The absolute test project folder, preferring the product project, or null when none exists.</returns>
     internal static string? FindTestProject(ProjectModel model, string suffix) =>
         FindTestProject(model, suffix, ProductOf(model, null));
@@ -225,7 +225,7 @@ internal static class TestScaffoldRender
 
     /// <summary>Finds an existing test project, preferring the folder named for the product and the suffix.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
-    /// <param name="suffix">The project folder suffix, such as <c>.Application.Tests</c>.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.IntegrationTests</c>.</param>
     /// <param name="product">The product name starting the preferred folder name, or empty for no preference.</param>
     /// <returns>The absolute test project folder, or null when no child folder ends with the suffix.</returns>
     private static string? FindTestProject(ProjectModel model, string suffix, string product)
@@ -273,12 +273,12 @@ internal static class TestScaffoldRender
         }
     }
 
-    /// <summary>The application test project of one module: the existing project, or its folder under the first test root.</summary>
+    /// <summary>The integration test project of one module: the existing project, or its folder under the first test root.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
     /// <param name="module">The record module name.</param>
     /// <param name="error">Why no project can be named, or null when one was.</param>
-    /// <returns>The absolute application test project folder, or null when no test root or product names one.</returns>
-    private static string? ApplicationTestProjectOf(ProjectModel model, string module, out string? error)
+    /// <returns>The absolute integration test project folder, or null when no test root or product names one.</returns>
+    private static string? IntegrationTestProjectOf(ProjectModel model, string module, out string? error)
     {
         error = null;
         var product = ProductOf(model, null);
@@ -288,7 +288,7 @@ internal static class TestScaffoldRender
             product = FirstSegment(FolderNameOf(moduleProject));
         }
 
-        if (FindTestProject(model, ".Application.Tests", product) is { } existing)
+        if (FindTestProject(model, ".IntegrationTests", product) is { } existing)
         {
             return existing;
         }
@@ -301,16 +301,16 @@ internal static class TestScaffoldRender
 
         if (product.Length == 0)
         {
-            error = $"Cannot determine the application test project for module '{module}'.";
+            error = $"Cannot determine the integration test project for module '{module}'.";
             return null;
         }
 
-        return Path.Combine(model.Config.TestRoots[0], product + ".Application.Tests");
+        return Path.Combine(model.Config.TestRoots[0], product + ".IntegrationTests");
     }
 
     /// <summary>Finds an existing test project, or plans the canonical test project folder when none exists yet.</summary>
     /// <param name="model">The built project model holding the test roots.</param>
-    /// <param name="suffix">The project folder suffix, such as <c>.Application.Tests</c>.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.IntegrationTests</c>.</param>
     /// <param name="product">The product name starting the folder name.</param>
     /// <returns>The absolute test project folder under the first test root, or under the canonical test root when none is declared, or null when no product names one.</returns>
     private static string? PlannedTestProject(ProjectModel model, string suffix, string product)

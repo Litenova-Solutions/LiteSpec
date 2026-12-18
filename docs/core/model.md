@@ -509,7 +509,6 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 | `keyedBy` | read model | aggregate | is keyed by | keys |
 | `removedBy` | read model | read model source event | is removed by | removes rows of |
 | `freshness.decidedBy` | read model | use case, aggregate | is decided by | decides |
-| `waives` | waiver | standards provision, standards page | waives | is waived by |
 | `appliesTo` | waiver | generic record, flow step | applies to | is applied to |
 | `closedBy` | waiver | generic record, flow step | is closed by | closes |
 | `grantedTo` | permission | role | is granted to | grants |

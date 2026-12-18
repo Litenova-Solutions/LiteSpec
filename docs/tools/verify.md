@@ -9,8 +9,8 @@
 ```bash
 litespec verify [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
 litespec verify --adversarial [--root <consumer>] [--base-url <url>] [--use-case <id>] [--allow-empty]
-litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
-litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json]
+litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--format json]
+litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--format json]
 litespec verify --release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json]
 litespec verify release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json]
 ```
@@ -105,15 +105,10 @@ None.
 | `--adversarial` | off | Replays the probes through the access, race, and input matrices. Beside `--full` or `full` it is accepted and records the adversarial stage the full run already runs. |
 | `--allow-empty` | off | Passes when no probes are collected. Without it, collecting 0 probes exits 1. Beside `--full` it is accepted; stages with nothing to run record `skipped`. |
 | `--full` | off | Runs the configured stages described above in order and writes `.litespec/verify/full-report.json`, continuing through every configured stage after a failed one. The `full` form runs the same stages. |
-| `--factory` | off | Only `--full` reads it. Runs the full stages with no stage skipped: it rejects any `--skip-*` flag with exit 2, and fails the run when `verify.tests` is unconfigured, when `verify.withheld` is unconfigured while money-risk rules exist, or when HTTP endpoints exist and no probes are collected. |
-| `--release` | off | Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No `--skip-*` flag is accepted, `--allow-empty` is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage. The `release` form runs the same stages. |
+| `--factory` | off | Only `--full` reads it. Runs the full stages with no stage skipped: it rejects any stage skip flag with exit 2, and fails the run when `verify.tests` is unconfigured, when `verify.withheld` is unconfigured while money-risk rules exist, or when HTTP endpoints exist and no probes are collected. |
+| `--release` | off | Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No stage skip flag is accepted, `--allow-empty` is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage. The `release` form runs the same stages. |
 | `--ui-url <url>` | `verify.uiBaseUrl` | Only `--full` reads it. The web UI host address the `ui-audit` stage opens, overriding `verify.uiBaseUrl` for one run. |
 | `--concurrency <n>` | half the processor count, between 4 and 16 | Only `--full` reads it. The number of browser routes the `ui-audit` stage audits at one time. |
-| `--skip-tests` | off | Only `--full` reads it. Records a configured `backend-tests` stage `skipped` for this run. |
-| `--skip-persistence` | off | Only `--full` reads it. Records a configured `persistence-compat` stage `skipped` for this run. |
-| `--skip-withheld` | off | Only `--full` reads it. Records a configured `withheld-proofs` stage `skipped` for this run. |
-| `--skip-ui` | off | Only `--full` reads it. Records the `ui-audit` stage `skipped` for this run. |
-| `--skip-filmstrip` | off | Only `--full` reads it. Records the `filmstrip` stage `skipped` for this run. |
 | `--format json` | text lines | Only `--full` reads it. Prints the full report object as JSON on standard output. |
 | `--help` | off | Prints the usage text and exits 0. |
 
@@ -123,7 +118,7 @@ None.
 |:--|:--|
 | `0` | Every probe passed, or with `--full` every non-skipped stage passed. |
 | `1` | A probe failed, the host could not be reached, or 0 probes were collected without `--allow-empty`, or with `--full` any stage failed. |
-| `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, no base address is set, a `--full` run holds an invalid configuration value, or `--factory` stands beside a `--skip-*` flag. |
+| `2` | The arguments are wrong, the root holds no project file, a record file does not parse, a probe names no cast person, no base address is set, a `--full` run holds an invalid configuration value, or a stage skip flag is passed. |
 
 ## Examples
 

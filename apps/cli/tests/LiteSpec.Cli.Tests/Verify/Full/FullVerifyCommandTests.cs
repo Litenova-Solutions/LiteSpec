@@ -16,6 +16,7 @@ public sealed class FullVerifyCommandTests
     public void UiAuditPassesWhenRoutesExistAndAuditIsClean()
     {
         using var temp = ModelFixture.Prepare("large");
+        AddStrictVerifyBlock(temp.Path);
         AuditOptions? captured = null;
         AuditBrowser.Runner = (options, _, _, _) =>
         {
@@ -27,7 +28,7 @@ public sealed class FullVerifyCommandTests
         {
             var result = RunFullInProcess(temp.Path, "--ui-url", "http://127.0.0.1:9", "--concurrency", "2");
 
-            Assert.Equal(0, result.Status);
+            Assert.Equal(1, result.Status);
             var uiAudit = StageOf(ReportOf(temp.Path), "ui-audit");
             Assert.Equal("pass", uiAudit["status"]!.GetValue<string>());
             Assert.Equal(0, uiAudit["blockingCount"]!.GetValue<int>());
@@ -48,6 +49,7 @@ public sealed class FullVerifyCommandTests
     public void UiAuditFailsWhenRoutesExistAndAuditReportsFindings()
     {
         using var temp = ModelFixture.Prepare("large");
+        AddStrictVerifyBlock(temp.Path);
         AuditBrowser.Runner = (_, _, _, _) => Task.FromResult<AuditBrowser.Run?>(new AuditBrowser.Run(
             [new AuditRawFinding("raw-text-leak", "main", "The page shows raw text 'undefined'.", "/loans", "light", 390)],
             ["loans--light--390.png"]));
@@ -78,7 +80,7 @@ public sealed class FullVerifyCommandTests
         using var temp = ModelFixture.Prepare("large");
         File.WriteAllText(Path.Combine(temp.Path, "storage-state.json"), "{}");
         File.WriteAllText(Path.Combine(temp.Path, "routes.yaml"), "- path: /loans\n- path: /sign-in\n");
-        AddVerifyBlock(
+        AddStrictVerifyBlock(
             temp.Path,
             "  ui:",
             "    states:",
@@ -104,7 +106,7 @@ public sealed class FullVerifyCommandTests
 
             var uiAudit = StageOf(ReportOf(temp.Path), "ui-audit");
             Assert.Equal("pass", uiAudit["status"]!.GetValue<string>());
-            Assert.Equal(0, result.Status);
+            Assert.Equal(1, result.Status);
             Assert.NotNull(captured);
             Assert.Equal(["anonymous", "authenticated"], captured!.States);
             Assert.Equal([390, 768], captured.Widths);
@@ -269,6 +271,34 @@ public sealed class FullVerifyCommandTests
         var project = Path.Combine(root, ".litespec", "project.yaml");
         var block = string.Join(Environment.NewLine, lines);
         File.AppendAllText(project, $"{Environment.NewLine}verify:{Environment.NewLine}{block}{Environment.NewLine}");
+    }
+
+    /// <summary>Adds the verify block the strict full run requires: a passing tests command, a passing persistence harness, and a UI address, plus any extra lines in the same block.</summary>
+    /// <param name="root">The fixture root.</param>
+    /// <param name="extraLines">The extra verify block lines, indented under verify.</param>
+    internal static void AddStrictVerifyBlock(string root, params string[] extraLines)
+    {
+        File.WriteAllText(Path.Combine(root, "harness.js"), "console.log(JSON.stringify({ file: 'snap.json', status: 'ok', message: '' }));\n");
+        var snapshots = Path.Combine(root, ".litespec", "proof", "persistence-snapshots", "v1");
+        Directory.CreateDirectory(snapshots);
+        File.WriteAllText(Path.Combine(snapshots, "snap.json"), "{}\n");
+        var lines = new List<string>
+        {
+            $"  tests: {YamlSingleQuote(NodeCommand("process.exit(0)"))}",
+            "  persistence:",
+            $"    command: {YamlSingleQuote("node harness.js")}",
+            "  uiBaseUrl: http://127.0.0.1:9",
+        };
+        lines.AddRange(extraLines);
+        AddVerifyBlock(root, [.. lines]);
+    }
+
+    /// <summary>Runs sync so the derived telemetry wiring file exists and matches before probes run.</summary>
+    /// <param name="root">The fixture root.</param>
+    internal static void RunSync(string root)
+    {
+        var result = TestCli.Run(["sync", "--root", root]);
+        Assert.Equal(0, result.Status);
     }
 
     /// <summary>Writes a standalone document naming a file that exists nowhere, so the link check reports link-unknown.</summary>

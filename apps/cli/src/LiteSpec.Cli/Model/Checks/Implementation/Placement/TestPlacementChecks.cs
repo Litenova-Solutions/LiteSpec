@@ -12,7 +12,7 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The test placement check: every test outside Infrastructure mirrors the folder and namespace of the record its scenario proves, trigger, process and flow scenarios take their trigger or flow homes, per-module Domain test projects take their module from the project name, and every test or support file carries a closed role suffix with no banned name fragment.</summary>
+/// <summary>The test placement check: every test outside Infrastructure mirrors the folder and namespace of the record its scenario proves, trigger, process and flow scenarios take their trigger or flow homes, per-module UnitTests and IntegrationTests projects take their module from the project name, and every test or support file in every test project carries a closed role suffix with no banned name fragment.</summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 /// <follows>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</follows>
 /// <follows>litespec/packs/dotnet/testing#use-test-and-support-role-suffixes</follows>
@@ -24,16 +24,16 @@ internal static class TestPlacementChecks
         "Plumbing", "Security", "Surface", "Kernel", "Rulebooks", "Adapters",
     };
 
-    /// <summary>The closed role suffixes a test file outside Support carries in a V7 test project.</summary>
+    /// <summary>The closed role suffixes a test file outside Support carries in every test project.</summary>
     private static readonly string[] TestSuffixes =
     [
         "DomainTests", "TransitionsTests", "CalculationExamplesTests", "RuleTests", "ScenarioTests",
         "PipelineTests", "ReactionTests", "JobTests", "ProcessTests", "SeamContractTests", "HttpTests",
         "AdapterTests", "PlumbingTests", "ParityTests", "ConcurrencyTests", "WithheldTests",
-        "FlowFeatureTests",
+        "FlowFeatureTests", "ArchitectureTests",
     ];
 
-    /// <summary>The closed role suffixes a support file carries in a V7 test project.</summary>
+    /// <summary>The closed role suffixes a support file carries in every test project.</summary>
     private static readonly string[] SupportSuffixes =
     [
         "AssemblyFixture", "Fixture", "TemplateDatabase", "WebAppFactory", "Collection",
@@ -55,12 +55,12 @@ internal static class TestPlacementChecks
     /// <summary>The banned vague PascalCase words a test or support file name never carries as a whole word.</summary>
     private static readonly HashSet<string> BannedWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Helpers", "Helper", "Utils", "Utility", "Common", "Shared", "Misc", "Other", "General", "Manager", "Stuff",
+        "Helpers", "Helper", "Utils", "Utility", "Common", "Shared", "Misc", "Other", "General", "Base", "Manager", "Stuff",
     };
 
-    /// <summary>Where a test file sits under its test project: the segments under the project folder, and the placement segments with a per-module Domain project module restored first.</summary>
+    /// <summary>Where a test file sits under its test project: the segments under the project folder, and the placement segments with a per-module project module restored first.</summary>
     /// <param name="RawSegments">The path segments under the project folder, file name last.</param>
-    /// <param name="Segments">The placement segments: for a per-module Domain test project the module the project name states first, then the raw segments.</param>
+    /// <param name="Segments">The placement segments: for a per-module UnitTests or IntegrationTests project the module the project name states first, then the raw segments.</param>
     private readonly record struct TestPlacement(string[] RawSegments, string[] Segments);
 
     /// <summary>How a test folder check ended: reported, passed so the namespace is checked, passed with the namespace left unchecked, or passed directly in its aggregate folder.</summary>
@@ -526,7 +526,7 @@ internal static class TestPlacementChecks
         }
     }
 
-    /// <summary>Reports every aggregate and use case folder under each module folder of one test project that names no declared record. A per-module Domain test project states its module in its name, so its aggregates and use cases sit directly under the project folder.</summary>
+    /// <summary>Reports every aggregate and use case folder under each module folder of one test project that names no declared record. A per-module UnitTests or IntegrationTests project states its module in its name, so its aggregates and use cases sit directly under the project folder.</summary>
     /// <param name="model">The loaded project model that holds the consumer root for relative paths.</param>
     /// <param name="project">The absolute test project folder.</param>
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
@@ -812,7 +812,7 @@ internal static class TestPlacementChecks
             && useCase.Ids(RecordFields.Serves).Any(id => steps.Contains(Identifiers.BaseId(id)));
     }
 
-    /// <summary>Where a test file sits under its test project, with a per-module Domain test project module restored first, or null when the file sits outside every test root or in a project root.</summary>
+    /// <summary>Where a test file sits under its test project, with a per-module UnitTests or IntegrationTests project module restored first, or null when the file sits outside every test root or in a project root.</summary>
     /// <param name="model">The loaded project model that holds the test roots and declared modules.</param>
     /// <param name="file">The full path of the test file.</param>
     /// <returns>The placement with the module first and the file name last, or null outside the test mirror.</returns>
@@ -843,22 +843,29 @@ internal static class TestPlacementChecks
         return null;
     }
 
-    /// <summary>The declared module a per-module Domain test project name states, as the segment the project name carries, or null when the project is no per-module Domain test project of a declared module.</summary>
+    /// <summary>The declared module a per-module UnitTests or IntegrationTests project name states, as the segment the project name carries, or null when the project is no per-module test project of a declared module. The Kernel UnitTests and CrossModule IntegrationTests names state shared planes, not a module.</summary>
     /// <param name="model">The loaded project model that holds the declared modules.</param>
-    /// <param name="project">The test project folder name, such as a product and module Domain test project.</param>
+    /// <param name="project">The test project folder name, such as a product and module UnitTests test project.</param>
     /// <returns>The module segment of the project name, or null.</returns>
     private static string? PerModuleModule(ProjectModel model, string project)
     {
         var parts = project.Split('.');
 
-        if (parts.Length < 4
-            || !string.Equals(parts[^1], "Tests", StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(parts[^2], "Domain", StringComparison.OrdinalIgnoreCase))
+        if (parts.Length < 3
+            || parts.Any(part => part.Length == 0)
+            || (!string.Equals(parts[^1], "UnitTests", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(parts[^1], "IntegrationTests", StringComparison.OrdinalIgnoreCase)))
         {
             return null;
         }
 
-        var candidate = parts[^3];
+        var candidate = parts[^2];
+
+        if (string.Equals(candidate, "Kernel", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(candidate, "CrossModule", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
 
         return DeclaredModuleNames(model).Any(name => SameName(name, candidate)) ? candidate : null;
     }
@@ -883,7 +890,7 @@ internal static class TestPlacementChecks
         element.Kind == CodeKind.Test
         && ArchitectureLayerResolver.FolderLayer(element.File) != ArchitectureLayer.Infrastructure;
 
-    /// <summary>Reports every test or support file under a test root or the withheld proof folder whose stem carries a banned fragment, every file in a recognized V7 test project whose stem carries no closed role suffix for its home, and every adapter or seam contract test file outside its adapter or seam folder.</summary>
+    /// <summary>Reports every test or support file under a test root or the withheld proof folder whose stem carries a banned fragment, every file in every test project whose stem carries no closed role suffix for its home, so no bare Tests file stands anywhere, and every adapter or seam contract test file outside its adapter or seam folder.</summary>
     /// <param name="model">The loaded project model that holds the consumer root and test roots.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckTestFileNames(ProjectModel model, List<Finding> findings)
@@ -930,12 +937,6 @@ internal static class TestPlacementChecks
             }
 
             var project = ProjectOf(roots, file);
-
-            if (!IsV7Project(project))
-            {
-                continue;
-            }
-
             var segments = SegmentsOf(roots, file);
             var folders = segments.Length > 1 ? segments.Skip(1).ToArray() : [];
             var effective = PerModuleModule(model, project) is { } module
@@ -1082,22 +1083,11 @@ internal static class TestPlacementChecks
         return segments.Length > 1 ? segments[0] : "";
     }
 
-    /// <summary>Whether a test project name is a recognized V7 test project whose files carry closed role suffixes: a Domain, Application, Application TestKit, WebApi or Withheld test project.</summary>
+    /// <summary>Whether a test project name is the shared IntegrationTests test kit project, whose files all carry support suffixes.</summary>
     /// <param name="project">The test project folder name.</param>
-    /// <returns>True for a recognized V7 test project; otherwise false.</returns>
-    private static bool IsV7Project(string project) =>
-        project.Length > 0
-        && (project.EndsWith(".Domain.Tests", StringComparison.OrdinalIgnoreCase)
-            || project.EndsWith(".Application.Tests", StringComparison.OrdinalIgnoreCase)
-            || IsTestKitProject(project)
-            || project.EndsWith(".WebApi.Tests", StringComparison.OrdinalIgnoreCase)
-            || project.EndsWith(".Withheld.Tests", StringComparison.OrdinalIgnoreCase));
-
-    /// <summary>Whether a test project name is a shared Application test kit project, whose files all carry support suffixes.</summary>
-    /// <param name="project">The test project folder name.</param>
-    /// <returns>True for an Application test kit project; otherwise false.</returns>
+    /// <returns>True for an IntegrationTests test kit project; otherwise false.</returns>
     private static bool IsTestKitProject(string project) =>
-        project.EndsWith(".Application.TestKit", StringComparison.OrdinalIgnoreCase);
+        project.EndsWith(".IntegrationTests.TestKit", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The banned fragment a file stem carries: a batch fragment such as a numbered part or wave, or a vague PascalCase word stated as a whole word, or null when the stem carries none.</summary>
     /// <param name="stem">The file name without its extension.</param>
@@ -1121,14 +1111,6 @@ internal static class TestPlacementChecks
             if (BannedWords.Contains(word))
             {
                 return word;
-            }
-        }
-
-        for (var index = 1; index < words.Count; index++)
-        {
-            if (SameName(words[index - 1], "Test") && SameName(words[index], "Base"))
-            {
-                return "TestBase";
             }
         }
 

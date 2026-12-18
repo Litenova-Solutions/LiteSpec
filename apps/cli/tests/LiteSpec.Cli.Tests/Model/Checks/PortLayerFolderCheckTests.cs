@@ -7,7 +7,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Ports closed set: each port keeps its interface with the transitively named types in Models, each port exception beside its interface, no nested record in Models, and no Entity Framework reference under Ports.</summary>
+/// <summary>Proves the Ports closed set: each port keeps its interface with the transitively named types in Models, a port exception beside its interface reports drift, no nested record in Models, and no Entity Framework reference under Ports.</summary>
 public sealed class PortLayerFolderCheckTests
 {
     /// <summary>A port with its interface, the named result and the part the result names reports nothing.</summary>
@@ -17,16 +17,16 @@ public sealed class PortLayerFolderCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
-        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
+        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdfRenderer");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfRenderer.generated.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic interface IReceiptPdfRenderer\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
-        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedReceipt(RenderedPage Page);\n");
-        File.WriteAllText(Path.Combine(models, "RenderedPage.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedPage(RenderedSheet Sheet);\n");
-        File.WriteAllText(Path.Combine(models, "RenderedSheet.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedSheet(byte[] Bytes);\n");
-        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf"));
+        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderedReceipt(RenderedPage Page);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedPage.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderedPage(RenderedSheet Sheet);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedSheet.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderedSheet(byte[] Bytes);\n");
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdfRenderer"));
 
         Assert.Empty(Run(model));
     }
@@ -38,38 +38,41 @@ public sealed class PortLayerFolderCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
-        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
+        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdfRenderer");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfRenderer.generated.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic interface IReceiptPdfRenderer\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
-        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedReceipt\n{\n    public sealed record NestedPage(byte[] Bytes);\n}\n");
-        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf"));
+        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderedReceipt\n{\n    public sealed record NestedPage(byte[] Bytes);\n}\n");
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdfRenderer"));
 
         var finding = Assert.Single(Run(model), found => found.Message.Contains("is nested; its record moves into 'Models/' under its port name.", StringComparison.Ordinal));
         Assert.Equal("code-placement-drift", finding.Code);
         Assert.Null(finding.Subject);
     }
 
-    /// <summary>A port exception beside its port interface reports nothing.</summary>
+    /// <summary>A port exception beside its port interface reports that the port root holds only its generated interface file.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</proves>
     [Fact]
-    public void PortExceptionBesideInterfaceReportsNothing()
+    public void PortExceptionBesideInterfaceReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
-        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
+        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdfRenderer");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
-        File.WriteAllText(Path.Combine(port, "ReceiptPdfPortException.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic sealed class ReceiptPdfPortException : Exception\n{\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfRenderer.generated.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic interface IReceiptPdfRenderer\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "ReceiptPdfRendererPortException.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic sealed class ReceiptPdfRendererPortException : Exception\n{\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
-        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedReceipt(byte[] Bytes);\n");
-        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf"));
+        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderedReceipt(byte[] Bytes);\n");
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdfRenderer"));
 
-        Assert.Empty(Run(model));
+        var finding = Assert.Single(Run(model));
+
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("no '*PortException.cs' file sits at the port root", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>An Entity Framework reference under a port reports the adapter it belongs in.</summary>
@@ -79,15 +82,15 @@ public sealed class PortLayerFolderCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
-        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
+        var port = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdfRenderer");
         Directory.CreateDirectory(port);
-        File.WriteAllText(Path.Combine(port, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
+        File.WriteAllText(Path.Combine(port, "IReceiptPdfRenderer.generated.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic interface IReceiptPdfRenderer\n{\n    RenderedReceipt Render(RenderOrder order);\n}\n");
         var models = Path.Combine(port, "Models");
         Directory.CreateDirectory(models);
-        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
-        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed record RenderedReceipt(byte[] Bytes);\n");
-        File.WriteAllText(Path.Combine(models, "ReceiptPdfReader.cs"), "using Microsoft.EntityFrameworkCore;\n\nnamespace Library.Spending.Ports.ReceiptPdf.Models;\n\npublic sealed class ReceiptPdfReader\n{\n    public DbSet<RenderedReceipt> Receipts { get; set; }\n}\n");
-        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf"));
+        File.WriteAllText(Path.Combine(models, "RenderOrder.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderOrder(Guid ExpenseId);\n");
+        File.WriteAllText(Path.Combine(models, "RenderedReceipt.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed record RenderedReceipt(byte[] Bytes);\n");
+        File.WriteAllText(Path.Combine(models, "ReceiptPdfRendererReader.cs"), "using Microsoft.EntityFrameworkCore;\n\nnamespace Library.Spending.Ports.ReceiptPdfRenderer.Models;\n\npublic sealed class ReceiptPdfRendererReader\n{\n    public DbSet<RenderedReceipt> Receipts { get; set; }\n}\n");
+        Directory.CreateDirectory(ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdfRenderer"));
 
         var finding = Assert.Single(Run(model), found => found.Message.Contains("references Entity Framework under a port", StringComparison.Ordinal));
         Assert.Equal("code-placement-drift", finding.Code);

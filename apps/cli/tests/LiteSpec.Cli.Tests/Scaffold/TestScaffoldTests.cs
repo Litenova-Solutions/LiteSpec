@@ -14,8 +14,8 @@ public sealed class TestScaffoldTests
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
-        CreateTestProject(temp.Path, "Library.Application.Tests");
-        CreateTestProject(temp.Path, "Library.WebApi.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
+        CreateTestProject(temp.Path, "Library.AcceptanceTests");
         AddBorrowCopyScenarios(temp.Path);
 
         var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
@@ -23,15 +23,15 @@ public sealed class TestScaffoldTests
         Assert.Equal(0, result.Status);
         Assert.Contains("12 files written, 0 files skipped.", result.Stdout);
 
-        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
-        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
+        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.AcceptanceTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
         Assert.True(File.Exists(scenarioFile), $"scaffolded file {scenarioFile}");
         Assert.True(File.Exists(httpFile), $"scaffolded file {httpFile}");
 
         var scenario = File.ReadAllText(scenarioFile);
         Assert.Contains("using AwesomeAssertions;", scenario);
         Assert.Contains("using Xunit;", scenario);
-        Assert.Contains("namespace Library.Application.Tests.Lending.Loans.BorrowCopy;", scenario);
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Loans.BorrowCopy;", scenario);
         Assert.Contains("public sealed class BorrowCopyScenarioTests", scenario);
         Assert.Contains("/// <summary>Proves <c>scenario/borrow-copy.borrowing-succeeds</c>.</summary>", scenario);
         Assert.Contains("/// <proves>scenario/borrow-copy.borrowing-succeeds</proves>", scenario);
@@ -49,7 +49,7 @@ public sealed class TestScaffoldTests
 
         var http = File.ReadAllText(httpFile);
         Assert.Contains("using AwesomeAssertions;", http);
-        Assert.Contains("namespace Library.WebApi.Tests.Lending.Loans.BorrowCopy;", http);
+        Assert.Contains("namespace Library.AcceptanceTests.Lending.Loans.BorrowCopy;", http);
         Assert.Contains("public sealed class BorrowCopyHttpTests", http);
         Assert.Contains("/// <proves>scenario/borrow-copy.borrowing-succeeds</proves>", http);
         Assert.Contains("/// <proves>scenario/borrow-copy.missing-copy-refused</proves>", http);
@@ -84,8 +84,8 @@ public sealed class TestScaffoldTests
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
-        CreateTestProject(temp.Path, "Library.Application.Tests");
-        CreateTestProject(temp.Path, "Library.WebApi.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
+        CreateTestProject(temp.Path, "Library.AcceptanceTests");
         AddBorrowCopyScenarios(temp.Path);
 
         var result = Run("use-case/lending.borrow-copy", "--root", temp.Path, "--no-tests");
@@ -93,14 +93,14 @@ public sealed class TestScaffoldTests
         Assert.Equal(0, result.Status);
         Assert.Contains("10 files written, 0 files skipped.", result.Stdout);
         Assert.False(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs")),
             "no scenario test file");
         Assert.False(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.AcceptanceTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs")),
             "no HTTP test file");
     }
 
-    /// <summary>Without application and web test projects, scaffold writes the use-case test files under the canonical test project folders.</summary>
+    /// <summary>Without integration and acceptance test projects, scaffold writes the use-case test files under the canonical test project folders.</summary>
     [Fact]
     public void ScaffoldWithoutTestProjectsWritesUseCaseTestsUnderCanonicalTestRoots()
     {
@@ -113,12 +113,12 @@ public sealed class TestScaffoldTests
         Assert.Equal(0, result.Status);
         Assert.Contains("12 files written, 0 files skipped.", result.Stdout);
 
-        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
-        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
+        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.AcceptanceTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
         Assert.True(File.Exists(scenarioFile), $"scaffolded file {scenarioFile}");
         Assert.True(File.Exists(httpFile), $"scaffolded file {httpFile}");
-        Assert.Contains("namespace Library.Application.Tests.Lending.Loans.BorrowCopy;", File.ReadAllText(scenarioFile));
-        Assert.Contains("namespace Library.WebApi.Tests.Lending.Loans.BorrowCopy;", File.ReadAllText(httpFile));
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Loans.BorrowCopy;", File.ReadAllText(scenarioFile));
+        Assert.Contains("namespace Library.AcceptanceTests.Lending.Loans.BorrowCopy;", File.ReadAllText(httpFile));
         Assert.Contains("await ScenarioRunner.RunAsync", File.ReadAllText(httpFile));
         Assert.DoesNotContain("new HttpClient()", File.ReadAllText(httpFile));
         AssertParses(scenarioFile);
@@ -137,10 +137,10 @@ public sealed class TestScaffoldTests
         Assert.Equal(0, result.Status);
         Assert.Contains("10 files written, 0 files skipped.", result.Stdout);
         Assert.False(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs")),
             "no scenario test file");
         Assert.False(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.AcceptanceTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs")),
             "no HTTP test file");
     }
 
@@ -150,15 +150,15 @@ public sealed class TestScaffoldTests
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
-        CreateTestProject(temp.Path, "Library.Application.Tests");
-        CreateTestProject(temp.Path, "Library.WebApi.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
+        CreateTestProject(temp.Path, "Library.AcceptanceTests");
 
         var result = Run("use-case/lending.borrow-copy", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
 
-        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
-        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
+        var scenarioFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
+        var httpFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.AcceptanceTests", "Lending", "Loans", "BorrowCopy", "BorrowCopyHttpTests.cs");
         Assert.True(File.Exists(scenarioFile), $"scaffolded file {scenarioFile}");
         Assert.True(File.Exists(httpFile), $"scaffolded file {httpFile}");
 
@@ -190,7 +190,7 @@ public sealed class TestScaffoldTests
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
-        CreateTestProject(temp.Path, "Library.Application.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
         WriteProcess(temp.Path, "loan-follow-up", LoanFollowUp);
 
         var result = Run("process/lending.loan-follow-up", "--root", temp.Path);
@@ -198,12 +198,12 @@ public sealed class TestScaffoldTests
         Assert.Equal(0, result.Status);
         Assert.Contains("3 files written, 0 files skipped.", result.Stdout);
 
-        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Processes", "LoanFollowUp", "LoanFollowUpProcessTests.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Processes", "LoanFollowUp", "LoanFollowUpProcessTests.cs");
         Assert.True(File.Exists(file), $"scaffolded file {file}");
 
         var text = File.ReadAllText(file);
         Assert.Contains("using AwesomeAssertions;", text);
-        Assert.Contains("namespace Library.Application.Tests.Lending.Processes.LoanFollowUp;", text);
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Processes.LoanFollowUp;", text);
         Assert.Contains("public sealed class LoanFollowUpProcessTests", text);
         Assert.Contains("/// <proves>scenario/loan-follow-up.borrowing-runs-the-process</proves>", text);
         Assert.Contains("public async Task BorrowingRunsTheProcess()", text);
@@ -218,7 +218,7 @@ public sealed class TestScaffoldTests
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
-        CreateTestProject(temp.Path, "Library.Application.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
         WriteProcess(temp.Path, "loan-follow-up", LoanFollowUp);
 
         var result = Run("process/lending.loan-follow-up", "--root", temp.Path, "--no-tests");
@@ -226,7 +226,7 @@ public sealed class TestScaffoldTests
         Assert.Equal(0, result.Status);
         Assert.Contains("2 files written, 0 files skipped.", result.Stdout);
         Assert.False(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Processes", "LoanFollowUp", "LoanFollowUpProcessTests.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Processes", "LoanFollowUp", "LoanFollowUpProcessTests.cs")),
             "no process test file");
     }
 
@@ -235,7 +235,7 @@ public sealed class TestScaffoldTests
     public void ScaffoldWritesReactionTests()
     {
         using var temp = ModelFixture.Prepare("small");
-        CreateTestProject(temp.Path, "Library.Application.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
         WriteReaction(temp.Path, "schedule-payout", SchedulePayout);
 
         var result = Run("reaction/lending.schedule-payout", "--root", temp.Path);
@@ -248,12 +248,12 @@ public sealed class TestScaffoldTests
         Assert.Contains("internal sealed class SchedulePayoutOnLoanBorrowedEventHandler : IEventHandler<LoanLoanBorrowedDomainEvent>", File.ReadAllText(production));
         Assert.Contains("/// <implements>reaction/lending.schedule-payout</implements>", File.ReadAllText(production));
 
-        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Reactions", "OnLoanBorrowed", "SchedulePayoutOnLoanBorrowedReactionTests.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Reactions", "OnLoanBorrowed", "SchedulePayoutOnLoanBorrowedReactionTests.cs");
         Assert.True(File.Exists(file), $"scaffolded file {file}");
 
         var text = File.ReadAllText(file);
         Assert.Contains("using AwesomeAssertions;", text);
-        Assert.Contains("namespace Library.Application.Tests.Lending.Reactions.OnLoanBorrowed;", text);
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Reactions.OnLoanBorrowed;", text);
         Assert.Contains("public sealed class SchedulePayoutOnLoanBorrowedReactionTests", text);
         Assert.Contains("/// <proves>scenario/schedule-payout.payout-scheduled</proves>", text);
         Assert.Contains("public async Task PayoutScheduled()", text);
@@ -262,7 +262,7 @@ public sealed class TestScaffoldTests
         AssertParses(file);
     }
 
-    /// <summary>Without an application test project, scaffold writes the reaction test under the first test root.</summary>
+    /// <summary>Without an integration test project, scaffold writes the reaction test under the first test root.</summary>
     [Fact]
     public void ScaffoldWritesReactionTestsUnderFirstTestRootWhenProjectMissing()
     {
@@ -273,9 +273,9 @@ public sealed class TestScaffoldTests
 
         Assert.Equal(0, result.Status);
 
-        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Reactions", "OnLoanBorrowed", "SchedulePayoutOnLoanBorrowedReactionTests.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Reactions", "OnLoanBorrowed", "SchedulePayoutOnLoanBorrowedReactionTests.cs");
         Assert.True(File.Exists(file), $"scaffolded file {file}");
-        Assert.Contains("namespace Library.Application.Tests.Lending.Reactions.OnLoanBorrowed;", File.ReadAllText(file));
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Reactions.OnLoanBorrowed;", File.ReadAllText(file));
         AssertParses(file);
     }
 
@@ -284,14 +284,14 @@ public sealed class TestScaffoldTests
     public void ScaffoldReactionNameEndingInFactDoesNotDoubleFact()
     {
         using var temp = ModelFixture.Prepare("small");
-        CreateTestProject(temp.Path, "Library.Application.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
         WriteReaction(temp.Path, "schedule-payout-on-loan-borrowed", SchedulePayoutOnLoanBorrowed);
 
         var result = Run("reaction/lending.schedule-payout-on-loan-borrowed", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
 
-        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Reactions", "OnLoanBorrowed", "SchedulePayoutOnLoanBorrowedReactionTests.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Reactions", "OnLoanBorrowed", "SchedulePayoutOnLoanBorrowedReactionTests.cs");
         Assert.True(File.Exists(file), $"scaffolded file {file}");
         Assert.DoesNotContain("OnLoanBorrowedOnLoanBorrowed", File.ReadAllText(file));
         AssertParses(file);
@@ -302,7 +302,7 @@ public sealed class TestScaffoldTests
     public void ScaffoldWritesJobTests()
     {
         using var temp = ModelFixture.Prepare("small");
-        CreateTestProject(temp.Path, "Library.Application.Tests");
+        CreateTestProject(temp.Path, "Library.IntegrationTests");
         WriteJob(temp.Path, "expire-loans", ExpireLoans);
 
         var result = Run("job/lending.expire-loans", "--root", temp.Path);
@@ -324,12 +324,12 @@ public sealed class TestScaffoldTests
         Assert.Contains("/// <implements>job/lending.expire-loans#schedule</implements>", File.ReadAllText(schedule));
         Assert.Contains("/// <implements>job/lending.expire-loans#selection</implements>", File.ReadAllText(selection));
 
-        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests", "Lending", "Jobs", "ExpireLoans", "ExpireLoansJobTests.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Lending", "Jobs", "ExpireLoans", "ExpireLoansJobTests.cs");
         Assert.True(File.Exists(file), $"scaffolded file {file}");
 
         var text = File.ReadAllText(file);
         Assert.Contains("using AwesomeAssertions;", text);
-        Assert.Contains("namespace Library.Application.Tests.Lending.Jobs.ExpireLoans;", text);
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Jobs.ExpireLoans;", text);
         Assert.Contains("public sealed class ExpireLoansJobTests", text);
         Assert.Contains("/// <proves>scenario/expire-loans.loans-expired</proves>", text);
         Assert.Contains("public async Task LoansExpired()", text);

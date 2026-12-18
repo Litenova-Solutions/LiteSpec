@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Readers.Suppressions;
@@ -170,21 +171,21 @@ public sealed class AnalyzerSuppressionCheckTests
         Assert.Empty(Lowerings(TestModel.Model(TestModel.Config(temp.Path))));
     }
 
-    /// <summary>A live waiver covering the provision the lowered rule enforces reports no analyzer-lowering-unrecorded.</summary>
+    /// <summary>A live waiver naming the exact lowered rule on the exact file reports no analyzer-lowering-unrecorded.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
-    public void LiveWaiverCoveringProvisionPasses()
+    public void LiveWaiverCoveringExactRuleAndPathPasses()
     {
         using var temp = TestCli.Temp("checks");
         Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LS1001.severity = none\n");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            LoweringWaiver(temp.Path, "\"litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns\"", "2999-01-01"));
+            LoweringWaiver(temp.Path, "LS1001", ".editorconfig"));
 
         Assert.Empty(Lowerings(model));
     }
 
-    /// <summary>A live waiver covering this finding code reports no analyzer-lowering-unrecorded.</summary>
+    /// <summary>A live waiver naming this finding code on the exact file the lowering states reports no analyzer-lowering-unrecorded.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
     public void LiveWaiverCoveringFindingCodePasses()
@@ -193,42 +194,41 @@ public sealed class AnalyzerSuppressionCheckTests
         Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LS1001.severity = none\n");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("waiver", "waiver/lower-analyzer-rule", Path.Combine(temp.Path, "lower-analyzer-rule.yaml"), """{"kind": "gap", "waives": ["analyzer-lowering-unrecorded"], "appliesTo": ["use-case/lending.list-loans"], "reason": "The lowering waits for its waiver record.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The gap closes.", "expiresOn": "2999-01-01"}"""));
+            TestModel.Record("waiver", "waiver/lower-analyzer-rule", Path.Combine(temp.Path, "lower-analyzer-rule.yaml"), $$"""{"kind": "gap", "waives": ["analyzer-lowering-unrecorded"], "paths": [".editorconfig"], "reason": "The lowering waits for its waiver record.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The gap closes.", "expiresOn": "{{LiveExpiry()}}"}"""));
 
         Assert.Empty(Lowerings(model));
     }
 
-    /// <summary>An expired waiver covering the provision does not cover the lowering, which reports analyzer-lowering-unrecorded.</summary>
+    /// <summary>An expired waiver naming the exact lowered rule on the exact file does not cover the lowering, which reports analyzer-lowering-unrecorded.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
-    public void ExpiredWaiverCoveringProvisionReports()
+    public void ExpiredWaiverCoveringExactRuleReports()
     {
         using var temp = TestCli.Temp("checks");
         Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LS1001.severity = none\n");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            LoweringWaiver(temp.Path, "\"litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns\"", "2000-01-01"));
+            LoweringWaiver(temp.Path, "LS1001", ".editorconfig", "2000-01-01"));
 
         var finding = Assert.Single(Lowerings(model));
 
         Assert.Contains("LS1001", finding.Message);
     }
 
-    /// <summary>A live waiver covering another provision does not cover the lowering, which reports analyzer-lowering-unrecorded.</summary>
+    /// <summary>A live waiver naming another rule on the same file does not cover the lowering, which reports analyzer-lowering-unrecorded.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
-    public void WaiverCoveringAnotherProvisionReports()
+    public void WaiverCoveringAnotherRuleReports()
     {
         using var temp = TestCli.Temp("checks");
         Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LS1001.severity = none\n");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            LoweringWaiver(temp.Path, "\"litespec/packs/dotnet/domain#model-every-closed-set-of-domain-values-without-enums\"", "2999-01-01"));
+            LoweringWaiver(temp.Path, "LS1002", ".editorconfig"));
 
         var finding = Assert.Single(Lowerings(model));
 
         Assert.Contains("LS1001", finding.Message);
-        Assert.Contains("keep-domain-free-of-outer-layer-concerns", finding.Message);
     }
 
     /// <summary>Every suppression in the analyzer-lowering-unrecorded fixture reports, one per rule and place, including the fixture's LS5001 suppression, which fails closed because the carried release ships no LS5001 rule.</summary>
@@ -311,7 +311,7 @@ public sealed class AnalyzerSuppressionCheckTests
         Assert.Contains("no live waiver covering", finding.Message);
     }
 
-    /// <summary>A live waiver covering this finding code passes a lowered LiteBus rule, which names no provision of its own.</summary>
+    /// <summary>A live waiver naming the exact lowered LiteBus rule on the exact file passes a lowered LiteBus rule, which names no provision of its own.</summary>
     /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
     [Fact]
     public void WaivedLiteBusLoweringPasses()
@@ -320,7 +320,7 @@ public sealed class AnalyzerSuppressionCheckTests
         Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LB1029.severity = warning\n");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("waiver", "waiver/lower-analyzer-rule", Path.Combine(temp.Path, "lower-analyzer-rule.yaml"), """{"kind": "gap", "waives": ["analyzer-lowering-unrecorded"], "appliesTo": ["use-case/lending.list-loans"], "reason": "The LiteBus lowering is recorded as a waiver.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The LiteBus lowering is removed.", "expiresOn": "2999-01-01"}"""));
+            TestModel.Record("waiver", "waiver/lower-analyzer-rule", Path.Combine(temp.Path, "lower-analyzer-rule.yaml"), $$"""{"kind": "gap", "waives": ["LB1029"], "paths": [".editorconfig"], "reason": "The LiteBus lowering is recorded as a waiver.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The LiteBus lowering is removed.", "expiresOn": "{{LiveExpiry()}}"}"""));
 
         Assert.Empty(Lowerings(model));
     }
@@ -353,6 +353,88 @@ public sealed class AnalyzerSuppressionCheckTests
         Assert.Contains("litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns", finding);
     }
 
+    /// <summary>Every raised LS2043, LS2074, LS1028, and LS2078 budget in .editorconfig reports analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void EditorConfigBudgetRaisesReport()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\nlitespec.LS2043.max_dependencies = 10\nlitespec.LS2074.max_statements = 50\nlitespec.LS1028.max_members = 30\nlitespec.LS2078.max_methods = 20\n");
+
+        var findings = Lowerings(TestModel.Model(TestModel.Config(temp.Path)));
+
+        Assert.Equal(4, findings.Count);
+
+        foreach (var rule in new[] { "LS2043", "LS2074", "LS1028", "LS2078" })
+        {
+            var finding = Assert.Single(findings, candidate => candidate.Message.Contains(rule, StringComparison.Ordinal));
+            Assert.Contains("budget", finding.Message, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>A live waiver naming the exact raised budget rule on the exact config file reports no analyzer-lowering-unrecorded for the raise.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void BudgetRaiseCoveredByExactWaiverPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\nlitespec.LS2043.max_dependencies = 10\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoweringWaiver(temp.Path, "LS2043", ".editorconfig"));
+
+        Assert.Empty(Lowerings(model));
+    }
+
+    /// <summary>A live waiver naming another rule on the same config file does not cover the budget raise, which reports analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void BudgetRaiseCoveredForAnotherRuleReports()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, ".editorconfig", "[*.cs]\nlitespec.LS2043.max_dependencies = 10\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoweringWaiver(temp.Path, "LS2074", ".editorconfig"));
+
+        var finding = Assert.Single(Lowerings(model));
+
+        Assert.Contains("LS2043", finding.Message);
+        Assert.Contains("budget", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Every LiteSpecImplementation, LiteSpecProof, and LiteSpecLayer property set in a project file reports analyzer-lowering-unrecorded.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void MsBuildOverridesReport()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, "src/Library.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n    <PropertyGroup>\n        <LiteSpecImplementation>Implementation</LiteSpecImplementation>\n        <LiteSpecProof>Proof</LiteSpecProof>\n        <LiteSpecLayer>Domain</LiteSpecLayer>\n    </PropertyGroup>\n</Project>\n");
+
+        var findings = Lowerings(TestModel.Model(TestModel.Config(temp.Path)));
+
+        Assert.Equal(3, findings.Count);
+
+        foreach (var property in new[] { "LiteSpecImplementation", "LiteSpecProof", "LiteSpecLayer" })
+        {
+            Assert.Contains(findings, finding => finding.Message.Contains(property, StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>A live waiver naming the exact MSBuild property on the exact project file reports no analyzer-lowering-unrecorded for the override.</summary>
+    /// <proves>litespec/core/waivers#record-a-project-wide-lowering-as-a-waiver</proves>
+    [Fact]
+    public void MsBuildOverrideCoveredByExactWaiverPasses()
+    {
+        using var temp = TestCli.Temp("checks");
+        Write(temp.Path, "src/Library.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\">\n    <PropertyGroup>\n        <LiteSpecImplementation>Implementation</LiteSpecImplementation>\n    </PropertyGroup>\n</Project>\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoweringWaiver(temp.Path, "LiteSpecImplementation", "src/Library.csproj"));
+
+        Assert.Empty(Lowerings(model));
+    }
+
     static List<Finding> Lowerings(ProjectModel model) =>
         Checker.Check(model).Findings.Where(finding => finding.Code == "analyzer-lowering-unrecorded").ToList();
 
@@ -368,12 +450,14 @@ public sealed class AnalyzerSuppressionCheckTests
         return ids;
     }
 
-    static Record LoweringWaiver(string root, string coversJson, string expiresOn) =>
+    static Record LoweringWaiver(string root, string item, string path, string? expiresOn = null) =>
         TestModel.Record(
             "waiver",
             "waiver/lower-analyzer-rule",
             Path.Combine(root, "lower-analyzer-rule.yaml"),
-            $$"""{"kind": "gap", "waives": {{coversJson}}, "appliesTo": ["use-case/lending.list-loans"], "reason": "The lowering is recorded as a waiver.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The lowering is removed.", "expiresOn": "{{expiresOn}}"}""");
+            $$"""{"kind": "gap", "waives": ["{{item}}"], "paths": ["{{path}}"], "reason": "The lowering is recorded as a waiver.", "closedBy": ["waiver/lower-analyzer-rule"], "exitWhen": "The lowering is removed.", "expiresOn": "{{expiresOn ?? LiveExpiry()}}"}""");
+
+    static string LiveExpiry() => DateTime.UtcNow.Date.AddDays(14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     static void CopyFixture(string root)
     {

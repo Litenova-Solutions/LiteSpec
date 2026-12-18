@@ -8,20 +8,20 @@ namespace LiteSpec.Cli.Tests.Verify.Full;
 /// <proves>litespec/core/release#report-verification-exactly</proves>
 public sealed class FullVerifyStageTests
 {
-    /// <summary>A clean project runs all six stages in order, skips the unconfigured ones, and writes the report schema.</summary>
+    /// <summary>A strict run with the required verify fields configured writes all eight stages in order and reports each stage outcome.</summary>
     [Fact]
-    public void CleanRunWritesAllSixStagesInOrder()
+    public void ConfiguredRunWritesAllStagesInOrder()
     {
         using var temp = ModelFixture.Prepare("small");
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--concurrency", "2");
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
-        Assert.Equal("pass", report["status"]!.GetValue<string>());
 
         var stages = report["stages"]!.AsArray().Select(stage => stage!.AsObject()).ToList();
         Assert.Equal(
-            ["model-check", "sync-check", "scenario-probes", "adversarial-probes", "ui-audit", "filmstrip"],
+            ["backend-tests", "model-check", "sync-check", "persistence-compat", "scenario-probes", "adversarial-probes", "ui-audit", "filmstrip"],
             stages.Select(stage => stage["name"]!.GetValue<string>()).ToArray());
 
         foreach (var stage in stages)
@@ -30,21 +30,19 @@ public sealed class FullVerifyStageTests
             Assert.False(string.IsNullOrWhiteSpace(stage["detail"]!.GetValue<string>()), stage["name"]!.GetValue<string>());
         }
 
-        var modelCheck = FullVerifyCommandTests.StageOf(report, "model-check");
-        Assert.Equal("pass", modelCheck["status"]!.GetValue<string>());
-        Assert.Equal(0, modelCheck["blockingCount"]!.GetValue<int>());
-        Assert.Equal("0 open blocking findings", modelCheck["detail"]!.GetValue<string>());
+        var backendTests = FullVerifyCommandTests.StageOf(report, "backend-tests");
+        Assert.Equal("pass", backendTests["status"]!.GetValue<string>());
+        Assert.Equal(0, backendTests["blockingCount"]!.GetValue<int>());
 
-        var syncCheck = FullVerifyCommandTests.StageOf(report, "sync-check");
-        Assert.Equal("pass", syncCheck["status"]!.GetValue<string>());
-        Assert.Equal(0, syncCheck["blockingCount"]!.GetValue<int>());
-        Assert.Equal("0 sync drift findings", syncCheck["detail"]!.GetValue<string>());
+        var persistenceCompat = FullVerifyCommandTests.StageOf(report, "persistence-compat");
+        Assert.Equal("pass", persistenceCompat["status"]!.GetValue<string>());
+        Assert.Equal(0, persistenceCompat["blockingCount"]!.GetValue<int>());
 
-        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "scenario-probes")["status"]!.GetValue<string>());
-        Assert.Contains("No scenario probes", FullVerifyCommandTests.StageOf(report, "scenario-probes")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Equal("fail", FullVerifyCommandTests.StageOf(report, "scenario-probes")["status"]!.GetValue<string>());
+        Assert.Contains("Factory mode requires scenario probes", FullVerifyCommandTests.StageOf(report, "scenario-probes")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "adversarial-probes")["status"]!.GetValue<string>());
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "ui-audit")["status"]!.GetValue<string>());
-        Assert.Contains("No UI address", FullVerifyCommandTests.StageOf(report, "ui-audit")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("No browser routes", FullVerifyCommandTests.StageOf(report, "ui-audit")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "filmstrip")["status"]!.GetValue<string>());
         Assert.Contains("No verify.filmstrip command", FullVerifyCommandTests.StageOf(report, "filmstrip")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
@@ -60,7 +58,7 @@ public sealed class FullVerifyStageTests
         Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
         Assert.Equal("fail", report["status"]!.GetValue<string>());
-        Assert.Equal(6, report["stages"]!.AsArray().Count);
+        Assert.Equal(8, report["stages"]!.AsArray().Count);
 
         var syncCheck = FullVerifyCommandTests.StageOf(report, "sync-check");
         Assert.Equal("fail", syncCheck["status"]!.GetValue<string>());
@@ -69,31 +67,32 @@ public sealed class FullVerifyStageTests
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "filmstrip")["status"]!.GetValue<string>());
     }
 
-    /// <summary>--skip-ui and --skip-filmstrip skip their stages even when both are configured.</summary>
+    /// <summary>Every stage skip flag is refused as an unknown option with exit 2, and no report is written.</summary>
     [Fact]
-    public void SkipFlagsSkipConfiguredStages()
+    public void SkipFlagsAreUsageErrors()
     {
         using var temp = ModelFixture.Prepare("small");
-        FullVerifyCommandTests.AddVerifyBlock(temp.Path, "  uiBaseUrl: http://127.0.0.1:9", $"  filmstrip: {FullVerifyCommandTests.YamlSingleQuote(FullVerifyCommandTests.NodeCommand("process.exit(0)"))}");
-        var result = FullVerifyCommandTests.RunFull(temp.Path, "--skip-ui", "--skip-filmstrip");
 
-        Assert.Equal(0, result.Status);
-        var report = FullVerifyCommandTests.ReportOf(temp.Path);
-        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "ui-audit")["status"]!.GetValue<string>());
-        Assert.Contains("--skip-ui", FullVerifyCommandTests.StageOf(report, "ui-audit")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
-        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(report, "filmstrip")["status"]!.GetValue<string>());
-        Assert.Contains("--skip-filmstrip", FullVerifyCommandTests.StageOf(report, "filmstrip")["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        foreach (var skip in new[] { "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld" })
+        {
+            var result = FullVerifyCommandTests.RunFull(temp.Path, skip);
+
+            Assert.Equal(2, result.Status);
+            Assert.Contains($"Unknown option '{skip}'.", result.Stdout + result.Stderr, StringComparison.Ordinal);
+        }
+
+        Assert.False(File.Exists(FullVerifyCommandTests.ReportPath(temp.Path)));
     }
 
-    /// <summary>Without --skip-ui the UI audit stage skips because the project declares no browser routes.</summary>
+    /// <summary>With a UI address configured the UI audit stage skips because the project declares no browser routes.</summary>
     [Fact]
     public void UiAuditSkipsWhenNoBrowserRoutesExist()
     {
         using var temp = ModelFixture.Prepare("small");
-        FullVerifyCommandTests.AddVerifyBlock(temp.Path, "  uiBaseUrl: http://127.0.0.1:9");
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var uiAudit = FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "ui-audit");
         Assert.Equal("skipped", uiAudit["status"]!.GetValue<string>());
         Assert.Contains("No browser routes", uiAudit["detail"]!.GetValue<string>(), StringComparison.Ordinal);
@@ -101,19 +100,19 @@ public sealed class FullVerifyStageTests
 
     /// <summary>--adversarial beside --full or full is accepted, because the full run already includes the adversarial stage.</summary>
     [Fact]
-    public void FullWithAdversarialSucceeds()
+    public void FullWithAdversarialIsAccepted()
     {
         using var temp = ModelFixture.Prepare("small");
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
 
         var dashed = FullVerifyCommandTests.RunFull(temp.Path, "--adversarial");
 
-        Assert.Equal(0, dashed.Status);
-        Assert.Equal("pass", FullVerifyCommandTests.ReportOf(temp.Path)["status"]!.GetValue<string>());
+        Assert.Equal(1, dashed.Status);
+        Assert.Equal("skipped", FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "adversarial-probes")["status"]!.GetValue<string>());
 
         var named = TestCli.Run(["verify", "full", "--adversarial", "--root", temp.Path]);
 
-        Assert.Equal(0, named.Status);
-        Assert.Equal("pass", FullVerifyCommandTests.ReportOf(temp.Path)["status"]!.GetValue<string>());
+        Assert.Equal(1, named.Status);
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "adversarial-probes")["status"]!.GetValue<string>());
     }
 
@@ -127,7 +126,7 @@ public sealed class FullVerifyStageTests
 
         Assert.Equal(1, result.Status);
         var report = FullVerifyCommandTests.ReportOf(temp.Path);
-        Assert.Equal(6, report["stages"]!.AsArray().Count);
+        Assert.Equal(8, report["stages"]!.AsArray().Count);
 
         var modelCheck = FullVerifyCommandTests.StageOf(report, "model-check");
         Assert.Equal("fail", modelCheck["status"]!.GetValue<string>());
@@ -141,12 +140,14 @@ public sealed class FullVerifyStageTests
     public void FormatJsonPrintsTheReport()
     {
         using var temp = ModelFixture.Prepare("small");
+        FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--format", "json");
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
         var printed = JsonNode.Parse(result.Stdout)!.AsObject();
-        Assert.Equal("pass", printed["status"]!.GetValue<string>());
-        Assert.Equal(6, printed["stages"]!.AsArray().Count);
-        Assert.Equal(6, FullVerifyCommandTests.ReportOf(temp.Path)["stages"]!.AsArray().Count);
+        Assert.Equal(8, printed["stages"]!.AsArray().Count);
+        Assert.Equal(8, FullVerifyCommandTests.ReportOf(temp.Path)["stages"]!.AsArray().Count);
+        Assert.Equal("pass", FullVerifyCommandTests.StageOf(printed, "backend-tests")["status"]!.GetValue<string>());
+        Assert.Equal("pass", FullVerifyCommandTests.StageOf(printed, "persistence-compat")["status"]!.GetValue<string>());
     }
 }

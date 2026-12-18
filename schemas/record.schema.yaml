@@ -5700,12 +5700,18 @@ $defs:
       waives:
         type: array
         minItems: 1
+        maxItems: 1
         uniqueItems: true
         items:
           anyOf:
-          - $ref: '#/$defs/standardsProvisionId'
-          - $ref: '#/$defs/standardsPageId'
           - $ref: '#/$defs/findingCode'
+          - type: string
+            pattern: '^(?:LS|LB)[0-9]{4}$'
+          - type: string
+            enum:
+            - LiteSpecImplementation
+            - LiteSpecProof
+            - LiteSpecLayer
         x-reads-as: waives
         x-read-back-as: is waived by
       appliesTo:
@@ -5717,7 +5723,8 @@ $defs:
         minItems: 1
         uniqueItems: true
         items:
-          $ref: '#/$defs/nonEmptyString'
+          type: string
+          pattern: '^(?!.*[*?\[\]])(?!.*/$).+$'
       reason:
         $ref: '#/$defs/nonEmptyString'
       exitWhen:

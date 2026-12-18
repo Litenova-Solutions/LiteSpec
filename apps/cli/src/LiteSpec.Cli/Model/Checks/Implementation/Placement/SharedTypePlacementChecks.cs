@@ -5,13 +5,14 @@ using LiteSpec.Standards;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the placement of domain services: a type in a module Domain Services folder with no consumer, or consumed by only one use case while naming the types of one aggregate at most, belongs in that use case folder or not at all.</summary>
+/// <summary>The closed-folder check for the placement of domain services: a type in a module Domain Services folder with no consumer, or consumed by only one use case while operating on at most one aggregate root, belongs in that use case folder or not at all.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Reports every type in a module Domain Services folder with no consumer, or consumed by only one use case, directly or through another service, while naming the types of one aggregate at most: a service that spans no second use case and no second aggregate belongs in the use case folder that uses it.</summary>
+    /// <summary>Reports every type in a module Domain Services folder with no consumer, or consumed by only one use case, directly or through another service, while operating on at most one aggregate root: a service that spans no second use case and no second aggregate root belongs in the use case folder that uses it.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="domain">The absolute Domain folder of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -42,8 +43,9 @@ internal static partial class ClosedFolderChecks
 
         var consumers = ConsumerIdentifiersOf(module, services, model);
         var serviceFiles = declared.Select(service => service.File).Distinct(StringComparer.Ordinal).ToDictionary(file => file, file => FileIdentifiersOf(file, model), StringComparer.Ordinal);
-        var aggregateTypes = AggregateTypesOf(domain, model);
-        var reach = new ServiceReach(module, declared, consumers, serviceFiles);
+        var rootIndex = AggregateRootIndexOf(domain, model);
+        var serviceRoots = serviceFiles.Keys.ToDictionary(file => file, file => ReferencedRootsOf(file, rootIndex, model), StringComparer.Ordinal);
+        var reach = new ServiceReach(module, declared, consumers, serviceFiles, serviceRoots);
 
         foreach (var service in declared.OrderBy(candidate => candidate.File, StringComparer.Ordinal).ThenBy(candidate => candidate.Line).ThenBy(candidate => candidate.Name, StringComparer.Ordinal))
         {
@@ -53,7 +55,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (reach.SpansAggregates(service, aggregateTypes))
+            if (reach.SpansAggregates(service))
             {
                 continue;
             }
@@ -67,58 +69,224 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Whether a service file names the types of two or more aggregates of its module: its rule spans aggregates, and Domain/Services/ is the one Domain folder that may build the values and refusals of each.</summary>
-    /// <param name="names">The identifier names the service file states.</param>
-    /// <param name="aggregateTypes">The aggregate folder of each type the module's aggregate folders declare.</param>
-    /// <returns>True when the file names types of at least two aggregates; otherwise false.</returns>
-    private static bool SpansAggregates(HashSet<string> names, Dictionary<string, string> aggregateTypes) =>
-        names
-            .Select(name => aggregateTypes.TryGetValue(name, out var aggregate) ? aggregate : null)
-            .OfType<string>()
-            .Distinct(StringComparer.Ordinal)
-            .Skip(1)
-            .Any();
-
-    /// <summary>The aggregate folder of each type the module Domain's aggregate folders declare; a name two aggregates declare keeps neither, since it names no single aggregate.</summary>
+    /// <summary>The resolved aggregate root types of one module Domain: every type under an aggregate folder that derives an AggregateRoot base, proven by its Roslyn symbol when the model holds a compilation and by the closed base lists of its syntax trees otherwise, plus every type the model marks as an aggregate root and the root type each aggregate folder declares directly.</summary>
     /// <param name="domain">The absolute Domain folder of one module.</param>
-    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <returns>The aggregate folder name by declared type name.</returns>
-    private static Dictionary<string, string> AggregateTypesOf(string domain, ProjectModel? model = null)
+    /// <param name="model">The loaded project model holding the parsed backend trees and, when semantic mode ran, their compilation.</param>
+    /// <returns>The qualified names of the aggregate root types and, by simple name, the qualified names each simple name resolves to.</returns>
+    private static (HashSet<string> Qualified, Dictionary<string, HashSet<string>> BySimple) AggregateRootIndexOf(string domain, ProjectModel? model = null)
     {
-        var owners = new Dictionary<string, string>(StringComparer.Ordinal);
-        var shared = new HashSet<string>(StringComparer.Ordinal);
+        var qualified = new HashSet<string>(StringComparer.Ordinal);
+        var declared = new List<(TypeDeclarationSyntax Node, SyntaxTree Tree, string Simple, string Name, List<string> Bases, string Folder, bool Direct)>();
 
         foreach (var aggregate in ChildFolders(domain))
         {
-            var name = Path.GetFileName(aggregate);
+            var folder = Path.GetFileName(aggregate);
 
-            if (string.Equals(name, "Services", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Rulebooks", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "Values", StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(folder, "Services", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(folder, "Rulebooks", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(folder, "Values", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
             foreach (var file in SourceFilesUnder(aggregate, model))
             {
-                foreach (var type in DeclaredTypeNamesOf(file, model))
+                SyntaxTree tree;
+
+                try
                 {
-                    if (owners.TryGetValue(type, out var owner) && !string.Equals(owner, name, StringComparison.Ordinal))
+                    tree = TreeOf(model, file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var direct = string.Equals(Path.GetDirectoryName(file), aggregate, StringComparison.OrdinalIgnoreCase);
+
+                foreach (var node in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (node.Identifier.IsMissing || node.Identifier.Span.Length == 0)
                     {
-                        shared.Add(type);
+                        continue;
                     }
 
-                    owners[type] = name;
+                    var bases = node.BaseList is null
+                        ? []
+                        : node.BaseList.Types.Select(baseType => SimpleNameOfType(baseType.Type)).Where(baseName => baseName.Length > 0).ToList();
+                    declared.Add((node, tree, node.Identifier.ValueText, QualifiedNameOf(node), bases, folder, direct));
                 }
             }
         }
 
-        foreach (var type in shared)
+        if (model?.BackendSemantics is { } semantics)
         {
-            owners.Remove(type);
+            foreach (var candidate in declared)
+            {
+                if (semantics.ModelFor(candidate.Tree)?.GetDeclaredSymbol(candidate.Node) is INamedTypeSymbol symbol && IsAggregateRootSymbol(symbol))
+                {
+                    qualified.Add(symbol.ToDisplayString());
+                }
+            }
         }
 
-        return owners;
+        var rootSimples = new HashSet<string>(StringComparer.Ordinal);
+        var changed = true;
+
+        while (changed)
+        {
+            changed = false;
+
+            foreach (var candidate in declared)
+            {
+                if (!rootSimples.Contains(candidate.Simple)
+                    && candidate.Bases.Any(baseName => baseName.StartsWith("AggregateRoot", StringComparison.Ordinal) || rootSimples.Contains(baseName)))
+                {
+                    rootSimples.Add(candidate.Simple);
+                    changed = true;
+                }
+            }
+        }
+
+        foreach (var candidate in declared)
+        {
+            if (rootSimples.Contains(candidate.Simple)
+                || (candidate.Direct && string.Equals(candidate.Simple, SingularOf(candidate.Folder), StringComparison.Ordinal)))
+            {
+                qualified.Add(candidate.Name);
+            }
+        }
+
+        if (model is not null)
+        {
+            foreach (var element in model.Code.Elements.Where(element => element.Kind == CodeKind.AggregateRoot))
+            {
+                qualified.Add(element.QualifiedName ?? element.Class);
+            }
+        }
+
+        var bySimple = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+
+        foreach (var name in qualified)
+        {
+            var simple = name[(name.LastIndexOf('.') + 1)..];
+
+            if (!bySimple.TryGetValue(simple, out var held))
+            {
+                held = [];
+                bySimple[simple] = held;
+            }
+
+            held.Add(name);
+        }
+
+        return (qualified, bySimple);
+    }
+
+    /// <summary>Whether a type symbol derives an AggregateRoot base anywhere in its base chain, generic definitions included.</summary>
+    /// <param name="symbol">The declared type symbol to inspect.</param>
+    /// <returns>True when a base type is an AggregateRoot type; otherwise false.</returns>
+    private static bool IsAggregateRootSymbol(INamedTypeSymbol symbol)
+    {
+        for (var current = symbol.BaseType; current is not null; current = current.BaseType)
+        {
+            if (current.Name.StartsWith("AggregateRoot", StringComparison.Ordinal)
+                || current.OriginalDefinition.Name.StartsWith("AggregateRoot", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The distinct aggregate root types one file operates on: every type syntax in the file whose Roslyn symbol is a known aggregate root, or whose simple name resolves to exactly one known aggregate root when no compilation binds the file.</summary>
+    /// <param name="file">The absolute C# file to inspect.</param>
+    /// <param name="roots">The known aggregate root types by qualified and simple name.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees and, when semantic mode ran, their compilation.</param>
+    /// <returns>The qualified names of the aggregate roots the file references; a file that cannot be read reads as empty.</returns>
+    private static HashSet<string> ReferencedRootsOf(string file, (HashSet<string> Qualified, Dictionary<string, HashSet<string>> BySimple) roots, ProjectModel? model = null)
+    {
+        var found = new HashSet<string>(StringComparer.Ordinal);
+        SyntaxTree tree;
+
+        try
+        {
+            tree = TreeOf(model, file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return found;
+        }
+
+        if (model?.BackendSemantics?.ModelFor(tree) is { } semantic)
+        {
+            foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeSyntax>())
+            {
+                if (semantic.GetSymbolInfo(type).Symbol is INamedTypeSymbol symbol)
+                {
+                    var display = symbol.ToDisplayString();
+
+                    if (roots.Qualified.Contains(display))
+                    {
+                        found.Add(display);
+                    }
+                    else if (roots.Qualified.Contains(symbol.OriginalDefinition.ToDisplayString()))
+                    {
+                        found.Add(symbol.OriginalDefinition.ToDisplayString());
+                    }
+                }
+            }
+        }
+
+        foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeSyntax>())
+        {
+            var simple = SimpleNameOfType(type);
+
+            if (simple.Length > 0 && roots.BySimple.TryGetValue(simple, out var candidates) && candidates.Count == 1)
+            {
+                found.UnionWith(candidates);
+            }
+        }
+
+        return found;
+    }
+
+    /// <summary>The simple name the outermost name of one type syntax states: the last segment of a qualified name, the identifier of a generic name without its arguments, and the identifier of a plain name.</summary>
+    /// <param name="type">The type syntax to read.</param>
+    /// <returns>The simple type name, or empty when the syntax states none.</returns>
+    private static string SimpleNameOfType(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleNameOfType(qualified.Right),
+        AliasQualifiedNameSyntax alias => SimpleNameOfType(alias.Name),
+        _ => type.DescendantNodesAndSelf().OfType<SimpleNameSyntax>().LastOrDefault()?.Identifier.ValueText ?? "",
+    };
+
+    /// <summary>The namespace-qualified name one type declaration states, containing types included.</summary>
+    /// <param name="node">The type declaration to name.</param>
+    /// <returns>The qualified name in dotted form.</returns>
+    private static string QualifiedNameOf(TypeDeclarationSyntax node)
+    {
+        var parts = new List<string>();
+
+        for (var current = node.Parent; current is not null; current = current.Parent)
+        {
+            if (current is TypeDeclarationSyntax containing && !containing.Identifier.IsMissing)
+            {
+                parts.Add(containing.Identifier.ValueText);
+            }
+            else if (current is BaseNamespaceDeclarationSyntax space)
+            {
+                parts.Add(space.Name.ToString());
+            }
+        }
+
+        parts.Reverse();
+        parts.Add(node.Identifier.ValueText);
+
+        return string.Join(".", parts);
     }
 
     /// <summary>The C# files under a folder and its subfolders, skipping build output.</summary>
@@ -140,30 +308,6 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>The names of the types and enums one C# file declares.</summary>
-    /// <param name="file">The absolute C# file to read.</param>
-    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
-    /// <returns>The declared names; a file that cannot be read reads as empty.</returns>
-    private static List<string> DeclaredTypeNamesOf(string file, ProjectModel? model = null)
-    {
-        SyntaxTree tree;
-
-        try
-        {
-            tree = TreeOf(model, file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return [];
-        }
-
-        return tree.GetRoot().DescendantNodes()
-            .OfType<BaseTypeDeclarationSyntax>()
-            .Where(declared => !declared.Identifier.IsMissing && declared.Identifier.Span.Length > 0)
-            .Select(declared => declared.Identifier.ValueText)
-            .ToList();
-    }
-
     /// <summary>
     ///     Who consumes each Domain service type: the module files outside Services that name it, and the Services files
     ///     that name it, which pass on the consumers of the types they declare. A service named only by a second service
@@ -173,7 +317,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="declared">Every type the Services folder declares.</param>
     /// <param name="consumers">The identifier names of each module file outside Services.</param>
     /// <param name="serviceFiles">The identifier names of each Services file.</param>
-    private sealed class ServiceReach(string module, List<ServiceType> declared, List<(string File, HashSet<string> Names)> consumers, Dictionary<string, HashSet<string>> serviceFiles)
+    /// <param name="serviceRoots">The aggregate root types each Services file operates on, by resolved symbol.</param>
+    private sealed class ServiceReach(string module, List<ServiceType> declared, List<(string File, HashSet<string> Names)> consumers, Dictionary<string, HashSet<string>> serviceFiles, Dictionary<string, HashSet<string>> serviceRoots)
     {
         /// <summary>Whether any module file names the service type, a second Services file or its own file included.</summary>
         /// <param name="service">The service type under test.</param>
@@ -181,12 +326,16 @@ internal static partial class ClosedFolderChecks
         public bool IsConsumed(ServiceType service) =>
             IsConsumedCore(service, new HashSet<string>(StringComparer.Ordinal) { service.File + "#" + service.Name });
 
-        /// <summary>Whether the service type or any Services type that consumes it spans two or more aggregates.</summary>
+        /// <summary>Whether the service type or any Services type that consumes it operates on two or more distinct aggregate roots, proven by the resolved symbols of its file.</summary>
         /// <param name="service">The service type under test.</param>
-        /// <param name="aggregateTypes">The aggregate folder of each type the module's aggregate folders declare.</param>
-        /// <returns>True when the type or a consuming service spans two or more aggregates; otherwise false.</returns>
-        public bool SpansAggregates(ServiceType service, Dictionary<string, string> aggregateTypes) =>
-            SpansAggregatesCore(service, aggregateTypes, new HashSet<string>(StringComparer.Ordinal) { service.File + "#" + service.Name });
+        /// <returns>True when the type or a consuming service operates on at least two aggregate roots; otherwise false.</returns>
+        public bool SpansAggregates(ServiceType service)
+        {
+            var roots = new HashSet<string>(StringComparer.Ordinal);
+            CollectRoots(service, roots, new HashSet<string>(StringComparer.Ordinal) { service.File + "#" + service.Name });
+
+            return roots.Count >= 2;
+        }
 
         /// <summary>The distinct use case homes the service type serves, directly or through the Services files that name it.</summary>
         /// <param name="service">The service type under test.</param>
@@ -229,30 +378,27 @@ internal static partial class ClosedFolderChecks
             return false;
         }
 
-        /// <summary>Whether the service file or any consuming Services file names types of at least two aggregates.</summary>
-        /// <param name="service">The service type under test.</param>
-        /// <param name="aggregateTypes">The aggregate folder of each type the module's aggregate folders declare.</param>
-        /// <param name="visited">The service types already checked, by file and name.</param>
-        /// <returns>True when the type or a consuming service spans two or more aggregates; otherwise false.</returns>
-        private bool SpansAggregatesCore(ServiceType service, Dictionary<string, string> aggregateTypes, HashSet<string> visited)
+        /// <summary>Adds the aggregate roots the service file operates on and the roots every consuming Services file operates on, following each naming Services file to the types it declares.</summary>
+        /// <param name="service">The service type whose roots are collected.</param>
+        /// <param name="roots">The aggregate root types found so far.</param>
+        /// <param name="visited">The service types already followed, by file and name.</param>
+        private void CollectRoots(ServiceType service, HashSet<string> roots, HashSet<string> visited)
         {
-            if (ClosedFolderChecks.SpansAggregates(serviceFiles[service.File], aggregateTypes))
+            if (serviceRoots.TryGetValue(service.File, out var own))
             {
-                return true;
+                roots.UnionWith(own);
             }
 
             foreach (var file in serviceFiles.Where(file => file.Value.Contains(service.Name)).Select(file => file.Key))
             {
                 foreach (var passing in declared.Where(other => string.Equals(other.File, file, StringComparison.Ordinal)))
                 {
-                    if (visited.Add(passing.File + "#" + passing.Name) && SpansAggregatesCore(passing, aggregateTypes, visited))
+                    if (visited.Add(passing.File + "#" + passing.Name))
                     {
-                        return true;
+                        CollectRoots(passing, roots, visited);
                     }
                 }
             }
-
-            return false;
         }
 
         /// <summary>Adds the use case homes of every file naming the service, following each naming Services file to the consumers of the types it declares.</summary>
@@ -293,7 +439,7 @@ internal static partial class ClosedFolderChecks
 
         if (homes.Count == 1)
         {
-            return $"Type '{service.Name}' in '{relative}' is consumed only by use case '{homes[0]}' and names the types of one aggregate at most; move it into that aggregate's Domain UseCases folder for the use case when it holds a Domain rule, or into the use case's Application folder when it holds none.";
+            return $"Type '{service.Name}' in '{relative}' is consumed only by use case '{homes[0]}' and operates on one aggregate root at most; move it into that aggregate's Domain UseCases folder for the use case when it holds a Domain rule, or into the use case's Application folder when it holds none.";
         }
 
         return $"Type '{service.Name}' in '{relative}' has no use-case consumer; move it into the use case folder that needs it or delete it.";

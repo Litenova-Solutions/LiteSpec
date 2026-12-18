@@ -65,15 +65,15 @@ public sealed class InfrastructureLayerFolderCheckTests
     {
         using var temp = TestCli.Temp("placement");
         var model = SpendingModel(temp.Path);
-        var receiptPort = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdf");
+        var receiptPort = ModuleFolder(temp.Path, "Spending", "Ports", "ReceiptPdfRenderer");
         Directory.CreateDirectory(receiptPort);
-        File.WriteAllText(Path.Combine(receiptPort, "IReceiptPdf.cs"), "namespace Library.Spending.Ports.ReceiptPdf;\n\npublic interface IReceiptPdf\n{\n}\n");
-        var receiptAdapter = ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdf");
+        File.WriteAllText(Path.Combine(receiptPort, "IReceiptPdfRenderer.generated.cs"), "namespace Library.Spending.Ports.ReceiptPdfRenderer;\n\npublic interface IReceiptPdfRenderer\n{\n}\n");
+        var receiptAdapter = ModuleFolder(temp.Path, "Spending", "Infrastructure", "ReceiptPdfRenderer");
         Directory.CreateDirectory(receiptAdapter);
-        File.WriteAllText(Path.Combine(receiptAdapter, "ReceiptPdfAdapter.cs"), "namespace Library.Spending.Infrastructure.ReceiptPdf;\n\npublic sealed class ReceiptPdfAdapter\n{\n    private readonly Parts.ReceiptStore store;\n}\n");
+        File.WriteAllText(Path.Combine(receiptAdapter, "ReceiptPdfAdapter.cs"), "namespace Library.Spending.Infrastructure.ReceiptPdfRenderer;\n\npublic sealed class ReceiptPdfAdapter\n{\n    private readonly Parts.ReceiptStore store;\n}\n");
         var parts = Path.Combine(receiptAdapter, "Parts");
         Directory.CreateDirectory(parts);
-        File.WriteAllText(Path.Combine(parts, "ReceiptStore.cs"), "using Microsoft.EntityFrameworkCore;\n\nnamespace Library.Spending.Infrastructure.ReceiptPdf.Parts;\n\npublic sealed class ReceiptStore : DbContext\n{\n}\n");
+        File.WriteAllText(Path.Combine(parts, "ReceiptStore.cs"), "using Microsoft.EntityFrameworkCore;\n\nnamespace Library.Spending.Infrastructure.ReceiptPdfRenderer.Parts;\n\npublic sealed class ReceiptStore : DbContext\n{\n}\n");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);

@@ -330,19 +330,17 @@ public sealed class DomainFolderCheckTests
         Assert.Equal(snapshots, finding.Path);
     }
 
-    /// <summary>A policies folder under the aggregate reports that it names no grouping folder.</summary>
+    /// <summary>A policy file under the aggregate Policies folder reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void PoliciesFolderUnderAggregateReportsDrift()
+    public void PoliciesFolderUnderAggregateReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        var policies = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Policies");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Policies", "LoanBorrowPolicy.cs"), "Library.Lending.Domain.Loans.Policies", "LoanBorrowPolicy");
 
-        var finding = Assert.Single(Run(model));
-        Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal(policies, finding.Path);
+        Assert.Empty(Run(model));
     }
 
     /// <summary>Concept folders under Values report nothing.</summary>
@@ -521,10 +519,10 @@ public sealed class DomainFolderCheckTests
         Assert.Equal(file, finding.Path);
     }
 
-    /// <summary>A services folder with thirteen files reports that it needs grouping.</summary>
+    /// <summary>A services folder with thirteen files reports that a module holds at most five domain services.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ServicesWithThirteenFilesReportsUngrouped()
+    public void ServicesWithThirteenFilesReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
@@ -537,21 +535,26 @@ public sealed class DomainFolderCheckTests
         }
 
         var finding = Assert.Single(Run(model));
-        Assert.Equal("folder-ungrouped", finding.Code);
+        Assert.Equal("code-placement-drift", finding.Code);
         Assert.Equal(services, finding.Path);
+        Assert.Contains("at most 5 domain services", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>A services folder that groups its services into a PascalCase concept folder reports nothing.</summary>
+    /// <summary>A concept folder under Domain Services reports that Services holds flat service files only.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ServicesConceptFolderReportsNothing()
+    public void ServicesConceptFolderReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Services", "Fees");
 
-        Assert.Empty(Run(model));
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(concept, finding.Path);
+        Assert.Contains("no concept subfolder", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A services concept folder not in PascalCase reports drift on that folder.</summary>
@@ -570,7 +573,7 @@ public sealed class DomainFolderCheckTests
         Assert.Equal(concept, finding.Path);
     }
 
-    /// <summary>A folder inside a services concept folder reports drift: a concept folder holds files only.</summary>
+    /// <summary>A folder inside a services concept folder reports drift on the concept folder: Services holds no concept subfolder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
     public void FolderInsideServicesConceptFolderReportsDrift()
@@ -580,25 +583,29 @@ public sealed class DomainFolderCheckTests
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Late", "LateFeesDomainService.cs"), "Library.Lending.Domain.Services", "LateFeesDomainService");
-        var nested = ProductDir(temp.Path, "Lending", "Domain", "Services", "Fees", "Late");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Services", "Fees");
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal(nested, finding.Path);
+        Assert.Equal(concept, finding.Path);
     }
 
-    /// <summary>A services concept folder with a Models folder for service-local records reports nothing.</summary>
+    /// <summary>A services concept folder with a Models folder reports drift on the concept folder: Services holds no Models subfolder.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ServicesConceptModelsFolderReportsNothing()
+    public void ServicesConceptModelsFolderReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "LoanFeesDomainService.cs"), "Library.Lending.Domain.Services", "LoanFeesDomainService");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Services", "Fees", "Models", "LoanFeesRates.cs"), "Library.Lending.Domain.Services.Fees.Models", "LoanFeesRates");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Services", "Fees");
 
-        Assert.Empty(Run(model));
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(concept, finding.Path);
+        Assert.Contains("no 'Models/' subfolder", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Runs the closed-folder check and keeps the domain drift findings.</summary>

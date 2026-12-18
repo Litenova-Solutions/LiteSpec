@@ -3,7 +3,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
-using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Checks.Behavior;
 using LiteSpec.Cli.Model.Checks.Governance;
@@ -16,7 +15,6 @@ using LiteSpec.Cli.Model.Checks.RecordShape;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
-using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Model;
 
@@ -410,83 +408,14 @@ static partial class Checker
     /// <param name="findings">The findings from every check, in sorted order.</param>
     /// <returns>The standing findings and the suppressed findings.</returns>
     private static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Suppress(
-        ProjectModel model, List<Finding> findings)
-    {
-        var codes = CodesOfProvision();
-
-        return Suppression.Partition(
+        ProjectModel model, List<Finding> findings) =>
+        Suppression.Partition(
             findings,
             model.Records,
             model.Config.Root,
             DateTime.UtcNow.Date,
             home => ModelBuilder.UseCaseOf(model, home)?.Id,
-            provision => codes.TryGetValue(provision, out var governed) ? governed : []);
-    }
-
-    /// <summary>
-    ///     The finding codes each provision governs, from the codes its Checked by
-    ///     line names, and the codes each page governs, the union of its provisions' codes.
-    ///     Built once per check, so a waiver covers its provision or its page.
-    /// </summary>
-    /// <returns>The finding codes governed by each provision or page identifier, or an empty map when no LiteSpec home is found.</returns>
-    private static Dictionary<string, IReadOnlyList<string>> CodesOfProvision()
-    {
-        var empty = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var home = LiteSpecHome.Root;
-
-        if (home is null || !Directory.Exists(Path.Combine(home, "docs")))
-        {
-            return empty;
-        }
-
-        var governed = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-        var pages = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-
-        foreach (var row in Provisions.Collect(home))
-        {
-            var codes = new List<string>();
-
-            foreach (Match match in CodeSpan.Matches(row.Evidence))
-            {
-                var code = match.Groups["code"].Value;
-
-                if (FindingCodes.IsKnown(code) && !codes.Contains(code))
-                {
-                    codes.Add(code);
-                }
-            }
-
-            if (codes.Count == 0)
-            {
-                continue;
-            }
-
-            governed[row.Id] = codes;
-
-            var page = row.Id.Split('#')[0];
-
-            if (!pages.TryGetValue(page, out var pageCodes))
-            {
-                pageCodes = [];
-                pages[page] = pageCodes;
-            }
-
-            foreach (var code in codes.Where(candidate => !pageCodes.Contains(candidate)))
-            {
-                pageCodes.Add(code);
-            }
-        }
-
-        foreach (var (page, pageCodes) in pages)
-        {
-            governed[page] = pageCodes;
-        }
-
-        return governed;
-    }
-
-    /// <summary>The pattern matching one backtick-quoted code span in a Checked by line.</summary>
-    private static readonly Regex CodeSpan = new("`(?<code>[^`]+)`", RegexOptions.Compiled);
+            null);
 
     /// <summary>Whether the file sits under the project's implementation decisions folder.</summary>
     /// <param name="config">The consumer configuration holding the project root.</param>

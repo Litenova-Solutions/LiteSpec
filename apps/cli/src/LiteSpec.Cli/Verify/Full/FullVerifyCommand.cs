@@ -24,13 +24,14 @@ namespace LiteSpec.Cli.Verify.Full
     ///     The <c>litespec verify --full</c> command: runs the configured backend tests, the model
     ///     check, the sync check, the persistence compatibility check, the withheld proofs, the
     ///     scenario probes, the adversarial probes, the UI audit and the filmstrip command in
-    ///     order, continuing through every stage, and writes one summary report. A stage a project
-    ///     does not configure does not appear in the report. With --factory, no --skip-* flag is
-    ///     accepted and an unconfigured verify.tests, an unconfigured verify.withheld beside
-    ///     money-risk rules, or zero scenario probes beside HTTP endpoints fails its stage. The
-    ///     model check also runs the proof drift findings against the merge base automatically.
-    ///     With --release, the command is the release sign-off: the full factory run, then the
-    ///     persistence compatibility check, the production smoke, and the API explore walk.
+    ///     order, continuing through every stage, and writes one summary report. Full verification
+    ///     is factory verification by default, with or without <c>--factory</c>: no flag skips a
+    ///     stage, verify.tests, verify.persistence and verify.uiBaseUrl must be configured, a
+    ///     verify.withheld command must be configured when money-risk rules exist, and scenario
+    ///     probes must exist when HTTP endpoints exist. The model check also runs the proof drift
+    ///     findings against the merge base automatically. With --release, the command is the
+    ///     release sign-off: the full factory run, then the persistence compatibility check, the
+    ///     production smoke, and the API explore walk.
     /// </summary>
     /// <follows>litespec/core/release#report-verification-exactly</follows>
     /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
@@ -38,8 +39,8 @@ namespace LiteSpec.Cli.Verify.Full
     {
         /// <summary>The usage text for the full verification command, printed on help and on usage errors.</summary>
         public const string Usage = """
-            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
-                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--skip-ui] [--skip-filmstrip] [--skip-tests] [--skip-persistence] [--skip-withheld] [--format json] [--help]
+            Usage: litespec verify --full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--format json] [--help]
+                   litespec verify full [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--adversarial] [--allow-empty] [--factory] [--format json] [--help]
                    litespec verify --release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json] [--help]
                    litespec verify release [--root <consumer>] [--base-url <url>] [--ui-url <url>] [--concurrency <n>] [--format json] [--help]
 
@@ -47,22 +48,21 @@ namespace LiteSpec.Cli.Verify.Full
             when verify.tests names them, the model check, the sync check, the persistence
             compatibility check when verify.persistence names a harness, the withheld proofs
             when verify.withheld names them, the scenario probes, the adversarial probes, the
-            UI audit and the filmstrip command. A stage a project does not configure does not
-            appear in the report. A stage that fails does not stop the later stages.
+            UI audit and the filmstrip command. Full verification is factory verification by
+            default: verify.tests must be configured, verify.persistence must be configured,
+            and verify.uiBaseUrl must be configured. A verify.withheld command must be
+            configured when money-risk rules exist, and scenario probes must exist when HTTP
+            endpoints exist. No flag skips a stage: every skip flag is refused as an unknown
+            option. A stage that fails does not stop the later stages.
 
               --root            The consumer repository to read. Defaults to the working directory.
               --base-url        The API host address. Overrides verify.baseUrl of the project file.
               --ui-url          The web UI host address. Overrides verify.uiBaseUrl of the project file.
               --concurrency     Concurrent browser targets for the UI audit. Defaults to half the processor count, between four and sixteen.
               --adversarial     Accepted beside --full. The full run already runs the adversarial stage, so this records that stage explicitly.
-              --allow-empty     Accepted beside --full. Stages with nothing to run record skipped, so an empty project still passes its configured stages.
-              --factory         Strict factory mode. No --skip-* flag is accepted, verify.tests must be configured, verify.withheld must be configured when money-risk rules exist, and scenario probes must exist when HTTP endpoints exist.
-              --release         Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No --skip-* flag is accepted, --allow-empty is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage.
-              --skip-ui         Skip the UI audit stage.
-              --skip-filmstrip  Skip the filmstrip stage.
-              --skip-tests      Skip the backend-tests stage even when verify.tests names a command.
-              --skip-persistence Skip the persistence-compat stage even when verify.persistence names a harness.
-              --skip-withheld   Skip the withheld-proofs stage even when verify.withheld names a command.
+              --allow-empty     Accepted beside --full. It never waives a required stage: verify.tests, verify.persistence and verify.uiBaseUrl must still be configured.
+              --factory         Accepted beside --full. Full verification is factory verification by default, so this flag changes nothing: verify.tests must be configured, verify.persistence must be configured, verify.uiBaseUrl must be configured, verify.withheld must be configured when money-risk rules exist, and scenario probes must exist when HTTP endpoints exist.
+              --release         Release sign-off. Runs the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk in order. No flag skips a stage, --allow-empty is refused when a prior release tag exists, and an unconfigured persistence harness, production block, or base address fails its stage.
               --format          json prints the report as JSON; text is the default.
               --help            Print this text and exit.
 
@@ -124,7 +124,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             var parsed = CliArgs.Parse(
                 args,
-                ["--full", "--release", "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld", "--adversarial", "--allow-empty", "--factory"],
+                ["--full", "--release", "--adversarial", "--allow-empty", "--factory"],
                 ["--root", "--base-url", "--ui-url", "--concurrency", "--format"],
                 maxPositionals: 1);
             var json = parsed.Json;
@@ -163,23 +163,10 @@ namespace LiteSpec.Cli.Verify.Full
 
             var release = parsed.Has("--release")
                 || (parsed.Positionals.Count > 0 && parsed.Positionals[0] == "release");
-            var factory = parsed.Has("--factory") || release;
 
-            if (factory)
-            {
-                foreach (var skip in new[] { "--skip-ui", "--skip-filmstrip", "--skip-tests", "--skip-persistence", "--skip-withheld" })
-                {
-                    if (parsed.Has(skip))
-                    {
-                        return CommandFailure.UsageError(
-                            release
-                                ? $"--release cannot be combined with {skip}: a release sign-off runs every stage and skips none."
-                                : $"--factory cannot be combined with {skip}: factory mode runs every stage and skips none.",
-                            Usage,
-                            json);
-                    }
-                }
-            }
+            // Full verification is factory verification by default, with or without --factory.
+            // No skip flag is in the accepted list above, so the parser refuses every skip flag
+            // as an unknown option before any stage runs.
 
             if (parsed.Help)
             {
@@ -220,20 +207,15 @@ namespace LiteSpec.Cli.Verify.Full
                 return CommandFailure.UsageError($"UI address '{uiUrl}' is no absolute HTTP address.", Usage, json);
             }
 
-            var skipUi = parsed.Has("--skip-ui");
-            var skipFilmstrip = parsed.Has("--skip-filmstrip");
-            var skipTests = parsed.Has("--skip-tests");
-            var skipPersistence = parsed.Has("--skip-persistence");
-            var skipWithheld = parsed.Has("--skip-withheld");
             var stages = new List<FullVerifyReport.StageResult>();
 
             // The backend tests run before the model builds, so the test outcomes the build
             // reads for the model check are this run's, not an earlier run's.
             if (!string.IsNullOrWhiteSpace(config.Verify.Tests))
             {
-                stages.Add(RunStage(BackendTestsStage, () => BackendTests(config, skipTests)));
+                stages.Add(RunStage(BackendTestsStage, () => BackendTests(config)));
             }
-            else if (factory)
+            else
             {
                 stages.Add(new FullVerifyReport.StageResult(
                     BackendTestsStage,
@@ -251,10 +233,10 @@ namespace LiteSpec.Cli.Verify.Full
             // report slots. The persistence-compat lines are captured on its own task and
             // replayed as one block, so no stage output interleaves with another.
             var persistenceTask = config.Verify.Persistence is not null && !release
-                ? Task.Run(() => PersistenceCompatStageResult(config, skipPersistence))
+                ? Task.Run(() => PersistenceCompatStageResult(config))
                 : null;
             var withheldTask = !string.IsNullOrWhiteSpace(config.Verify.Withheld)
-                ? Task.Run(() => RunStage(WithheldProofsStage, () => WithheldProofs(config, skipWithheld)))
+                ? Task.Run(() => RunStage(WithheldProofsStage, () => WithheldProofs(config)))
                 : null;
 
             stages.Add(RunStage(ModelCheckStage, () => ModelCheck(model, config)));
@@ -269,7 +251,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             if (!string.IsNullOrWhiteSpace(baseUrl)
                 && (config.Verify.Values.Count > 0 || !string.IsNullOrWhiteSpace(config.Verify.ValuesFrom))
-                && (probes.Count > 0 || (!skipUi && !string.IsNullOrWhiteSpace(uiUrl))))
+                && (probes.Count > 0 || !string.IsNullOrWhiteSpace(uiUrl)))
             {
                 try
                 {
@@ -284,7 +266,7 @@ namespace LiteSpec.Cli.Verify.Full
             }
 
             var scenarioProbesResult = RunStage(
-                ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json, sharedValues, factory, HasHttpEndpoints(model)));
+                ScenarioProbesStage, () => ScenarioProbes(config, probes, baseUrl, json, sharedValues, HasHttpEndpoints(model)));
             var adversarialProbesResult = RunStage(
                 AdversarialProbesStage, () => AdversarialProbes(config, probes, baseUrl, json));
 
@@ -307,12 +289,21 @@ namespace LiteSpec.Cli.Verify.Full
 
                 stages.Add(persistenceResult);
             }
+            else if (!release)
+            {
+                stages.Add(new FullVerifyReport.StageResult(
+                    PersistenceCompatStage,
+                    FullVerifyReport.Failed,
+                    0,
+                    1,
+                    "Factory mode requires a verify.persistence harness in .litespec/project.yaml; none is configured."));
+            }
 
             if (withheldTask is not null)
             {
                 stages.Add(withheldTask.GetAwaiter().GetResult());
             }
-            else if (factory && HasMoneyRisk(model))
+            else if (HasMoneyRisk(model))
             {
                 stages.Add(new FullVerifyReport.StageResult(
                     WithheldProofsStage,
@@ -327,20 +318,20 @@ namespace LiteSpec.Cli.Verify.Full
 
             // Run the read-only filmstrip child process concurrently with the UI audit browser
             // pool so both browser sweeps overlap on multi-core hosts, then append in order.
-            var filmstripTask = !skipFilmstrip && !string.IsNullOrWhiteSpace(config.Verify.Filmstrip)
-                ? Task.Run(() => RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)))
+            var filmstripTask = !string.IsNullOrWhiteSpace(config.Verify.Filmstrip)
+                ? Task.Run(() => RunStage(FilmstripStage, () => Filmstrip(config)))
                 : null;
-            stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, skipUi, json, sharedValues, sharedValuesBaseUrl)));
+            stages.Add(RunStage(UiAuditStage, () => UiAudit(model, config, uiUrl, concurrency, json, sharedValues, sharedValuesBaseUrl)));
             stages.Add(filmstripTask is not null
                 ? filmstripTask.GetAwaiter().GetResult()
-                : RunStage(FilmstripStage, () => Filmstrip(config, skipFilmstrip)));
+                : RunStage(FilmstripStage, () => Filmstrip(config)));
 
             if (release)
             {
                 if (config.Verify.Persistence is not null)
                 {
                     var (persistenceResult, persistenceStdout, persistenceStderr) =
-                        PersistenceCompatStageResult(config, skipPersistence: false);
+                        PersistenceCompatStageResult(config);
 
                     if (!json)
                     {
@@ -624,40 +615,27 @@ namespace LiteSpec.Cli.Verify.Full
 
             return (FullVerifyReport.Failed, blocking, detail);
         }
-        /// <summary>The backend-tests stage: the configured test command under a bounded timeout, or skipped by --skip-tests.</summary>
+        /// <summary>The backend-tests stage: the configured test command under a bounded timeout.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="skipTests">Whether --skip-tests was passed.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) BackendTests(ConsumerConfig config, bool skipTests)
+        private static (string Status, int BlockingCount, string Detail) BackendTests(ConsumerConfig config)
         {
-            if (skipTests)
-            {
-                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-tests.");
-            }
-
             return ConfigCommandStage(config.Verify.Tests!, config.Root, BackendTestsTimeout, "Backend tests command passed.", "Backend tests");
         }
 
         /// <summary>The persistence-compat stage as a timed stage result with the output its subcommand captured.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="skipPersistence">Whether --skip-persistence was passed.</param>
         /// <returns>The stage result and the captured standard output and standard error.</returns>
         private static (FullVerifyReport.StageResult Result, string Stdout, string Stderr) PersistenceCompatStageResult(
-            ConsumerConfig config, bool skipPersistence) =>
-            RunStageCaptured(PersistenceCompatStage, () => PersistenceCompatCaptured(config, skipPersistence));
+            ConsumerConfig config) =>
+            RunStageCaptured(PersistenceCompatStage, () => PersistenceCompatCaptured(config));
 
-        /// <summary>The persistence-compat stage: the persistence compatibility command over the configured harness, or skipped by --skip-persistence. Its lines are captured, never written, so the stage can run beside the probe stages.</summary>
+        /// <summary>The persistence-compat stage: the persistence compatibility command over the configured harness. Its lines are captured, never written, so the stage can run beside the probe stages.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="skipPersistence">Whether --skip-persistence was passed.</param>
         /// <returns>The stage status, blocking count and detail, with the captured standard output and standard error.</returns>
         private static ((string Status, int BlockingCount, string Detail) Stage, string Stdout, string Stderr) PersistenceCompatCaptured(
-            ConsumerConfig config, bool skipPersistence)
+            ConsumerConfig config)
         {
-            if (skipPersistence)
-            {
-                return ((FullVerifyReport.Skipped, 0, "Skipped by --skip-persistence."), string.Empty, string.Empty);
-            }
-
             var (exit, stdout, stderr) = RunSubcommandCaptured(
                 config.Root,
                 () => PersistenceCompatCommand.Run(["--root", config.Root]));
@@ -697,17 +675,11 @@ namespace LiteSpec.Cli.Verify.Full
             return (new FullVerifyReport.StageResult(name, stage.Status, watch.ElapsedMilliseconds, stage.BlockingCount, stage.Detail), stdout, stderr);
         }
 
-        /// <summary>The withheld-proofs stage: the configured held-back proof command under a bounded timeout, or skipped by --skip-withheld.</summary>
+        /// <summary>The withheld-proofs stage: the configured held-back proof command under a bounded timeout.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="skipWithheld">Whether --skip-withheld was passed.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) WithheldProofs(ConsumerConfig config, bool skipWithheld)
+        private static (string Status, int BlockingCount, string Detail) WithheldProofs(ConsumerConfig config)
         {
-            if (skipWithheld)
-            {
-                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-withheld.");
-            }
-
             return ConfigCommandStage(config.Verify.Withheld!, config.Root, WithheldProofsTimeout, "Withheld proofs command passed.", "Withheld proofs");
         }
 
@@ -751,15 +723,14 @@ namespace LiteSpec.Cli.Verify.Full
         /// <param name="baseUrl">The API host address, or null when none is configured.</param>
         /// <param name="json">Whether the report goes to standard output as JSON, so the probe lines stay off it.</param>
         /// <param name="preResolvedValues">The verify values the full run already resolved, or null when the probe command resolves them itself.</param>
-        /// <param name="factory">Whether --factory was passed.</param>
         /// <param name="hasHttpEndpoints">Whether any use case declares an HTTP endpoint.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
         private static (string Status, int BlockingCount, string Detail) ScenarioProbes(
-            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json, IReadOnlyDictionary<string, string>? preResolvedValues, bool factory, bool hasHttpEndpoints)
+            ConsumerConfig config, IReadOnlyList<ProbeCase> probes, string? baseUrl, bool json, IReadOnlyDictionary<string, string>? preResolvedValues, bool hasHttpEndpoints)
         {
             if (probes.Count == 0)
             {
-                if (factory && hasHttpEndpoints)
+                if (hasHttpEndpoints)
                 {
                     return (FullVerifyReport.Failed, 1, "Factory mode requires scenario probes when HTTP endpoints exist; 0 probes were collected.");
                 }
@@ -836,23 +807,17 @@ namespace LiteSpec.Cli.Verify.Full
         /// <param name="config">The consumer configuration of the project.</param>
         /// <param name="uiUrl">The web UI host address, or null when none is configured.</param>
         /// <param name="concurrency">How many browser targets the audit runs at once.</param>
-        /// <param name="skipUi">Whether --skip-ui was passed.</param>
         /// <param name="json">Whether the report goes to standard output as JSON, so the audit lines stay off it.</param>
         /// <param name="sharedValues">The verify values the full run already resolved for its base address, or null when none were resolved.</param>
         /// <param name="sharedValuesBaseUrl">The base address the shared values were resolved for, or null when none were resolved.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
         private static (string Status, int BlockingCount, string Detail) UiAudit(
-            ProjectModel model, ConsumerConfig config, string? uiUrl, int concurrency, bool skipUi, bool json,
+            ProjectModel model, ConsumerConfig config, string? uiUrl, int concurrency, bool json,
             IReadOnlyDictionary<string, string>? sharedValues, string? sharedValuesBaseUrl)
         {
-            if (skipUi)
-            {
-                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-ui.");
-            }
-
             if (string.IsNullOrWhiteSpace(uiUrl))
             {
-                return (FullVerifyReport.Skipped, 0, "No UI address: pass --ui-url or set verify.uiBaseUrl in .litespec/project.yaml.");
+                return (FullVerifyReport.Failed, 1, "Factory mode requires a UI address: pass --ui-url or set verify.uiBaseUrl in .litespec/project.yaml; none is configured.");
             }
 
             var (routes, routeWarnings) = AuditRoutes.CollectWithWarnings(model.Records, model.Records);
@@ -959,15 +924,9 @@ namespace LiteSpec.Cli.Verify.Full
 
         /// <summary>The filmstrip stage: the consumer filmstrip command under a bounded timeout, or skipped with its reason.</summary>
         /// <param name="config">The consumer configuration holding the verify block.</param>
-        /// <param name="skipFilmstrip">Whether --skip-filmstrip was passed.</param>
         /// <returns>The stage status, blocking count and detail.</returns>
-        private static (string Status, int BlockingCount, string Detail) Filmstrip(ConsumerConfig config, bool skipFilmstrip)
+        private static (string Status, int BlockingCount, string Detail) Filmstrip(ConsumerConfig config)
         {
-            if (skipFilmstrip)
-            {
-                return (FullVerifyReport.Skipped, 0, "Skipped by --skip-filmstrip.");
-            }
-
             if (string.IsNullOrWhiteSpace(config.Verify.Filmstrip))
             {
                 return (FullVerifyReport.Skipped, 0, "No verify.filmstrip command is configured in .litespec/project.yaml.");

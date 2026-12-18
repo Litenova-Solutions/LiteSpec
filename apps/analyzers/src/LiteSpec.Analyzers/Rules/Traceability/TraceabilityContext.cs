@@ -23,11 +23,42 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 /// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 internal sealed class TraceabilityContext
 {
-    /// <summary>Holds the traceability context built for each compilation, keyed weakly so compilations stay collectable.</summary>
+    /// <summary>Holds the cache built for each compilation, keyed weakly so compilations stay collectable.</summary>
     private static readonly ConditionalWeakTable<Compilation, TraceabilityContext> Cache = new();
 
-    /// <summary>Holds the live collected for this operation, keyed or ordered as the type states.</summary>
-    private readonly List<LiveException> live;
+    /// <summary>The longest span, in days, a gap waiver may run from its start to its <c>expiresOn</c> date.</summary>
+    private const int MaximumGapDays = 30;
+
+    /// <summary>
+    ///     The placement, naming, and analyzer finding codes no lasting waiver
+    ///     holds, exactly as <see cref="Suppression" /> holds them: a perpetual
+    ///     waiver never sets these aside, so a project closes the finding or
+    ///     carries a dated gap waiver instead.
+    /// </summary>
+    private static readonly HashSet<string> LastingBanCodes = new(StringComparer.Ordinal)
+    {
+        "record-placement-invalid",
+        "code-placement-drift",
+        "shared-type-placement-wide",
+        "on-failure-placement-invalid",
+        "external-system-placement-wide",
+        "folder-ungrouped",
+        "mark-folder-drift",
+        "identifier-invalid",
+        "identifier-title-invalid",
+        "rule-name-invalid",
+        "job-name-invalid",
+        "integration-event-name-invalid",
+        "template-key-invalid",
+        "read-model-key-invalid",
+        "use-case-verb-invalid",
+        "use-case-verb-unknown",
+        "permission-verb-unknown",
+        "analyzer-lowering-unrecorded",
+    };
+
+    /// <summary>Holds the live waivers built once for this compilation, each already passing the whole waiver discipline.</summary>
+    private readonly List<LiveWaiver> live;
 
     /// <summary>Initializes a new instance of the <see cref="TraceabilityContext"/> class.Creates the context for one compilation.</summary>
     /// <param name="claims">The record layers the project claims.</param>
@@ -47,24 +78,15 @@ internal sealed class TraceabilityContext
         DeclaredLayer = declaredLayer;
 
         var today = DateTime.UtcNow.Date;
-        live = new List<LiveException>();
 
-        foreach (var record in records.Index.Records)
-        {
-            if (record.Type != "waiver")
-            {
-                continue;
-            }
-
-            // A waiver with no expiry date is lasting: it stays live until the record changes.
-            var expiresOn = record.Field("expiresOn");
-
-            if (expiresOn is null
-                || (IsoDate(expiresOn, out var expires) && today <= expires))
-            {
-                live.Add(new LiveException(record));
-            }
-        }
+        // A waiver holds a finding only when it passes the whole discipline, exactly as
+        // Suppression.Partition decides it for the CLI: one concrete known code that is
+        // not a load code, and a live span for its kind.
+        live = records.Index.Records
+            .Where(record => record.Type == "waiver")
+            .Select(waiver => new LiveWaiver(waiver))
+            .Where(waiver => waiver.Code is not null && waiver.IsLive(today))
+            .ToList();
     }
 
     /// <summary>Gets the record layers the project claims.</summary>
@@ -121,14 +143,16 @@ internal sealed class TraceabilityContext
     /// <summary>
     ///     Whether a live waiver covers the finding, as
     ///     <see cref="Suppression.Partition" /> decides for the CLI but from the
-    ///     sets built once in the constructor. A waiver is live when it is
-    ///     present and unexpired.
+    ///     sets built once in the constructor. A waiver holds the one concrete
+    ///     finding code its single <c>waives</c> item names, on an explicit
+    ///     subject record or an exact file path, inside its live span. A
+    ///     waiver finding is never held.
     /// </summary>
     /// <param name="finding">The finding to test.</param>
     /// <returns>True when the finding is known and stays silent.</returns>
     public bool IsKnown(Finding finding)
     {
-        if (finding.Code == "waiver-expired")
+        if (finding.Code is "waiver-expired" or "waiver-invalid")
         {
             return false;
         }
@@ -152,13 +176,13 @@ internal sealed class TraceabilityContext
 
         foreach (var waiver in live)
         {
-            if (!waiver.Codes.Contains(finding.Code))
+            if (!string.Equals(waiver.Code, finding.Code, StringComparison.Ordinal))
             {
                 continue;
             }
 
             if (subjects.Any(subject => waiver.Subjects.Contains(subject))
-                || waiver.Paths.Any(pattern => GlobMatches(pattern, relative)))
+                || waiver.Paths.Contains(relative))
             {
                 return true;
             }
@@ -503,139 +527,130 @@ internal sealed class TraceabilityContext
     private static bool IsoDate(string text, out DateTime date) =>
         DateTime.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date);
 
-    /// <summary>A live waiver, with the codes, subjects and paths it holds.</summary>
-    private sealed class LiveException
+    /// <summary>The one concrete finding code a waiver names, or null when its <c>waives</c> holds anything else, exactly as <see cref="Suppression" /> decides it.</summary>
+    /// <param name="waiver">The waiver record.</param>
+    /// <returns>The single known finding code the waiver names, or null when it names a provision, a page, several items, an unknown code, or a code the model needs in order to load.</returns>
+    private static string? SingleCode(IRecordFields waiver)
     {
-        /// <summary>Initializes a new instance of the <see cref="LiveException"/> class.</summary>
-        /// <param name="waiver">The waiver record under inspection.</param>
-        public LiveException(IRecordFields waiver)
+        var waives = waiver.Ids("waives");
+
+        if (waives.Count != 1)
         {
-            Subjects = new HashSet<string>(waiver.Ids("appliesTo"), StringComparer.Ordinal);
-            Paths = waiver.Ids("paths");
-            Codes = new HashSet<string>(waiver.Ids("waives"), StringComparer.Ordinal);
+            return null;
         }
 
-        /// <summary>Gets the subjects for the live waiver.</summary>
+        var item = waives[0].Trim();
+
+        if (!FindingCodes.IsKnown(item) || FindingCodes.Load.Contains(item))
+        {
+            return null;
+        }
+
+        return item;
+    }
+
+    /// <summary>Whether the path names one exact file: it holds no glob character and does not end in a folder slash, exactly as <see cref="Suppression" /> decides it.</summary>
+    /// <param name="path">The path text the waiver states.</param>
+    /// <returns>The path with forward slashes and no leading slash, or null when the path is not one exact file.</returns>
+    private static string? ExactPath(string path)
+    {
+        var exact = path.Trim().Replace('\\', '/').TrimStart('/');
+
+        if (exact.Length == 0
+            || exact.EndsWith("/", StringComparison.Ordinal)
+            || exact.Contains('*')
+            || exact.Contains('?'))
+        {
+            return null;
+        }
+
+        return exact;
+    }
+
+    /// <summary>A disciplined waiver, with the one code it holds, its subjects, its exact paths, and its kind dates.</summary>
+    private sealed class LiveWaiver
+    {
+        /// <summary>Initializes a new instance of the <see cref="LiveWaiver"/> class.</summary>
+        /// <param name="waiver">The waiver record.</param>
+        public LiveWaiver(IRecordFields waiver)
+        {
+            Code = SingleCode(waiver);
+            Subjects = new HashSet<string>(waiver.Ids("appliesTo"), StringComparer.Ordinal);
+            Paths = new HashSet<string>(
+                waiver.Ids("paths").Select(ExactPath).Where(path => path is not null).Select(path => path!),
+                StringComparer.Ordinal);
+            Kind = waiver.Field("kind");
+            ExpiresOn = waiver.Field("expiresOn");
+            Created = waiver.Field("created");
+        }
+
+        /// <summary>Gets the one finding code the waiver holds, or null when it holds no code.</summary>
+        public string? Code { get; }
+
+        /// <summary>Gets the subjects the waiver holds.</summary>
         public HashSet<string> Subjects { get; }
 
-        /// <summary>Gets the paths for the live waiver.</summary>
-        public IReadOnlyList<string> Paths { get; }
+        /// <summary>Gets the exact file paths the waiver holds.</summary>
+        public HashSet<string> Paths { get; }
 
-        /// <summary>Gets the covers for the live waiver.</summary>
-        public HashSet<string> Codes { get; }
-    }
+        /// <summary>Gets the stated waiver kind, or null when the record states none.</summary>
+        public string? Kind { get; }
 
-    /// <summary>
-    ///     Whether the glob matches the forward-slash path from the project root:
-    ///     <c>**</c> spans folders, <c>*</c> and <c>?</c> stay inside one segment,
-    ///     and a trailing slash holds the whole folder.
-    /// </summary>
-    /// <param name="pattern">The pattern text to match against.</param>
-    /// <param name="path">The file path as the host reports it.</param>
-    /// <returns>True when the glob-matches condition holds; otherwise false.</returns>
-    private static bool GlobMatches(string pattern, string path)
-    {
-        var glob = pattern.Replace('\\', '/');
+        /// <summary>Gets the stated expiry date text, or null when the record states none.</summary>
+        public string? ExpiresOn { get; }
 
-        if (glob.StartsWith("/", StringComparison.Ordinal))
+        /// <summary>Gets the stated start date text, or null when the record states none.</summary>
+        public string? Created { get; }
+
+        /// <summary>
+        ///     Whether the waiver holds findings on the day, exactly as
+        ///     <see cref="Suppression" /> decides it. A gap waiver holds only
+        ///     until its expiry date and only inside a span of at most thirty
+        ///     days from its start, its <c>created</c> date when it states one
+        ///     and today otherwise. A lasting waiver holds with no expiry date
+        ///     except on a placement, naming, or analyzer code. A waiver with
+        ///     no stated kind reads its expiry date alone, as the record shape
+        ///     check reports the missing kind.
+        /// </summary>
+        /// <param name="today">Today's date.</param>
+        /// <returns>True when the waiver holds findings today.</returns>
+        public bool IsLive(DateTime today)
         {
-            glob = glob.Substring(1);
-        }
+            var expires = default(DateTime);
+            var hasExpiry = ExpiresOn is not null && IsoDate(ExpiresOn, out expires);
 
-        if (glob.EndsWith("/", StringComparison.Ordinal))
-        {
-            glob += "**";
-        }
-
-        return GlobSegments(
-            glob.Split(['/'], StringSplitOptions.None),
-            0,
-            path.Split(['/'], StringSplitOptions.None),
-            0);
-    }
-
-    /// <summary>Whether the trailing pattern segments match the trailing path segments.</summary>
-    /// <param name="pattern">The pattern text to match against.</param>
-    /// <param name="nextPattern">The next pattern segment to match.</param>
-    /// <param name="path">The file path as the host reports it.</param>
-    /// <param name="nextPath">The next path segment to match.</param>
-    /// <returns>True when the glob-segments condition holds; otherwise false.</returns>
-    private static bool GlobSegments(string[] pattern, int nextPattern, string[] path, int nextPath)
-    {
-        while (nextPattern < pattern.Length && nextPath <= path.Length)
-        {
-            if (string.Equals(pattern[nextPattern], "**", StringComparison.Ordinal))
+            switch (Kind?.Trim())
             {
-                for (var skip = nextPath; skip <= path.Length; skip++)
+                case "gap":
                 {
-                    if (GlobSegments(pattern, nextPattern + 1, path, skip))
+                    if (!hasExpiry || today > expires)
                     {
-                        return true;
+                        return false;
                     }
+
+                    var anchor = Created is not null && IsoDate(Created, out var created) ? created : today;
+
+                    if (Created is not null && IsoDate(Created, out var stated) && today < stated)
+                    {
+                        return false;
+                    }
+
+                    var span = (expires.Date - anchor.Date).Days;
+
+                    return span >= 0 && span <= MaximumGapDays;
                 }
 
-                return false;
-            }
+                case "lasting":
+                    return ExpiresOn is null && Code is not null && !LastingBanCodes.Contains(Code);
 
-            if (nextPath == path.Length || !GlobSegment(pattern[nextPattern], path[nextPath]))
-            {
-                return false;
-            }
+                default:
+                    if (ExpiresOn is null)
+                    {
+                        return Code is not null && !LastingBanCodes.Contains(Code);
+                    }
 
-            nextPattern++;
-            nextPath++;
-        }
-
-        while (nextPattern < pattern.Length && string.Equals(pattern[nextPattern], "**", StringComparison.Ordinal))
-        {
-            nextPattern++;
-        }
-
-        return nextPattern == pattern.Length && nextPath == path.Length;
-    }
-
-    /// <summary>Whether the segment pattern matches the path segment: <c>*</c> spans, <c>?</c> takes one.</summary>
-    /// <param name="pattern">The pattern text to match against.</param>
-    /// <param name="text">The source text the edit applies to.</param>
-    /// <returns>True when the glob-segment condition holds; otherwise false.</returns>
-    private static bool GlobSegment(string pattern, string text)
-    {
-        var nextPattern = 0;
-        var nextText = 0;
-        var star = -1;
-        var mark = 0;
-
-        while (nextText < text.Length)
-        {
-            if (nextPattern < pattern.Length
-                && (pattern[nextPattern] == '?' || pattern[nextPattern] == text[nextText]))
-            {
-                nextPattern++;
-                nextText++;
-            }
-            else if (nextPattern < pattern.Length && pattern[nextPattern] == '*')
-            {
-                star = nextPattern;
-                mark = nextText;
-                nextPattern++;
-            }
-            else if (star >= 0)
-            {
-                mark++;
-                nextText = mark;
-                nextPattern = star + 1;
-            }
-            else
-            {
-                return false;
+                    return hasExpiry && today <= expires;
             }
         }
-
-        while (nextPattern < pattern.Length && pattern[nextPattern] == '*')
-        {
-            nextPattern++;
-        }
-
-        return nextPattern == pattern.Length;
     }
 }

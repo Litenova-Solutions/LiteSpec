@@ -9,10 +9,10 @@ namespace LiteSpec.Cli.Tests.Model.Checks;
 /// <summary>Proves <see cref="ClosedFolderChecks"/> honors <c>structure.extensions</c> under module roots while still reporting undeclared folders.</summary>
 public sealed class ClosedFolderModuleChecksTests
 {
-    /// <summary>A folder under <c>stackConfig.dotnet.modules</c> covered by <c>structure.extensions</c> produces zero <c>code-placement-drift</c> findings, while an undeclared sibling folder still raises <c>code-placement-drift</c>.</summary>
+    /// <summary>A <c>structure.extensions</c> entry under <c>src/Modules/</c> is refused, so its folder and an undeclared sibling folder both raise <c>code-placement-drift</c>.</summary>
     /// <proves>litespec/core/agent#extend-closed-sets-only-by-justified-declaration</proves>
     [Fact]
-    public void StructureExtensionUnderModulesRootReportsNoDriftWhileUndeclaredFolderStillReports()
+    public void StructureExtensionUnderModulesRootStillReportsDriftWhileUndeclaredFolderStillReports()
     {
         using var temp = TestCli.Temp("closed-folder-module-extension");
         WriteProject(
@@ -27,10 +27,10 @@ public sealed class ClosedFolderModuleChecksTests
         var model = TestModel.Model(TestModel.Config(temp.Path), LendingModuleRecord(temp.Path));
         var findings = Run(model);
 
-        Assert.DoesNotContain(findings, finding => finding.Path.Contains("Library.Rulebooks", StringComparison.Ordinal));
-        var finding = Assert.Single(findings);
-        Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Equal("Folder 'apps/api/src/Modules/Library.Archive' names no declared module.", finding.Message);
+        Assert.Equal(2, findings.Count);
+        Assert.All(findings, finding => Assert.Equal("code-placement-drift", finding.Code));
+        Assert.Contains(findings, finding => finding.Message == "Folder 'apps/api/src/Modules/Library.Rulebooks' names no declared module.");
+        Assert.Contains(findings, finding => finding.Message == "Folder 'apps/api/src/Modules/Library.Archive' names no declared module.");
     }
 
     /// <summary>A child folder inside a single modules project covered by <c>structure.extensions</c> produces zero <c>code-placement-drift</c> findings, while an undeclared sibling folder still raises <c>code-placement-drift</c>.</summary>

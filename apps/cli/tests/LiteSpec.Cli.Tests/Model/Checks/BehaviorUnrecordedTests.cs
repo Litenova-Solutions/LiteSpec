@@ -1,3 +1,4 @@
+using System.Globalization;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Screens;
@@ -284,6 +285,11 @@ public sealed class BehaviorUnrecordedTests
 
         Assert.DoesNotContain("behavior-unrecorded", TestModel.Codes(model));
     }
+
+    /// <summary>An expiry date fourteen days from today, inside the thirty-day gap span.</summary>
+    /// <returns>The live expiry date in year-month-day form.</returns>
+    private static string LiveExpiry() => DateTime.UtcNow.Date.AddDays(14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     /// <summary>Waiver Holds The Findings On The Paths It Names.</summary>
     /// <proves>litespec/core/agent#apply-guidance-precedence</proves>
     [Fact]
@@ -292,7 +298,7 @@ public sealed class BehaviorUnrecordedTests
         using var temp = TestCli.Temp("checks");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
-            TestModel.Record("waiver", "waiver/ghost-route", Path.Combine(temp.Path, "ghost-route.yaml"), """{"kind": "gap", "waives": ["mark-missing"], "paths": ["src/GhostReaction.cs"], "reason": "Infrastructure.", "closedBy": ["waiver/ghost-route"], "exitWhen": "The gap closes.", "expiresOn": "2999-01-01"}"""));
+            TestModel.Record("waiver", "waiver/ghost-route", Path.Combine(temp.Path, "ghost-route.yaml"), $$"""{"kind": "gap", "waives": ["mark-missing"], "paths": ["src/GhostReaction.cs"], "reason": "Infrastructure.", "closedBy": ["waiver/ghost-route"], "exitWhen": "The gap closes.", "expiresOn": "{{LiveExpiry()}}"}"""));
         model.Code.Elements.Add(new MarkedElement(
             CodeKind.EventHandler, "GhostReaction", null,
             Path.Combine(temp.Path, "src", "GhostReaction.cs"), 3, [], InTests: false));
