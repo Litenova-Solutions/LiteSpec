@@ -729,6 +729,7 @@ sealed class ConsumerConfig
                     StringAt(target, "notFoundException"),
                     StringAt(target, "actingAccountInterface"),
                     StringAt(target, "actingAccountClaimInput"),
+                    StringAt(target, "actingAccountGuidMember"),
                     StringAt(target, "requestSuffix"),
                     StringAt(target, "responseSuffix"),
                     StringAt(target, "sessionIdConversion"),

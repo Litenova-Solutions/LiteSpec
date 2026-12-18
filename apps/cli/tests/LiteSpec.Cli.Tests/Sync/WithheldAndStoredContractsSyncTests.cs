@@ -293,6 +293,33 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.DoesNotContain(sveltePlan.Files, file => file.AbsolutePath.EndsWith("StoredContractCatalog.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>Withheld YAML files grouped under <c>rules[].cases[]</c> flatten into typed rows citing each group rule.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void WithheldSpecOfReadsGroupedRulesCasesLayout()
+    {
+        var errors = new List<string>();
+        var yaml = """
+            module: lending
+            rules:
+            - rule: rule/lending.overdue-fee
+              cases:
+              - name: zero-days-late
+                daysLate: 0
+                expectedFee: 0
+              - name: three-days-late
+                daysLate: 3
+                expectedFee: 4.50
+            """;
+
+        var spec = WithheldTestsRenderer.SpecOf("lending/overdue-fee.yaml", yaml, errors);
+
+        Assert.Empty(errors);
+        Assert.NotNull(spec);
+        Assert.Equal(2, spec.Cases.Count);
+        Assert.All(spec.Cases, item => Assert.Equal("rule/lending.overdue-fee", item.RuleId));
+    }
+
     /// <summary>One aggregate record with the given identifier, module folder and JSON fields.</summary>
     /// <param name="id">The aggregate record identifier.</param>
     /// <param name="module">The module folder name.</param>

@@ -1585,6 +1585,36 @@ public sealed class UseCaseMessagesSyncTests
             1,
             json);
 
+    /// <summary>Qualified actingAccountInterface and actingAccountGuidMember emit usings and explicit Guid forwarding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RenderMessageDotnetEmitsQualifiedActingAccountMarkerAndGuidForwarder()
+    {
+        var rendered = UseCaseMessagesRenderer.RenderMessageDotnet(
+            "use-case/lending.borrow-copy",
+            "Borrow Copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyCommandResult",
+            [
+                new UseCaseMessagesRenderer.MessageField("actingAccountId", "The acting account.", "UserAccountId", "aggregate/lending.user-account"),
+                new UseCaseMessagesRenderer.MessageField("copyId", "The copy.", "CopyId", "aggregate/lending.copy"),
+            ],
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
+            "Library.{Module}",
+            visibility: "internal",
+            recordStyle: "init-properties",
+            actingAccountMarker: "Library.Platform.Access.Contracts.IActingAccountCommand",
+            actingAccountClaimInput: "actingAccountId",
+            actingAccountGuidMember: "Library.Kernel.Domain.IActingAccountMessage.ActingAccountGuid");
+
+        Assert.Contains("using Library.Platform.Access.Contracts;", rendered);
+        Assert.Contains("using Library.Kernel.Domain;", rendered);
+        Assert.Contains("internal sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountCommand", rendered);
+        Assert.Contains("    Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", rendered);
+    }
+
     /// <summary>One derived copy of a record, as the builder derives a record rather than reading it.</summary>
     /// <param name="record">The record to derive.</param>
     /// <returns>The derived record.</returns>

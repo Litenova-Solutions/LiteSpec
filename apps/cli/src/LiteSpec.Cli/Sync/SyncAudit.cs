@@ -494,7 +494,7 @@ static class SyncAudit
                     if (!CandidateExtensions.Contains(Path.GetExtension(file))
                         || file.Contains(".generated.", StringComparison.OrdinalIgnoreCase)
                         || file.EndsWith(HoldSuffix, StringComparison.OrdinalIgnoreCase)
-                        || SegmentsOf(file).Any(segment => segment is "bin" or "obj"))
+                        || SegmentsOf(file).Any(segment => segment is "bin" or "obj" or "node_modules" or ".svelte-kit" or "dist" or "build" or ".git" or ".agents" or "coverage" or ".output"))
                     {
                         continue;
                     }

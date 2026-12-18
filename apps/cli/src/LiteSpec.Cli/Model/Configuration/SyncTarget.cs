@@ -32,6 +32,7 @@ namespace LiteSpec.Cli.Model.Configuration;
 /// <param name="NotFoundException">Optional domain exception type name thrown when a target aggregate is not found.</param>
 /// <param name="ActingAccountInterface">Optional marker interface name or prefix for acting-account messages.</param>
 /// <param name="ActingAccountClaimInput">Optional claim input name triggering acting-account marker emission.</param>
+/// <param name="ActingAccountGuidMember">Optional explicit interface member forwarding the acting account claim input as a Guid.</param>
 /// <param name="RequestSuffix">Optional request DTO suffix for webapi-transport (default Request).</param>
 /// <param name="ResponseSuffix">Optional response DTO suffix for webapi-transport (default Response).</param>
 /// <param name="SessionIdConversion">Optional session ID conversion mode: direct or from-method.</param>
@@ -80,6 +81,7 @@ sealed record SyncTarget(
     string? NotFoundException = null,
     string? ActingAccountInterface = null,
     string? ActingAccountClaimInput = null,
+    string? ActingAccountGuidMember = null,
     string? RequestSuffix = null,
     string? ResponseSuffix = null,
     string? SessionIdConversion = null,

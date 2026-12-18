@@ -613,48 +613,109 @@ static class WithheldTestsRenderer
             return null;
         }
 
-        if (root.Kind != JsonKind.Object
-            || !root.TryGetProperty("cases", out var cases)
-            || cases.Kind != JsonKind.Array
-            || cases.Items.Count == 0)
+        if (root.Kind != JsonKind.Object)
         {
-            errors.Add($"Withheld proof file '{relativePath}' declares no cases; add a cases list with one entry per withheld proof case.");
+            errors.Add($"Withheld proof file '{relativePath}' declares no cases; add a cases list or a rules list with cases per rule.");
             return null;
         }
 
         var specs = new List<WithheldCaseSpec>();
 
-        for (var index = 0; index < cases.Items.Count; index++)
+        if (root.TryGetProperty("cases", out var cases)
+            && cases.Kind == JsonKind.Array
+            && cases.Items.Count > 0)
         {
-            var item = cases.Items[index];
-
-            if (item.Kind != JsonKind.Object)
+            for (var index = 0; index < cases.Items.Count; index++)
             {
-                errors.Add($"Withheld proof file '{relativePath}' case {index + 1} (line {item.Line}) is not an object citing a rule.");
-                return null;
+                var item = cases.Items[index];
+
+                if (item.Kind != JsonKind.Object)
+                {
+                    errors.Add($"Withheld proof file '{relativePath}' case {index + 1} (line {item.Line}) is not an object citing a rule.");
+                    return null;
+                }
+
+                string? ruleId = null;
+
+                foreach (var key in CitationKeys)
+                {
+                    if (item.TryGetProperty(key, out var cited) && cited.GetString() is { Length: > 0 } found)
+                    {
+                        ruleId = found.Trim();
+                        break;
+                    }
+                }
+
+                if (ruleId is not { Length: > 0 })
+                {
+                    errors.Add($"Withheld proof file '{relativePath}' case {index + 1} (line {item.Line}) cites no rule; add cites with a rule identifier to the case.");
+                    return null;
+                }
+
+                specs.Add(new WithheldCaseSpec(ruleId, RecordFile.ElementOf(item)));
             }
 
-            string? ruleId = null;
+            return new WithheldFileSpec(relativePath, specs);
+        }
 
-            foreach (var key in CitationKeys)
+        if (root.TryGetProperty("rules", out var rules)
+            && rules.Kind == JsonKind.Array
+            && rules.Items.Count > 0)
+        {
+            for (var ruleIndex = 0; ruleIndex < rules.Items.Count; ruleIndex++)
             {
-                if (item.TryGetProperty(key, out var cited) && cited.GetString() is { Length: > 0 } found)
+                var ruleEntry = rules.Items[ruleIndex];
+
+                if (ruleEntry.Kind != JsonKind.Object)
                 {
-                    ruleId = found.Trim();
-                    break;
+                    errors.Add($"Withheld proof file '{relativePath}' rule {ruleIndex + 1} (line {ruleEntry.Line}) is not an object.");
+                    return null;
+                }
+
+                string? groupRuleId = null;
+
+                foreach (var key in CitationKeys)
+                {
+                    if (ruleEntry.TryGetProperty(key, out var cited) && cited.GetString() is { Length: > 0 } found)
+                    {
+                        groupRuleId = found.Trim();
+                        break;
+                    }
+                }
+
+                if (groupRuleId is not { Length: > 0 })
+                {
+                    errors.Add($"Withheld proof file '{relativePath}' rule {ruleIndex + 1} (line {ruleEntry.Line}) cites no rule; add rule or cites with a rule identifier.");
+                    return null;
+                }
+
+                if (!ruleEntry.TryGetProperty("cases", out var ruleCases)
+                    || ruleCases.Kind != JsonKind.Array
+                    || ruleCases.Items.Count == 0)
+                {
+                    errors.Add($"Withheld proof file '{relativePath}' rule '{groupRuleId}' (line {ruleEntry.Line}) declares no cases.");
+                    return null;
+                }
+
+                for (var caseIndex = 0; caseIndex < ruleCases.Items.Count; caseIndex++)
+                {
+                    var item = ruleCases.Items[caseIndex];
+
+                    if (item.Kind != JsonKind.Object)
+                    {
+                        errors.Add($"Withheld proof file '{relativePath}' rule '{groupRuleId}' case {caseIndex + 1} (line {item.Line}) is not an object.");
+                        return null;
+                    }
+
+                    specs.Add(new WithheldCaseSpec(groupRuleId, RecordFile.ElementOf(item)));
                 }
             }
 
-            if (ruleId is not { Length: > 0 })
-            {
-                errors.Add($"Withheld proof file '{relativePath}' case {index + 1} (line {item.Line}) cites no rule; add cites with a rule identifier to the case.");
-                return null;
-            }
-
-            specs.Add(new WithheldCaseSpec(ruleId, RecordFile.ElementOf(item)));
+            return new WithheldFileSpec(relativePath, specs);
         }
 
-        return new WithheldFileSpec(relativePath, specs);
+        errors.Add($"Withheld proof file '{relativePath}' declares no cases; add a cases list with one entry per withheld proof case.");
+        return null;
     }
 }
 

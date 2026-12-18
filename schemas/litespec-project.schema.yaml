@@ -340,10 +340,13 @@ properties:
           description: 'Optional domain exception type name thrown by generated command-handlers and query-handlers when a target aggregate is not found.'
           $ref: '#/$defs/nonEmptyString'
         actingAccountInterface:
-          description: 'Optional marker interface name or prefix emitted on use-case-messages carrying an acting account claim input.'
+          description: 'Optional marker interface name or prefix (optionally namespace-qualified) emitted on use-case-messages carrying an acting account claim input.'
           $ref: '#/$defs/nonEmptyString'
         actingAccountClaimInput:
           description: 'Optional input field name that triggers actingAccountInterface emission on use-case-messages.'
+          $ref: '#/$defs/nonEmptyString'
+        actingAccountGuidMember:
+          description: 'Optional explicit interface member (optionally namespace-qualified, e.g. MyApp.Kernel.IActingAccountMessage.ActingAccountGuid) forwarding the acting account claim input as a Guid.'
           $ref: '#/$defs/nonEmptyString'
         requestSuffix:
           description: 'Optional request model suffix for webapi-transport targets. Defaults to Request.'

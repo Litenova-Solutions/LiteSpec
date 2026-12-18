@@ -93,7 +93,9 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares for a command, or null for none.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
-    /// <param name="actingAccountMarker">The acting-account marker interface name the message implements, such as <c>IActingAccountCommand</c>, or null when the message carries no acting account.</param>
+    /// <param name="actingAccountMarker">The acting-account marker interface name (optionally namespace-qualified) the message implements, such as <c>IActingAccountCommand</c>, or null when the message carries no acting account.</param>
+    /// <param name="actingAccountClaimInput">The claim input field name supplying the acting account value, or null.</param>
+    /// <param name="actingAccountGuidMember">Optional explicit interface member (optionally namespace-qualified) forwarding the claim input as a <see cref="Guid"/>.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessageDotnet(
         string useCaseId,
@@ -109,12 +111,17 @@ static class UseCaseMessagesRenderer
         string? recordStyle = null,
         string? idempotencyKeyTemplate = null,
         string? typedIdSegment = null,
-        string? actingAccountMarker = null)
+        string? actingAccountMarker = null,
+        string? actingAccountClaimInput = null,
+        string? actingAccountGuidMember = null)
     {
         var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add(outputsNamespace);
+        var simpleMarker = SplitQualifiedType(actingAccountMarker, usings);
+        var parameterNames = ParameterNamesOf(fields);
+        var guidMemberLine = ActingAccountGuidMemberLineOf(actingAccountMarker, actingAccountClaimInput, actingAccountGuidMember, fields, parameterNames, usings);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -138,7 +145,6 @@ static class UseCaseMessagesRenderer
         var heading = title.Length > 0 ? title : useCaseId;
         var summary = heading.EndsWith('.') ? heading : heading + ".";
         var initProperties = UseInitProperties(recordStyle, fields);
-        var parameterNames = ParameterNamesOf(fields);
 
         if (initProperties)
         {
@@ -153,7 +159,7 @@ static class UseCaseMessagesRenderer
         lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(ContractNameOf(useCaseId))}\", 1)]");
         var contract = kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>";
 
-        if (actingAccountMarker is { Length: > 0 } marker)
+        if (simpleMarker is { Length: > 0 } marker)
         {
             contract += $", {marker}";
         }
@@ -162,22 +168,31 @@ static class UseCaseMessagesRenderer
 
         if (initProperties)
         {
-            AddInitDeclaration(lines, messageName, fields, parameterNames, visibility, $" : {contract}", keyTemplate);
+            AddInitDeclaration(lines, messageName, fields, parameterNames, visibility, $" : {contract}", keyTemplate, guidMemberLine);
         }
-        else if (fields.Count == 0 && keyTemplate is null)
+        else if (fields.Count == 0 && keyTemplate is null && guidMemberLine is null)
         {
             lines.Add($"{visibility} sealed partial record {messageName} : {contract};");
         }
-        else if (fields.Count == 0 && keyTemplate is not null)
+        else if (fields.Count == 0)
         {
             lines.Add($"{visibility} sealed partial record {messageName} : {contract}");
             lines.Add("{");
-            AddIdempotencyKeyOf(lines, keyTemplate, fields, parameterNames, "    ");
+            if (keyTemplate is not null)
+            {
+                AddIdempotencyKeyOf(lines, keyTemplate, fields, parameterNames, "    ");
+            }
+
+            if (guidMemberLine is not null)
+            {
+                lines.Add("    " + guidMemberLine);
+            }
+
             lines.Add("}");
         }
         else
         {
-            AddRecordDeclaration(lines, messageName, fields, parameterNames, "", $" : {contract}", visibility, keyTemplate);
+            AddRecordDeclaration(lines, messageName, fields, parameterNames, "", $" : {contract}", visibility, keyTemplate, guidMemberLine);
         }
 
         return string.Join('\n', lines) + "\n";
@@ -889,7 +904,9 @@ static class UseCaseMessagesRenderer
                         target.RecordStyle,
                         IdempotencyKeyTemplateOf(record),
                         typedIdSegment,
-                        actingAccountMarker)));
+                        actingAccountMarker,
+                        target.ActingAccountClaimInput,
+                        target.ActingAccountGuidMember)));
                 RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
 
                 AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression);
@@ -1314,6 +1331,7 @@ static class UseCaseMessagesRenderer
     /// <param name="contract">The base contract text after the closing parameter, such as the command contract, or empty.</param>
     /// <param name="visibility">The accessibility of the record.</param>
     /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares, or null for none.</param>
+    /// <param name="extraBodyMember">Optional single-line member emitted inside the record body, or null.</param>
     private static void AddRecordDeclaration(
         List<string> lines,
         string typeName,
@@ -1322,23 +1340,39 @@ static class UseCaseMessagesRenderer
         string indent,
         string contract,
         string visibility,
-        string? idempotencyKeyTemplate)
+        string? idempotencyKeyTemplate,
+        string? extraBodyMember = null)
     {
+        var hasBody = idempotencyKeyTemplate is not null || extraBodyMember is not null;
         lines.Add($"{indent}{visibility} sealed partial record {typeName}(");
 
         for (var index = 0; index < fields.Count; index++)
         {
             var comma = index + 1 < fields.Count
                 ? ","
-                : idempotencyKeyTemplate is null ? $"){contract};" : $"){contract}";
+                : !hasBody ? $"){contract};" : $"){contract}";
 
             lines.Add($"{indent}    {fields[index].CSharpType} {parameterNames[index]}{comma}");
         }
 
-        if (idempotencyKeyTemplate is not null)
+        if (hasBody)
         {
             lines.Add($"{indent}{{");
-            AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, indent + "    ");
+            if (idempotencyKeyTemplate is not null)
+            {
+                AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, indent + "    ");
+            }
+
+            if (extraBodyMember is not null)
+            {
+                if (idempotencyKeyTemplate is not null)
+                {
+                    lines.Add("");
+                }
+
+                lines.Add($"{indent}    {extraBodyMember}");
+            }
+
             lines.Add($"{indent}}}");
         }
     }
@@ -1357,6 +1391,7 @@ static class UseCaseMessagesRenderer
     /// <param name="visibility">The accessibility of the record.</param>
     /// <param name="contract">The base contract text after the type name, such as the command contract, or empty.</param>
     /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares, or null for none.</param>
+    /// <param name="extraBodyMember">Optional single-line member emitted inside the record body, or null.</param>
     private static void AddInitDeclaration(
         List<string> lines,
         string typeName,
@@ -1364,7 +1399,8 @@ static class UseCaseMessagesRenderer
         List<string> parameterNames,
         string visibility,
         string contract,
-        string? idempotencyKeyTemplate)
+        string? idempotencyKeyTemplate,
+        string? extraBodyMember = null)
     {
         lines.Add($"{visibility} sealed partial record {typeName}{contract}");
         lines.Add("{");
@@ -1396,7 +1432,102 @@ static class UseCaseMessagesRenderer
             AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, "    ");
         }
 
+        if (extraBodyMember is not null)
+        {
+            if (fields.Count > 0 || idempotencyKeyTemplate is not null)
+            {
+                lines.Add("");
+            }
+
+            lines.Add($"    {extraBodyMember}");
+        }
+
         lines.Add("}");
+    }
+
+    /// <summary>Splits an optionally namespace-qualified type name, adding its namespace to <paramref name="usings"/> when present.</summary>
+    /// <param name="qualified">The simple or namespace-qualified type name, or null.</param>
+    /// <param name="usings">The target using set.</param>
+    /// <returns>The simple type name, or null.</returns>
+    private static string? SplitQualifiedType(string? qualified, SortedSet<string> usings)
+    {
+        if (string.IsNullOrWhiteSpace(qualified))
+        {
+            return null;
+        }
+
+        var trimmed = qualified.Trim();
+        var dot = trimmed.LastIndexOf('.');
+        if (dot <= 0)
+        {
+            return trimmed;
+        }
+
+        usings.Add(trimmed[..dot]);
+        return trimmed[(dot + 1)..];
+    }
+
+    /// <summary>Builds the optional explicit interface Guid forwarding member for an acting-account message.</summary>
+    /// <param name="actingAccountMarker">The acting-account marker interface name, or null.</param>
+    /// <param name="actingAccountClaimInput">The claim input name, or null.</param>
+    /// <param name="actingAccountGuidMember">The optional explicit interface member (<c>[Namespace.]Interface.Property</c>).</param>
+    /// <param name="fields">The message fields.</param>
+    /// <param name="parameterNames">The rendered property names.</param>
+    /// <param name="usings">The target using set.</param>
+    /// <returns>The rendered member line, or null.</returns>
+    private static string? ActingAccountGuidMemberLineOf(
+        string? actingAccountMarker,
+        string? actingAccountClaimInput,
+        string? actingAccountGuidMember,
+        IReadOnlyList<MessageField> fields,
+        List<string> parameterNames,
+        SortedSet<string> usings)
+    {
+        if (string.IsNullOrWhiteSpace(actingAccountMarker)
+            || string.IsNullOrWhiteSpace(actingAccountClaimInput)
+            || string.IsNullOrWhiteSpace(actingAccountGuidMember))
+        {
+            return null;
+        }
+
+        var fieldIndex = -1;
+        for (var index = 0; index < fields.Count; index++)
+        {
+            if (string.Equals(fields[index].Name, actingAccountClaimInput.Trim(), StringComparison.Ordinal))
+            {
+                fieldIndex = index;
+                break;
+            }
+        }
+
+        if (fieldIndex < 0)
+        {
+            return null;
+        }
+
+        var trimmed = actingAccountGuidMember.Trim();
+        var lastDot = trimmed.LastIndexOf('.');
+        if (lastDot <= 0 || lastDot == trimmed.Length - 1)
+        {
+            return null;
+        }
+
+        var memberName = trimmed[(lastDot + 1)..];
+        var ifaceQualified = trimmed[..lastDot];
+        var ifaceSimple = SplitQualifiedType(ifaceQualified, usings);
+        if (string.IsNullOrWhiteSpace(ifaceSimple))
+        {
+            return null;
+        }
+
+        usings.Add("System");
+        var propName = parameterNames[fieldIndex];
+        var csharpType = fields[fieldIndex].CSharpType.TrimEnd('?');
+        var expr = string.Equals(csharpType, "Guid", StringComparison.Ordinal)
+            ? propName
+            : $"{propName}.Value";
+
+        return $"Guid {ifaceSimple}.{memberName} => {expr};";
     }
 
     /// <summary>Adds the summary and the parameter documents of one record: one summary line per meaning line, and one parameter line per field that states a meaning.</summary>
