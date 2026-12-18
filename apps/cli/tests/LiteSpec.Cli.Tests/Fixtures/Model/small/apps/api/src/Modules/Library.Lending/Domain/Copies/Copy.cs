@@ -4,7 +4,7 @@ using Library.Lending.Domain.Copies.Exceptions;
 namespace Library.Lending.Domain.Copies;
 
 /// <implements>aggregate/lending.copy</implements>
-public sealed class Copy : AggregateRoot<Guid>
+public sealed partial class Copy : AggregateRoot<Guid>
 {
     public Guid Id { get; init; }
 

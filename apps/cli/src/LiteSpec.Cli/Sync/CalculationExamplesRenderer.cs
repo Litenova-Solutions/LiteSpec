@@ -11,8 +11,11 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the calculation examples the scenario records declare: one static class
 ///     per module holding, per scenario, a strongly typed row record with one property
 ///     per examples column, the scenario identifier constant, and one method that
-///     returns every example row verbatim as a plain row list. Numeric columns render
-///     as decimal literals, so expected money outputs never pass through binary floats.
+///     returns every example row verbatim as a plain row list. The sync plan writes
+///     this file into the <c>{Product}.{Module}.UnitTests</c> Generated folder, beside
+///     the hand-written calculation examples tests that read these rows. Numeric
+///     columns render as decimal literals, so expected money outputs never pass
+///     through binary floats.
 ///     ISO date columns render as DateOnly values, so date expectations never parse from
 ///     text at runtime.
 /// </summary>

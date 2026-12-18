@@ -7,10 +7,9 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the domain event shell of every domain event the records declare: one
-///     sealed partial record per event, carrying the typed fields its record states and
-///     the <c>implements</c> mark of its record identifier, so the generator adds the
-///     event classification to the partial type and no hand-written shell stands beside it.
+///     Renders the domain event of every domain event the records declare: one sealed
+///     non-partial record per event, carrying the typed fields its record states and
+///     the <c>implements</c> mark of its record identifier beside it.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class DomainEventsRenderer
@@ -38,12 +37,10 @@ static class DomainEventsRenderer
         SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(eventName) + "DomainEvent";
 
     /// <summary>
-    ///     Renders one domain event as C#: an internal sealed partial record implementing
+    ///     Renders one domain event as C#: an internal sealed record implementing
     ///     <c>IDomainEvent</c>, with one positional parameter per declared field in record
     ///     order. An object field or a list of multi-field rows renders as a typed nested
-    ///     record inside the event record, named as the scaffold row records are named. The
-    ///     record declares no classification member, so the generator adds the record
-    ///     identifier to the partial type.
+    ///     record inside the event record, named as the scaffold row records are named.
     /// </summary>
     /// <param name="eventId">The domain event identifier, such as domain-event/expense.submitted.</param>
     /// <param name="aggregate">The aggregate name in kebab-case, the home segment of the event identifier.</param>
@@ -89,20 +86,19 @@ static class DomainEventsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(meaning.Length > 0 ? meaning : eventId, ""));
 
-        // The mark is the only trace the generator needs: a partial event carrying it takes
-        // its classification from the record, and a declared member of that name would stop it.
+        // The mark states the record this sealed event implements.
         lines.Add(SyncNaming.ImplementsLine(eventId));
 
         if (fields.Count == 0)
         {
-            lines.Add($"internal sealed partial record {typeName} : IDomainEvent;");
+            lines.Add($"internal sealed record {typeName} : IDomainEvent;");
         }
         else
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
             var hasNested = fields.Any(field => field.NestedFields is not null);
 
-            lines.Add($"internal sealed partial record {typeName}(");
+            lines.Add($"internal sealed record {typeName}(");
 
             for (var index = 0; index < fields.Count; index++)
             {
@@ -355,50 +351,6 @@ static class DomainEventsRenderer
         return dot >= 0 ? tail[(dot + 1)..] : tail;
     }
 
-    /// <summary>Records one audit entry for a domain-events file when the active build carries an audit sink.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="kind">The sync target kind.</param>
-    /// <param name="module">The owning module name in kebab-case.</param>
-    /// <param name="recordId">The domain event identifier.</param>
-    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
-    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
-    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
-    /// <param name="trigger">The suppression trigger.</param>
-    /// <param name="reason">Optional detail explaining the status.</param>
-    internal static void RecordAudit(
-        ProjectModel model,
-        string kind,
-        string module,
-        string recordId,
-        string absoluteTargetPath,
-        string status,
-        string? absoluteSuppressorPath,
-        string? trigger,
-        string? reason = null)
-    {
-        if (SyncPlan.CurrentOptions.AuditSink is null)
-        {
-            return;
-        }
-
-        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
-            kind,
-            module,
-            recordId,
-            RelativePathOf(model, absoluteTargetPath),
-            status,
-            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
-            trigger,
-            reason));
-    }
-
-    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="absolutePath">The absolute file path.</param>
-    /// <returns>The relative path with forward slashes.</returns>
-    internal static string RelativePathOf(ProjectModel model, string absolutePath) =>
-        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
-
     /// <summary>Reads one string member of a JSON object, or an empty string when it is missing or not a string.</summary>
     /// <param name="node">The JSON object to read.</param>
     /// <param name="name">The member name.</param>
@@ -448,25 +400,6 @@ static partial class SyncPlan
             var eventNamespace =
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Events";
             var typeName = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
-
-            var handFile = Path.Combine(folder, $"{typeName}.cs");
-
-            if ((File.Exists(handFile)
-                    || FindDeclaredDomainEvent(model, moduleFolder, record.Id) is not null)
-                && !CurrentOptions.BypassSuppression)
-            {
-                DomainEventsRenderer.RecordAudit(
-                    model,
-                    target.Kind,
-                    module,
-                    record.Id,
-                    Path.Combine(folder, $"{typeName}.generated.cs"),
-                    "suppressed",
-                    File.Exists(handFile) ? handFile : null,
-                    File.Exists(handFile) ? "file-name" : "interface-impl",
-                    $"Hand-written {typeName} suppresses the generated domain event.");
-                continue;
-            }
 
             var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), typeName);
 

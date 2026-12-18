@@ -6,7 +6,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves the in-memory sync audit and adopt options and the expanded command handler generation for held, parsed, contextual, multi-guard, state-code, value-object, outcome and mappings commands.</summary>
+/// <summary>Proves the in-memory sync audit sink and the expanded sealed command handler generation for held, parsed, contextual, multi-guard, state-code, value-object, outcome and mappings commands.</summary>
 public sealed class CommandHandlersAndAuditExpansionTests
 {
     /// <summary>The hand-written message file the fixture already carries for the borrow-copy command.</summary>
@@ -16,29 +16,7 @@ public sealed class CommandHandlersAndAuditExpansionTests
         root, "apps", "api", "src", "Modules", "Library.Lending",
         "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs");
 
-    /// <summary>The generated replacement path of the suppressed borrow-copy command message.</summary>
-    /// <param name="root">The prepared fixture root.</param>
-    /// <returns>The absolute path to the generated command file.</returns>
-    private static string GeneratedCommand(string root) => Path.Combine(
-        root, "apps", "api", "src", "Modules", "Library.Lending",
-        "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs");
-
-    /// <summary>The consumer-relative hand-written borrow-copy command path the command prints.</summary>
-    private const string HandCommandRelative =
-        "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Inputs/BorrowCopyCommand.cs";
-
-    /// <summary>The consumer-relative generated borrow-copy command path the command prints.</summary>
-    private const string GeneratedCommandRelative =
-        "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Inputs/BorrowCopyCommand.generated.cs";
-
-    /// <summary>Appends the use-case-messages sync target to one prepared fixture.</summary>
-    /// <param name="root">The prepared fixture root.</param>
-    private static void AppendMessagesTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            "\nsync:\n- kind: use-case-messages\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n\n");
-
-    /// <summary>Prepares the small fixture with every lending command writing its aggregate, mapped extend-loan outputs, and one command-handlers target.</summary>
+        /// <summary>Prepares the small fixture with every lending command writing its aggregate, mapped extend-loan outputs, and one command-handlers target.</summary>
     /// <returns>The prepared fixture folder; the caller deletes it.</returns>
     private static TempFolder PrepareHandlers()
     {
@@ -66,7 +44,7 @@ public sealed class CommandHandlersAndAuditExpansionTests
     /// <param name="root">The prepared fixture folder.</param>
     /// <returns>The rendered sync plan.</returns>
     private static SyncPlan.Plan BuildPlan(string root) =>
-        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)));
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), new SyncPlan.SyncBuildOptions(FilterKind: "command-handlers"));
 
     /// <summary>The content of the single generated file with one file name.</summary>
     /// <param name="plan">The rendered sync plan.</param>
@@ -183,108 +161,104 @@ public sealed class CommandHandlersAndAuditExpansionTests
         File.WriteAllText(Path.Combine(folder, fileName), text);
     }
 
-    /// <summary>The in-memory audit reports the suppressed message and creates no hold files anywhere in the fixture.</summary>
+    /// <summary>The in-memory audit sink records a suppressed hand-written handler and the build writes nothing to disk.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "In-memory audit creates zero hold files")]
-    public void InMemoryAuditCreatesNoHoldFiles()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
-
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--audit",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
-
-        Assert.Equal(0, result.Status);
-        Assert.Contains("suppressed " + GeneratedCommandRelative, result.Stdout);
-        Assert.Contains("suppressor=" + HandCommandRelative, result.Stdout);
-        Assert.Empty(Directory.EnumerateFiles(temp.Path, "*adopt-hold*", SearchOption.AllDirectories));
-        Assert.True(File.Exists(HandCommand(temp.Path)), "audit keeps the hand-written file");
-        Assert.False(File.Exists(GeneratedCommand(temp.Path)), "audit writes nothing");
-    }
-
-    /// <summary>Repo-wide adoption without a module adopts the recorded suppressed message across modules.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Repo-wide adopt without a module adopts the recorded message")]
-    public void RepoWideAdoptWithoutModuleAdoptsRecordedMessage()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
-
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt",
-            "--kind", "use-case-messages", "--record", "use-case/lending.borrow-copy");
-
-        Assert.Equal(0, result.Status);
-        Assert.Contains($"deleted: {HandCommandRelative}", result.Stdout);
-        Assert.Contains($"written: {GeneratedCommandRelative}", result.Stdout);
-        Assert.False(File.Exists(HandCommand(temp.Path)), "suppressor deleted");
-        Assert.True(File.Exists(GeneratedCommand(temp.Path)), "generated replacement written");
-        Assert.Empty(Directory.EnumerateFiles(temp.Path, "*adopt-hold*", SearchOption.AllDirectories));
-    }
-
-    /// <summary><c>--skip-refused</c> without <c>--adopt</c> is a usage error and changes nothing.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Skip-refused without adopt is a usage error")]
-    public void SkipRefusedWithoutAdoptIsUsageError()
+    [Fact(DisplayName = "In-memory audit sink records suppression and writes nothing")]
+    public void InMemoryAuditSinkRecordsSuppressionWithoutWrites()
     {
         using var temp = PrepareHandlers();
-
-        var result = TestCli.Run("sync", "--root", temp.Path, "--skip-refused", "--kind", "command-handlers");
-
-        Assert.Equal(2, result.Status);
-        Assert.Contains("--skip-refused only applies with --adopt.", result.Stderr);
-    }
-
-    /// <summary>Adoption with skipped refused slices adopts the clean extend-loan pair beside a refused return-copy sibling.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Skip-refused adopts the clean pair beside a refused sibling")]
-    public void SkipRefusedAdoptsCleanPairBesideRefusedSibling()
-    {
-        using var temp = PrepareHandlers();
+        var handPath = Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs");
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", """
             using System.Threading;
             using System.Threading.Tasks;
-            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
 
             namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
 
             internal sealed class ExtendLoanCommandHandler
             {
-                public Task<ExtendLoanCommandResult> HandleAsync(object command, CancellationToken cancellationToken) =>
+                public Task<object> HandleAsync(object command, CancellationToken cancellationToken) =>
+                    throw new InvalidOperationException();
+            }
+            """);
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(
+            ModelBuilder.Build(ConsumerConfig.Load(temp.Path)),
+            new SyncPlan.SyncBuildOptions(FilterKind: "command-handlers", AuditSink: sink));
+
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.Contains(sink, entry =>
+            string.Equals(entry.Kind, "command-handlers", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
+        Assert.True(File.Exists(handPath), "build keeps the hand-written file");
+        Assert.False(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.generated.cs")), "build writes nothing");
+    }
+
+    /// <summary>Derived use-case-messages sync suppresses the hand-written borrow-copy message and writes no replacement.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Derived messages sync suppresses the hand-written message")]
+    public void DerivedMessagesSyncSuppressesHandWrittenMessage()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var plan = SyncPlan.Build(
+            ModelBuilder.Build(ConsumerConfig.Load(temp.Path)),
+            new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
+
+        Assert.True(NoFile(plan, "BorrowCopyCommand.generated.cs"));
+        Assert.True(File.Exists(HandCommand(temp.Path)), "hand-written message kept");
+    }
+
+    /// <summary>Legacy sync transition flags such as <c>--skip-refused</c> are a usage error in v7.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Legacy skip-refused flag is a usage error")]
+    public void LegacySkipRefusedFlagIsUsageError()
+    {
+        using var temp = PrepareHandlers();
+
+        var result = TestCli.Run("sync", "--root", temp.Path, "--skip-refused");
+
+        Assert.Equal(2, result.Status);
+    }
+
+    /// <summary>Hand-written handlers for two commands both suppress derived generation; no replacement is adopted or written.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written handlers suppress derived generation for both commands")]
+    public void HandWrittenHandlersSuppressDerivedGeneration()
+    {
+        using var temp = PrepareHandlers();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed class ExtendLoanCommandHandler
+            {
+                public Task<object> HandleAsync(object command, CancellationToken cancellationToken) =>
                     throw new InvalidOperationException();
             }
             """);
         WriteCode(HandlerFolder(temp.Path, "Loans", "ReturnCopy"), "ReturnCopyCommandHandler.cs", """
             using System.Threading;
             using System.Threading.Tasks;
-            using Library.Lending.Application.UseCases.Loans.ReturnCopy.Outputs;
 
             namespace Library.Lending.Application.UseCases.Loans.ReturnCopy;
 
             internal sealed class ReturnCopyCommandHandler
             {
-                public Task<ReturnCopyCommandResult> HandleAsync(object command, CancellationToken cancellationToken) =>
+                public Task<object> HandleAsync(object command, CancellationToken cancellationToken) =>
                     throw new InvalidOperationException();
             }
             """);
-        PatchFile(UseCasePath(temp.Path, "loans", "return-copy"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.copy\naccess:");
 
-        var refused = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt", "--kind", "command-handlers", "--module", "lending");
-        Assert.Equal(1, refused.Status);
-        Assert.Contains("Refusing to adopt", refused.Stderr);
-        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs")), "refusal deletes nothing");
+        var plan = BuildPlan(temp.Path);
 
-        var adopted = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt", "--skip-refused", "--kind", "command-handlers", "--module", "lending");
-        Assert.Equal(0, adopted.Status);
-        Assert.Contains("Skipped", adopted.Stdout);
-        Assert.Contains("return-copy", adopted.Stdout);
-        Assert.False(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs")), "clean suppressor deleted");
-        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.generated.cs")), "clean replacement written");
-        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ReturnCopy"), "ReturnCopyCommandHandler.cs")), "refused sibling suppressor kept");
-        Assert.Empty(Directory.EnumerateFiles(temp.Path, "*adopt-hold*", SearchOption.AllDirectories));
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.True(NoFile(plan, "ReturnCopyCommandHandler.generated.cs"));
+        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs")), "hand-written handler kept");
+        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ReturnCopy"), "ReturnCopyCommandHandler.cs")), "hand-written sibling kept");
     }
 
     /// <summary>A command declaring consistency guards generates its handler because holds run before the handler.</summary>
@@ -511,14 +485,14 @@ public sealed class CommandHandlersAndAuditExpansionTests
     {
         using var temp = PrepareHandlers();
         WriteCode(
-            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Contexts"),
-            "ExtendLoanContextLoader.cs",
+            HandlerFolder(temp.Path, "Loans", "ExtendLoan"),
+            "ExtendLoanContextLoader.generated.cs",
             """
-            namespace Library.Lending.Application.Contexts;
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
 
             internal sealed record ExtendLoanContext(string Shelf);
 
-            internal sealed class ExtendLoanContextLoader : ICommandContextLoader<ExtendLoanCommand, ExtendLoanContext>
+            internal sealed class ExtendLoanContextLoader : IMessageContextLoader<ExtendLoanCommand, ExtendLoanContext>
             {
             }
             """);

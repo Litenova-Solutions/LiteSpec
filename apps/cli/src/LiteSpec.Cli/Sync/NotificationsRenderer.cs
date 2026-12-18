@@ -15,8 +15,9 @@ namespace LiteSpec.Cli.Sync;
 ///     notification record per notification carrying its typed parameters, its
 ///     audience and its locale, its compile-checked deduplication key builder, and
 ///     its typed dispatcher over the configured messenger interface, plus the
-///     module-level registry of expected templates and, when a port stub path is
-///     configured, the structured journal assertions over captured envelopes.
+///     module-level registry of expected templates and the structured journal
+///     assertions over captured envelopes. Every generated type is sealed and
+///     non-partial with no hand-written companion allowed.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class NotificationsRenderer
@@ -86,7 +87,7 @@ static class NotificationsRenderer
     internal static string TypeNameOf(string name) => SyncNaming.ModulePascal(name) + "Notification";
 
     /// <summary>
-    ///     Renders one notification as C#: an internal sealed partial record with one
+    ///     Renders one notification as C#: an internal sealed record with one
     ///     positional parameter per typed parameter in <c>typedParameters</c> order,
     ///     the audience and the locale last, and a zero-reflection
     ///     <c>ToTemplateValues</c> method formatting every parameter by its declared
@@ -155,7 +156,7 @@ static class NotificationsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal sealed partial record {typeName}(");
+        lines.Add($"internal sealed record {typeName}(");
 
         var parameters = spec.Parameters
             .Select(parameter => (parameter.CSharpType, parameter.PropertyName))
@@ -201,10 +202,9 @@ static class NotificationsRenderer
 
     /// <summary>
     ///     Renders the deduplication key builder of one notification as C#: an
-    ///     internal static partial class whose <c>Of</c> method interpolates the
-    ///     validated placeholders of the declared key template with the same
-    ///     per-type formatter <c>ToTemplateValues</c> uses. A hand-written partial
-    ///     companion that already defines <c>Of</c> suppresses the method.
+    ///     internal static class whose <c>Of</c> method interpolates the validated
+    ///     placeholders of the declared key template with the same per-type
+    ///     formatter <c>ToTemplateValues</c> uses.
     /// </summary>
     /// <param name="spec">The notification being rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Application, Notifications and notification folders.</param>
@@ -237,7 +237,7 @@ static class NotificationsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"The deduplication key builder of {typeName}.", ""));
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal static partial class {typeName}DeduplicationKey");
+        lines.Add($"internal static class {typeName}DeduplicationKey");
         lines.Add("{");
 
         if (includeOf)
@@ -343,12 +343,9 @@ static class NotificationsRenderer
 
     /// <summary>
     ///     Renders the typed dispatcher of one notification as C#: an internal
-    ///     sealed partial class injecting the configured messenger interface,
-    ///     building the platform envelope from the literal template key, channels,
-    ///     consent rule, locale, deduplication key, audience and template values,
-    ///     and sending it unless the <c>IsSuppressed</c> hook suppresses the send.
-    ///     A hand-written partial companion that already defines <c>SendAsync</c>
-    ///     suppresses the generated send method.
+    ///     sealed class injecting the configured messenger interface, building the
+    ///     platform envelope from the literal template key, channels, consent rule,
+    ///     locale, deduplication key, audience and template values, and sending it.
     /// </summary>
     /// <param name="spec">The notification being rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Application, Notifications and notification folders.</param>
@@ -408,7 +405,7 @@ static class NotificationsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"The dispatcher of {typeName}.", ""));
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal sealed partial class {typeName}Dispatcher");
+        lines.Add($"internal sealed class {typeName}Dispatcher");
         lines.Add("{");
         lines.Add($"    private readonly {messengerInterface} _messenger;");
         lines.Add("");
@@ -429,21 +426,13 @@ static class NotificationsRenderer
                 : "null";
 
             lines.Add("");
-            lines.Add($"    /// <summary>Sends the {SyncNaming.EscapeXml(typeName)} unless a hand-written companion suppresses it.</summary>");
+            lines.Add($"    /// <summary>Sends the {SyncNaming.EscapeXml(typeName)}.</summary>");
             lines.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} to send.</param>");
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the send.</param>");
             lines.Add("    /// <returns>The task of the send.</returns>");
             lines.Add($"    internal async Task SendAsync({typeName} notification, CancellationToken cancellationToken = default)");
             lines.Add("    {");
             lines.Add("        ArgumentNullException.ThrowIfNull(notification);");
-            lines.Add("        var suppressed = false;");
-            lines.Add("");
-            lines.Add("        IsSuppressed(notification, ref suppressed);");
-            lines.Add("");
-            lines.Add("        if (suppressed)");
-            lines.Add("        {");
-            lines.Add("            return;");
-            lines.Add("        }");
             lines.Add("");
             var audienceExpression = string.Equals(spec.ActorTypeName, "string", StringComparison.Ordinal)
                 ? "notification.Audience.ToArray()"
@@ -462,11 +451,6 @@ static class NotificationsRenderer
             lines.Add("    }");
         }
 
-        lines.Add("");
-        lines.Add("    /// <summary>Lets a hand-written companion suppress sending the notification.</summary>");
-        lines.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} under consideration.</param>");
-        lines.Add("    /// <param name=\"suppressed\">Whether the send is suppressed; true silences the send.</param>");
-        lines.Add($"    partial void IsSuppressed({typeName} notification, ref bool suppressed);");
         lines.Add("}");
         return string.Join('\n', lines) + "\n";
     }
@@ -494,7 +478,7 @@ static class NotificationsRenderer
             $"namespace {@namespace};",
             "",
             "/// <summary>The module-level registry of the notification templates the module declares.</summary>",
-            "internal static partial class NotificationRegistry",
+            "internal static class NotificationRegistry",
             "{",
             "    /// <summary>One expected notification template: its key, its required parameter names, and its channels.</summary>",
             "    /// <param name=\"TemplateKey\">The declared template key.</param>",
@@ -599,7 +583,7 @@ static class NotificationsRenderer
         lines.Add("");
         lines.AddRange([
             "/// <summary>Structured assertions over the notification envelopes a test captured.</summary>",
-            "internal static partial class NotificationJournalAssertions",
+            "internal static class NotificationJournalAssertions",
             "{",
             "    /// <summary>Asserts exactly one captured envelope carries the template key and the deduplication key.</summary>",
             "    /// <param name=\"sent\">The captured envelopes in send order.</param>",
@@ -1366,18 +1350,17 @@ static class NotificationsRenderer
             || normalizedCandidate.StartsWith(normalizedDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Whether a hand-written non-generated type of one name stands non-partial in a folder, so generation of that type is suppressed.</summary>
+    /// <summary>Whether a hand-written non-generated type of one name stands in a folder, so generation of that sealed type is suppressed.</summary>
     /// <param name="folder">The folder scanned for hand-written companions.</param>
     /// <param name="typeName">The type name under consideration.</param>
-    /// <returns>True when a non-partial hand-written type of that name exists.</returns>
+    /// <returns>True when a hand-written type of that name exists.</returns>
     internal static bool HasNonPartialType(string folder, string typeName)
     {
         foreach (var file in HandWrittenFilesOf(folder))
         {
             foreach (var declaration in TypeDeclarationsOf(file))
             {
-                if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal)
-                    && !declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
                 {
                     return true;
                 }
@@ -1588,14 +1571,13 @@ static partial class SyncPlan
     /// <param name="errors">The target error list.</param>
     static partial void CollectNotifications(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors)
     {
-        var messenger = target.MessengerInterface is { Length: > 0 } configured ? configured : "IMessenger";
+        const string messenger = "IMessenger";
         var messengerType = messenger.Contains('.', StringComparison.Ordinal)
             ? messenger[(messenger.LastIndexOf('.') + 1)..]
             : messenger;
         var messengerPresent = NotificationsRenderer.MessengerPresent(model, messengerType);
         var messengerErrorReported = false;
-        var journalConfigured = target.PortStubPath is { Length: > 0 }
-            || model.Config.Sync.Any(candidate => candidate.PortStubPath is { Length: > 0 });
+        var journalConfigured = true;
         var entriesByModule = new SortedDictionary<string, List<NotificationsRenderer.RegistryEntry>>(StringComparer.Ordinal);
 
         foreach (var record in model.Records
@@ -1654,14 +1636,9 @@ static partial class SyncPlan
 
             if (!NotificationsRenderer.HasNonPartialType(folder, typeName + "DeduplicationKey"))
             {
-                var includeOf = !NotificationsRenderer.CompanionDefinesMethod(
-                    folder,
-                    typeName + "DeduplicationKey",
-                    "Of");
-
                 files.Add(new SyncedFile(
                     Path.Combine(folder, $"{typeName}DeduplicationKey.generated.cs"),
-                    NotificationsRenderer.RenderDeduplicationKeyDotnet(spec, notificationNamespace, includeOf)));
+                    NotificationsRenderer.RenderDeduplicationKeyDotnet(spec, notificationNamespace)));
             }
 
             if (!messengerPresent)
@@ -1680,11 +1657,6 @@ static partial class SyncPlan
                 continue;
             }
 
-            var includeSendAsync = !NotificationsRenderer.CompanionDefinesMethod(
-                folder,
-                typeName + "Dispatcher",
-                "SendAsync");
-
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}Dispatcher.generated.cs"),
                 NotificationsRenderer.RenderDispatcherDotnet(
@@ -1692,7 +1664,7 @@ static partial class SyncPlan
                     notificationNamespace,
                     moduleNamespace.Split('.')[0],
                     messenger,
-                    includeSendAsync,
+                    includeSendAsync: true,
                     model)));
         }
 

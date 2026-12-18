@@ -212,17 +212,11 @@ static partial class SyncPlan
         return [.. usings];
     }
 
-    /// <summary>The effective typed-ID placement (<c>contracts</c> or <c>domain</c>) configured for the project.</summary>
+    /// <summary>The canonical typed-ID placement (<c>domain</c>) in LiteSpec 7.0.0.</summary>
     /// <param name="model">The built project model.</param>
-    /// <param name="fallbackTarget">An optional fallback target when no <c>typed-ids</c> target is declared.</param>
-    /// <returns><c>contracts</c> when configured, otherwise <c>domain</c>.</returns>
-    internal static string TypedIdsPlacementOf(ProjectModel model, SyncTarget? fallbackTarget = null)
-    {
-        var typedIds = model.Config.Sync.FirstOrDefault(item => item.Kind == "typed-ids" && item.Stack == "dotnet");
-        var placement = typedIds?.Placement ?? fallbackTarget?.Placement;
-
-        return string.Equals(placement, "contracts", StringComparison.Ordinal) ? "contracts" : "domain";
-    }
+    /// <param name="fallbackTarget">Unused fallback target.</param>
+    /// <returns>Always <c>domain</c>.</returns>
+    internal static string TypedIdsPlacementOf(ProjectModel model, SyncTarget? fallbackTarget = null) => "domain";
 
     /// <summary>The namespace segment (<c>Contracts</c> or <c>Domain</c>) corresponding to a typed-ID placement value.</summary>
     /// <param name="placement">The placement option value.</param>
@@ -362,18 +356,9 @@ static partial class SyncPlan
     /// <param name="target">The effective <c>use-case-messages</c> or fallback sync target.</param>
     /// <param name="useCase">The use case record.</param>
     /// <returns>True when the use case messages belong in <c>Contracts</c>; otherwise false.</returns>
-    private static bool IsPublicUseCaseMessage(SyncTarget target, Record useCase)
-    {
-        if (target.Visibility == "internal" || target.Placement == "domain")
-        {
-            return false;
-        }
-
-        return target.Visibility == "public"
-            || target.Placement == "contracts"
-            || useCase.Ids(RecordFields.Via).Any(id =>
-                Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
-    }
+    private static bool IsPublicUseCaseMessage(SyncTarget target, Record useCase) =>
+        useCase.Ids(RecordFields.Via).Any(id =>
+            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
 
     /// <summary>The configured namespace pattern of the <c>typed-ids</c> .NET target, or the fallback target's namespace.</summary>
     /// <param name="model">The built project model.</param>
@@ -414,14 +399,12 @@ static partial class SyncPlan
         return $"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers";
     }
 
-    /// <summary>The configured <c>AccessPolicies</c> namespace for a pipeline-definitions target, defaulting to <c>&lt;Root&gt;.Platform.Access</c>.</summary>
+    /// <summary>The canonical <c>AccessPolicies</c> namespace (<c>&lt;Root&gt;.Platform.Access</c>).</summary>
     /// <param name="target">The pipeline-definitions sync target.</param>
     /// <param name="rootNamespace">The product root namespace segment.</param>
     /// <returns>The resolved <c>AccessPolicies</c> namespace.</returns>
     internal static string AccessPoliciesNamespaceOf(SyncTarget target, string rootNamespace) =>
-        target.AccessPoliciesNamespace is { Length: > 0 } configured
-            ? configured
-            : $"{rootNamespace}.Platform.Access";
+        $"{rootNamespace}.Platform.Access";
 
     /// <summary>Resolves the owning module namespace for a typed identifier from a target namespace pattern or product root.</summary>
     /// <param name="root">The product root namespace segment.</param>
@@ -503,14 +486,14 @@ static partial class SyncPlan
 
         if (children.Count == 0)
         {
-            lines.Add($"{indent}{visibility} sealed partial record {field.NestedTypeName};");
+            lines.Add($"{indent}{visibility} sealed record {field.NestedTypeName};");
             return;
         }
 
         var hasNested = children.Any(child => child.NestedFields is not null);
         var taken = new HashSet<string>(StringComparer.Ordinal);
 
-        lines.Add($"{indent}{visibility} sealed partial record {field.NestedTypeName}(");
+        lines.Add($"{indent}{visibility} sealed record {field.NestedTypeName}(");
 
         for (var index = 0; index < children.Count; index++)
         {

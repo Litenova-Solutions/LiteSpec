@@ -14,16 +14,16 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the command handlers the use case records determine: one
-///     <c>internal sealed partial class {Message}Handler</c> implementing
+///     <c>internal sealed class {Message}Handler</c> implementing
 ///     <c>ICommandHandler&lt;{Message}, {Result}&gt;</c> under
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c>, loading the written aggregate
 ///     through its repository (or creating it through the static factory a creation
 ///     transition names), calling the aggregate act with the command arguments,
 ///     staging the change, and mapping the result from the aggregate, the command, the act outcome, or a mappings companion.
-///     A hand-written partial companion may implement the <c>OnAfterAct</c> and
-///     <c>ConfigureAudit</c> sync hooks and the <c>BeforeActAsync</c> and
-///     <c>AfterActAsync</c> hooks the generated file calls only when the companion
-///     defines them, so no declaration-only <c>partial Task</c> method is ever emitted.
+///     A simple declarative handler is sealed and non-partial with no hand-written companion.
+///     Only a use case whose record sets <c>customHandler: true</c> generates a partial handler
+///     declaring <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>, implemented once in the
+///     hand-written <c>{Message}Handler.cs</c> companion beside it; its <c>HandleAsync</c> delegates to that hook.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CommandHandlersRenderer
@@ -67,9 +67,6 @@ static class CommandHandlersRenderer
     /// <param name="ClockType">The injected clock type name, or null when no act argument takes a timestamp.</param>
     /// <param name="ClockField">The clock field name, or null when no clock is injected.</param>
     /// <param name="ClockUsing">The extra using the clock type needs, or null for <c>TimeProvider</c>.</param>
-    /// <param name="HasBeforeAct">Whether a hand-written companion defines <c>BeforeActAsync</c>.</param>
-    /// <param name="HasAfterAct">Whether a hand-written companion defines <c>AfterActAsync</c>.</param>
-    /// <param name="HasAudit">Whether a hand-written partial companion implements <c>ConfigureAudit</c>, so the audit scope is injected; declarative auditing handles the command otherwise and no audit scope is injected.</param>
     /// <param name="NotFoundException">The configured not-found exception type name thrown when the load resolves null, or null for the default <c>InvalidOperationException</c>.</param>
     /// <param name="OnMissingNoop">Whether <c>onMissing: noop</c> returns the no-op result instead of throwing when the load resolves null.</param>
     /// <param name="NoopResultExpression">The result construction returned when the aggregate is missing under <c>onMissing: noop</c>, or null to return <paramref name="ResultExpression" />.</param>
@@ -89,8 +86,8 @@ static class CommandHandlersRenderer
     /// <param name="NotFoundExceptionNamespace">The namespace declaring the configured not-found exception type, imported so its simple name resolves, or null when unresolved.</param>
     /// <param name="ValueObjectNamespaces">The namespaces declaring the Domain value types the act arguments convert string inputs through, imported so their factory calls resolve; empty when no conversion spells a value type name.</param>
     /// <param name="NotFoundExceptionRequiresMessage">Whether the configured not-found exception declares no parameterless constructor and requires a message string.</param>
-    /// <param name="HasEventCollector">Whether a partial companion implements <c>CollectEvents</c> with a body.</param>
     /// <param name="ConditionalUsesOutcome">Whether a conditional bool act result is also referenced by the result expression as <c>outcome</c>.</param>
+    /// <param name="CustomHandler">Whether the use-case record sets <c>customHandler: true</c>, so the generated handler is partial and declares only the <c>ExecuteAsync</c> hook.</param>
     public sealed record HandlerSpec(
         string UseCaseId,
         string Summary,
@@ -117,9 +114,6 @@ static class CommandHandlersRenderer
         string? ClockType,
         string? ClockField,
         string? ClockUsing,
-        bool HasBeforeAct,
-        bool HasAfterAct,
-        bool HasAudit,
         string? NotFoundException = null,
         bool OnMissingNoop = false,
         string? NoopResultExpression = null,
@@ -139,8 +133,8 @@ static class CommandHandlersRenderer
         string? NotFoundExceptionNamespace = null,
         IReadOnlyList<string>? ValueObjectNamespaces = null,
         bool NotFoundExceptionRequiresMessage = false,
-        bool HasEventCollector = false,
-        bool ConditionalUsesOutcome = false)
+        bool ConditionalUsesOutcome = false,
+        bool CustomHandler = false)
     {
         /// <summary>Gets the read-only guard aggregates of the handler; empty when the command reads no guard.</summary>
         public IReadOnlyList<ReadOnlyGuardSpec> GuardList => Guards ?? [];
@@ -192,19 +186,23 @@ static class CommandHandlersRenderer
     /// <summary>The <c>onMissing</c> value that returns the no-op result instead of throwing when the aggregate is not found.</summary>
     private const string OnMissingNoopValue = "noop";
 
+    /// <summary>The top-level record field opting one use case into the hand-written handler hook: <c>customHandler: true</c>.</summary>
+    private const string CustomHandlerField = "customHandler";
+
     /// <summary>The repository list method names a bulk sweep may call to enumerate the written aggregate.</summary>
     private static readonly HashSet<string> BulkListMethodNames = new(StringComparer.Ordinal) { "ListAsync", "GetAllAsync", "ListAllAsync", "FindAllAsync" };
 
     /// <summary>
-    ///     Collects one generated partial command handler per command use case the records
+    ///     Collects one generated sealed command handler per command use case the records
     ///     determine: the command writes exactly the aggregate whose folder holds it, reads
     ///     nothing or read-only guard aggregates it can verify (consistency holds run before
-    ///     the handler, not inside it), declares no inline effect, maps every act argument
+    ///     the handler, not inside it), declares no inline effect unless <c>customHandler: true</c> opts into the partial hook, maps every act argument
     ///     from the command, a parsed message, a message context, a value conversion or the
     ///     clock, and maps every output through the closed result table, the aggregate
-    ///     state, the act outcome, or a mappings companion. A hand-written non-partial
-    ///     handler, a hand-written <c>HandleAsync</c>, or any type in the use-case subtree
-    ///     implementing the command handler contract silently
+    ///     state, the act outcome, or a mappings companion. A use case with <c>customHandler: true</c>
+    ///     generates a partial handler declaring only the <c>ExecuteAsync</c> hook. A hand-written
+    ///     handler without <c>customHandler: true</c>, a hand-written <c>HandleAsync</c>, or any type
+    ///     in the use-case subtree implementing the command handler contract silently
     ///     suppresses generation. Every other undetermined command reports one actionable
     ///     sync error and renders no file.
     /// </summary>
@@ -266,7 +264,11 @@ static class CommandHandlersRenderer
             var inspection = InspectUseCaseFolder(useCaseFolder, messageName);
             var handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs");
 
-            if (inspection.Suppressed && !SyncPlan.CurrentOptions.BypassSuppression)
+            var customHandler = record.Flag(CustomHandlerField);
+
+            if (inspection.Suppressed
+                && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor)
+                && !SyncPlan.CurrentOptions.BypassSuppression)
             {
                 RecordAudit(
                     model,
@@ -297,7 +299,8 @@ static class CommandHandlersRenderer
                 outputsNamespace = declaredResult.Namespace;
             }
 
-            if (inspection.PreservationReason is { Length: > 0 } preserveReason)
+            if (inspection.PreservationReason is { Length: > 0 } preserveReason
+                && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor))
             {
                 shapeWarnings.Add(preserveReason);
                 RecordAudit(model, module, record.Id, handlerPath, "shape-refused", inspection.SuppressorPath, "shape-gate", preserveReason);
@@ -401,7 +404,7 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (HasInlineEffect(record))
+            if (HasInlineEffect(record) && !customHandler)
             {
                 var inlineError = $"Use case '{record.Id}' declares an inline effect; command-handlers leaves inline effects hand-written.";
                 errors.Add(inlineError);
@@ -656,7 +659,6 @@ static class CommandHandlersRenderer
             var outcomeType = actReturnsValue ? actSignature.ReturnType : null;
             var effectiveOutcomeType = !creation && actSignature.ReturnsBool ? "bool" : outcomeType;
 
-            var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
             var loaderProperty = loader is null ? null : ScaffoldNaming.PropertyName(loader.Name);
             var result = ResultExpressionOf(
                 record,
@@ -667,7 +669,7 @@ static class CommandHandlersRenderer
                 variable,
                 messageName,
                 resultName,
-                messagesTarget?.RecordStyle,
+                null,
                 useCaseFolder,
                 moduleFolder,
                 segment,
@@ -706,12 +708,9 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            var notFoundException = string.IsNullOrWhiteSpace(target.NotFoundException) ? null : target.NotFoundException.Trim();
-            var notFoundNamespace = notFoundException is null
-                ? null
-                : PlatformTypeLocator.ResolveAnyTypeNamespace(model, NormalizeType(notFoundException));
-            var notFoundRequiresMessage = notFoundException is not null
-                && NotFoundExceptionRequiresMessageOf(model, NormalizeType(notFoundException));
+            string? notFoundException = null;
+            string? notFoundNamespace = null;
+            var notFoundRequiresMessage = false;
             var valueObjectNamespaces = new List<string>();
 
             foreach (var convertedType in convertedValueTypes)
@@ -751,9 +750,6 @@ static class CommandHandlersRenderer
                 clockType,
                 clockField,
                 clockUsing,
-                inspection.HasBeforeAct,
-                inspection.HasAfterAct,
-                inspection.HasAudit,
                 notFoundException,
                 string.Equals(record.Field(OnMissingField), OnMissingNoopValue, StringComparison.Ordinal)
                     || (contextLoadedNullable && nullableContextNoopSupported),
@@ -774,8 +770,8 @@ static class CommandHandlersRenderer
                 NotFoundExceptionNamespace: notFoundNamespace,
                 ValueObjectNamespaces: valueObjectNamespaces,
                 NotFoundExceptionRequiresMessage: notFoundRequiresMessage,
-                HasEventCollector: inspection.HasEventCollector,
-                ConditionalUsesOutcome: !creation && actSignature.ReturnsBool && result!.Contains("outcome", StringComparison.Ordinal));
+                ConditionalUsesOutcome: !creation && actSignature.ReturnsBool && result!.Contains("outcome", StringComparison.Ordinal),
+                CustomHandler: customHandler);
 
             handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs");
             files.Add(new SyncPlan.SyncedFile(handlerPath, RenderDotnet(spec)));
@@ -784,14 +780,13 @@ static class CommandHandlersRenderer
     }
 
     /// <summary>
-    ///     Renders one command handler as C#: an <c>internal sealed partial class</c>
-    ///     implementing <c>ICommandHandler&lt;{Message}, {Result}&gt;</c> with explicit
-    ///     constructor-injected fields, calling a companion <c>BeforeActAsync</c> only when
-    ///     one exists, creating or loading the aggregate, calling the act (staging inside
-    ///     the act result when the act returns bool), invoking the always-declared
-    ///     <c>OnAfterAct</c> hook and <c>ConfigureAudit</c> only when a companion implements it,
-    ///     calling a companion <c>AfterActAsync</c> only when one exists, and returning the
-    ///     mapped result.
+    ///     Renders one command handler as C#: an <c>internal sealed class</c> implementing
+    ///     <c>ICommandHandler&lt;{Message}, {Result}&gt;</c> with explicit constructor-injected
+    ///     fields, creating or loading the aggregate, calling the act (staging inside the act
+    ///     result when the act returns bool), and returning the mapped result. A
+    ///     <c>customHandler: true</c> specification renders a partial class whose
+    ///     <c>HandleAsync</c> delegates to the declared <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>
+    ///     hook and emits no declarative body, fields and constructor included for the companion.
     /// </summary>
     /// <param name="spec">The resolved command handler specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
@@ -809,11 +804,6 @@ static class CommandHandlersRenderer
             spec.OutputsNamespace,
             spec.DomainNamespace,
         };
-
-        if (spec.HasAudit)
-        {
-            usings.Add("LiteBus.Auditing.Abstractions");
-        }
 
         if (spec.NotFoundExceptionNamespace is { Length: > 0 } notFoundNamespace)
         {
@@ -838,7 +828,7 @@ static class CommandHandlersRenderer
             usings.Add(guardSpec.DomainNamespace);
         }
 
-        if (spec.ParsedType is not null || spec.ContextType is not null || spec.HasEventCollector)
+        if (spec.ParsedType is not null || spec.ContextType is not null)
         {
             usings.Add("LiteBus.Messaging.Abstractions");
         }
@@ -876,7 +866,9 @@ static class CommandHandlersRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(spec.Summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.UseCaseId));
-        lines.Add($"internal sealed partial class {spec.MessageName}Handler : ICommandHandler<{spec.MessageName}, {spec.ResultName}>");
+        lines.Add(spec.CustomHandler
+            ? $"internal sealed partial class {spec.MessageName}Handler : ICommandHandler<{spec.MessageName}, {spec.ResultName}>"
+            : $"internal sealed class {spec.MessageName}Handler : ICommandHandler<{spec.MessageName}, {spec.ResultName}>");
         lines.Add("{");
         lines.Add($"    /// <summary>The {spec.AggregateName} store the handler loads and stages.</summary>");
         lines.Add($"    private readonly {spec.RepositoryType} {spec.RepositoryField};");
@@ -909,20 +901,6 @@ static class CommandHandlersRenderer
             lines.Add($"    private readonly IMessageContext<{contextType}> _context;");
         }
 
-        if (spec.HasAudit)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>The audit scope the handler configures for the command.</summary>");
-            lines.Add($"    private readonly IAuditScope _auditScope;");
-        }
-
-        if (spec.HasEventCollector)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>The event collector the handler stages module or integration events into.</summary>");
-            lines.Add("    private readonly IDomainEventCollector _domainEventCollector;");
-        }
-
         var parameters = new List<string> { $"{spec.RepositoryType} {spec.RepositoryParameter}" };
 
         foreach (var guardSpec in spec.GuardList)
@@ -943,16 +921,6 @@ static class CommandHandlersRenderer
         if (spec.ContextType is { Length: > 0 } contextParameterType)
         {
             parameters.Add($"IMessageContext<{contextParameterType}> context");
-        }
-
-        if (spec.HasAudit)
-        {
-            parameters.Add("IAuditScope auditScope");
-        }
-
-        if (spec.HasEventCollector)
-        {
-            parameters.Add("IDomainEventCollector domainEventCollector");
         }
 
         lines.Add("");
@@ -979,16 +947,6 @@ static class CommandHandlersRenderer
             lines.Add("    /// <param name=\"context\">The message context the handler passes to the act.</param>");
         }
 
-        if (spec.HasAudit)
-        {
-            lines.Add("    /// <param name=\"auditScope\">The audit scope the handler configures for the command.</param>");
-        }
-
-        if (spec.HasEventCollector)
-        {
-            lines.Add("    /// <param name=\"domainEventCollector\">The event collector the handler stages events into.</param>");
-        }
-
         lines.Add($"    public {spec.MessageName}Handler({string.Join(", ", parameters)})");
         lines.Add("    {");
         lines.Add($"        {spec.RepositoryField} = {spec.RepositoryParameter};");
@@ -1013,31 +971,29 @@ static class CommandHandlersRenderer
             lines.Add("        _context = context;");
         }
 
-        if (spec.HasAudit)
-        {
-            lines.Add("        _auditScope = auditScope;");
-        }
-
-        if (spec.HasEventCollector)
-        {
-            lines.Add("        _domainEventCollector = domainEventCollector;");
-        }
-
         lines.Add("    }");
         lines.Add("");
         lines.Add("    /// <summary>Handles the message: loads or creates the aggregate, calls the act, and stages the change.</summary>");
         lines.Add("    /// <param name=\"command\">The command to handle.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The command result.</returns>");
+        if (spec.CustomHandler)
+        {
+            lines.Add($"    public Task<{spec.ResultName}> HandleAsync({spec.MessageName} command, CancellationToken cancellationToken) =>");
+            lines.Add("        ExecuteAsync(command, cancellationToken);");
+            lines.Add("");
+            lines.Add("    /// <summary>Executes the command; implemented by the hand-written handler companion because the record sets <c>customHandler: true</c>.</summary>");
+            lines.Add("    /// <param name=\"command\">The command to handle.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add("    /// <returns>The command result.</returns>");
+            lines.Add($"    private partial Task<{spec.ResultName}> ExecuteAsync({spec.MessageName} command, CancellationToken cancellationToken);");
+            lines.Add("}");
+            return string.Join('\n', lines) + "\n";
+        }
+
         lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} command, CancellationToken cancellationToken)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(command);");
-
-        if (spec.HasBeforeAct)
-        {
-            lines.Add("");
-            lines.Add("        await BeforeActAsync(command, cancellationToken).ConfigureAwait(false);");
-        }
 
         foreach (var guardSpec in spec.GuardList)
         {
@@ -1068,32 +1024,6 @@ static class CommandHandlersRenderer
         lines.Add("");
         lines.Add($"        return {spec.ResultExpression};");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to react after the act runs.</summary>");
-        lines.Add("    /// <param name=\"command\">The command being handled.</param>");
-        lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
-        lines.Add($"    partial void OnAfterAct({spec.MessageName} command, {spec.AggregateType} {spec.Variable});");
-
-        if (spec.HasAudit)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Allows a hand-written partial companion to configure the audit scope of the command.</summary>");
-            lines.Add("    /// <param name=\"command\">The command being handled.</param>");
-            lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
-            lines.Add("    /// <param name=\"auditScope\">The audit scope to configure.</param>");
-            lines.Add($"    partial void ConfigureAudit({spec.MessageName} command, {spec.AggregateType} {spec.Variable}, IAuditScope auditScope);");
-        }
-
-        if (spec.HasEventCollector)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Allows a hand-written partial companion to collect events after the act runs.</summary>");
-            lines.Add("    /// <param name=\"command\">The command being handled.</param>");
-            lines.Add($"    /// <param name=\"{spec.Variable}\">The loaded or created aggregate.</param>");
-            lines.Add("    /// <param name=\"events\">The event collector.</param>");
-            lines.Add($"    partial void CollectEvents({spec.MessageName} command, {spec.AggregateType} {spec.Variable}, IDomainEventCollector events);");
-        }
-
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -1154,7 +1084,7 @@ static class CommandHandlersRenderer
                 : $"throw new {notFound}();"
             : $"throw new InvalidOperationException(\"The {SyncNaming.EscapeLiteral(aggregateName)} was not found.\");";
 
-    /// <summary>Appends the act, hook, and staging lines of <c>HandleAsync</c> for one handler specification at the given indentation.</summary>
+    /// <summary>Appends the act and staging lines of <c>HandleAsync</c> for one handler specification at the given indentation.</summary>
     /// <param name="lines">The file lines built so far.</param>
     /// <param name="spec">The resolved command handler specification.</param>
     /// <param name="indent">The indentation of the act lines: eight spaces, or twelve inside a bulk sweep loop.</param>
@@ -1163,32 +1093,10 @@ static class CommandHandlersRenderer
         var stage = spec.Removal
             ? $"{spec.RepositoryField}.Remove({spec.Variable});"
             : $"{spec.RepositoryField}.Store({spec.Variable});";
-        var hooks = new List<string> { $"OnAfterAct(command, {spec.Variable});" };
-
-        if (spec.HasAudit)
-        {
-            hooks.Add($"ConfigureAudit(command, {spec.Variable}, _auditScope);");
-        }
-
-        if (spec.HasEventCollector)
-        {
-            hooks.Add($"CollectEvents(command, {spec.Variable}, _domainEventCollector);");
-        }
-
-        if (spec.HasAfterAct)
-        {
-            hooks.Add($"await AfterActAsync(command, {spec.Variable}, cancellationToken).ConfigureAwait(false);");
-        }
-
         lines.Add("");
 
         if (spec.Creation)
         {
-            foreach (var hook in hooks)
-            {
-                lines.Add($"{indent}{hook}");
-            }
-
             lines.Add($"{indent}{stage}");
 
             return;
@@ -1212,11 +1120,6 @@ static class CommandHandlersRenderer
 
             lines.Add($"{indent}{{");
 
-            foreach (var hook in hooks)
-            {
-                lines.Add($"{indent}    {hook}");
-            }
-
             lines.Add($"{indent}    {stage}");
             lines.Add($"{indent}}}");
 
@@ -1229,23 +1132,12 @@ static class CommandHandlersRenderer
                 ? $"{indent}var outcome = await {call}.ConfigureAwait(false);"
                 : $"{indent}var outcome = {call};");
 
-            foreach (var hook in hooks)
-            {
-                lines.Add($"{indent}{hook}");
-            }
-
             lines.Add($"{indent}{stage}");
 
             return;
         }
 
         lines.Add($"{indent}{call};");
-
-        foreach (var hook in hooks)
-        {
-            lines.Add($"{indent}{hook}");
-        }
-
         lines.Add($"{indent}{stage}");
     }
 
@@ -1299,14 +1191,8 @@ static class CommandHandlersRenderer
             return (null, null, null, null);
         }
 
-        var (typeName, fieldName, expression) = SyncPlan.ClockAbstractionOf(target.ClockAbstraction);
-        var root = moduleNamespace.Split('.')[0];
-        var usingName = target.ClockAbstraction switch
-        {
-            "execution-context" => "LiteBus.Messaging.Abstractions",
-            "handled-clock" => PlatformTypeLocator.ResolveNamespace(model, "IHandledClock", $"{root}.Platform.Messaging"),
-            _ => null,
-        };
+        var (typeName, fieldName, expression) = SyncPlan.ClockAbstractionOf();
+        string? usingName = null;
 
         return (typeName, fieldName, expression, usingName);
     }
@@ -2408,76 +2294,6 @@ static class CommandHandlersRenderer
 
         SourceTreeStringFactoriesCache.AddOrUpdate(model, new CachedStringFactories(model.SourceTrees.Count, factories));
         return factories;
-    }
-
-    /// <summary>Determines whether the configured not-found exception type declares only parameterized constructors and therefore requires a message argument.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="exceptionTypeName">The simple C# exception type name.</param>
-    /// <returns>True when the exception type is found and declares no parameterless constructor.</returns>
-    private static bool NotFoundExceptionRequiresMessageOf(ProjectModel model, string exceptionTypeName)
-    {
-        if (string.IsNullOrWhiteSpace(exceptionTypeName))
-        {
-            return false;
-        }
-
-        static bool? CheckRoot(SyntaxNode root, string targetName)
-        {
-            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
-            {
-                if (!string.Equals(declaration.Identifier.ValueText, targetName, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (declaration.ParameterList is { Parameters: var primaryParams })
-                {
-                    if (primaryParams.Count == 0 || primaryParams.All(p => p.Default is not null))
-                    {
-                        return false;
-                    }
-                }
-
-                var ctors = declaration.Members.OfType<ConstructorDeclarationSyntax>()
-                    .Where(ctor => !ctor.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)))
-                    .ToList();
-
-                if (ctors.Count == 0)
-                {
-                    return declaration.ParameterList is { Parameters.Count: > 0 } pl
-                        && !pl.Parameters.All(p => p.Default is not null);
-                }
-
-                return !ctors.Any(ctor => ctor.ParameterList.Parameters.Count == 0
-                    || ctor.ParameterList.Parameters.All(p => p.Default is not null));
-            }
-
-            return null;
-        }
-
-        foreach (var entry in model.SourceTrees.OrderBy(item => item.Key, StringComparer.Ordinal))
-        {
-            if (CheckRoot(entry.Value.GetRoot(), exceptionTypeName) is { } found)
-            {
-                return found;
-            }
-        }
-
-        foreach (var rootFolder in model.Config.ModulesRoots
-            .Append(model.Config.KernelRoot)
-            .Append(model.Config.PlatformRoot)
-            .Where(path => !string.IsNullOrWhiteSpace(path) && Directory.Exists(path)))
-        {
-            foreach (var root in CSharpRootsOf(rootFolder!, includeGenerated: true))
-            {
-                if (CheckRoot(root, exceptionTypeName) is { } found)
-                {
-                    return found;
-                }
-            }
-        }
-
-        return false;
     }
 
     /// <summary>The generated identity expression for an un-supplied creation identity: <c>{Aggregate}Id.New()</c> when the identity type declares it, else <c>{Aggregate}Id.From(Guid.CreateVersion7())</c> when it declares a Guid factory, else <c>New()</c>.</summary>
@@ -3740,31 +3556,27 @@ static class CommandHandlersRenderer
         return text.EndsWith('.') ? text : text + ".";
     }
 
-    /// <summary>The hand-written facts of one use-case folder: generation suppression, companion async hook presence, the audit hook, and parser presence.</summary>
+    /// <summary>The hand-written facts of one use-case folder: generation suppression, the custom handler companion, and parser presence.</summary>
     /// <param name="Suppressed">Whether generation is silently suppressed by a hand-written handler.</param>
-    /// <param name="HasBeforeAct">Whether a partial companion defines <c>BeforeActAsync</c> with a body.</param>
-    /// <param name="HasAfterAct">Whether a partial companion defines <c>AfterActAsync</c> with a body.</param>
-    /// <param name="HasAudit">Whether a partial companion implements <c>ConfigureAudit</c> with a body.</param>
+    /// <param name="HasCustomExecute">Whether a partial companion defines <c>ExecuteAsync</c> with a body.</param>
+    /// <param name="HasHardSuppressor">Whether a hand-written handler suppresses generation even when <c>customHandler: true</c> is set.</param>
     /// <param name="HasParser">Whether a type in the subtree implements the message parser contract for this command.</param>
     /// <param name="SuppressorPath">The absolute path of the first hand-written file suppressing generation, or null.</param>
     /// <param name="SuppressionTrigger">The first suppression trigger: <c>non-partial-type</c>, <c>interface-impl</c> or <c>method-decl</c>, or null.</param>
     /// <param name="ParserParsedType">The parsed message type the parser produces, or null.</param>
     /// <param name="ParserNamespace">The namespace declaring the parsed message type, or null.</param>
     /// <param name="ParserProperties">The PascalCase property names of the parsed type, or null when the declaration was not read.</param>
-    /// <param name="HasEventCollector">Whether a partial companion implements <c>CollectEvents</c> with a body.</param>
     /// <param name="PreservationReason">The reason a hand-written command handler must be preserved during adoption, or null.</param>
     private sealed record FolderInspection(
         bool Suppressed,
-        bool HasBeforeAct,
-        bool HasAfterAct,
-        bool HasAudit,
+        bool HasCustomExecute,
+        bool HasHardSuppressor,
         bool HasParser,
         string? SuppressorPath = null,
         string? SuppressionTrigger = null,
         string? ParserParsedType = null,
         string? ParserNamespace = null,
         IReadOnlyList<string>? ParserProperties = null,
-        bool HasEventCollector = false,
         string? PreservationReason = null);
 
     /// <summary>Inspects the non-generated C# files of one command use-case folder for hand-written handlers, partial hooks, and parsers.</summary>
@@ -3774,10 +3586,8 @@ static class CommandHandlersRenderer
     private static FolderInspection InspectUseCaseFolder(string folder, string messageName)
     {
         var suppressed = false;
-        var hasBeforeAct = false;
-        var hasAfterAct = false;
-        var hasAudit = false;
-        var hasEventCollector = false;
+        var hasCustomExecute = false;
+        var hasHardSuppressor = false;
         var hasParser = false;
         string? suppressorPath = null;
         string? suppressionTrigger = null;
@@ -3818,10 +3628,27 @@ static class CommandHandlersRenderer
                             && generic.TypeArgumentList.Arguments.FirstOrDefault() is { } commandArgument
                             && string.Equals(SimpleNameOf(commandArgument), messageName, StringComparison.OrdinalIgnoreCase))
                         {
-                            suppressed = true;
-                            suppressorPath ??= entry.FilePath;
-                            suppressionTrigger ??= "interface-impl";
                             isHandlerForMessage = true;
+                            var isPartialHandler = isHandlerForMessage
+                                && declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+                            var definesExecute = declaration.Members.OfType<MethodDeclarationSyntax>().Any(method =>
+                                method.Identifier.ValueText == "ExecuteAsync"
+                                && (method.Body is not null || method.ExpressionBody is not null));
+
+                            if (isPartialHandler && definesExecute)
+                            {
+                                hasCustomExecute = true;
+                                suppressed = true;
+                                suppressorPath ??= entry.FilePath;
+                                suppressionTrigger ??= "custom-execute";
+                            }
+                            else
+                            {
+                                suppressed = true;
+                                hasHardSuppressor = true;
+                                suppressorPath ??= entry.FilePath;
+                                suppressionTrigger ??= "interface-impl";
+                            }
                         }
                     }
                 }
@@ -3834,6 +3661,7 @@ static class CommandHandlersRenderer
                 if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
                 {
                     suppressed = true;
+                    hasHardSuppressor = true;
                     suppressorPath ??= entry.FilePath;
                     suppressionTrigger ??= "non-partial-type";
                     InspectHandWrittenCommandSuppressor(declaration, ref preservationReason);
@@ -3849,21 +3677,16 @@ static class CommandHandlersRenderer
                     {
                         case "HandleAsync":
                             suppressed = true;
+                            hasHardSuppressor = true;
                             suppressorPath ??= entry.FilePath;
                             suppressionTrigger ??= "method-decl";
                             InspectHandWrittenCommandSuppressor(declaration, ref preservationReason);
                             break;
-                        case "BeforeActAsync" when hasBody && parameterCount == 2:
-                            hasBeforeAct = true;
-                            break;
-                        case "AfterActAsync" when hasBody && parameterCount == 3:
-                            hasAfterAct = true;
-                            break;
-                        case "ConfigureAudit" when hasBody && parameterCount == 3:
-                            hasAudit = true;
-                            break;
-                        case "CollectEvents" when hasBody && parameterCount == 3:
-                            hasEventCollector = true;
+                        case "ExecuteAsync" when hasBody && parameterCount == 2:
+                            hasCustomExecute = true;
+                            suppressed = true;
+                            suppressorPath ??= entry.FilePath;
+                            suppressionTrigger ??= "custom-execute";
                             break;
                     }
                 }
@@ -3917,16 +3740,14 @@ static class CommandHandlersRenderer
 
         return new FolderInspection(
             suppressed,
-            hasBeforeAct,
-            hasAfterAct,
-            hasAudit,
+            hasCustomExecute,
+            hasHardSuppressor,
             hasParser,
             suppressorPath,
             suppressionTrigger,
             parserParsedType,
             parserNamespace,
             parserProperties,
-            hasEventCollector,
             preservationReason);
     }
 
@@ -3985,9 +3806,7 @@ static class CommandHandlersRenderer
             return;
         }
 
-        var bodyNode = (SyntaxNode?)handleMethod.Body ?? handleMethod.ExpressionBody!;
-        var bodyText = bodyNode.ToString();
-        if (bodyText.Contains("NotImplementedException", StringComparison.Ordinal))
+        if (IsSoleThrowBody(handleMethod))
         {
             return;
         }
@@ -4036,6 +3855,21 @@ static class CommandHandlersRenderer
         }
     }
 
+    /// <summary>Whether one method body consists of a single throw and nothing else, so it carries no custom behavior to preserve.</summary>
+    /// <param name="method">The method declaration to inspect.</param>
+    /// <returns>True when the body is one throw statement or one throw expression.</returns>
+    private static bool IsSoleThrowBody(MethodDeclarationSyntax method)
+    {
+        if (method.ExpressionBody is not null)
+        {
+            return method.ExpressionBody.Expression is ThrowExpressionSyntax;
+        }
+
+        return method.Body is not null
+            && method.Body.Statements.Count == 1
+            && method.Body.Statements[0] is ThrowStatementSyntax;
+    }
+
     /// <summary>Whether one parser base type names this command message and yields its parsed type: two arguments name message then parsed type, one argument names the parsed type.</summary>
     /// <param name="generic">The parser base type syntax.</param>
     /// <param name="messageName">The command type name.</param>
@@ -4078,7 +3912,7 @@ static class CommandHandlersRenderer
         string NamespaceName,
         IReadOnlyList<(string Name, string BaseType, bool Nullable)> Properties);
 
-    /// <summary>Finds the context type loaded by an <c>ICommandContextLoader</c> or <c>IMessageContextLoader</c> for this command or one of its implemented interfaces.</summary>
+    /// <summary>Finds the context type loaded by the per-slice context loader in the use-case folder, the generated <c>{Stem}ContextLoader.generated.cs</c> or a hand-written loader, for this command or one of its implemented interfaces.</summary>
     /// <param name="moduleFolder">The owning module folder.</param>
     /// <param name="useCaseFolder">The command use-case Application folder.</param>
     /// <param name="contractsFolder">The resolved module Contracts folder.</param>
@@ -4096,19 +3930,15 @@ static class CommandHandlersRenderer
     {
         var commandInterfaces = CommandInterfacesOf(moduleFolder, useCaseFolder, contractsFolder, segment, stem, messageName);
         var entries = new List<CSharpRootEntry>();
-        entries.AddRange(CSharpRootEntriesOf(useCaseFolder, includeGenerated: false));
-        var contextsFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "Contexts");
-        if (Directory.Exists(contextsFolder))
-        {
-            entries.AddRange(CSharpRootEntriesOf(contextsFolder, includeGenerated: false));
-        }
+        entries.AddRange(CSharpRootEntriesOf(useCaseFolder, includeGenerated: true));
 
         string? matchedContextType = null;
         string? loaderNamespace = null;
 
         foreach (var entry in entries)
         {
-            if (!Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.cs", StringComparison.OrdinalIgnoreCase))
+            if (!Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.cs", StringComparison.OrdinalIgnoreCase)
+                    && !Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.generated.cs", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

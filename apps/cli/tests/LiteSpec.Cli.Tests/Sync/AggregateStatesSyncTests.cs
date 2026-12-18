@@ -16,7 +16,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> renders aggregate state bases from the aggregate records.</summary>
 public sealed class AggregateStatesSyncTests
 {
-    /// <summary>One state renders the internal abstract partial record with its code constant, its meaning, TryFromCode, and FromCode, followed by the sealed state record.</summary>
+    /// <summary>One state renders the internal abstract record with its code constant, its meaning, TryFromCode, and FromCode, followed by the sealed state record.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateStateBaseRendersCodeConstantAndFromCodeSwitch()
@@ -38,7 +38,7 @@ public sealed class AggregateStatesSyncTests
             "namespace Library.Lending.Domain.Loans.States;",
             "",
             "/// <summary>The lifecycle states of one loan.</summary>",
-            "internal abstract partial record LoanState",
+            "internal abstract record LoanState",
             "{",
             "    /// <summary>The stable code the store carries for the state.</summary>",
             "    public abstract string Code { get; }",
@@ -72,7 +72,7 @@ public sealed class AggregateStatesSyncTests
             "}",
             "",
             "/// <summary>The loan is open.</summary>",
-            "internal sealed partial record LoanActiveState : LoanState",
+            "internal sealed record LoanActiveState : LoanState",
             "{",
             "    /// <inheritdoc />",
             "    public override string Code => ActiveCode;",
@@ -148,8 +148,8 @@ public sealed class AggregateStatesSyncTests
     {
         var text = AggregateStatesRenderer.RenderDotnet("loan", [], "Library.Lending.Domain.Loans.States");
 
-        Assert.Contains("internal abstract partial record LoanState", text);
-        Assert.DoesNotContain("public abstract partial record LoanState", text);
+        Assert.Contains("internal abstract record LoanState", text);
+        Assert.DoesNotContain("public abstract record LoanState", text);
         Assert.Contains("public abstract string Code { get; }", text);
         Assert.DoesNotContain("public const string", text);
         Assert.DoesNotContain("new Loan", text);
@@ -180,13 +180,6 @@ public sealed class AggregateStatesSyncTests
     public void SyncWritesAggregateStateFilesForFixtureAggregates()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -205,8 +198,8 @@ public sealed class AggregateStatesSyncTests
 
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", loanText);
-        Assert.Contains("internal abstract partial record LoanState", loanText);
-        Assert.Contains("internal sealed partial record LoanActiveState : LoanState", loanText);
+        Assert.Contains("internal abstract record LoanState", loanText);
+        Assert.Contains("internal sealed record LoanActiveState : LoanState", loanText);
         Assert.Contains("public override string Code => ActiveCode;", loanText);
         Assert.Contains("/// <summary>The loan is open.</summary>", loanText);
         Assert.Contains("public const string ActiveCode = \"active\";", loanText);
@@ -224,80 +217,11 @@ public sealed class AggregateStatesSyncTests
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
-    /// <summary>A closed nested hierarchy emits a private constructor on the base record, nested sealed cases, TryFromCode, and FromCode, preventing external subclasses.</summary>
+    /// <summary>Declaring a payload-bearing state case emits TryFromCode only, omits FromCode, and compiles on its own.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ClosedNestedHierarchyEmitsPrivateConstructorAndBlocksExternalSubclasses()
+    public void PayloadBearingStatesEmitTryFromCodeOnlyAndCompile()
     {
-        var text = AggregateStatesRenderer.RenderDotnet(
-            "expense",
-            [
-                new AggregateStatesRenderer.State("Draft", "The expense is drafted."),
-                new AggregateStatesRenderer.State("Submitted", "The expense awaits review."),
-            ],
-            "Claimwick.Spending.Contracts.Expenses.States",
-            visibility: "public",
-            nested: true);
-
-        Assert.Contains("public abstract partial record ExpenseState", text);
-        Assert.Contains("private ExpenseState() { }", text);
-        Assert.Contains("public static bool TryFromCode(string? code, [NotNullWhen(true)] out ExpenseState? result)", text);
-        Assert.Contains("DraftCode => new Draft(),", text);
-        Assert.Contains("SubmittedCode => new Submitted(),", text);
-        Assert.Contains("public sealed partial record Draft : ExpenseState", text);
-        Assert.Contains("public sealed partial record Submitted : ExpenseState", text);
-
-        var assembly = CompileStates(text);
-        var stateType = assembly.GetType("Claimwick.Spending.Contracts.Expenses.States.ExpenseState")!;
-        var ctors = stateType.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-            .Where(c => c.GetParameters().Length == 0)
-            .ToArray();
-        Assert.Single(ctors);
-        Assert.True(ctors[0].IsPrivate);
-
-        var tryFromCode = stateType.GetMethod("TryFromCode")!;
-        object?[] validArgs = ["draft", null];
-        Assert.True((bool)tryFromCode.Invoke(null, validArgs)!);
-        Assert.Equal("draft", stateType.GetProperty("Code")!.GetValue(validArgs[1]));
-
-        foreach (var badCode in new string?[] { null, "", "unknown" })
-        {
-            object?[] badArgs = [badCode, null];
-            Assert.False((bool)tryFromCode.Invoke(null, badArgs)!);
-            Assert.Null(badArgs[1]);
-        }
-
-        const string externalSubclass = """
-            using Claimwick.Spending.Contracts.Expenses.States;
-
-            namespace External.Consumer;
-
-            public sealed record ExternalBogusState : ExpenseState
-            {
-                public override string Code => "bogus";
-            }
-            """;
-
-        var diagnostics = CompileDiagnostics(text, externalSubclass);
-        Assert.Contains(diagnostics, diagnostic => diagnostic.Id == "CS0122");
-    }
-
-    /// <summary>Opting out of FromCode or declaring payload-bearing state cases emits TryFromCode only and omits parameterless construction of payload cases.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void PayloadBearingStatesAndOptOutEmitTryFromCodeOnlyAndCompileWithHandWrittenPartials()
-    {
-        var optedOut = AggregateStatesRenderer.RenderDotnet(
-            "expense",
-            [new AggregateStatesRenderer.State("Draft", "The expense is drafted.")],
-            "Claimwick.Spending.Domain.Expenses.States",
-            includeFromCode: false);
-
-        Assert.DoesNotContain(" FromCode(", optedOut);
-        Assert.DoesNotContain("using System;", optedOut);
-        Assert.Contains("TryFromCode(", optedOut);
-        CompileStates(optedOut);
-
         var payloadRendered = AggregateStatesRenderer.RenderDotnet(
             "expense",
             [
@@ -311,18 +235,10 @@ public sealed class AggregateStatesSyncTests
         Assert.Contains("DraftCode => new ExpenseDraftState(),", payloadRendered);
         Assert.DoesNotContain("new ExpenseApprovedState()", payloadRendered);
         Assert.DoesNotContain(" FromCode(", payloadRendered);
-        Assert.Contains("internal sealed partial record ExpenseApprovedState : ExpenseState", payloadRendered);
+        Assert.Contains("internal sealed record ExpenseApprovedState : ExpenseState", payloadRendered);
+        Assert.DoesNotContain("partial", payloadRendered);
 
-        const string handWrittenPayload = """
-            #nullable enable
-            using System;
-
-            namespace Claimwick.Spending.Domain.Expenses.States;
-
-            internal sealed partial record ExpenseApprovedState(DateTimeOffset DecidedAt) : ExpenseState;
-            """;
-
-        var assembly = CompileStates(payloadRendered, handWrittenPayload);
+        var assembly = CompileStates(payloadRendered);
         var stateType = assembly.GetType("Claimwick.Spending.Domain.Expenses.States.ExpenseState")!;
         Assert.Null(stateType.GetMethod("FromCode"));
 
@@ -335,58 +251,12 @@ public sealed class AggregateStatesSyncTests
         Assert.Null(approvedArgs[1]);
     }
 
-    /// <summary>Sync detects hand-written partial payload state records on disk and emits TryFromCode-only generated code that compiles with them.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void SyncDetectsHandWrittenPartialPayloadStatesOnDisk()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
-
-        var statesDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
-        Directory.CreateDirectory(statesDir);
-        var handWritten = """
-            #nullable enable
-            using System;
-
-            namespace Library.Lending.Domain.Loans.States;
-
-            internal sealed partial record LoanOverdueState(DateTimeOffset OverdueSince) : LoanState;
-            """;
-        File.WriteAllText(Path.Combine(statesDir, "LoanOverdueState.cs"), handWritten);
-
-        var result = TestCli.Run("sync", "--root", temp.Path);
-
-        Assert.Equal(0, result.Status);
-        var generated = File.ReadAllText(Path.Combine(statesDir, "LoanState.generated.cs"));
-        Assert.DoesNotContain("new LoanOverdueState()", generated);
-        Assert.DoesNotContain(" FromCode(", generated);
-        Assert.Contains("ActiveCode => new LoanActiveState(),", generated);
-        Assert.Contains("ReturnedCode => new LoanReturnedState(),", generated);
-
-        CompileStates(generated, handWritten);
-        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
-    }
-
     /// <summary>Sync emits aggregate states only in the aggregate's owning module and never emits foreign aggregate states in subscribing modules' Contracts folders.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncEmitsAggregateStatesOnlyInOwningModule()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
@@ -431,7 +301,7 @@ public sealed class AggregateStatesSyncTests
                 "catalog",
                 """{"title": "Catalog", "dependsOn": [], "covers": ["Titles"], "excludes": ["Loans"]}"""));
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "aggregate-states"));
         Assert.Empty(plan.Errors);
 
         var stateFiles = plan.Files.Where(file => file.AbsolutePath.EndsWith("State.generated.cs", StringComparison.Ordinal)).ToList();
@@ -452,19 +322,12 @@ public sealed class AggregateStatesSyncTests
         CompileStates([.. stateFiles.Select(file => file.Content)]);
     }
 
-    /// <summary>A non-partial hand-written state record in Domain suppresses generation rather than emitting a conflicting partial declaration.</summary>
+    /// <summary>A hand-written state record beside the generated home does not suppress generation: sync always writes the sealed generated states file.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void NonPartialHandWrittenCollisionSuppressesGeneration()
+    public void HandWrittenStateRecordDoesNotSuppressGeneration()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
         var domainStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
         Directory.CreateDirectory(domainStates);
@@ -478,28 +341,10 @@ public sealed class AggregateStatesSyncTests
                 RecordTypes.Aggregate,
                 "aggregate/lending.loan",
                 "lending",
-                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}]}"""),
-            ModelRecord(
-                RecordTypes.Module,
-                "module/reporting",
-                "reporting",
-                """{"title": "Reporting", "dependsOn": ["module/lending"], "covers": ["Reports"], "excludes": ["Writes"]}"""));
+                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}]}"""));
 
         var plan = SyncPlan.Build(model);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
-    }
-
-    /// <summary>Invalid visibility throws ArgumentOutOfRangeException rather than emitting malformed C#.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void InvalidVisibilityThrowsArgumentOutOfRangeException()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            AggregateStatesRenderer.RenderDotnet(
-                "loan",
-                [new AggregateStatesRenderer.State("Active", "Open.")],
-                "Library.Lending.Domain.Loans.States",
-                visibility: "private"));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>Compiles C# sources with warnings treated as errors and loads the resulting assembly.</summary>
@@ -512,15 +357,6 @@ public sealed class AggregateStatesSyncTests
         Assert.True(emit.Success && errors.Count == 0, string.Join("\n", errors));
 
         return new ProbeContext().LoadFromStream(new MemoryStream(stream.ToArray()));
-    }
-
-    /// <summary>Compiles C# sources and returns any diagnostics emitted.</summary>
-    /// <param name="sources">The C# source texts.</param>
-    /// <returns>The emitted diagnostics.</returns>
-    static IReadOnlyList<Diagnostic> CompileDiagnostics(params string[] sources)
-    {
-        var (_, _, diagnostics) = EmitStates(sources);
-        return diagnostics;
     }
 
     /// <summary>Builds and emits a Roslyn compilation for one or more C# state sources.</summary>
@@ -592,12 +428,6 @@ public sealed class AggregateStatesSyncTests
         return count;
     }
 
-    /// <summary>Appends one sync target block to the fixture project file.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    /// <param name="yaml">The sync target block text.</param>
-    static void AppendSyncTarget(string root, string yaml) =>
-        File.AppendAllText(Path.Combine(root, ".litespec", "project.yaml"), "\n" + yaml + "\n");
-
     /// <summary>Loads compiled probe assemblies in isolation.</summary>
     sealed class ProbeContext : AssemblyLoadContext
     {
@@ -637,7 +467,7 @@ public sealed class AggregateStatesSyncTests
             "Library.Lending.Domain.Loans.States");
 
         Assert.Contains("using System;", text);
-        Assert.Contains("internal sealed partial record LoanOverdueState(", text);
+        Assert.Contains("internal sealed record LoanOverdueState(", text);
         Assert.Contains("    DateTimeOffset OverdueSince) : LoanState", text);
         Assert.Contains("    public override string Code => OverdueCode;", text);
         Assert.Contains("ActiveCode => new LoanActiveState(),", text);
@@ -653,13 +483,6 @@ public sealed class AggregateStatesSyncTests
     public void SyncRendersPayloadFieldsDeclaredOnStateEntries()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             ModelRecord(
@@ -671,100 +494,10 @@ public sealed class AggregateStatesSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        var file = Assert.Single(plan.Files);
+        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
         Assert.Contains("DateTimeOffset OverdueSince", file.Content);
         Assert.DoesNotContain("new LoanOverdueState()", file.Content);
         Assert.DoesNotContain(" FromCode(", file.Content);
         CompileStates(file.Content);
-    }
-
-    /// <summary>Sync preserves a hand-written CodeValue constant and a hand-written DisplayName member: the generated code references the constant without redeclaring it and compiles beside both partials.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void SyncPreservesHandWrittenCodeValueConstantAndDisplayName()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
-
-        var statesDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
-        Directory.CreateDirectory(statesDir);
-        var handBase = """
-            #nullable enable
-
-            namespace Library.Lending.Domain.Loans.States;
-
-            internal abstract partial record LoanState
-            {
-                /// <summary>The hand-written code value of the overdue state.</summary>
-                public const string OverdueCodeValue = "overdue";
-            }
-            """;
-        var handCase = """
-            #nullable enable
-
-            namespace Library.Lending.Domain.Loans.States;
-
-            internal sealed partial record LoanOverdueState
-            {
-                /// <summary>The display name of the overdue state.</summary>
-                public string DisplayName => "Overdue";
-            }
-            """;
-        File.WriteAllText(Path.Combine(statesDir, "LoanState.Partial.cs"), handBase);
-        File.WriteAllText(Path.Combine(statesDir, "LoanOverdueState.Partial.cs"), handCase);
-
-        var result = TestCli.Run("sync", "--root", temp.Path);
-
-        Assert.Equal(0, result.Status);
-        var generated = File.ReadAllText(Path.Combine(statesDir, "LoanState.generated.cs"));
-        Assert.Contains("OverdueCodeValue => new LoanOverdueState(),", generated);
-        Assert.DoesNotContain("public const string OverdueCodeValue", generated);
-        Assert.Contains("public override string Code => OverdueCodeValue;", generated);
-
-        CompileStates(generated, handBase, handCase);
-        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
-    }
-
-    /// <summary>Bypass suppression emits the states file despite a non-partial hand-written collision, while the normal build writes nothing and audits the suppression.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void BypassSuppressionEmitsStatesDespiteNonPartialCollisionAndAuditsSuppression()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
-
-        var domainStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
-        Directory.CreateDirectory(domainStates);
-        File.WriteAllText(
-            Path.Combine(domainStates, "LoanState.cs"),
-            "namespace Library.Lending.Domain.Loans.States;\npublic abstract record LoanState;\n");
-
-        var model = TestModel.Model(
-            ConsumerConfig.Load(temp.Path),
-            ModelRecord(
-                RecordTypes.Aggregate,
-                "aggregate/lending.loan",
-                "lending",
-                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}]}"""));
-
-        var sink = new List<SyncPlan.SyncAuditEntry>();
-        var normal = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: sink));
-        Assert.DoesNotContain(normal.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
-        Assert.Contains(sink, entry => entry.Status == "suppressed" && entry.RecordId == "aggregate/lending.loan" && entry.Trigger == "non-partial-type");
-
-        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
-        Assert.Contains(bypass.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
     }
 }

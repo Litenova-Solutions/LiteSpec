@@ -25,8 +25,8 @@ public sealed class SyncScreenContractTests
             via:
             - entry-point/library-app
             inputs:
-            - name: codePrefix
-              meaning: The loan code prefix to match.
+            - name: code
+              meaning: The loan code to match.
               type: text
               required: false
               origin: caller
@@ -85,13 +85,24 @@ public sealed class SyncScreenContractTests
               outcome: success
               meaning: The loans are listed.
             """);
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
+            """
+            data:
+            - name: code
+              type: text
+              meaning: The loan code.
+            - name: dueDate
+              type: date
+              meaning: The day the loan is due.
+            """);
         SyncCommandTests.WriteScreenRecord(temp.Path, "loan-code-list", "/loans/by-code", "list", ["use-case/lending.list-loans-by-code"]);
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
         var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
         Assert.Contains("      identity: \"code\",\n", text);
-        Assert.Contains("{ name: \"codePrefix\", kind: \"text\", required: false },", text);
+        Assert.Contains("{ name: \"code\", kind: \"text\", required: false },", text);
         Assert.Contains("{ name: \"state\", kind: \"choice\", required: false, choices: [\"Active\", \"Returned\"] },", text);
         Assert.Contains("{ name: \"state\", choices: [\"Active\", \"Returned\"] as const },", text);
     }
@@ -640,8 +651,9 @@ public sealed class SyncScreenContractTests
             - entry-point/library-app
             inputs:
             - name: loan
-              meaning: The loan code to read.
-              type: text
+              meaning: The loan to read.
+              type: id
+              identifies: aggregate/lending.loan
               required: true
               origin: caller
               classification: internal
@@ -669,6 +681,31 @@ public sealed class SyncScreenContractTests
               mode: pages
               order: Recorded day, oldest first.
               cursor: The date and identity of the last row.
+              defaultLimit: 25
+              maxLimit: 100
+            """);
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
+            """
+            data:
+            - name: loan
+              type: id
+              identifies: aggregate/lending.loan
+              meaning: The loan identity.
+            - name: recordedDay
+              type: date
+              meaning: The recorded day.
+            - name: balance
+              type: money
+              meaning: Current fine balance.
+            - name: events
+              type: list
+              items:
+                fields:
+                - name: note
+                  type: text
+                  meaning: Event note.
+              meaning: Activity rows for this loan.
             """);
         SyncCommandTests.WriteScreenRecord(
             temp.Path,

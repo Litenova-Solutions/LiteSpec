@@ -6,8 +6,8 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the strongly typed identifier of every aggregate the records declare: one
-///     readonly partial record struct per aggregate (public in <c>Contracts</c> or internal in
-///     <c>Domain</c>), wrapping one GUID value, implementing <c>ITypedId</c> for the shared
+///     internal readonly record struct per aggregate in its Domain Identifiers folder,
+///     wrapping one GUID value, implementing <c>ITypedId</c> for the shared
 ///     identifier contract and <c>IParsable</c> for route and query binding. Every factory
 ///     turns away the empty GUID value, and the default struct value stays unusable because
 ///     the constructor is private.
@@ -16,26 +16,17 @@ namespace LiteSpec.Cli.Sync;
 static class TypedIdsRenderer
 {
     /// <summary>
-    ///     Renders one aggregate identifier as C#: a readonly partial record struct with a private
-    ///     constructor over one GUID value, an optional <c>New</c> factory that mints a new
+    ///     Renders one aggregate identifier as C#: an internal readonly record struct with a private
+    ///     constructor over one GUID value, a <c>New</c> factory that mints a new
     ///     version 7 value, a <c>From</c> factory that turns away the empty value, the
     ///     <c>Parse</c> and <c>TryParse</c> pair the parsable contract requires with
     ///     nullability attributes, and a <c>ToString</c> that writes the value text.
     /// </summary>
     /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
-    /// <param name="visibility">The type accessibility (<c>public</c> or <c>internal</c>); defaults to <c>internal</c>.</param>
-    /// <param name="includeNew">Whether to emit the <c>New()</c> version 7 factory method; defaults to true.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(
-        string aggregate,
-        string @namespace,
-        string visibility = "internal",
-        bool includeNew = true)
+    public static string RenderDotnet(string aggregate, string @namespace)
     {
-        var accessibility = visibility is "public" or "internal"
-            ? visibility
-            : throw new ArgumentOutOfRangeException(nameof(visibility), visibility, "Visibility must be 'public' or 'internal'.");
         var pascal = SyncNaming.ModulePascal(aggregate);
         var kebab = Naming.Kebab(aggregate);
         var lines = new List<string>
@@ -51,7 +42,7 @@ static class TypedIdsRenderer
             $"namespace {@namespace};",
             "",
             $"/// <summary>The identifier of the {SyncNaming.EscapeXml(kebab)} aggregate.</summary>",
-            $"{accessibility} readonly partial record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
+            $"internal readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
             "{",
             $"    private {pascal}Id(Guid value)",
             "    {",
@@ -62,12 +53,9 @@ static class TypedIdsRenderer
             "    public Guid Value { get; }",
         };
 
-        if (includeNew)
-        {
-            lines.Add("");
-            lines.Add($"    /// <summary>Creates a new {SyncNaming.EscapeXml(kebab)} identifier with a new version 7 GUID value.</summary>");
-            lines.Add($"    public static {pascal}Id New() => new(Guid.CreateVersion7());");
-        }
+        lines.Add("");
+        lines.Add($"    /// <summary>Creates a new {SyncNaming.EscapeXml(kebab)} identifier with a new version 7 GUID value.</summary>");
+        lines.Add($"    public static {pascal}Id New() => new(Guid.CreateVersion7());");
 
         lines.AddRange(
         [
@@ -125,49 +113,6 @@ static class TypedIdsRenderer
         return root + ".Kernel.Values";
     }
 
-    /// <summary>Records one audit entry for a typed-ids file when the active build carries an audit sink.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="kind">The sync target kind.</param>
-    /// <param name="module">The owning module name in kebab-case.</param>
-    /// <param name="recordId">The aggregate identifier.</param>
-    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
-    /// <param name="status">One of generated, suppressed, shape-refused, or unconfigured.</param>
-    /// <param name="absoluteSuppressorPath">The absolute hand-written suppressor path, or null.</param>
-    /// <param name="trigger">The suppression trigger.</param>
-    /// <param name="reason">Optional detail explaining the status.</param>
-    internal static void RecordAudit(
-        ProjectModel model,
-        string kind,
-        string module,
-        string recordId,
-        string absoluteTargetPath,
-        string status,
-        string? absoluteSuppressorPath,
-        string? trigger,
-        string? reason = null)
-    {
-        if (SyncPlan.CurrentOptions.AuditSink is null)
-        {
-            return;
-        }
-
-        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
-            kind,
-            module,
-            recordId,
-            RelativePathOf(model, absoluteTargetPath),
-            status,
-            absoluteSuppressorPath is null ? null : RelativePathOf(model, absoluteSuppressorPath),
-            trigger,
-            reason));
-    }
-
-    /// <summary>The consumer-root-relative path of one absolute path with forward slashes, as audit entries state it.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="absolutePath">The absolute file path.</param>
-    /// <returns>The relative path with forward slashes.</returns>
-    internal static string RelativePathOf(ProjectModel model, string absolutePath) =>
-        Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 }
 
 /// <summary>The typed identifier part of the sync plan: collects one generated identifier file per aggregate record.</summary>
@@ -180,12 +125,7 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectTypedIds(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        var placement = string.Equals(target.Placement, "contracts", StringComparison.Ordinal) ? "contracts" : "domain";
-        var segment = TypedIdSegmentOf(placement);
-        var visibility = target.Visibility is "public" or "internal"
-            ? target.Visibility
-            : placement == "contracts" ? "public" : "internal";
-        var includeNew = placement != "contracts" || (target.AllowNewInContracts ?? true);
+        var segment = TypedIdSegmentOf(TypedIdsPlacementOf(model, target));
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -211,28 +151,8 @@ static partial class SyncPlan
             }
 
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
-            var segmentRoot = placement == "contracts"
-                ? ResolveContractsFolder(moduleFolder)
-                : Path.Combine(moduleFolder, segment);
+            var segmentRoot = Path.Combine(moduleFolder, segment);
             var folder = Path.Combine(segmentRoot, plural, "Identifiers");
-            var handFile = Path.Combine(folder, $"{pascal}Id.cs");
-
-            if (File.Exists(handFile)
-                && !File.ReadAllText(handFile).Contains("partial record struct " + pascal + "Id", StringComparison.Ordinal)
-                && !CurrentOptions.BypassSuppression)
-            {
-                TypedIdsRenderer.RecordAudit(
-                    model,
-                    target.Kind,
-                    module,
-                    record.Id,
-                    Path.Combine(folder, $"{pascal}Id.generated.cs"),
-                    "suppressed",
-                    handFile,
-                    "non-partial-type",
-                    $"Hand-written {pascal}Id suppresses the generated typed identifier.");
-                continue;
-            }
             var resolvedModule = SyncNaming.ResolveModule(target.Namespace, module);
 
             if (resolvedModule.EndsWith(".Contracts", StringComparison.Ordinal))
@@ -248,7 +168,7 @@ static partial class SyncPlan
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Id.generated.cs"),
-                TypedIdsRenderer.RenderDotnet(name, identifierNamespace, visibility, includeNew)));
+                TypedIdsRenderer.RenderDotnet(name, identifierNamespace)));
         }
     }
 }

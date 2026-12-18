@@ -37,9 +37,9 @@ public sealed class RuleTablesSyncTests
         Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", text);
         Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", text);
         Assert.Contains("/// <implements>rule-table/lending.loan-period#row</implements>", text);
-        Assert.Contains("internal sealed partial record LoanPeriodTableRow(", text);
+        Assert.Contains("internal sealed record LoanPeriodTableRow(", text);
         Assert.Contains("    decimal Value,", text);
-        Assert.Contains("internal static partial class LoanPeriodTable", text);
+        Assert.Contains("internal static class LoanPeriodTable", text);
         Assert.Contains("public const string Unit = \"days\";", text);
         Assert.Contains("new(\"standard\", null, new DateOnly(2026, 1, 1), null, 14m, \"requirement/borrowing.loan-period\", null),", text);
         Assert.Contains("new(\"extended\", \"renewal\", new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), 28m, \"requirement/borrowing.loan-period\", null),", text);
@@ -78,15 +78,6 @@ public sealed class RuleTablesSyncTests
     public void SyncPlanCollectsOneTablePerRuleTableRecord()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: rule-tables
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "rule-table",
             "rule-table/lending.loan-period",
@@ -96,12 +87,12 @@ public sealed class RuleTablesSyncTests
 
         var plan = SyncPlan.Build(model);
 
-        var file = Assert.Single(plan.Files);
+        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTable.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(
             Path.Combine("Domain", "Rulebooks", "LoanPeriodTable.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", file.Content);
-        Assert.Contains("internal static partial class LoanPeriodTable", file.Content);
+        Assert.Contains("internal static class LoanPeriodTable", file.Content);
         Assert.Contains("14m", file.Content);
         Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", file.Content);
     }
@@ -231,10 +222,10 @@ public sealed class RuleTablesSyncTests
         Assert.Equal(Step("rule-table/lending.loan-policy", "default-policy", "standard-terms", null), chain[1]);
     }
 
-    /// <summary>Generated RefersTo helpers resolve local and cross-table chains, wire partial calculation hooks, and reject cycles and missing targets.</summary>
+    /// <summary>Generated RefersTo helpers resolve local and cross-table chains through the caller-supplied external resolver, and reject cycles and missing targets.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RefersToResolutionHandlesMultiHopChainsPartialHooksAndRejectsCyclesAndMissingTargets()
+    public void RefersToResolutionHandlesMultiHopChainsExternalResolversAndRejectsCyclesAndMissingTargets()
     {
         var primaryText = RuleTablesRenderer.RenderDotnet(
             new RuleTablesRenderer.RuleTable(
@@ -275,50 +266,7 @@ public sealed class RuleTablesSyncTests
                 ]),
             "Claimwick.Spending.Domain.Rulebooks");
 
-        // Hand-written partial class adding arithmetic calculation and cross-table hook.
-        const string partialCalculation = """
-            #nullable enable
-            using System;
-
-            namespace Claimwick.Spending.Domain.Rulebooks;
-
-            public static partial class ApprovalLimitTable
-            {
-                /// <summary>Computes the multiplied approval limit using resolved lookup values.</summary>
-                /// <param name="key">The row key.</param>
-                /// <param name="multiplier">The arithmetic multiplier.</param>
-                /// <param name="asOf">The evaluation date.</param>
-                /// <returns>The calculated limit, or null when lookup fails.</returns>
-                public static decimal? ComputeScaledLimit(string key, decimal multiplier, DateOnly asOf)
-                {
-                    var value = TryResolveValue(key, null, asOf);
-                    return value is decimal amount ? amount * multiplier : null;
-                }
-
-                static partial void ResolveExternalRefersTo(
-                    string tableId,
-                    string key,
-                    DateOnly asOf,
-                    ref object? value,
-                    ref string? nextRefersTo,
-                    ref bool resolved)
-                {
-                    if (string.Equals(tableId, EscalationCapTable.RecordId, StringComparison.Ordinal))
-                    {
-                        var found = EscalationCapTable.TryFind(key, null, asOf);
-
-                        if (found is not null)
-                        {
-                            value = found.Value;
-                            nextRefersTo = found.RefersTo;
-                            resolved = true;
-                        }
-                    }
-                }
-            }
-            """;
-
-        var assembly = CompileTables(primaryText, externalText, partialCalculation);
+        var assembly = CompileTables(primaryText, externalText);
         var table = assembly.GetType("Claimwick.Spending.Domain.Rulebooks.ApprovalLimitTable")!;
 
         // Same-table 3-hop chain resolves across dated windows.
@@ -357,18 +305,21 @@ public sealed class RuleTablesSyncTests
         Assert.Null(TryResolve(table, "missing-target", null, new DateOnly(2026, 6, 1)));
         Assert.Null(TryResolve(table, "bad-ref", null, new DateOnly(2026, 6, 1)));
 
-        // Cross-table resolution via the compiled partial hook + ping-pong back to origin table (using non-null role).
-        var (okCross, crossChain) = TryResolveChain(table, null, "delegated", new DateOnly(2026, 6, 1), resolver: null);
+        // Cross-table resolution via the caller-supplied external resolver, ping-ponging back to the origin table (using non-null role).
+        Func<string, string, DateOnly, (object? Value, string? RefersTo)?> escalationResolver = (tableId, key, _) =>
+            tableId == "rule-table/spending.escalation-cap" && key == "executive"
+                ? (0m, "rule-table/spending.approval-limit#base-cap")
+                : null;
+        var (okCross, crossChain) = TryResolveChain(table, null, "delegated", new DateOnly(2026, 6, 1), escalationResolver);
         Assert.True(okCross);
         Assert.Equal(3, crossChain.Count);
         Assert.Equal(Step("rule-table/spending.approval-limit", "external-linked", 0m, "rule-table/spending.escalation-cap#executive"), crossChain[0]);
         Assert.Equal(Step("rule-table/spending.escalation-cap", "executive", 0m, "rule-table/spending.approval-limit#base-cap"), crossChain[1]);
         Assert.Equal(Step("rule-table/spending.approval-limit", "base-cap", 750m, null), crossChain[2]);
 
-        // Partial arithmetic method uses resolved lookup value.
-        var scaled = (decimal?)table.GetMethod("ComputeScaledLimit")!.Invoke(null, ["external-linked", 2m, new DateOnly(2026, 6, 1)]);
-        Assert.Equal(1500m, scaled);
-        Assert.Null(table.GetMethod("ComputeScaledLimit")!.Invoke(null, ["cycle-a", 2m, new DateOnly(2026, 6, 1)]));
+        // The terminal value of the cross-table chain resolves through the same external resolver.
+        Assert.Equal(750m, (decimal)TryResolveValue(table, "external-linked", null, new DateOnly(2026, 6, 1), escalationResolver)!);
+        Assert.Null(TryResolveValue(table, "cycle-a", null, new DateOnly(2026, 6, 1), escalationResolver));
 
         // Cross-table resolution via explicit delegate, including cross-table cycle rejection.
         Func<string, string, DateOnly, (object? Value, string? RefersTo)?> cyclingResolver = (tableId, key, _) =>
@@ -379,7 +330,7 @@ public sealed class RuleTablesSyncTests
         Assert.False(okCycle);
         Assert.Empty(emptyChain);
 
-        // Unresolved external reference where neither delegate nor partial hook resolves the target table fails cleanly.
+        // Unresolved external reference where the delegate does not resolve the target table fails cleanly.
         Func<string, string, DateOnly, (object? Value, string? RefersTo)?> missingResolver = (_, _, _) => null;
         var (okMissingExternal, missingExternalChain) = TryResolveChain(table, "unresolved-external", null, new DateOnly(2026, 6, 1), missingResolver);
         Assert.False(okMissingExternal);

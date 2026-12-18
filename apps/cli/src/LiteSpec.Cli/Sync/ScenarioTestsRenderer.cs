@@ -18,8 +18,10 @@ namespace LiteSpec.Cli.Sync;
 ///     generated scenario runner in the same class, and the hand-written
 ///     companion partial class supplies only thin <c>partial void</c> arrange
 ///     hooks that create the run against the cloned store, so the assertions
-///     stay record-derived and a wrong ending fails the test. No declaration-only
-///     <c>partial Task</c> method is ever emitted.
+///     stay record-derived and a wrong ending fails the test. Every generated
+///     assertion uses AwesomeAssertions inside an <c>AssertionScope</c>. No
+///     declaration-only <c>partial Task</c> method is ever emitted. The sync plan
+///     writes these classes into the <c>{Product}.IntegrationTests</c> Generated folder.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -173,9 +175,16 @@ static class ScenarioTestsRenderer
             "using System.Collections.Generic;",
             "using System.Threading.Tasks;",
             "using Xunit;",
-            "",
-            $"namespace {@namespace};",
         ]);
+
+        if (planned.Count > 0)
+        {
+            lines.Add("using AwesomeAssertions;");
+            lines.Add("using AwesomeAssertions.Execution;");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
 
         if (planned.Any(scenario => scenario.CompetesWithId.Length > 0))
         {
@@ -487,6 +496,17 @@ static class ScenarioTestsRenderer
             lines.Add("    [Fact]");
             lines.Add("    public async Task ProbeHoldsAsync()");
             lines.Add("    {");
+
+            if (probe.Steps!.Any(step => step.ExpectedStatus is not null
+                || step.ExpectedRefusal is { Length: > 0 }
+                || step.Fields.Count > 0
+                || step.Save.Count > 0)
+                || probe.Fields.Count > 0
+                || scenario.ExpectedRefusal.Length > 0)
+            {
+                lines.Add("        using var scope = new AssertionScope();");
+            }
+
             lines.Add("        var saved = new Dictionary<string, string>(StringComparer.Ordinal);");
             lines.Add("");
             lines.Add("        foreach (var step in ProbeSteps)");
@@ -495,19 +515,19 @@ static class ScenarioTestsRenderer
             lines.Add("");
             lines.Add("            if (step.ExpectedStatus is { } expectedStatus)");
             lines.Add("            {");
-            lines.Add("                Assert.Equal(expectedStatus, outcome.Status);");
+            lines.Add("                outcome.Status.Should().Be(expectedStatus);");
             lines.Add("            }");
             lines.Add("");
             lines.Add("            if (step.ExpectedRefusal is { Length: > 0 } expectedRefusal)");
             lines.Add("            {");
-            lines.Add("                Assert.Equal(expectedRefusal, outcome.Refusal);");
+            lines.Add("                outcome.Refusal.Should().Be(expectedRefusal);");
             lines.Add("            }");
 
             if (scenario.ExpectedRefusal.Length > 0)
             {
                 lines.Add("            else if (step.Index == ProbeSteps.Count)");
                 lines.Add("            {");
-                lines.Add("                Assert.Equal(ExpectedRefusal, outcome.Refusal);");
+                lines.Add("                outcome.Refusal.Should().Be(ExpectedRefusal);");
                 lines.Add("            }");
             }
 
@@ -520,15 +540,15 @@ static class ScenarioTestsRenderer
                 lines.Add("");
                 lines.Add("                if (!field.Present)");
                 lines.Add("                {");
-                lines.Add("                    Assert.False(hasField, $\"The probe step {step.Index} result omits field '{field.Path}'.\");");
+                lines.Add("                    hasField.Should().BeFalse($\"The probe step {step.Index} result omits field '{field.Path}'.\");");
                 lines.Add("                    continue;");
                 lines.Add("                }");
                 lines.Add("");
-                lines.Add("                Assert.True(hasField, $\"The probe step {step.Index} result carries field '{field.Path}'.\");");
+                lines.Add("                hasField.Should().BeTrue($\"The probe step {step.Index} result carries field '{field.Path}'.\");");
                 lines.Add("");
                 lines.Add("                if (field.EqualsValue is not null)");
                 lines.Add("                {");
-                lines.Add("                    Assert.Equal(field.EqualsValue, actual);");
+                lines.Add("                    actual.Should().Be(field.EqualsValue);");
                 lines.Add("                }");
                 lines.Add("            }");
             }
@@ -536,7 +556,7 @@ static class ScenarioTestsRenderer
             lines.Add("");
             lines.Add("            foreach (var entry in step.Save)");
             lines.Add("            {");
-            lines.Add("                Assert.True(outcome.Fields.TryGetValue(entry.Value, out var savedValue), $\"The probe step {step.Index} result saves '{entry.Key}' from '{entry.Value}'.\");");
+            lines.Add("                (outcome.Fields.TryGetValue(entry.Value, out var savedValue)).Should().BeTrue($\"The probe step {step.Index} result saves '{entry.Key}' from '{entry.Value}'.\");");
             lines.Add("                saved[entry.Key] = savedValue!;");
             lines.Add("            }");
             lines.Add("        }");
@@ -580,10 +600,18 @@ static class ScenarioTestsRenderer
         lines.Add("    {");
         lines.Add("        var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);");
 
+        if (probe.ExpectedStatus is not null
+            || probe.ExpectedRefusal is { Length: > 0 }
+            || scenario.ExpectedRefusal.Length > 0
+            || probe.Fields.Count > 0)
+        {
+            lines.Add("        using var scope = new AssertionScope();");
+        }
+
         if (probe.ExpectedStatus is not null)
         {
             lines.Add("");
-            lines.Add("        Assert.Equal(ExpectedStatus, outcome.Status);");
+            lines.Add("        outcome.Status.Should().Be(ExpectedStatus);");
         }
 
         if (probe.ExpectedRefusal is { Length: > 0 } probeRefusal)
@@ -591,11 +619,11 @@ static class ScenarioTestsRenderer
             var refusalConst = string.Equals(probeRefusal, scenario.ExpectedRefusal, StringComparison.Ordinal)
                 ? "ExpectedRefusal"
                 : "ProbeExpectedRefusal";
-            lines.Add($"        Assert.Equal({refusalConst}, outcome.Refusal);");
+            lines.Add($"        outcome.Refusal.Should().Be({refusalConst});");
         }
         else if (scenario.ExpectedRefusal.Length > 0)
         {
-            lines.Add("        Assert.Equal(ExpectedRefusal, outcome.Refusal);");
+            lines.Add("        outcome.Refusal.Should().Be(ExpectedRefusal);");
         }
 
         if (probe.Fields.Count > 0)
@@ -607,15 +635,15 @@ static class ScenarioTestsRenderer
             lines.Add("");
             lines.Add("            if (!field.Present)");
             lines.Add("            {");
-            lines.Add("                Assert.False(hasField, $\"The probe result omits field '{field.Path}'.\");");
+            lines.Add("                hasField.Should().BeFalse($\"The probe result omits field '{field.Path}'.\");");
             lines.Add("                continue;");
             lines.Add("            }");
             lines.Add("");
-            lines.Add("            Assert.True(hasField, $\"The probe result carries field '{field.Path}'.\");");
+            lines.Add("            hasField.Should().BeTrue($\"The probe result carries field '{field.Path}'.\");");
             lines.Add("");
             lines.Add("            if (field.EqualsValue is not null)");
             lines.Add("            {");
-            lines.Add("                Assert.Equal(field.EqualsValue, actual);");
+            lines.Add("                actual.Should().Be(field.EqualsValue);");
             lines.Add("            }");
             lines.Add("        }");
         }
@@ -705,6 +733,7 @@ static class ScenarioTestsRenderer
         lines.Add($"    public async Task ExecuteExampleAsync({rowName} row)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(row);");
+        lines.Add("        using var scope = new AssertionScope();");
         lines.Add("");
         lines.Add("        Task? invocation = null;");
         lines.Add("        ArrangeExample(row, ref invocation);");
@@ -745,34 +774,35 @@ static class ScenarioTestsRenderer
         lines.Add("    public async Task RaceHasOneWinnerAsync()");
         lines.Add("    {");
         lines.Add("        var outcomes = await ExecuteRaceAsync().ConfigureAwait(false);");
+        lines.Add("        using var scope = new AssertionScope();");
         lines.Add("");
-        lines.Add("        Assert.Equal(2, outcomes.Count);");
-        lines.Add("        Assert.True(outcomes[0].Succeeded != outcomes[1].Succeeded, \"Exactly one competing command wins the race.\");");
+        lines.Add("        outcomes.Count.Should().Be(2);");
+        lines.Add("        (outcomes[0].Succeeded != outcomes[1].Succeeded).Should().BeTrue(\"Exactly one competing command wins the race.\");");
         lines.Add("");
         lines.Add($"        var {refused} = outcomes[0].Succeeded ? outcomes[1] : outcomes[0];");
 
         if (scenario.ExpectedConcurrencyRefusal.Length > 0
             && !string.Equals(scenario.ExpectedConcurrencyRefusal, scenario.ExpectedRefusal, StringComparison.Ordinal))
         {
-            lines.Add($"        Assert.Equal(ExpectedConcurrencyRefusal, {refused}.Refusal);");
+            lines.Add($"        {refused}.Refusal.Should().Be(ExpectedConcurrencyRefusal);");
         }
         else if (scenario.ExpectedRefusal.Length > 0)
         {
-            lines.Add($"        Assert.Equal(ExpectedRefusal, {refused}.Refusal);");
+            lines.Add($"        {refused}.Refusal.Should().Be(ExpectedRefusal);");
         }
         else
         {
-            lines.Add($"        Assert.True({refused}.Refusal is {{ Length: > 0 }}, \"The losing competing command answers with a concurrency refusal.\");");
+            lines.Add($"        ({refused}.Refusal is {{ Length: > 0 }}).Should().BeTrue(\"The losing competing command answers with a concurrency refusal.\");");
         }
 
         if (scenario.ExpectedFinalState.Length > 0)
         {
-            lines.Add("        Assert.Equal(ExpectedFinalState, outcomes[0].FinalState);");
-            lines.Add("        Assert.Equal(ExpectedFinalState, outcomes[1].FinalState);");
+            lines.Add("        outcomes[0].FinalState.Should().Be(ExpectedFinalState);");
+            lines.Add("        outcomes[1].FinalState.Should().Be(ExpectedFinalState);");
         }
         else
         {
-            lines.Add("        Assert.Equal(outcomes[0].FinalState, outcomes[1].FinalState);");
+            lines.Add("        outcomes[1].FinalState.Should().Be(outcomes[0].FinalState);");
         }
 
         var primaryCommandExpr = scenario.UseCaseId.Length > 0 ? "UseCaseId" : "\"\"";
@@ -1192,7 +1222,7 @@ static partial class SyncPlan
     /// <returns>The test specification.</returns>
     private static ScenarioTestsRenderer.ScenarioTestSpec SpecOf(ProjectModel model, Record record, List<string> errors)
     {
-        var probe = ProbeOf(record);
+        var probe = ProbeOf(record, errors);
         var resultRefusal = ExpectedRefusalOf(model, record);
         var refusal = probe?.ExpectedRefusal is { Length: > 0 } probeRefusal
             ? probeRefusal
@@ -1332,8 +1362,9 @@ static partial class SyncPlan
 
     /// <summary>The probe expectation of one scenario record, or null when it declares no probe object.</summary>
     /// <param name="record">The scenario record.</param>
+    /// <param name="errors">The target error list a malformed probe step or field entry appends to.</param>
     /// <returns>The probe expectation, or null.</returns>
-    private static ScenarioTestsRenderer.ProbeExpectation? ProbeOf(Record record)
+    private static ScenarioTestsRenderer.ProbeExpectation? ProbeOf(Record record, List<string> errors)
     {
         if (record.Raw.ValueKind != JsonValueKind.Object
             || !record.Raw.TryGetProperty("probe", out var probe)
@@ -1344,14 +1375,23 @@ static partial class SyncPlan
 
         var probeAs = TextMember(probe, "as");
 
+        if (probe.TryGetProperty("steps", out var declaredSteps) && declaredSteps.ValueKind != JsonValueKind.Array)
+        {
+            errors.Add($"Scenario '{record.Id}' probe steps is malformed: steps must be an array of probe step objects.");
+        }
+
         if (probe.TryGetProperty("steps", out var rawSteps) && rawSteps.ValueKind == JsonValueKind.Array)
         {
             var steps = new List<ScenarioTestsRenderer.ProbeStepExpectation>();
+            var stepIndex = 0;
 
             foreach (var rawStep in rawSteps.EnumerateArray())
             {
+                stepIndex++;
+
                 if (rawStep.ValueKind != JsonValueKind.Object)
                 {
+                    errors.Add($"Scenario '{record.Id}' probe step {stepIndex} is malformed: each probe step must be a JSON object; the step was skipped and the probe is incomplete.");
                     continue;
                 }
 
@@ -1363,7 +1403,7 @@ static partial class SyncPlan
                 var stepBody = BodyJsonOf(stepRequest);
                 var stepStatus = IntMember(stepExpect, "status");
                 var stepRefusal = TextMember(stepExpect, "refusal");
-                var stepFields = FieldsOf(stepExpect);
+                var stepFields = FieldsOf(stepExpect, record.Id, errors, $"probe step {stepIndex}");
                 var stepSave = SaveOf(rawStep);
 
                 steps.Add(new ScenarioTestsRenderer.ProbeStepExpectation(
@@ -1401,26 +1441,44 @@ static partial class SyncPlan
             TextMember(request, "path") ?? "",
             IntMember(expect, "status"),
             TextMember(expect, "refusal"),
-            FieldsOf(expect),
+            FieldsOf(expect, record.Id, errors, "probe"),
             probeAs,
             BodyJsonOf(request));
     }
 
+    /// <summary>The probe expectation of one scenario record, without a target error list for callers that only read the expectation.</summary>
+    /// <param name="record">The scenario record.</param>
+    /// <returns>The probe expectation, or null.</returns>
+    private static ScenarioTestsRenderer.ProbeExpectation? ProbeOf(Record record) => ProbeOf(record, []);
+
     /// <summary>The JSON pointer field expectations of one probe expect object, in declaration order.</summary>
     /// <param name="expect">The expect JSON object, or null.</param>
+    /// <param name="scenarioId">The scenario record identifier a malformed field entry names.</param>
+    /// <param name="errors">The target error list a malformed field entry appends to.</param>
+    /// <param name="context">The probe context a malformed field entry names, such as the probe or one probe step.</param>
     /// <returns>The parsed field expectations.</returns>
-    private static List<ScenarioTestsRenderer.ProbeFieldExpectation> FieldsOf(JsonElement? expect)
+    private static List<ScenarioTestsRenderer.ProbeFieldExpectation> FieldsOf(JsonElement? expect, string scenarioId, List<string> errors, string context)
     {
         var fields = new List<ScenarioTestsRenderer.ProbeFieldExpectation>();
 
         if (expect is { } expectObject
-            && expectObject.TryGetProperty("fields", out var entries)
-            && entries.ValueKind == JsonValueKind.Array)
+            && expectObject.TryGetProperty("fields", out var entries))
         {
+            if (entries.ValueKind != JsonValueKind.Array)
+            {
+                errors.Add($"Scenario '{scenarioId}' {context} field entries are malformed: fields must be an array of field entry objects.");
+                return fields;
+            }
+
+            var entryIndex = 0;
+
             foreach (var entry in entries.EnumerateArray())
             {
+                entryIndex++;
+
                 if (entry.ValueKind != JsonValueKind.Object)
                 {
+                    errors.Add($"Scenario '{scenarioId}' {context} field entry {entryIndex} is malformed: each field entry must be a JSON object with a path; the entry was skipped and the probe is incomplete.");
                     continue;
                 }
 
@@ -1433,6 +1491,10 @@ static partial class SyncPlan
                 if (path.Length > 0)
                 {
                     fields.Add(new ScenarioTestsRenderer.ProbeFieldExpectation(path, present ? equals : null, present));
+                }
+                else
+                {
+                    errors.Add($"Scenario '{scenarioId}' {context} field entry {entryIndex} is malformed: each field entry must state a non-empty path; the entry was skipped and the probe is incomplete.");
                 }
             }
         }

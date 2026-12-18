@@ -46,9 +46,8 @@ public sealed class ExternalSystemsSyncTests
 
     /// <summary>One external system holding the charge and ping operations.</summary>
     /// <param name="resilience">The HTTP client resilience setting of the system.</param>
-    /// <param name="suppressed">The adapter methods a hand-written partial part already declares.</param>
     /// <returns>The text-gateway system of the lending module.</returns>
-    private static ExternalSystemsRenderer.ExternalSystem TextGateway(string resilience = "standard", IReadOnlySet<string>? suppressed = null) => new(
+    private static ExternalSystemsRenderer.ExternalSystem TextGateway(string resilience = "standard") => new(
         "external-system/text-gateway",
         "text-gateway",
         "lending",
@@ -56,10 +55,9 @@ public sealed class ExternalSystemsSyncTests
         [ChargeOperation(), PingOperation()],
         "TextGateway",
         "TextGateway",
-        resilience,
-        suppressed);
+        resilience);
 
-    /// <summary>The port renders as a public partial interface with one marked typed method per send operation, and the operation without a response returns plain Task.</summary>
+    /// <summary>The port renders as a public interface with one marked typed method per send operation, and the operation without a response returns plain Task.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PortRendersTypedSendOperationsWithMarks()
@@ -71,7 +69,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("#nullable enable", text);
         Assert.Contains("namespace Library.Lending.Ports.TextGateway;", text);
         Assert.Contains("/// <implements>external-system/text-gateway</implements>", text);
-        Assert.Contains("internal partial interface ITextGateway", text);
+        Assert.Contains("public interface ITextGateway", text);
         Assert.Contains("/// <implements>external-system/text-gateway#charge</implements>", text);
         Assert.Contains("/// <implements>external-system/text-gateway#ping</implements>", text);
         Assert.Contains("Task<TextGatewayChargeResponse> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default);", text);
@@ -81,7 +79,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains("using Library.Lending.Ports.TextGateway.Models;", text);
     }
 
-    /// <summary>One port model renders as a public sealed partial record with one positional parameter per field and the framework usings its types need.</summary>
+    /// <summary>One port model renders as a public sealed record with one positional parameter per field and the framework usings its types need.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ModelRendersPositionalRecord()
@@ -92,7 +90,7 @@ public sealed class ExternalSystemsSyncTests
             [Field("amount", "decimal"), Field("siteId", "Guid"), Field("note", "string?")],
             "Library.Lending.Ports.TextGateway.Models");
 
-        Assert.Contains("internal sealed partial record TextGatewayChargeRequest(", text);
+        Assert.Contains("public sealed record TextGatewayChargeRequest(", text);
         Assert.Contains("decimal Amount,", text);
         Assert.Contains("Guid SiteId,", text);
         Assert.Contains("string? Note);", text);
@@ -107,7 +105,7 @@ public sealed class ExternalSystemsSyncTests
     {
         var text = ExternalSystemsRenderer.RenderAdapterOptionsDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("internal sealed partial class TextGatewayAdapterOptions", text);
+        Assert.Contains("public sealed class TextGatewayAdapterOptions", text);
         Assert.Contains("public const string SectionName = \"TextGateway\";", text);
         Assert.Contains("public required string BaseAddress { get; init; }", text);
         Assert.Contains("public TimeSpan Timeout { get; init; } = TimeSpan.FromTicks(300000000);", text);
@@ -120,29 +118,29 @@ public sealed class ExternalSystemsSyncTests
     {
         var text = ExternalSystemsRenderer.RenderAdapterExceptionDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("internal sealed partial class TextGatewayAdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)", text);
+        Assert.Contains("public sealed class TextGatewayAdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)", text);
         Assert.Contains("public string Operation { get; init; } = operation;", text);
         Assert.Contains("public int? StatusCode { get; init; }", text);
         Assert.Contains("public bool OutcomeUnknown { get; init; }", text);
         Assert.Contains("public bool RequiresReconciliation { get; init; }", text);
     }
 
-    /// <summary>The registration binds the configured section, sets the exact timeout, attaches the standard resilience handler, and routes the primary handler through the hook.</summary>
+    /// <summary>The registration binds the configured section, sets the exact timeout, and attaches the standard resilience handler with a plain primary handler.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RegistrationAttachesStandardResilienceAndPrimaryHandlerHook()
+    public void RegistrationAttachesStandardResilienceAndPrimaryHandler()
     {
         var text = ExternalSystemsRenderer.RenderHttpClientRegistrationDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("internal static partial class TextGatewayHttpClientRegistration", text);
+        Assert.Contains("public static class TextGatewayHttpClientRegistration", text);
         Assert.Contains("public static IServiceCollection AddTextGatewayHttpClient(this IServiceCollection services, IConfiguration configuration)", text);
         Assert.Contains("configuration.GetSection(TextGatewayAdapterOptions.SectionName).Bind(options);", text);
         Assert.Contains("services.AddHttpClient(\"TextGateway\"", text);
         Assert.Contains("httpClient.BaseAddress = new Uri(options.BaseAddress);", text);
         Assert.Contains("httpClient.Timeout = TimeSpan.FromTicks(300000000);", text);
-        Assert.Contains(".ConfigurePrimaryHttpMessageHandler(() =>", text);
-        Assert.Contains("ConfigurePrimaryHandler(handler);", text);
-        Assert.Contains("static partial void ConfigurePrimaryHandler(HttpClientHandler handler);", text);
+        Assert.Contains(".ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler());", text);
+        Assert.DoesNotContain("ConfigurePrimaryHandler", text);
+        Assert.DoesNotContain("partial", text, StringComparison.Ordinal);
         Assert.Contains("client.AddStandardResilienceHandler();", text);
         Assert.Contains("using Microsoft.Extensions.Http.Resilience;", text);
     }
@@ -155,25 +153,26 @@ public sealed class ExternalSystemsSyncTests
         var text = ExternalSystemsRenderer.RenderHttpClientRegistrationDotnet(TextGateway(resilience: "none"), "Library.Lending.Infrastructure.TextGateway");
 
         Assert.Contains("AddTextGatewayHttpClient", text);
-        Assert.Contains("static partial void ConfigurePrimaryHandler(HttpClientHandler handler);", text);
+        Assert.DoesNotContain("ConfigurePrimaryHandler", text);
         Assert.DoesNotContain("AddStandardResilienceHandler", text);
         Assert.DoesNotContain("Microsoft.Extensions.Http.Resilience", text);
     }
 
-    /// <summary>The adapter sends under a linked timeout, builds the wire message through the hook, maps the response with the web JSON defaults, and marks a cancelled or failed reconcile call outcome unknown and requiring reconciliation.</summary>
+    /// <summary>The adapter sends under a linked timeout, builds the wire message directly, maps the response with the web JSON defaults, and marks a cancelled or failed reconcile call outcome unknown and requiring reconciliation.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void AdapterRendersLinkedTimeoutHookAndUnknownOutcome()
+    public void AdapterRendersLinkedTimeoutAndUnknownOutcome()
     {
         var text = ExternalSystemsRenderer.RenderAdapterDotnet(TextGateway(), "Library.Lending.Infrastructure.TextGateway");
 
-        Assert.Contains("internal sealed partial class TextGatewayAdapter(IHttpClientFactory httpClientFactory, TextGatewayAdapterOptions options) : ITextGateway", text);
+        Assert.Contains("public sealed class TextGatewayAdapter(IHttpClientFactory httpClientFactory, TextGatewayAdapterOptions options) : ITextGateway", text);
         Assert.Contains("private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);", text);
         Assert.Contains("public async Task<TextGatewayChargeResponse> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default)", text);
         Assert.Contains("using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);", text);
         Assert.Contains("timeout.CancelAfter(TimeSpan.FromTicks(300000000));", text);
-        Assert.Contains("BuildChargeRequest(request, ref message);", text);
-        Assert.Contains("partial void BuildChargeRequest(TextGatewayChargeRequest request, ref HttpRequestMessage? message);", text);
+        Assert.Contains("using var message = new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)", text);
+        Assert.DoesNotContain("BuildChargeRequest", text);
+        Assert.DoesNotContain("partial void", text, StringComparison.Ordinal);
         Assert.Contains("Content = JsonContent.Create(new TextGatewayChargeWireRequest(request.Amount, request.DeduplicationKey), options: WebJsonOptions),", text);
         Assert.Contains("var wireResponse = await response.Content.ReadFromJsonAsync<TextGatewayChargeWireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);", text);
         Assert.Contains(": new TextGatewayChargeResponse(wireResponse.ReceiptId);", text);
@@ -215,19 +214,6 @@ public sealed class ExternalSystemsSyncTests
         Assert.DoesNotContain("RequiresReconciliation = true,", text);
     }
 
-    /// <summary>A method a hand-written partial adapter part already declares is left out of the generated adapter while its sibling still renders.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void AdapterLeavesOutSuppressedMethods()
-    {
-        var text = ExternalSystemsRenderer.RenderAdapterDotnet(TextGateway(suppressed: new HashSet<string> { "ChargeAsync" }), "Library.Lending.Infrastructure.TextGateway");
-
-        Assert.DoesNotContain("ChargeAsync(", text);
-        Assert.DoesNotContain("BuildChargeRequest", text);
-        Assert.Contains("PingAsync(", text);
-        Assert.Contains("BuildPingRequest", text);
-    }
-
     /// <summary>The port stub records requests, returns the arranged result, injects the configured and next failures, refuses an unarranged call loudly, and rejects an empty deduplication key.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -242,9 +228,9 @@ public sealed class ExternalSystemsSyncTests
             [operation, PingOperation()],
             "TextGateway",
             "TextGateway");
-        var text = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.Stubs.TextGateway");
+        var text = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.UnitTests.Support.Ports.TextGateway");
 
-        Assert.Contains("internal sealed partial class TextGatewayPortStub : ITextGateway", text);
+        Assert.Contains("public sealed class TextGatewayPortStub : ITextGateway", text);
         Assert.Contains("using Library.Lending.Ports.TextGateway;", text);
         Assert.Contains("using Library.Lending.Ports.TextGateway.Models;", text);
         Assert.Contains("public List<TextGatewayChargeRequest> ChargeRequests { get; } = [];", text);
@@ -261,6 +247,53 @@ public sealed class ExternalSystemsSyncTests
         Assert.DoesNotContain("PingResult", text);
     }
 
+    /// <summary>Port names follow the closed singular role table: a name already ending in a closed singular role stays, while a bare noun, a trailing Port suffix, and a plural role suffix are rejected instead of rewritten.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PortNamesFollowClosedRoleTable()
+    {
+        Assert.Equal("TextGateway", ExternalSystemsRenderer.PortNameOf("TextGateway", "http-json"));
+        Assert.Equal("ReceiptBlobStore", ExternalSystemsRenderer.PortNameOf("ReceiptBlobStore", "custom"));
+        Assert.Equal("MailClient", ExternalSystemsRenderer.PortNameOf("MailClient", "http-json"));
+        Assert.Equal("MailGateway", ExternalSystemsRenderer.PortNameOf("MailGateway", "custom"));
+        Assert.Equal("LedgerWriter", ExternalSystemsRenderer.PortNameOf("LedgerWriter", "custom"));
+
+        var bare = Assert.Throws<ArgumentException>(() => ExternalSystemsRenderer.PortNameOf("Mail", "http-json"));
+        Assert.Contains("bare noun", bare.Message, StringComparison.Ordinal);
+        var portSuffix = Assert.Throws<ArgumentException>(() => ExternalSystemsRenderer.PortNameOf("MailPort", "http-json"));
+        Assert.Contains("ends in 'Port'", portSuffix.Message, StringComparison.Ordinal);
+        var plural = Assert.Throws<ArgumentException>(() => ExternalSystemsRenderer.PortNameOf("TextReaders", "custom"));
+        Assert.Contains("plural suffix 'Readers'", plural.Message, StringComparison.Ordinal);
+
+        var system = new ExternalSystemsRenderer.ExternalSystem(
+            "external-system/mail-client",
+            "mail-client",
+            "lending",
+            "The mail system sends notices.",
+            [ChargeOperation()],
+            "MailClient",
+            "MailClient");
+        Assert.Equal("MailClient", system.PortName);
+        Assert.Equal("IMailClient", system.InterfaceName);
+        var port = ExternalSystemsRenderer.RenderPortDotnet(system, "Library.Lending.Ports.MailClient");
+        Assert.Contains("public interface IMailClient", port);
+        Assert.DoesNotContain("partial", port, StringComparison.Ordinal);
+    }
+
+    /// <summary>A bare-noun external system collects no files and records one sync error naming the closed singular role table.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void BareNounPortNameCollectsNoFilesAndRecordsSyncError()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = SystemRecord(SystemJson(ChargeJson), id: "external-system/mail");
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(files);
+        Assert.Contains(errors, error => error.Contains("external-system/mail", StringComparison.Ordinal) && error.Contains("bare noun", StringComparison.Ordinal));
+    }
+
     /// <summary>The same system renders the same port text byte for byte, with LF line endings and one trailing newline.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -275,11 +308,10 @@ public sealed class ExternalSystemsSyncTests
         Assert.False(first.EndsWith("}\n\n", StringComparison.Ordinal), "exactly one trailing newline");
     }
 
-    /// <summary>The external-systems target the collect calls render for.</summary>
-    /// <param name="portStubPath">The optional port stub folder pattern of the target.</param>
+    /// <summary>The convention-derived external-systems target the collect calls render for.</summary>
     /// <returns>The sync target.</returns>
-    private static SyncTarget Target(string? portStubPath = null) =>
-        new("external-systems", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}", PortStubPath: portStubPath);
+    private static SyncTarget Target() =>
+        new("external-systems", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}", "marten");
 
     /// <summary>One external-system record of the identifier, in the module when one is named, with the JSON fields.</summary>
     /// <param name="json">The record fields as a JSON object.</param>
@@ -373,7 +405,7 @@ public sealed class ExternalSystemsSyncTests
     private static string SystemJson(string operations, string extra = "") =>
         $$"""{"title": "Text gateway", "summary": "The text gateway sends notices.", "operations": [{{operations}}]{{extra}}}""";
 
-    /// <summary>A module-owned system collects its port, models, wire models, options, exception, registration, and adapter; the receive operation generates nothing and no stub renders without a stub path.</summary>
+    /// <summary>A module-owned system collects its port, models, wire models, options, exception, registration, adapter, and Support/Ports stub; the receive operation generates nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void CollectGeneratesTheWholeSystemAndIgnoresReceive()
@@ -399,7 +431,7 @@ public sealed class ExternalSystemsSyncTests
         Assert.True(HasFile(files, "TextGatewayAdapterException.generated.cs"), "exception file");
         Assert.True(HasFile(files, "TextGatewayHttpClientRegistration.generated.cs"), "registration file");
         Assert.True(HasFile(files, "TextGatewayAdapter.generated.cs"), "adapter file");
-        Assert.False(HasFile(files, "TextGatewayPortStub.generated.cs"), "no stub file without a stub path");
+        Assert.True(HasFile(files, "TextGatewayPortStub.generated.cs"), "stub file in Support/Ports");
 
         var port = FileText(files, "ITextGateway.generated.cs");
         Assert.Contains("ChargeAsync(", port);
@@ -408,22 +440,22 @@ public sealed class ExternalSystemsSyncTests
         Assert.DoesNotContain("receive-receipt", port);
     }
 
-    /// <summary>The port stub renders in the folder the target names, with the module placeholder spelled in, only when a stub path is configured.</summary>
+    /// <summary>The port stub always renders in the Support/Ports folder of the module unit-test project, under the closed port name.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void CollectGeneratesPortStubOnlyWhenPathConfigured()
+    public void CollectGeneratesPortStubInSupportPorts()
     {
         using var temp = TestCli.Temp("sync");
         var record = SystemRecord(SystemJson(ChargeJson));
 
-        var (withStub, withErrors) = Collect(temp.Path, Target("apps/api/tests/Library.Domain.Tests/Stubs/{Module}"), record);
-        var (withoutStub, _) = Collect(temp.Path, Target(), record);
+        var (files, errors) = Collect(temp.Path, Target(), record);
 
-        Assert.Empty(withErrors);
-        var stub = Assert.Single(withStub, file => Path.GetFileName(file.AbsolutePath) == "TextGatewayPortStub.generated.cs");
-        Assert.Contains(Path.Combine("Stubs", "Lending"), stub.AbsolutePath);
-        Assert.Contains("internal sealed partial class TextGatewayPortStub : ITextGateway", stub.Content);
-        Assert.False(HasFile(withoutStub, "TextGatewayPortStub.generated.cs"), "no stub file without a stub path");
+        Assert.Empty(errors);
+        var stub = Assert.Single(files, file => Path.GetFileName(file.AbsolutePath) == "TextGatewayPortStub.generated.cs");
+        Assert.Contains(Path.Combine("tests", "Library.Lending.UnitTests", "Support", "Ports", "TextGateway"), stub.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.UnitTests.Support.Ports.TextGateway;", stub.Content);
+        Assert.Contains("public sealed class TextGatewayPortStub : ITextGateway", stub.Content);
+        Assert.DoesNotContain("partial", stub.Content, StringComparison.Ordinal);
     }
 
     /// <summary>An untyped send operation records a sync error while its typed sibling still generates.</summary>
@@ -588,10 +620,10 @@ public sealed class ExternalSystemsSyncTests
         Assert.Empty(errors);
     }
 
-    /// <summary>A hand-written partial adapter companion suppresses only the adapter method it declares while the port and sibling adapter method still generate.</summary>
+    /// <summary>A hand-written adapter of the generated adapter name suppresses the generated adapter file while the port, models, and registration still generate.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PartialAdapterCompanionSuppressesOneAdapterMethod()
+    public void HandWrittenAdapterSuppressesGeneratedAdapterFile()
     {
         using var temp = TestCli.Temp("sync");
         var adapterFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "TextGateway");
@@ -601,7 +633,7 @@ public sealed class ExternalSystemsSyncTests
             """
             namespace Library.Lending.Infrastructure.TextGateway;
 
-            internal sealed partial class TextGatewayAdapter
+            public sealed class TextGatewayAdapter
             {
                 public Task<TextGatewayChargeResponse> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default)
                 {
@@ -614,15 +646,15 @@ public sealed class ExternalSystemsSyncTests
 
         Assert.Empty(errors);
         Assert.Contains("ChargeAsync(", FileText(files, "ITextGateway.generated.cs"));
-        var adapter = FileText(files, "TextGatewayAdapter.generated.cs");
-        Assert.DoesNotContain("ChargeAsync(", adapter);
-        Assert.Contains("PingAsync(", adapter);
+        Assert.False(HasFile(files, "TextGatewayAdapter.generated.cs"), "hand-written adapter suppresses the generated adapter");
+        Assert.True(HasFile(files, "TextGatewayHttpClientRegistration.generated.cs"), "registration still generates");
+        Assert.True(HasFile(files, "TextGatewayChargeRequest.generated.cs"), "charge request model still generates");
     }
 
-    /// <summary>A hand-written partial adapter companion repeating the port interface suppresses only its declared method while keeping the port, models, registration, and sibling adapter method generated.</summary>
+    /// <summary>A hand-written adapter implementing the port suppresses the whole system silently, because no partial companion may stand beside the sealed generated adapter.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PartialAdapterCompanionRepeatingPortInterfaceSuppressesOnlyDeclaredMethod()
+    public void HandWrittenAdapterImplementationSuppressesWholeSystem()
     {
         using var temp = TestCli.Temp("sync");
         var adapterFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "TextGateway");
@@ -632,7 +664,7 @@ public sealed class ExternalSystemsSyncTests
             """
             namespace Library.Lending.Infrastructure.TextGateway;
 
-            internal sealed partial class TextGatewayAdapter : ITextGateway
+            public sealed class TextGatewayAdapter : ITextGateway
             {
                 public Task<TextGatewayChargeResponse> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default)
                 {
@@ -643,14 +675,8 @@ public sealed class ExternalSystemsSyncTests
 
         var (files, errors) = Collect(temp.Path, Target(), SystemRecord(SystemJson($"{ChargeJson}, {PingJson}")));
 
+        Assert.Empty(files);
         Assert.Empty(errors);
-        Assert.Contains("ChargeAsync(", FileText(files, "ITextGateway.generated.cs"));
-        Assert.True(HasFile(files, "TextGatewayChargeRequest.generated.cs"), "charge request model still generates");
-        Assert.True(HasFile(files, "TextGatewayChargeResponse.generated.cs"), "charge response model still generates");
-        Assert.True(HasFile(files, "TextGatewayHttpClientRegistration.generated.cs"), "http client registration still generates");
-        var adapter = FileText(files, "TextGatewayAdapter.generated.cs");
-        Assert.DoesNotContain("ChargeAsync(", adapter);
-        Assert.Contains("PingAsync(", adapter);
     }
 
     /// <summary>A non-partial adapter of the generated adapter name implementing the port suppresses the whole system silently.</summary>
@@ -803,15 +829,15 @@ public sealed class ExternalSystemsSyncTests
         Assert.DoesNotContain("TextGatewayChargeResponse", port);
 
         var outcomes = ExternalSystemsRenderer.RenderOutcomesDotnet(system, operation, "Library.Lending.Ports.TextGateway.Models");
-        Assert.Contains("internal abstract partial record TextGatewayChargeOutcome", outcomes);
+        Assert.Contains("public abstract record TextGatewayChargeOutcome", outcomes);
         Assert.Contains("private TextGatewayChargeOutcome() { }", outcomes);
-        Assert.Contains("public sealed partial record Succeeded(", outcomes);
+        Assert.Contains("public sealed record Succeeded(", outcomes);
         Assert.Contains("string ReceiptId) : TextGatewayChargeOutcome;", outcomes);
-        Assert.Contains("public sealed partial record Declined(", outcomes);
+        Assert.Contains("public sealed record Declined(", outcomes);
         Assert.Contains("string Reason) : TextGatewayChargeOutcome;", outcomes);
-        Assert.Contains("public sealed partial record Pending : TextGatewayChargeOutcome;", outcomes);
+        Assert.Contains("public sealed record Pending : TextGatewayChargeOutcome;", outcomes);
 
-        var stub = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.Stubs.TextGateway");
+        var stub = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.UnitTests.Support.Ports.TextGateway");
         Assert.Contains("public TextGatewayChargeOutcome? ChargeResult { get; set; }", stub);
         Assert.Contains("return Task.FromResult(ChargeResult ?? throw new InvalidOperationException(", stub);
     }
@@ -881,25 +907,25 @@ public sealed class ExternalSystemsSyncTests
         Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            "selectedExtensions: []\n"
-            + "sync:\n"
-            + "- kind: external-systems\n"
-            + "  stack: dotnet\n"
-            + "  path: apps/gen\n"
-            + "  namespace: Library.{Module}\n");
-        var portFolder = Path.Combine(temp.Path, "apps", "gen", "Lending", "Ports", "TextGateway");
+            "schemaVersion: 2\n"
+            + "project:\n  name: Library\n"
+            + "size: small\nshape: server\nstacks:\n- dotnet\n"
+            + "layers:\n  intent: litespec\n  behavior: litespec\n  implementation: litespec\n  proof: litespec\n"
+            + "selectedExtensions: []\n");
+        var portFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Ports", "TextGateway");
         Directory.CreateDirectory(portFolder);
         File.WriteAllText(Path.Combine(portFolder, "ITextGateway.cs"), "namespace Library.Lending.Ports.TextGateway;\n\npublic interface ITextGateway;\n");
         var model = TestModel.Model(TestModel.Config(temp.Path), SystemRecord(SystemJson(ChargeJson)));
 
         var normalSink = new List<SyncPlan.SyncAuditEntry>();
-        var normal = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: normalSink));
+        var normal = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "external-systems", AuditSink: normalSink));
         Assert.Empty(normal.Errors);
         Assert.Empty(normal.Files);
         Assert.Contains(normalSink, entry => entry.Status == "suppressed" && entry.RecordId == "external-system/text-gateway" && entry.Trigger == "file-name");
 
-        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "external-systems", BypassSuppression: true));
         Assert.Empty(bypass.Errors);
         Assert.Contains(bypass.Files, file => Path.GetFileName(file.AbsolutePath) == "ITextGateway.generated.cs");
     }
+
 }

@@ -232,6 +232,8 @@ public sealed class FindingCodesTests
     [InlineData("openapi-contract-drift", RecordLayer.Implementation, true, null)]
     [InlineData("screen-command-limit", RecordLayer.Behavior, false, null)]
     [InlineData("mcp-tool-unmounted", RecordLayer.Implementation, true, "ai-mcp")]
+    [InlineData("sync-suppressed", RecordLayer.Implementation, false, null)]
+    [InlineData("generated-partial-unauthorized", RecordLayer.Implementation, false, null)]
     public void CodesStateTheirLayerTraceAndExtension(string code, RecordLayer layer, bool trace, string? extension)
     {
         var row = FindingCodes.Of(code);
@@ -239,6 +241,17 @@ public sealed class FindingCodesTests
         Assert.Equal(layer, row.Layer);
         Assert.Equal(trace, row.Trace);
         Assert.Equal(extension, row.Extension);
+    }
+
+    /// <summary>Each sync suppression code blocks at level S on the implementation layer.</summary>
+    /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
+    [Fact]
+    public void SyncSuppressionCodesBlockAtLevelS()
+    {
+        Assert.Equal("S", FindingCodes.Of("sync-suppressed").Level);
+        Assert.Equal(RecordLayer.Implementation, FindingCodes.Of("sync-suppressed").Layer);
+        Assert.Equal("S", FindingCodes.Of("generated-partial-unauthorized").Level);
+        Assert.Equal(RecordLayer.Implementation, FindingCodes.Of("generated-partial-unauthorized").Layer);
     }
 
     /// <summary>The backend folder drift code blocks where its reader is qualified.</summary>
@@ -327,7 +340,7 @@ public sealed class FindingCodesTests
         "unreachable", "alias", "failed", "dead-end", "unselected", "unbacked", "ungrouped", "unreserved",
         "shown", "limit", "unmounted", "unresolved",
         "small", "scale", "doubled", "repeated", "count", "zone", "height", "oversized",
-        "unwaived", "uncaught", "unproduced", "mismatch", "disabled", "unscoped", "incomplete", "suppressed",
+        "unwaived", "uncaught", "unproduced", "mismatch", "disabled", "unscoped", "incomplete", "suppressed", "unauthorized",
     };
 
     /// <summary>Every quoted kebab-case literal in the CLI, model and analyzer sources, outside the code table itself, including the browser scripts the CLI embeds, which emit the rendered-page codes.</summary>

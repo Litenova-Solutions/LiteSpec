@@ -9,17 +9,17 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the read model the records declare: one flat sealed partial
-///     record per read model, internal in the module's ReadModels folder and
-///     public when emitted into a separate Contracts project, carrying the typed
-///     fields its record states, with the typed identifier of the aggregate it is
-///     keyed by as its identity when no declared field already carries that
-///     identity, one composite key struct when the record keys the model by a
-///     tuple of fields, that composite key as the <c>Id</c> identity of a
-///     tuple-keyed model, and a <c>Version</c> concurrency property when the
-///     persistence dialect requires one. An EF Core dialect renders a sealed
-///     partial class with private setters and an <c>ApplyUpdate</c> method for
-///     in-place projection updates, instead of the record.
+///     Renders the read model the records declare: one flat sealed record per
+///     read model, internal in the module's ReadModels folder and public when
+///     emitted into a separate Contracts project, carrying the typed fields its
+///     record states, with the typed identifier of the aggregate it is keyed by
+///     as its identity when no declared field already carries that identity, one
+///     composite key struct when the record keys the model by a tuple of fields,
+///     that composite key as the <c>Id</c> identity of a tuple-keyed model, and a
+///     <c>Version</c> concurrency property when the closed EF Core binding
+///     requires one. Under that binding the document is instead a sealed class
+///     with private setters and an <c>ApplyUpdate</c> method for in-place
+///     projection updates.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReadModelsRenderer
@@ -32,8 +32,8 @@ static class ReadModelsRenderer
     /// <param name="KeyType">The typed identifier type of the aggregate the model is keyed by, or null when it is keyed by a tuple or by nothing.</param>
     /// <param name="KeyNamespace">The namespace the key identifier type lives in, or null when the key type needs no using directive.</param>
     /// <param name="KeyFields">The composite key parts of a tuple key, in declaration order; empty for an aggregate key.</param>
-    /// <param name="RequiresVersion">Whether the persistence dialect requires a <c>Version</c> concurrency property on the document.</param>
-    /// <param name="UseClassStyle">Whether the document renders as a sealed partial class with private setters for EF Core projection updates, instead of a positional record.</param>
+    /// <param name="RequiresVersion">Whether the closed EF Core binding requires a <c>Version</c> concurrency property on the document.</param>
+    /// <param name="UseClassStyle">Whether the document renders as a sealed class with private setters for EF Core projection updates, instead of a positional record.</param>
     public sealed record ReadModel(
         string RecordId,
         string Name,
@@ -47,13 +47,13 @@ static class ReadModelsRenderer
 
     /// <summary>
     ///     Renders one read model as C#: the composite key struct when the record keys
-    ///     the model by a tuple, then an internal sealed partial record with one
+    ///     the model by a tuple, then an internal sealed record with one
     ///     positional parameter per declared field in record order, the keyed
     ///     aggregate's typed identifier first when no declared field already carries
     ///     it, the composite key as <c>Id</c> first on a tuple-keyed model, and a
     ///     <c>Version</c> parameter last when the dialect requires one. With
     ///     <see cref="ReadModel.UseClassStyle" /> the document renders as a sealed
-    ///     partial class with one private-set property per parameter and a
+    ///     class with one private-set property per parameter and a
     ///     constructor taking every parameter, for EF Core projection updates. An
     ///     object field or a list of multi-field rows renders as a typed nested
     ///     record inside the document.
@@ -143,13 +143,13 @@ static class ReadModelsRenderer
 
         if (parameters.Count == 0)
         {
-            lines.Add($"{visibility} sealed partial record {pascal};");
+            lines.Add($"{visibility} sealed record {pascal};");
             return string.Join('\n', lines) + "\n";
         }
 
         var hasNested = model.Fields.Any(field => field.NestedFields is not null);
 
-        lines.Add($"{visibility} sealed partial record {pascal}(");
+        lines.Add($"{visibility} sealed record {pascal}(");
 
         for (var index = 0; index < parameters.Count; index++)
         {
@@ -169,7 +169,7 @@ static class ReadModelsRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Adds the sealed partial class form of one read model: a constructor taking every parameter, one private-set property per parameter, and an <c>ApplyUpdate</c> method so an EF Core projection mutates a tracked instance in place.</summary>
+    /// <summary>Adds the sealed class form of one read model: a constructor taking every parameter, one private-set property per parameter, and an <c>ApplyUpdate</c> method so an EF Core projection mutates a tracked instance in place.</summary>
     /// <param name="lines">The output lines to append the class declaration to.</param>
     /// <param name="model">The read model being rendered.</param>
     /// <param name="pascal">The PascalCase document type name.</param>
@@ -189,7 +189,7 @@ static class ReadModelsRenderer
             ? parameters.Skip(1).ToList()
             : parameters;
 
-        lines.Add($"{visibility} sealed partial class {pascal}");
+        lines.Add($"{visibility} sealed class {pascal}");
         lines.Add("{");
 
         if (parameters.Count > 0)
@@ -300,7 +300,7 @@ static class ReadModelsRenderer
         && model.Fields.Any(field => string.Equals(field.CSharpType, model.KeyType, StringComparison.Ordinal)
             || string.Equals(SyncNaming.SanitizeConstName(field.Name), "Id", StringComparison.Ordinal));
 
-    /// <summary>Whether the dialect requires a synthetic <c>Version</c> property, meaning no declared field already carries that name.</summary>
+    /// <summary>Whether the closed EF Core binding requires a synthetic <c>Version</c> property, meaning no declared field already carries that name.</summary>
     /// <param name="model">The read model being judged.</param>
     /// <returns>True when a synthetic Version parameter is emitted; otherwise false.</returns>
     internal static bool HasSyntheticVersion(ReadModel model) =>
@@ -308,13 +308,13 @@ static class ReadModelsRenderer
         && !model.Fields.Any(field =>
             string.Equals(SyncNaming.SanitizeConstName(field.Name), "Version", StringComparison.Ordinal));
 
-    /// <summary>Whether the sync target selects EF Core persistence, by an explicit <c>relational</c> or <c>hybrid-sqlite</c> dialect or by the configured ORM when no dialect is stated.</summary>
+    /// <summary>Whether the project selects the closed sqlite and EF Core binding, by the target's <c>efcore</c> dialect or by the configured ORM when the target states none.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <returns>True when EF Core persistence is selected; otherwise false.</returns>
     internal static bool UsesEfCore(ProjectModel model, SyncTarget target) =>
-        target.PersistenceDialect is "relational" or "hybrid-sqlite"
-        || (target.PersistenceDialect is null
+        string.Equals(target.PersistenceDialect, "efcore", StringComparison.OrdinalIgnoreCase)
+        || (string.IsNullOrEmpty(target.PersistenceDialect)
             && string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The key of one read-model record: the typed identifier of the aggregate it is keyed by, or the declared fields its tuple key names, in declaration order.</summary>
@@ -383,7 +383,7 @@ static class ReadModelsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated read-model document files when linked. A hand-written non-partial read model in the target folder suppresses its generated document, so the two never collide as duplicate types; a hand-written partial companion stands beside the generated part. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
+    /// <summary>Collects generated read-model document files when linked. Any hand-written read model declaring the document type in the target folder, partial or non-partial, suppresses its generated document, so the two never collide as duplicate types. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -456,7 +456,7 @@ static partial class SyncPlan
         return Path.IsPathRooted(relative) ? path.Replace('\\', '/') : relative.Replace('\\', '/');
     }
 
-    /// <summary>The hand-written file that suppresses one generated read-model document, if one stands in its folder: the document file name itself, or any non-generated file declaring the document type without <c>partial</c>. A generated file from an earlier sync is the standard itself, not an override, and a partial hand-written part is a companion, not a suppressor.</summary>
+    /// <summary>The hand-written file that suppresses one generated read-model document, if one stands in its folder: the document file name itself, or any non-generated file declaring the document type, partial or non-partial. A generated file from an earlier sync is the standard itself, not an override, and a partial hand-written companion suppresses the document like any other hand-written declaration.</summary>
     /// <param name="folder">The folder the generated document lands in.</param>
     /// <param name="pascal">The read-model type name in PascalCase.</param>
     /// <returns>The suppressor path and its trigger, or null when no hand-written file suppresses the document.</returns>
@@ -469,12 +469,13 @@ static partial class SyncPlan
 
         var named = Path.Combine(folder, pascal + ".cs");
 
-        if (File.Exists(named)
-            && DeclaresType(named, pascal) is not true)
+        if (File.Exists(named))
         {
-            // The document file name with no partial declaration of the document
-            // type in it: the name alone claims the document.
-            return (named, "file-name");
+            // The document file name claims the document on its own; a partial
+            // declaration of the document type in it is a companion suppressor.
+            return DeclaresType(named, pascal) is true
+                ? (named, "partial-companion")
+                : (named, "file-name");
         }
 
         try
@@ -487,9 +488,9 @@ static partial class SyncPlan
                     continue;
                 }
 
-                if (DeclaresType(file, pascal) == false)
+                if (DeclaresType(file, pascal) is { } verdict)
                 {
-                    return (file, "non-partial-type");
+                    return (file, verdict ? "partial-companion" : "non-partial-type");
                 }
             }
         }

@@ -3296,8 +3296,7 @@
       "title": "Project File",
       "intent": "",
       "sections": [
-        "Reference",
-        "Notes"
+        "Reference"
       ]
     },
     {
@@ -3652,7 +3651,7 @@
       "style": "command",
       "area": "tools",
       "title": "Sync",
-      "intent": "\u0060litespec sync\u0060 writes the generated files the records determine: the C# data files of the \u0060sync\u0060 targets, the TypeScript tables of the frontend clients, the typed screen contracts of each browser frontend, and the navigation file of each entry point.",
+      "intent": "\u0060litespec sync\u0060 writes the sealed generated files the records determine for the selected stacks: the .NET module, domain, application, persistence, transport, and test files, the TypeScript client tables and screen contracts of each Svelte frontend, and the Svelte slice, form, shell, and browser harness files.",
       "sections": [
         "Name",
         "Synopsis",

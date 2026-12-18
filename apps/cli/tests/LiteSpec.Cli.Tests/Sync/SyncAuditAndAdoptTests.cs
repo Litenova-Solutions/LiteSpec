@@ -1,13 +1,15 @@
-using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Checks.Implementation;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves <c>litespec sync --audit</c>, <c>--diff-suppressed</c> and <c>--adopt</c> report and replace hand-written suppressor files without touching partial companions.</summary>
+/// <summary>Proves the internal sync audit and adoption build reports and replaces hand-written suppressor files without touching partial companions, and that the removed scoped sync options are usage errors.</summary>
 public sealed class SyncAuditAndAdoptTests
 {
     /// <summary>The hand-written message file the fixture already carries for the borrow-copy command, suppressing its generated message.</summary>
@@ -42,153 +44,151 @@ public sealed class SyncAuditAndAdoptTests
             + (withNamespace ? "  namespace: Library.{Module}\n" : "")
             + "\n");
 
-    /// <summary><c>--audit</c> in text form reports the suppressed message against its suppressor and the generated result, and writes nothing.</summary>
+    /// <summary>The audit build reports the suppressed message against its suppressor and the generated result, and writes nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void AuditTextReportsSuppressedMessageAndGeneratedResult()
+    public void AuditBuildReportsSuppressedMessageAndGeneratedResult()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--audit",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
+        var report = SyncAudit.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(
+                FilterKind: "use-case-messages",
+                FilterModule: "lending",
+                FilterRecord: "use-case/lending.borrow-copy"));
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains("use-case-messages lending use-case/lending.borrow-copy suppressed " + GeneratedCommandRelative, result.Stdout);
-        Assert.Contains("suppressor=" + HandCommandRelative, result.Stdout);
-        Assert.Contains("trigger=file-name", result.Stdout);
-        Assert.Contains("generated apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs", result.Stdout);
-        Assert.Contains("audit:", result.Stdout);
+        var suppressed = Assert.Single(
+            report.Entries,
+            entry => entry.Status == "suppressed" && entry.TargetPath == GeneratedCommandRelative);
+        Assert.Equal("use-case-messages", suppressed.Kind);
+        Assert.Equal("use-case/lending.borrow-copy", suppressed.RecordId);
+        Assert.Equal(HandCommandRelative, suppressed.SuppressorPath);
+        Assert.Equal("file-name", suppressed.Trigger);
+        Assert.Contains(
+            report.Entries,
+            entry => entry.Status == "generated"
+                && entry.TargetPath == "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs");
         Assert.False(File.Exists(GeneratedCommand(temp.Path)), "audit writes nothing");
         Assert.Contains("Guid CopyId", File.ReadAllText(HandCommand(temp.Path)));
     }
 
-    /// <summary><c>--audit --format json</c> reports the same entries as JSON with the suppressor path and trigger, and writes nothing.</summary>
+    /// <summary>The audit build for a kind with no derived target reports one unconfigured entry.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void AuditJsonReportsSuppressedEntry()
+    public void AuditBuildReportsUnconfiguredKind()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--audit", "--format", "json",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
+        var report = SyncAudit.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(FilterKind: "no-such-kind", FilterModule: "lending"));
 
-        Assert.Equal(0, result.Status);
-        var document = JsonNode.Parse(result.Stdout)!.AsObject();
-        var entries = document["entries"]!.AsArray();
-        var suppressed = entries
-            .Select(entry => entry!.AsObject())
-            .Single(entry => entry["status"]!.GetValue<string>() == "suppressed");
-        Assert.Equal(GeneratedCommandRelative, suppressed["targetPath"]!.GetValue<string>());
-        Assert.Equal(HandCommandRelative, suppressed["suppressorPath"]!.GetValue<string>());
-        Assert.Equal("file-name", suppressed["trigger"]!.GetValue<string>());
-        Assert.Equal("use-case/lending.borrow-copy", suppressed["recordId"]!.GetValue<string>());
-        Assert.True(document["summary"]!.AsObject()["suppressed"]!.GetValue<int>() >= 1);
-        Assert.False(File.Exists(GeneratedCommand(temp.Path)), "audit writes nothing");
+        var unconfigured = Assert.Single(report.Entries, entry => entry.Status == "unconfigured");
+        Assert.Equal("no-such-kind", unconfigured.Kind);
+        Assert.Contains("No sync target of kind 'no-such-kind' is configured.", unconfigured.Reason);
     }
 
-    /// <summary><c>--audit</c> for a kind with no configured target reports one unconfigured entry and still exits 0.</summary>
+    /// <summary>The unified diff from the hand-written suppressor to its generated replacement carries the replacement hunk, and building it writes nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void AuditReportsUnconfiguredKind()
+    public void SuppressedDiffShowsReplacementHunkAndWritesNothing()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run("sync", "--root", temp.Path, "--audit", "--kind", "refusal-codes", "--module", "lending");
+        var report = SyncAudit.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(
+                FilterKind: "use-case-messages",
+                FilterModule: "lending",
+                FilterRecord: "use-case/lending.borrow-copy"));
+        var pair = Assert.Single(
+            report.Suppressed,
+            candidate => candidate.GeneratedPath.EndsWith(GeneratedCommandRelative.Replace('/', Path.DirectorySeparatorChar), StringComparison.Ordinal));
+        Assert.Equal(HandCommand(temp.Path), pair.SuppressorPath);
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains("unconfigured", result.Stdout);
-        Assert.Contains("refusal-codes", result.Stdout);
-    }
+        var handText = File.ReadAllText(pair.SuppressorPath);
+        var diff = SyncAudit.UnifiedDiff(handText, pair.GeneratedContent, HandCommandRelative, GeneratedCommandRelative);
 
-    /// <summary><c>--diff-suppressed</c> prints a unified diff from the hand-written suppressor to the generated replacement and writes nothing.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void DiffSuppressedPrintsUnifiedDiffAndWritesNothing()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
-
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--diff-suppressed",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
-
-        Assert.Equal(0, result.Status);
-        Assert.Contains($"diff --git a/{HandCommandRelative} b/{GeneratedCommandRelative}", result.Stdout);
-        Assert.Contains($"--- a/{HandCommandRelative}", result.Stdout);
-        Assert.Contains($"+++ b/{GeneratedCommandRelative}", result.Stdout);
-        Assert.Contains("@@ -", result.Stdout);
-        Assert.Contains("-public sealed record BorrowCopyCommand(Guid CopyId, Guid ReaderId);", result.Stdout);
-        Assert.Contains("+    CopyId CopyId,", result.Stdout);
+        Assert.Contains($"--- {HandCommandRelative}\n", diff);
+        Assert.Contains($"+++ {GeneratedCommandRelative}\n", diff);
+        Assert.Contains("@@ -", diff);
+        Assert.Contains("-public sealed record BorrowCopyCommand(Guid CopyId, Guid ReaderId);", diff);
+        Assert.Contains("+    CopyId CopyId,", diff);
         Assert.True(File.Exists(HandCommand(temp.Path)), "diff writes nothing");
         Assert.False(File.Exists(GeneratedCommand(temp.Path)), "diff writes nothing");
     }
 
-    /// <summary><c>--diff-suppressed</c> for a kind nothing suppresses prints that no suppressed file stands in scope.</summary>
+    /// <summary>The audit build for a kind nothing suppresses verifies no suppressed pair in that scope.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void DiffSuppressedReportsScopeWithoutSuppressors()
+    public void AuditBuildReportsScopeWithoutSuppressors()
     {
         using var temp = ModelFixture.Prepare("small");
-        SyncCommandTests.AppendGenerate(temp.Path, """
-            sync:
-            - kind: refusal-codes
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--diff-suppressed", "--kind", "refusal-codes", "--module", "lending");
+        var report = SyncAudit.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(FilterKind: "refusal-codes", FilterModule: "lending"));
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains("No suppressed files in scope.", result.Stdout);
+        Assert.DoesNotContain(report.Suppressed, pair => pair.Kind == "refusal-codes");
+        Assert.Contains(
+            report.Entries,
+            entry => entry.Status == "generated"
+                && entry.TargetPath == "apps/api/src/Modules/Library.Lending/Generated/RefusalCodes.generated.cs");
     }
 
-    /// <summary><c>--adopt --dry-run</c> prints the exact files adoption would delete and write and changes nothing.</summary>
+    /// <summary>A dry-run adoption lists the exact files it would delete and write and changes nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AdoptDryRunListsFilesAndChangesNothing()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt", "--dry-run",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
+        var result = SyncAudit.Adopt(
+            model,
+            new SyncPlan.SyncBuildOptions(
+                FilterKind: "use-case-messages",
+                FilterModule: "lending",
+                FilterRecord: "use-case/lending.borrow-copy"),
+            dryRun: true);
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains($"would delete: {HandCommandRelative}", result.Stdout);
-        Assert.Contains($"would write: {GeneratedCommandRelative}", result.Stdout);
+        Assert.Empty(result.Refusals);
+        Assert.Contains(HandCommandRelative, result.Deleted);
+        Assert.Contains(GeneratedCommandRelative, result.Written);
         Assert.True(File.Exists(HandCommand(temp.Path)), "dry run deletes nothing");
         Assert.False(File.Exists(GeneratedCommand(temp.Path)), "dry run writes nothing");
     }
 
-    /// <summary><c>--adopt</c> deletes the verified suppressor, writes its generated replacement, and preserves a partial companion beside it.</summary>
+    /// <summary>Adoption deletes the verified suppressor, writes its generated replacement, and preserves a partial companion beside it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AdoptReplacesSuppressorAndPreservesCompanion()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
         var companion = Path.Combine(
             Path.GetDirectoryName(HandCommand(temp.Path))!, "BorrowCopyCommand.Note.cs");
         const string companionText =
             "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\n"
             + "partial record BorrowCopyCommand\n{\n    /// <summary>The note a reader adds when borrowing.</summary>\n    public string? Note { get; init; }\n}\n";
         File.WriteAllText(companion, companionText);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
+        var result = SyncAudit.Adopt(
+            model,
+            new SyncPlan.SyncBuildOptions(
+                FilterKind: "use-case-messages",
+                FilterModule: "lending",
+                FilterRecord: "use-case/lending.borrow-copy"),
+            dryRun: false);
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains($"deleted: {HandCommandRelative}", result.Stdout);
-        Assert.Contains($"written: {GeneratedCommandRelative}", result.Stdout);
+        Assert.Empty(result.Refusals);
+        Assert.Contains(HandCommandRelative, result.Deleted);
+        Assert.Contains(GeneratedCommandRelative, result.Written);
         Assert.False(File.Exists(HandCommand(temp.Path)), "suppressor deleted");
         var generated = File.ReadAllText(GeneratedCommand(temp.Path));
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", generated);
@@ -197,89 +197,115 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Equal(companionText, File.ReadAllText(companion));
     }
 
-    /// <summary><c>--adopt</c> without a module adopts repo-wide across every configured target module.</summary>
+    /// <summary>Adoption without a module filter adopts repo-wide across every derived target module.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AdoptWithoutModuleAdoptsRepoWide()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run("sync", "--root", temp.Path, "--adopt", "--kind", "use-case-messages");
+        var result = SyncAudit.Adopt(
+            model,
+            new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"),
+            dryRun: false);
 
-        Assert.Equal(0, result.Status);
-        Assert.Contains($"deleted: {HandCommandRelative}", result.Stdout);
-        Assert.Contains($"written: {GeneratedCommandRelative}", result.Stdout);
+        Assert.Empty(result.Refusals);
+        Assert.Contains(HandCommandRelative, result.Deleted);
+        Assert.Contains(GeneratedCommandRelative, result.Written);
         Assert.False(File.Exists(HandCommand(temp.Path)), "repo-wide adopt deletes suppressor");
         Assert.True(File.Exists(GeneratedCommand(temp.Path)), "repo-wide adopt writes generated file");
     }
 
-    /// <summary><c>--adopt</c> of a kind with no configured target refuses and deletes nothing.</summary>
+    /// <summary>Adoption of a kind with no derived target refuses and deletes nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AdoptUnconfiguredKindRefuses()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt", "--kind", "refusal-codes", "--module", "lending");
+        var result = SyncAudit.Adopt(
+            model,
+            new SyncPlan.SyncBuildOptions(FilterKind: "no-such-kind", FilterModule: "lending"),
+            dryRun: false);
 
-        Assert.Equal(1, result.Status);
-        Assert.Contains("sync target of kind 'refusal-codes' is configured", result.Stderr);
+        Assert.Contains(result.Refusals, refusal => refusal.Contains("No sync target of kind 'no-such-kind' is configured.", StringComparison.Ordinal));
         Assert.True(File.Exists(HandCommand(temp.Path)), "refusal deletes nothing");
         Assert.False(File.Exists(GeneratedCommand(temp.Path)), "refusal writes nothing");
     }
 
-    /// <summary>A target slice that cannot render is shape-refused in the audit, and adoption refuses it without deleting the suppressor.</summary>
+    /// <summary>A target slice that cannot render is shape-refused in the audit build, and adoption refuses it without deleting the suppressor.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ShapeRefusedSliceIsAuditedAndAdoptRefuses()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path, withNamespace: false);
+        var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        var projectYaml = File.ReadAllText(projectPath)
+            .Replace("- dotnet\n", "- dotnet\n- svelte\n", StringComparison.Ordinal)
+            .Replace(
+                "frontends: []",
+                """
+                frontends:
+                - name: web
+                  path: apps/web
+                  platform: svelte
+                """,
+                StringComparison.Ordinal);
+        File.WriteAllText(projectPath, projectYaml);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var options = new SyncPlan.SyncBuildOptions(FilterKind: "screen-data-slices");
 
-        var audit = TestCli.Run(
-            "sync", "--root", temp.Path, "--audit",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
-        Assert.Equal(0, audit.Status);
-        Assert.Contains("shape-refused", audit.Stdout);
+        var report = SyncAudit.Build(model, options);
 
-        var adopt = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
-        Assert.Equal(1, adopt.Status);
-        Assert.Contains("Refusing to adopt", adopt.Stderr);
+        var refused = Assert.Single(report.Entries, entry => entry.Status == "shape-refused");
+        Assert.Equal("screen-data-slices", refused.Kind);
+
+        var result = SyncAudit.Adopt(model, options, dryRun: false);
+
+        Assert.Contains(result.Refusals, refusal => refusal.Contains("Refusing to adopt", StringComparison.Ordinal));
         Assert.True(File.Exists(HandCommand(temp.Path)), "refusal deletes nothing");
         Assert.False(File.Exists(GeneratedCommand(temp.Path)), "refusal writes nothing");
     }
 
-    /// <summary>Invalid scoped-mode options are usage errors: an unknown format, a dry run without adopt, and a combined mode.</summary>
+    /// <summary>The removed scoped sync options are usage errors naming the unknown option, and combining --clients with --check remains a usage error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ScopedModeOptionsAreValidated()
+    public void RemovedSyncOptionsAreUsageErrors()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
 
-        var format = TestCli.Run("sync", "--root", temp.Path, "--audit", "--format", "bogus");
-        Assert.Equal(2, format.Status);
-        Assert.Contains("Unknown format 'bogus'", format.Stderr);
+        foreach (var (option, value) in new[]
+        {
+            ("--audit", (string?)null),
+            ("--diff-suppressed", (string?)null),
+            ("--adopt", (string?)null),
+            ("--dry-run", (string?)null),
+            ("--kind", "use-case-messages"),
+            ("--module", "lending"),
+            ("--record", "use-case/lending.borrow-copy"),
+            ("--format", "json"),
+        })
+        {
+            var args = new List<string> { "sync", "--root", temp.Path, option };
+            if (value is not null)
+            {
+                args.Add(value);
+            }
 
-        var dryRun = TestCli.Run("sync", "--root", temp.Path, "--audit", "--dry-run");
-        Assert.Equal(2, dryRun.Status);
-        Assert.Contains("--dry-run only applies with --adopt.", dryRun.Stderr);
+            var result = TestCli.Run(args);
 
-        var combined = TestCli.Run(
-            "sync", "--root", temp.Path, "--audit", "--adopt", "--kind", "use-case-messages", "--module", "lending");
+            Assert.Equal(2, result.Status);
+            Assert.Contains($"Unknown option '{option}'.", result.Stderr);
+        }
+
+        var combined = TestCli.Run("sync", "--root", temp.Path, "--check", "--clients");
         Assert.Equal(2, combined.Status);
-        Assert.Contains("cannot be combined", combined.Stderr);
-
-        var diffScope = TestCli.Run("sync", "--root", temp.Path, "--diff-suppressed", "--kind", "use-case-messages");
-        Assert.Equal(2, diffScope.Status);
-        Assert.Contains("--diff-suppressed needs --kind and --module.", diffScope.Stderr);
+        Assert.Contains("--clients cannot be combined with --check", combined.Stderr);
 
         Assert.True(File.Exists(HandCommand(temp.Path)), "usage errors change nothing");
+        Assert.False(File.Exists(GeneratedCommand(temp.Path)), "usage errors change nothing");
     }
 
     /// <summary>The unified diff of two texts carries one replacement hunk, and equal texts diff to an empty string.</summary>
@@ -303,7 +329,6 @@ public sealed class SyncAuditAndAdoptTests
     public void AdoptDoesNotFlagFileThatMerelyReferencesGeneratedType()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendMessagesTarget(temp.Path);
         File.Delete(HandCommand(temp.Path));
 
         var handlerPath = Path.Combine(
@@ -318,35 +343,38 @@ public sealed class SyncAuditAndAdoptTests
             }
             """;
         File.WriteAllText(handlerPath, handlerSource);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var options = new SyncPlan.SyncBuildOptions(
+            FilterKind: "use-case-messages",
+            FilterModule: "lending",
+            FilterRecord: "use-case/lending.borrow-copy");
 
-        var audit = TestCli.Run(
-            "sync", "--root", temp.Path, "--audit",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
-        Assert.Equal(0, audit.Status);
-        Assert.DoesNotContain("BorrowCopyHandlerReference.cs", audit.Stdout);
+        var report = SyncAudit.Build(model, options);
 
-        var adopt = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt",
-            "--kind", "use-case-messages", "--module", "lending", "--record", "use-case/lending.borrow-copy");
-        Assert.Equal(0, adopt.Status);
+        Assert.DoesNotContain(report.Suppressed, pair => pair.SuppressorPath == handlerPath);
+        Assert.DoesNotContain(
+            report.Entries,
+            entry => entry.SuppressorPath is not null
+                && entry.SuppressorPath.EndsWith("BorrowCopyHandlerReference.cs", StringComparison.Ordinal));
+
+        var result = SyncAudit.Adopt(model, options, dryRun: false);
+
+        Assert.Empty(result.Refusals);
         Assert.True(File.Exists(handlerPath), "referencing file must never be deleted");
         Assert.Equal(handlerSource, File.ReadAllText(handlerPath));
     }
 
-    /// <summary><c>--adopt --kind domain-exceptions</c> deletes hand-written domain exception suppressors and writes their <c>.generated.cs</c> replacements, without touching referencing files.</summary>
+    /// <summary>The domain-exceptions audit reports the generated shell as generated beside the hand-written exception file, and adoption in that scope deletes and writes nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void AdoptDomainExceptionsDeletesSuppressorsAndWritesGeneratedFiles()
+    public void DomainExceptionsAuditReportsGeneratedShellAndAdoptionLeavesHandWrittenFiles()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            "\nsync:\n- kind: domain-exceptions\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n\n");
 
         var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
         var suppressor = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.cs");
         var generated = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs");
-        Assert.True(File.Exists(suppressor), "fixture ships hand-written suppressor");
+        Assert.True(File.Exists(suppressor), "fixture ships hand-written exception file");
 
         var referencingHandler = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "BorrowCopy", "ThrowsCopyUnavailable.cs");
         const string handlerCode = """
@@ -360,16 +388,26 @@ public sealed class SyncAuditAndAdoptTests
             }
             """;
         File.WriteAllText(referencingHandler, handlerCode);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var options = new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions", FilterModule: "lending");
 
-        var result = TestCli.Run(
-            "sync", "--root", temp.Path, "--adopt",
-            "--kind", "domain-exceptions", "--module", "lending");
+        var report = SyncAudit.Build(model, options);
 
-        Assert.Equal(0, result.Status);
-        Assert.False(File.Exists(suppressor), "suppressor must be deleted");
-        Assert.True(File.Exists(generated), $"generated replacement must be written; stdout={result.Stdout}; stderr={result.Stderr}");
-        Assert.Contains("internal sealed partial class LoanCopyNotAvailableDomainException : DomainException", File.ReadAllText(generated));
-        Assert.Contains("written: apps/api/src/Modules/Library.Lending/Domain/Loans/Exceptions/LoanCopyNotAvailableDomainException.generated.cs", result.Stdout);
+        Assert.Contains(
+            report.Entries,
+            entry => entry.Status == "generated"
+                && entry.TargetPath == "apps/api/src/Modules/Library.Lending/Domain/Loans/Exceptions/LoanCopyNotAvailableDomainException.generated.cs");
+        Assert.DoesNotContain(report.Suppressed, pair => pair.GeneratedPath == generated);
+        var shell = Assert.Single(report.Plan.Files, file => file.AbsolutePath == generated);
+        Assert.Contains("internal sealed class LoanCopyNotAvailableDomainException : DomainException", shell.Content);
+
+        var result = SyncAudit.Adopt(model, options, dryRun: false);
+
+        Assert.Empty(result.Refusals);
+        Assert.Empty(result.Deleted);
+        Assert.Empty(result.Written);
+        Assert.True(File.Exists(suppressor), "hand-written exception file must survive adoption");
+        Assert.False(File.Exists(generated), "adoption writes nothing in this scope");
         Assert.True(File.Exists(referencingHandler), "referencing file must survive adoption");
         Assert.Equal(handlerCode, File.ReadAllText(referencingHandler));
     }
@@ -380,86 +418,19 @@ public sealed class SyncAuditAndAdoptTests
     public void FilterModuleMatchesUnfilteredOutputForTargetModuleAndSkipsNonModuleTargets()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: refusal-codes
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: permissions
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: domain-events
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: domain-exceptions
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: aggregate-states
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: use-case-messages
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: pipeline-definitions
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: validators
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: webapi-transport
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: module-wiring
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: telemetry-wiring
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: closed-sets
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: cast
-              stack: dotnet
-              path: apps/api/src/Library.Kernel
-              namespace: Library.Kernel
-            - kind: svelte-use-case-hooks
-              stack: svelte
-              path: apps/web/src/lib/generated/hooks
-            """);
-
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
         var unfiltered = SyncPlan.Build(model);
-        Assert.Empty(unfiltered.Errors);
+        Assert.True(unfiltered.Errors.Count == 0, string.Join(" | ", unfiltered.Errors));
 
         foreach (var module in new[] { "lending", "catalog" })
         {
             var pascal = SyncNaming.ModulePascal(module);
-            var marker = Path.DirectorySeparatorChar + $"Library.{pascal}" + Path.DirectorySeparatorChar;
             var expected = unfiltered.Files
-                .Where(file => file.AbsolutePath.Contains(marker, StringComparison.OrdinalIgnoreCase))
+                .Where(file => file.AbsolutePath.Contains(pascal, StringComparison.OrdinalIgnoreCase))
                 .ToDictionary(file => file.AbsolutePath, file => file.Content, StringComparer.Ordinal);
 
             var filtered = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterModule: module));
-            Assert.Empty(filtered.Errors);
+            Assert.True(filtered.Errors.Count == 0, string.Join(" | ", filtered.Errors));
             Assert.Equal(expected.Keys.OrderBy(p => p, StringComparer.Ordinal), filtered.Files.Select(f => f.AbsolutePath).OrderBy(p => p, StringComparer.Ordinal));
 
             foreach (var file in filtered.Files)
@@ -473,5 +444,412 @@ public sealed class SyncAuditAndAdoptTests
             var audit = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterModule: module));
             Assert.DoesNotContain(audit.Entries, entry => entry.Kind is "cast" or "svelte-use-case-hooks");
         }
+    }
+    /// <summary>A non-partial hand-written message that suppresses its generated message reports sync-suppressed at blocking level S and no unauthorized partial finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NonPartialSuppressorReportsSyncSuppressed()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "sync-suppressed"
+                && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("BorrowCopyCommand.cs", finding.Message);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written message beside its generated message reports generated-partial-unauthorized at blocking level S and no sync-suppressed finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialMessageCompanionReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        File.WriteAllText(
+            HandCommand(temp.Path),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed partial record BorrowCopyCommand;\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("BorrowCopyCommand.cs", finding.Message);
+        Assert.Contains("BorrowCopyCommand.generated.cs", finding.Message);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written reaction handler beside its generated handler reports generated-partial-unauthorized and no sync-suppressed finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialReactionHandlerReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionTarget(temp.Path);
+        var handlerDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Reactions", "OnLoanBorrowed");
+        Directory.CreateDirectory(handlerDir);
+        File.WriteAllText(
+            Path.Combine(handlerDir, "NoteBorrowOnLoanBorrowedEventHandler.cs"),
+            "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed partial class NoteBorrowOnLoanBorrowedEventHandler { }\n");
+        var model = ReactionSyncModel(temp.Path);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("NoteBorrowOnLoanBorrowedEventHandler.cs", finding.Message);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written validator in the sanctioned cross-field validation slot beside its generated validator reports no sync-suppressed or unauthorized finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialValidatorCompanionInSanctionedSlotReportsNoFinding()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: typed-ids
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: use-case-messages
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(model);
+        var generatedValidator = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("partial void ValidateCrossFieldRules(", generatedValidator.Content);
+
+        var validatorDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "BorrowCopy");
+        File.WriteAllText(
+            Path.Combine(validatorDir, "BorrowCopyCommandValidator.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\ninternal sealed partial class BorrowCopyCommandValidator { }\n");
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("BorrowCopyCommandValidator", StringComparison.Ordinal));
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("BorrowCopyCommandValidator", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written aggregate root in the sanctioned behavior slot beside its generated root declaring <c>partial void</c> body hooks reports no sync-suppressed or unauthorized finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialAggregateRootCompanionInSanctionedSlotReportsNoFinding()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "aggregate-transition-guards");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(model);
+        var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "Loan.generated.cs");
+        Assert.Contains("private partial void BorrowCopyBody(", generated.Content);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("Loan.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("Loan.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written aggregate root beside a generated root that declares no <c>partial void</c> body hook reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialAggregateRootCompanionWithoutBodyHookReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "aggregate-transition-guards");
+        var aggregatePath = Path.Combine(
+            temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        var aggregateText = File.ReadAllText(aggregatePath);
+        var transitionsAt = aggregateText.IndexOf("\ntransitions:", StringComparison.Ordinal);
+        Assert.True(transitionsAt >= 0, "fixture aggregate declares transitions");
+        File.WriteAllText(aggregatePath, aggregateText[..transitionsAt] + "\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(model);
+        var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "Loan.generated.cs");
+        Assert.DoesNotContain("partial void", generated.Content);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("Loan.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("Loan.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written custom handler in the sanctioned slot beside its generated handler declaring the <c>partial Task ExecuteAsync</c> hook under <c>customHandler: true</c> reports no sync-suppressed or unauthorized finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialCustomHandlerCompanionInSanctionedSlotReportsNoFinding()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "command-handlers");
+        var extendYaml = Path.Combine(
+            temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml");
+        PatchFirst(extendYaml, "kind: command\n", "kind: command\ncustomHandler: true\nwrites:\n- aggregate/lending.loan\n");
+        PatchFirst(
+            extendYaml,
+            "inputs:\n",
+            "outputs:\n- name: loanId\n  meaning: The extended loan.\n  type: id\n  identifies: aggregate/lending.loan\n  required: true\n- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:\n");
+        var handlerDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "ExtendLoan");
+        File.WriteAllText(
+            Path.Combine(handlerDir, "ExtendLoanCommandHandler.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed partial class ExtendLoanCommandHandler
+            {
+                partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                    Task.FromResult(new ExtendLoanCommandResult(command.LoanId, command.Days));
+            }
+            """);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(model);
+        var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "ExtendLoanCommandHandler.generated.cs");
+        Assert.Contains("partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken);", generated.Content);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written handler companion without <c>customHandler: true</c> beside its generated handler, which declares no <c>ExecuteAsync</c> hook, reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialCustomHandlerCompanionWithoutOptInReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "command-handlers");
+        var extendYaml = Path.Combine(
+            temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml");
+        PatchFirst(extendYaml, "kind: command\n", "kind: command\nwrites:\n- aggregate/lending.loan\n");
+        PatchFirst(
+            extendYaml,
+            "inputs:\n",
+            "outputs:\n- name: loanId\n  meaning: The extended loan.\n  type: id\n  identifies: aggregate/lending.loan\n  required: true\n- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:\n");
+        var handlerDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "ExtendLoan");
+        File.WriteAllText(
+            Path.Combine(handlerDir, "ExtendLoanCommandHandler.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed partial class ExtendLoanCommandHandler
+            {
+                partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                    Task.FromResult(new ExtendLoanCommandResult(command.LoanId, command.Days));
+            }
+            """);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var bypass = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, DotnetOnly: true, SkipDeletions: true));
+        var generated = Assert.Single(bypass.Files, file => Path.GetFileName(file.AbsolutePath) == "ExtendLoanCommandHandler.generated.cs");
+        Assert.DoesNotContain("partial Task", generated.Content);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written module file at the module root beside its generated entry declaring <c>partial void ConfigureCustomAdapters</c> reports no sync-suppressed or unauthorized finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialModuleCompanionAtModuleRootReportsNoFinding()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "module-wiring");
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        File.WriteAllText(
+            Path.Combine(moduleFolder, "LendingModule.cs"),
+            """
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Library.Lending;
+
+            public partial class LendingModule
+            {
+                partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration)
+                {
+                }
+            }
+            """);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(model);
+        var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "LendingModule.generated.cs");
+        Assert.Contains("partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);", generated.Content);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
+            && candidate.Message.Contains("LendingModule.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("LendingModule.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written module file inside the <c>Generated</c> folder instead of the module root reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialModuleCompanionInsideGeneratedReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "module-wiring");
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var generatedDir = Path.Combine(moduleFolder, "Generated");
+        Directory.CreateDirectory(generatedDir);
+        File.WriteAllText(
+            Path.Combine(generatedDir, "LendingModule.cs"),
+            "namespace Library.Lending;\npublic partial class LendingModule { }\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(model);
+        var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "LendingModule.generated.cs");
+        Assert.Contains("partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);", generated.Content);
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("LendingModule.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("LendingModule.cs", finding.Message);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("LendingModule.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>Appends one dotnet sync target for a module kind to the prepared fixture project file.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    static void AppendTarget(string root, string kind) =>
+        File.AppendAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            $"\nsync:\n- kind: {kind}\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{{Module}}\n  namespace: Library.{{Module}}\n");
+
+    /// <summary>Replaces the first occurrence of one text in one fixture file, requiring the text to be present.</summary>
+    /// <param name="path">The fixture file to patch.</param>
+    /// <param name="oldText">The text to replace, first occurrence only.</param>
+    /// <param name="newText">The replacement text.</param>
+    static void PatchFirst(string path, string oldText, string newText)
+    {
+        var text = File.ReadAllText(path);
+        var index = text.IndexOf(oldText, StringComparison.Ordinal);
+        Assert.True(index >= 0, $"patch anchor missing in {path}: {oldText}");
+        File.WriteAllText(path, text[..index] + newText + text[(index + oldText.Length)..]);
+    }
+
+    /// <summary>Enables the reaction-dispatch sync target on the prepared fixture, clearing its seeded domain events first.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    static void EnableReactionTarget(string root)
+    {
+        var fixtureEvents = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Events");
+
+        if (Directory.Exists(fixtureEvents))
+        {
+            Directory.Delete(fixtureEvents, recursive: true);
+        }
+
+        File.AppendAllText(
+            Path.Combine(root, ".litespec", "project.yaml"),
+            "\nsync:\n- kind: reaction-dispatch\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n");
+    }
+
+    /// <summary>The reaction sync model of the prepared fixture: the loans aggregate, the loan-borrowed event and the note-borrow reaction.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <returns>The project model holding the records.</returns>
+    static ProjectModel ReactionSyncModel(string root)
+    {
+        var loan = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml"),
+            """{"title": "Loan"}""");
+        var borrowed = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan Borrowed",
+              "fields": [
+                {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true}
+              ]
+            }
+            """);
+        var reaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.note-borrow",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "reactions", "note-borrow", "note-borrow.yaml"),
+            """
+            {
+              "title": "Note Borrow",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [{"sends": "notification/lending.notice"}]
+            }
+            """);
+
+        return TestModel.Model(TestModel.Config(root), loan, borrowed, reaction);
     }
 }

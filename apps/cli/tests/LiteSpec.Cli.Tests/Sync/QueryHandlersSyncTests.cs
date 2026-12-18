@@ -11,13 +11,13 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves <c>litespec sync</c> writes one deterministic query handler per supported query across the relational, hybrid-sqlite, marten-standard and marten-module-store dialects, and refuses every unsupported shape.</summary>
+/// <summary>Proves <c>litespec sync</c> writes one deterministic sealed query handler per supported query across the closed <c>efcore</c> and <c>marten</c> dialects, declares the partial <c>ExecuteAsync</c> hook only with <c>customHandler: true</c>, and refuses every unsupported shape.</summary>
 public sealed class QueryHandlersSyncTests
 {
-    /// <summary>A relational ReadById handler reads one row through the read context, applies the tenant filter, invokes the custom filter hook, and throws the aggregate not-found exception when absent.</summary>
+    /// <summary>An EF Core ReadById handler reads one row through the read context, applies the tenant filter in the queryable, and throws the aggregate not-found exception when absent.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Relational ReadById handler renders through the read context with tenant filter and not-found exception")]
-    public void RelationalReadByIdGeneratesHandler()
+    [Fact(DisplayName = "EF Core ReadById handler renders through the read context with tenant filter and not-found exception")]
+    public void EfCoreReadByIdGeneratesHandler()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
@@ -26,8 +26,8 @@ public sealed class QueryHandlersSyncTests
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()));
 
-        var plan = SyncPlan.Build(model);
-        var again = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
+        var again = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -37,28 +37,28 @@ public sealed class QueryHandlersSyncTests
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ReadLoan;", file.Content);
         Assert.Contains("/// <implements>use-case/lending.read-loan</implements>", file.Content);
-        Assert.Contains("internal sealed partial class ReadLoanQueryHandler : IQueryHandler<ReadLoanQuery, ReadLoanQueryResult>", file.Content);
+        Assert.Contains("internal sealed class ReadLoanQueryHandler : IQueryHandler<ReadLoanQuery, ReadLoanQueryResult>", file.Content);
         Assert.Contains("private readonly IReadDbContext _readContext;", file.Content);
         Assert.Contains("var source = _readContext.Set<Loan>().AsNoTracking();", file.Content);
         Assert.Contains("source = source.Where(candidate => candidate.Id == query.LoanId);", file.Content);
         Assert.Contains("candidate.TenantId == query.TenantId", file.Content);
-        Assert.Contains("ApplyCustomFilter(query, ref source);", file.Content);
-        Assert.Contains("partial void ApplyCustomFilter(ReadLoanQuery query, ref IQueryable<Loan> source);", file.Content);
+        Assert.DoesNotContain("ApplyCustomFilter", file.Content);
+        Assert.DoesNotContain("partial void", file.Content);
         Assert.Contains("throw new LoanNotFoundDomainException();", file.Content);
         Assert.Contains("return new ReadLoanQueryResult(loan.Id, loan.Code, loan.DueDate, loan.Branch);", file.Content);
         Assert.DoesNotContain("partial Task", file.Content);
         Assert.DoesNotContain('\r', file.Content);
     }
 
-    /// <summary>A relational ListPaged handler orders by the paging order member with the identity tie-breaker and slices with Skip and Take.</summary>
+    /// <summary>An EF Core ListPaged handler orders by the paging order member with the identity tie-breaker and slices with Skip and Take.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Relational ListPaged handler orders with tie-breaker and slices with Skip and Take")]
-    public void RelationalListPagedGeneratesOffsetHandler()
+    [Fact(DisplayName = "EF Core ListPaged handler orders with tie-breaker and slices with Skip and Take")]
+    public void EfCoreListPagedGeneratesOffsetHandler()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ListLoansRecord(temp.Path)));
@@ -77,59 +77,58 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("Take(limit + 1)", file.Content);
     }
 
-    /// <summary>A hybrid-sqlite ListPaged handler applies the indexed due-date predicate in SQL before materialization, the unindexed code predicate in memory after load, then the post-load hook and opaque-cursor slicing.</summary>
+    /// <summary>An EF Core ListPaged opaque-cursor handler applies every declared filter in the queryable before materialization and slices with the opaque cursor; no post-load or custom filter hook exists.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Hybrid-sqlite handler splits indexed SQL and payload filters and slices with the opaque cursor")]
-    public void HybridSqliteSplitsIndexedAndPayloadFilters()
+    [Fact(DisplayName = "EF Core handler applies all filters in the queryable and slices with the opaque cursor")]
+    public void EfCoreAppliesAllFiltersInQueryable()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, "hybrid-sqlite", "opaque-cursor");
+        AppendSyncTarget(temp.Path, "hybrid-sqlite");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ListLoansRecord(
                 temp.Path,
-                extraInputs: ",{\"name\":\"dueDate\",\"meaning\":\"The due date.\",\"type\":\"date\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"},{\"name\":\"code\",\"meaning\":\"The loan code.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"},{\"name\":\"cursor\",\"meaning\":\"The page cursor.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}")));
+                extraInputs: ",{\"name\":\"dueDate\",\"meaning\":\"The due date.\",\"type\":\"date\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"},{\"name\":\"code\",\"meaning\":\"The loan code.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"},{\"name\":\"cursor\",\"meaning\":\"The page cursor.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}",
+                cursorPaging: true)));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
         var content = file.Content;
-        var sqlFilter = content.IndexOf("candidate.DueDate == query.DueDate", StringComparison.Ordinal);
-        var materialize = content.IndexOf("await source.ToListAsync(cancellationToken)", StringComparison.Ordinal);
-        var payloadFilter = content.IndexOf("rows = rows.Where(candidate => candidate.Code == query.Code).ToList();", StringComparison.Ordinal);
+        var dueDateFilter = content.IndexOf("candidate.DueDate == query.DueDate", StringComparison.Ordinal);
+        var codeFilter = content.IndexOf("candidate.Code == query.Code", StringComparison.Ordinal);
+        var materialize = content.IndexOf("await source.Take(limit + 1).ToListAsync(cancellationToken)", StringComparison.Ordinal);
 
-        Assert.True(sqlFilter >= 0 && materialize > sqlFilter, "The indexed predicate must run in SQL before materialization.");
-        Assert.True(payloadFilter > materialize, "The payload predicate must run in memory after materialization.");
-        Assert.Contains("IEnumerable<Loan> loaded = rows;", content);
-        Assert.Contains("ApplyPostLoadFilter(query, ref loaded);", content);
-        Assert.Contains("partial void ApplyPostLoadFilter(ListLoansQuery query, ref IEnumerable<Loan> rows);", content);
+        Assert.True(dueDateFilter >= 0 && materialize > dueDateFilter, "The due-date predicate must run in the queryable before materialization.");
+        Assert.True(codeFilter >= 0 && codeFilter < materialize, "The code predicate must run in the queryable before materialization.");
+        Assert.DoesNotContain("ApplyPostLoadFilter", content);
+        Assert.DoesNotContain("ApplyCustomFilter", content);
+        Assert.DoesNotContain("partial void", content);
         Assert.Contains("DecodeCursor(query.Cursor)", content);
         Assert.Contains("Take(limit + 1)", content);
-        Assert.DoesNotContain("ApplyCustomFilter", content);
     }
 
-    /// <summary>A hybrid-sqlite ReadById handler wraps the loaded row for ApplyPostLoadFilter and throws the not-found exception when the companion hook filters it out.</summary>
+    /// <summary>An EF Core ReadById handler is sealed with no post-load filter hook: the loaded row returns as mapped, and the generated handler compiles and runs against the read context.</summary>
     /// <returns>A task representing the asynchronous test operation.</returns>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Hybrid-sqlite ReadById invokes ApplyPostLoadFilter and throws not-found when filtered out")]
-    public async Task HybridSqliteReadByIdInvokesApplyPostLoadFilter()
+    [Fact(DisplayName = "EF Core ReadById handler returns the loaded row with no post-load filter")]
+    public async Task EfCoreReadByIdReturnsLoadedRowWithoutPostLoadFilter()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "hybrid-sqlite");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
 
         Assert.Empty(plan.Errors);
         var generated = Assert.Single(plan.Files).Content;
-        Assert.Contains("IEnumerable<Loan> loaded = [loan];", generated);
-        Assert.Contains("ApplyPostLoadFilter(query, ref loaded);", generated);
-        Assert.Contains("loan = loaded.FirstOrDefault();", generated);
-        Assert.Contains("partial void ApplyPostLoadFilter(ReadLoanQuery query, ref IEnumerable<Loan> rows);", generated);
+        Assert.Contains("internal sealed class ReadLoanQueryHandler", generated);
+        Assert.DoesNotContain("ApplyPostLoadFilter", generated);
+        Assert.DoesNotContain("partial void", generated);
 
-        const string companionAndRunner = """
+        const string runner = """
             #pragma warning disable CS1591
             #nullable enable
             using System;
@@ -143,15 +142,6 @@ public sealed class QueryHandlersSyncTests
             using Library.Lending.Domain.Loans.Identifiers;
             using Library.Lending.Domain.Tenants.Identifiers;
             using Library.Platform.Persistence;
-
-            namespace Library.Lending.Application.UseCases.Loans.ReadLoan
-            {
-                internal sealed partial class ReadLoanQueryHandler
-                {
-                    partial void ApplyPostLoadFilter(ReadLoanQuery query, ref IEnumerable<Loan> rows) =>
-                        rows = rows.Where(loan => loan.Branch == "Allowed");
-                }
-            }
 
             namespace Probe
             {
@@ -190,21 +180,21 @@ public sealed class QueryHandlersSyncTests
             }
             """;
 
-        var compiled = CompileAssembly("HybridReadByIdProbe", SharedProbeContracts, generated, companionAndRunner);
+        var compiled = CompileAssembly("EfCoreReadByIdProbe", SharedProbeContracts, generated, runner);
         Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
 
-        var alc = new AssemblyLoadContext("HybridReadByIdProbe", isCollectible: true);
+        var alc = new AssemblyLoadContext("EfCoreReadByIdProbe", isCollectible: true);
         try
         {
             using var stream = new MemoryStream(compiled.AssemblyBytes!);
             var assembly = alc.LoadFromStream(stream);
-            var runner = assembly.GetType("Probe.ProbeRunner")!;
-            var method = runner.GetMethod("RunAsync")!;
+            var runnerType = assembly.GetType("Probe.ProbeRunner")!;
+            var method = runnerType.GetMethod("RunAsync")!;
             var kept = await (Task<string>)method.Invoke(null, ["Allowed"])!;
-            var filtered = await (Task<string>)method.Invoke(null, ["Blocked"])!;
+            var blocked = await (Task<string>)method.Invoke(null, ["Blocked"])!;
 
             Assert.Equal("L-1", kept);
-            Assert.Equal("NOT_FOUND", filtered);
+            Assert.Equal("L-1", blocked);
         }
         finally
         {
@@ -219,15 +209,16 @@ public sealed class QueryHandlersSyncTests
     public async Task DescendingOpaqueCursorUsesAscendingIdentityTieBreaker()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, "relational", "opaque-cursor");
+        AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ListLoansRecord(
                 temp.Path,
                 order: "Due date, latest first.",
-                extraInputs: ",{\"name\":\"cursor\",\"meaning\":\"The page cursor.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}")));
+                extraInputs: ",{\"name\":\"cursor\",\"meaning\":\"The page cursor.\",\"type\":\"text\",\"required\":false,\"origin\":\"caller\",\"classification\":\"internal\"}",
+                cursorPaging: true)));
 
         Assert.Empty(plan.Errors);
         var generated = Assert.Single(plan.Files).Content;
@@ -375,14 +366,14 @@ public sealed class QueryHandlersSyncTests
         }
     }
 
-    /// <summary>A marten-standard ReadById handler reads through the query session and throws the not-found exception.</summary>
+    /// <summary>A Marten ReadById handler reads through the query session and throws the not-found exception.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Marten-standard ReadById handler uses the query session")]
-    public void MartenStandardReadByIdUsesQuerySession()
+    [Fact(DisplayName = "Marten ReadById handler uses the query session")]
+    public void MartenReadByIdUsesQuerySession()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "marten-standard");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
@@ -391,7 +382,8 @@ public sealed class QueryHandlersSyncTests
         var file = Assert.Single(plan.Files);
         Assert.Contains("private readonly IQuerySession _queries;", file.Content);
         Assert.Contains("IMartenQueryable<Loan> source = _queries.Query<Loan>();", file.Content);
-        Assert.Contains("partial void ApplyCustomFilter(ReadLoanQuery query, ref IMartenQueryable<Loan> source);", file.Content);
+        Assert.DoesNotContain("ApplyCustomFilter", file.Content);
+        Assert.DoesNotContain("partial void", file.Content);
         Assert.Contains("throw new LoanNotFoundDomainException();", file.Content);
         Assert.DoesNotContain("IReadDbContext", file.Content);
         Assert.DoesNotContain("AsNoTracking", file.Content);
@@ -405,7 +397,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "marten-standard");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ListLoansRecord(
@@ -427,21 +419,22 @@ public sealed class QueryHandlersSyncTests
             "The empty in-list short-circuit must precede the PostgreSQL query.");
     }
 
-    /// <summary>A marten-module-store handler resolves the module query session instead of refusing the dialect.</summary>
+    /// <summary>A Marten handler always resolves the standard query session; no module query session dialect remains.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Marten-module-store handler uses the module query session")]
-    public void MartenModuleStoreUsesModuleQuerySession()
+    [Fact(DisplayName = "Marten handler uses the standard query session")]
+    public void MartenUsesStandardQuerySession()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "marten-module-store");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
-        Assert.Contains("private readonly ILendingQuerySession _queries;", file.Content);
+        Assert.Contains("private readonly IQuerySession _queries;", file.Content);
+        Assert.DoesNotContain("ILendingQuerySession", file.Content);
         Assert.Contains("_queries.Query<Loan>()", file.Content);
     }
 
@@ -453,7 +446,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ListLoansRecord(temp.Path, tenant: "own")));
@@ -486,7 +479,7 @@ public sealed class QueryHandlersSyncTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
@@ -495,39 +488,84 @@ public sealed class QueryHandlersSyncTests
         Assert.Empty(plan.Errors);
     }
 
-    /// <summary>A partial companion defining BeforeQueryAsync keeps generation and makes the handler await it, without any declaration-only partial Task method.</summary>
+    /// <summary>With <c>customHandler: true</c> and a companion implementing <c>ExecuteAsync</c>, the generated handler is partial, declares only that hook, and delegates <c>HandleAsync</c> to it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Companion BeforeQueryAsync is invoked and no partial Task method is emitted")]
-    public void CompanionBeforeQueryHookIsInvoked()
+    [Fact(DisplayName = "Custom handler ExecuteAsync hook is declared only with customHandler true")]
+    public void CustomHandlerHookDeclaredOnlyWithOptIn()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         var folder = UseCaseFolder(temp.Path, "ReadLoan");
         Directory.CreateDirectory(folder);
         File.WriteAllText(
-            Path.Combine(folder, "ReadLoanQueryHandler.Custom.cs"),
+            Path.Combine(folder, "ReadLoanQueryHandler.cs"),
             """
             using System.Threading;
             using System.Threading.Tasks;
             using Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs;
 
             namespace Library.Lending.Application.UseCases.Loans.ReadLoan;
 
             internal sealed partial class ReadLoanQueryHandler
             {
-                public Task BeforeQueryAsync(ReadLoanQuery query, CancellationToken cancellationToken) => Task.CompletedTask;
+                private partial Task<ReadLoanQueryResult> ExecuteAsync(ReadLoanQuery query, CancellationToken cancellationToken) =>
+                    throw new System.InvalidOperationException();
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var customJson = ReadLoanJson().Replace(
+            "\"kind\": \"query\"",
+            "\"kind\": \"query\", \"customHandler\": true",
+            StringComparison.Ordinal);
+        var plan = BuildPlan(TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", customJson)));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("internal sealed partial class ReadLoanQueryHandler : IQueryHandler<ReadLoanQuery, ReadLoanQueryResult>", file.Content);
+        Assert.Contains("private partial Task<ReadLoanQueryResult> ExecuteAsync(ReadLoanQuery query, CancellationToken cancellationToken);", file.Content);
+        Assert.Contains("ExecuteAsync(query, cancellationToken)", file.Content);
+        Assert.DoesNotContain("BeforeQueryAsync", file.Content);
+        Assert.DoesNotContain("ApplyCustomFilter", file.Content);
+        Assert.DoesNotContain("_readContext.Set<Loan>()", file.Content);
+    }
+
+    /// <summary>Without <c>customHandler: true</c> a companion defining <c>ExecuteAsync</c> suppresses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written ExecuteAsync companion without customHandler suppresses generation")]
+    public void CustomCompanionWithoutOptInSuppressesGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var folder = UseCaseFolder(temp.Path, "ReadLoan");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "ReadLoanQueryHandler.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan;
+
+            internal sealed partial class ReadLoanQueryHandler
+            {
+                private partial Task<ReadLoanQueryResult> ExecuteAsync(ReadLoanQuery query, CancellationToken cancellationToken) =>
+                    throw new System.InvalidOperationException();
+            }
+            """);
+
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
 
+        Assert.Empty(plan.Files);
         Assert.Empty(plan.Errors);
-        var file = Assert.Single(plan.Files);
-        Assert.Contains("await BeforeQueryAsync(query, cancellationToken).ConfigureAwait(false);", file.Content);
-        Assert.DoesNotContain("partial Task", file.Content);
     }
 
     /// <summary>A read-model source ReadById handler reads the read model and throws the keyed-by aggregate not-found exception.</summary>
@@ -542,7 +580,7 @@ public sealed class QueryHandlersSyncTests
             "read-model/lending.loan-summary",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-summary", "loan-summary.yaml"),
             """{"title": "Loan Summary", "summary": "The loan code by loan.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "from": "domain-event/lending.loan-issued#loanId", "classification": "internal"}, {"name": "code", "meaning": "The loan code.", "type": "text", "from": "domain-event/lending.loan-issued#code", "classification": "internal"}], "freshness": {"mode": "immediate"}}""");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             readModel,
@@ -568,7 +606,7 @@ public sealed class QueryHandlersSyncTests
             "read-model/lending.loan-summary",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-summary", "loan-summary.yaml"),
             """{"title": "Loan Summary", "summary": "The loan code by loan.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "from": "domain-event/lending.loan-issued#loanId", "classification": "internal"}, {"name": "code", "meaning": "The loan code.", "type": "text", "from": "domain-event/lending.loan-issued#code", "classification": "personal"}], "freshness": {"mode": "immediate"}}""");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             readModel,
@@ -590,20 +628,30 @@ public sealed class QueryHandlersSyncTests
         Assert.Contains(plan.Errors, error => error.Contains("1 <= defaultLimit <= maxLimit", StringComparison.Ordinal));
     }
 
-    /// <summary>An unsupported persistence dialect refuses the whole target with one error and writes no files.</summary>
+    /// <summary>An unsupported persistence dialect refuses the whole target with one error naming the closed pair and writes no files.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Unsupported persistence dialect refuses the target")]
     public void UnsupportedDialectRefusesTarget()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, "mongo-documents");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var model = TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
-            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()));
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+        var warnings = new List<string>();
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "query-handlers",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "mongo-documents");
 
-        Assert.Empty(plan.Files);
-        Assert.Contains(plan.Errors, error => error.Contains("does not support persistenceDialect 'mongo-documents'", StringComparison.Ordinal));
+        QueryHandlersRenderer.Collect(model, target, files, errors, warnings);
+
+        Assert.Empty(files);
+        Assert.Contains(errors, error => error.Contains("does not support persistenceDialect 'mongo-documents'; use efcore or marten", StringComparison.Ordinal));
     }
 
     /// <summary>A ReadById query without a single identifying aggregate input skips with a non-blocking warning and leaves sync --check green.</summary>
@@ -621,7 +669,7 @@ public sealed class QueryHandlersSyncTests
             "read-loan-by-code",
             """{"title": "Read Loan By Code", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "note", "meaning": "An unmapped note.", "type": "text", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"loan": {"fields": [{"name": "id", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "code", "meaning": "The loan code.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one loan by code."}}""");
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             lookupWithoutKey));
@@ -633,46 +681,27 @@ public sealed class QueryHandlersSyncTests
             && warning.Contains("ReadById requires exactly one", StringComparison.Ordinal));
     }
 
-    /// <summary>The generated relational ReadById handler compiles with zero CS8795 errors both without a companion and with a companion defining BeforeQueryAsync and ApplyCustomFilter.</summary>
+    /// <summary>The generated EF Core ReadById handler compiles with zero CS8795 errors and declares no partial hook.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Generated relational handler compiles with zero CS8795 errors with and without a companion")]
+    [Fact(DisplayName = "Generated EF Core handler compiles with zero CS8795 errors without a companion")]
     public void GeneratedHandlerCompilesWithoutCs8795()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
 
         Assert.Empty(plan.Errors);
         var generated = Assert.Single(plan.Files).Content;
-        var withoutCompanion = CompileSources("QueryHandlerProbeWithoutCompanion", SharedProbeContracts, generated);
+        Assert.Contains("internal sealed class ReadLoanQueryHandler", generated);
+        Assert.DoesNotContain("partial", generated);
 
-        Assert.True(withoutCompanion.Success, string.Join("\n", withoutCompanion.Diagnostics));
-        Assert.DoesNotContain(withoutCompanion.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
+        var compiled = CompileSources("QueryHandlerProbeWithoutCompanion", SharedProbeContracts, generated);
 
-        const string companion = """
-            #nullable enable
-            using System.Linq;
-            using System.Threading;
-            using System.Threading.Tasks;
-            using Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
-            using Library.Lending.Domain.Loans;
-
-            namespace Library.Lending.Application.UseCases.Loans.ReadLoan;
-
-            internal sealed partial class ReadLoanQueryHandler
-            {
-                public Task BeforeQueryAsync(ReadLoanQuery query, CancellationToken cancellationToken) => Task.CompletedTask;
-
-                partial void ApplyCustomFilter(ReadLoanQuery query, ref IQueryable<Loan> source) => source = source.Where(candidate => candidate.Code != null);
-            }
-            """;
-        var withCompanion = CompileSources("QueryHandlerProbeWithCompanion", SharedProbeContracts, generated, companion);
-
-        Assert.True(withCompanion.Success, string.Join("\n", withCompanion.Diagnostics));
-        Assert.DoesNotContain(withCompanion.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
+        Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
+        Assert.DoesNotContain(compiled.Diagnostics, diagnostic => diagnostic.Contains("CS8795", StringComparison.Ordinal));
     }
 
     /// <summary>When a Contracts Inputs folder exists on disk without Application Inputs, the query handler imports Contracts Inputs and Outputs.</summary>
@@ -703,7 +732,7 @@ public sealed class QueryHandlersSyncTests
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()));
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
@@ -713,10 +742,10 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("Application.UseCases.Loans.ReadLoan.Outputs", file.Content);
     }
 
-    /// <summary>When IReadDbContext declares Query&lt;T&gt;() and Platform provides LoadFirstOrDefaultAsync/LoadListAsync, hybrid-sqlite emits Query&lt;T&gt;() and those load helpers instead of Set&lt;T&gt;().AsNoTracking().</summary>
+    /// <summary>When IReadDbContext declares Query&lt;T&gt;() and Platform provides LoadFirstOrDefaultAsync/LoadListAsync, the EF Core handler emits Query&lt;T&gt;() and those load helpers instead of Set&lt;T&gt;().AsNoTracking().</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Hybrid-sqlite uses Query and Load helpers when IReadDbContext declares Query instead of Set")]
-    public void HybridSqliteUsesQueryAndLoadMethodsWhenDeclared()
+    [Fact(DisplayName = "EF Core uses Query and Load helpers when IReadDbContext declares Query instead of Set")]
+    public void EfCoreUsesQueryAndLoadMethodsWhenDeclared()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "hybrid-sqlite");
@@ -755,7 +784,7 @@ public sealed class QueryHandlersSyncTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()),
@@ -776,7 +805,7 @@ public sealed class QueryHandlersSyncTests
         var listHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryHandler.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("using Microsoft.EntityFrameworkCore;", listHandler.Content);
         Assert.Contains("var source = _readContext.Query<Loan>();", listHandler.Content);
-        Assert.Contains("await source.LoadListAsync(cancellationToken).ConfigureAwait(false);", listHandler.Content);
+        Assert.Contains("await source.Skip(offset).Take(limit).LoadListAsync(cancellationToken).ConfigureAwait(false);", listHandler.Content);
         Assert.DoesNotContain(".Set<", listHandler.Content);
         Assert.DoesNotContain("AsNoTracking", listHandler.Content);
 
@@ -867,30 +896,16 @@ public sealed class QueryHandlersSyncTests
         Assert.True(compiled.Success, string.Join("\n", compiled.Diagnostics));
     }
 
-    /// <summary>When use-case-messages selects recordStyle init-properties, ReadById, ListPaged, and Marten short-circuits emit object initializers even when Outputs.Count &lt;= 6.</summary>
+    /// <summary>With no record-style target option, ReadById and ListPaged results with six or fewer fields use positional construction, and the Marten empty in-list short-circuit returns a positional empty result.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Init-properties record style emits object initializers for ReadById and ListPaged with six or fewer fields")]
-    public void InitPropertiesRecordStyleEmitsObjectInitializers()
+    [Fact(DisplayName = "Automatic record style uses positional constructions for ReadById and ListPaged")]
+    public void AutomaticRecordStyleUsesPositionalConstructions()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: use-case-messages
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              recordStyle: init-properties
-            - kind: query-handlers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: marten-standard
-            """);
+        AppendSyncTarget(temp.Path, "marten-standard");
         DeleteFixtureListLoansFolder(temp.Path);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson()),
@@ -900,11 +915,12 @@ public sealed class QueryHandlersSyncTests
 
         Assert.Empty(plan.Errors);
         var readHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("return new ReadLoanQueryResult\n        {\n            Id = loan.Id,\n            Code = loan.Code,\n            DueDate = loan.DueDate,\n            Branch = loan.Branch,\n        };", readHandler.Content);
+        Assert.Contains("return new ReadLoanQueryResult(loan.Id, loan.Code, loan.DueDate, loan.Branch);", readHandler.Content);
 
         var listHandler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryHandler.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("return new ListLoansQueryResult { Loans = [] };", listHandler.Content);
-        Assert.Contains("return new ListLoansQueryResult\n        {\n            Loans = rows.Select(candidate => new ListLoansQueryResultLoanRow\n            {\n                Code = candidate.Code,\n                DueDate = candidate.DueDate,\n            }).ToList(),\n        };", listHandler.Content);
+        Assert.Contains("return new ListLoansQueryResult([]);", listHandler.Content);
+        Assert.Contains("new ListLoansQueryResultLoanRow(candidate.Code, candidate.DueDate)", listHandler.Content);
+        Assert.DoesNotContain("Loans = rows.Select", listHandler.Content);
     }
 
     /// <summary>Tenant filter recognition matches the configured tenancy.tenant term (such as Workspace or Organizer) and allows the identifying input on the tenant aggregate itself to satisfy tenant scope.</summary>
@@ -945,7 +961,7 @@ public sealed class QueryHandlersSyncTests
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "workspaces", "use-cases", "read-workspace", "read-workspace.yaml"),
             """{"title": "Read Workspace", "kind": "query", "access": {"grant": "permission/read-workspace", "tenant": "own"}, "inputs": [{"name": "workspaceId", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace", "required": true, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"workspace": {"fields": [{"name": "id", "meaning": "The workspace.", "type": "id", "identifies": "aggregate/lending.workspace"}, {"name": "name", "meaning": "The name.", "type": "text"}], "classification": "internal", "reads": ["aggregate/lending.workspace"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Reads one workspace."}}""");
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             workspaceAggregate,
             loanWithWorkspace,
@@ -962,13 +978,12 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("candidate.WorkspaceId == query.WorkspaceId", workspaceHandler.Content);
     }
 
-    /// <summary>An unpaged list query with paging.mode none and a single row-list output generates across relational, hybrid-sqlite, and Marten without paging or ordering clauses.</summary>
+    /// <summary>An unpaged list query with paging.mode none and a single row-list output generates across EF Core and Marten without paging, ordering, or hook clauses.</summary>
     /// <param name="dialect">The persistence dialect under test.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Theory]
-    [InlineData("relational")]
-    [InlineData("hybrid-sqlite")]
-    [InlineData("marten-standard")]
+    [InlineData("efcore")]
+    [InlineData("marten")]
     [Trait("Category", "Sync")]
     public void UnpagedListQueryGeneratesHandlerAcrossDialects(string dialect)
     {
@@ -982,7 +997,7 @@ public sealed class QueryHandlersSyncTests
             "list-loans",
             """{"title": "List Loans", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": true, "origin": "caller", "classification": "internal"}, {"name": "branch", "meaning": "Optional branch filter.", "type": "text", "required": false, "origin": "caller", "classification": "internal"}], "outputs": {"include": {"rows": {"fields": [{"name": "loans", "meaning": "One row per loan.", "type": "list", "items": {"fields": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "required": true}], "unique": ["code"]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "none", "reason": "Bounded per-tenant list."}}""");
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             unpagedList));
@@ -995,16 +1010,10 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("Take(", file.Content);
         Assert.DoesNotContain("OrderBy", file.Content);
 
-        if (dialect == "hybrid-sqlite")
-        {
-            Assert.Contains("ApplyPostLoadFilter(query, ref loaded);", file.Content);
-            Assert.Contains("rows = rows.Where(candidate => candidate.Branch == query.Branch).ToList();", file.Content);
-        }
-        else
-        {
-            Assert.Contains("ApplyCustomFilter(query, ref source);", file.Content);
-            Assert.Contains("candidate.Branch == query.Branch", file.Content);
-        }
+        Assert.Contains("candidate.Branch == query.Branch", file.Content);
+        Assert.DoesNotContain("ApplyCustomFilter", file.Content);
+        Assert.DoesNotContain("ApplyPostLoadFilter", file.Content);
+        Assert.DoesNotContain("partial void", file.Content);
     }
 
     /// <summary>The loans aggregate with an object address, a loan-line child collection, an optional note collection, and a payment-method closed-set part.</summary>
@@ -1173,6 +1182,7 @@ public sealed class QueryHandlersSyncTests
     /// <param name="maxLimit">The paging maximum limit.</param>
     /// <param name="extraInputs">An inputs fragment appended after the offset input, without surrounding brackets.</param>
     /// <param name="order">The paging order text as written.</param>
+    /// <param name="cursorPaging">Whether the paging object declares a cursor instead of an offset.</param>
     /// <returns>The query record.</returns>
     private static Record ListLoansRecord(
         string root,
@@ -1182,32 +1192,70 @@ public sealed class QueryHandlersSyncTests
         int defaultLimit = 25,
         int maxLimit = 100,
         string extraInputs = "",
-        string order = "Due date, earliest first.")
+        string order = "Due date, earliest first.",
+        bool cursorPaging = false)
     {
         const string template = """
-            {"title": "List Loans", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "%%TENANT%%"}, "inputs": [{"name": "state", "meaning": "The loan state.", "type": "choice", "choices": ["active", "returned"], "required": false, "origin": "caller", "classification": "internal"}, {"name": "limit", "meaning": "The page limit.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}, {"name": "offset", "meaning": "The row offset.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}%%EXTRA_INPUTS%%], "outputs": {"include": {"rows": {"fields": [{"name": "loans", "meaning": "One row per loan.", "type": "list", "items": {"fields": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "required": true}], "unique": ["code"]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "pages", "order": "%%ORDER%%", "offset": "The row offset.", "defaultLimit": %%DEFAULT_LIMIT%%, "maxLimit": %%MAX_LIMIT%%}}
+            {"title": "List Loans", "kind": "query", "access": {"grant": "permission/read-loans", "tenant": "%%TENANT%%"}, "inputs": [{"name": "state", "meaning": "The loan state.", "type": "choice", "choices": ["active", "returned"], "required": false, "origin": "caller", "classification": "internal"}, {"name": "limit", "meaning": "The page limit.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}, {"name": "offset", "meaning": "The row offset.", "type": "integer", "required": false, "origin": "caller", "classification": "internal"}%%EXTRA_INPUTS%%], "outputs": {"include": {"rows": {"fields": [{"name": "loans", "meaning": "One row per loan.", "type": "list", "items": {"fields": [{"name": "code", "meaning": "The loan code.", "type": "text", "required": true}, {"name": "dueDate", "meaning": "The due date.", "type": "date", "required": true}], "unique": ["code"]}}], "classification": "internal", "reads": ["aggregate/lending.loan"], "freshness": {"mode": "immediate"}}}}, "paging": {"mode": "pages", "order": "%%ORDER%%", %%PAGING_KIND%%, "defaultLimit": %%DEFAULT_LIMIT%%, "maxLimit": %%MAX_LIMIT%%}}
             """;
         var json = template
             .Replace("%%TENANT%%", tenant, StringComparison.Ordinal)
             .Replace("%%EXTRA_INPUTS%%", extraInputs, StringComparison.Ordinal)
             .Replace("%%ORDER%%", order, StringComparison.Ordinal)
+            .Replace("%%PAGING_KIND%%", cursorPaging ? "\"cursor\": \"The page cursor.\"" : "\"offset\": \"The row offset.\"", StringComparison.Ordinal)
             .Replace("%%DEFAULT_LIMIT%%", defaultLimit.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
             .Replace("%%MAX_LIMIT%%", maxLimit.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         return ReadLoanRecord(root, id, stem, json);
     }
 
-    /// <summary>Appends the query-handlers sync target under test to the prepared project declaration.</summary>
+    /// <summary>Builds the sync plan of one model filtered to query-handlers.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(ProjectModel model) =>
+        SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "query-handlers"));
+
+    /// <summary>Builds the sync plan of one model under explicit build options, filtered to query-handlers.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="options">The sync build options.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(ProjectModel model, SyncPlan.SyncBuildOptions options) =>
+        SyncPlan.Build(model, options with { FilterKind = options.FilterKind ?? "query-handlers" });
+
+    /// <summary>Sets the derived persistence dialect of the prepared project through <c>stackConfig.dotnet.persistence</c>: legacy dialect names map onto the closed <c>efcore</c> and <c>marten</c> pair, and the pagingStyle and notFoundException options are unused legacy parameters.</summary>
     /// <param name="root">The prepared fixture root.</param>
-    /// <param name="dialect">The persistence dialect as written.</param>
-    /// <param name="pagingStyle">The paging style as written, or null for the default.</param>
-    /// <param name="notFoundException">The configured not-found exception type name, or null for none.</param>
+    /// <param name="dialect">The persistence dialect as written by the caller.</param>
+    /// <param name="pagingStyle">Unused legacy parameter; paging style derives from the paging object.</param>
+    /// <param name="notFoundException">Unused legacy parameter; the not-found exception derives from the aggregate refusal set.</param>
     private static void AppendSyncTarget(string root, string dialect, string? pagingStyle = null, string? notFoundException = null)
     {
-        var pagingLine = pagingStyle is null ? "" : $"  pagingStyle: {pagingStyle}\n";
-        var notFoundLine = notFoundException is null ? "" : $"  notFoundException: {notFoundException}\n";
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            "sync:\n- kind: query-handlers\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n  persistenceDialect: " + dialect + "\n" + pagingLine + notFoundLine);
+        _ = pagingStyle;
+        _ = notFoundException;
+        var (orm, provider) = dialect switch
+        {
+            "marten-standard" or "marten-module-store" or "marten" => ("marten", "postgresql"),
+            "hybrid-sqlite" => ("efcore", "sqlite"),
+            _ => ("efcore", "postgresql"),
+        };
+        var path = Path.Combine(root, ".litespec", "project.yaml");
+        var text = File.ReadAllText(path);
+
+        foreach (var prior in new[]
+        {
+            "    persistence:\n      provider: postgresql\n      orm: efcore\n",
+            "    persistence:\n      provider: sqlite\n      orm: efcore\n",
+            "    persistence:\n      provider: postgresql\n      orm: marten\n",
+        })
+        {
+            text = text.Replace(prior, "", StringComparison.Ordinal);
+        }
+
+        var anchor = "  dotnet:\n";
+        var index = text.IndexOf(anchor, StringComparison.Ordinal);
+        Assert.True(index >= 0, "project.yaml must declare stackConfig dotnet");
+        text = text[..(index + anchor.Length)]
+            + $"    persistence:\n      provider: {provider}\n      orm: {orm}\n"
+            + text[(index + anchor.Length)..];
+        File.WriteAllText(path, text);
     }
 
     /// <summary>Deletes the small fixture hand-written ListLoans handler folder so generation is not suppressed.</summary>
@@ -1319,59 +1367,43 @@ public sealed class QueryHandlersSyncTests
         }
         """;
 
-    /// <summary>A read-by-id query throws the not-found exception the query-handlers target names instead of the refusal-set exception.</summary>
+    /// <summary>A read-by-id query throws the source aggregate refusal-set not-found exception; no target option overrides it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Configured notFoundException replaces the refusal-set exception on read-by-id queries")]
-    public void ConfiguredNotFoundExceptionReplacesRefusalSetException()
+    [Fact(DisplayName = "ReadById throws the refusal-set not-found exception")]
+    public void ReadByIdThrowsRefusalSetNotFoundException()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational", notFoundException: "UnknownLoanDomainException");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
-        Assert.Contains("throw new UnknownLoanDomainException();", file.Content);
+        Assert.Contains("throw new LoanNotFoundDomainException();", file.Content);
         Assert.Contains("using Library.Lending.Domain.Loans.Exceptions;", file.Content);
-        Assert.DoesNotContain("LoanNotFoundDomainException", file.Content);
+        Assert.DoesNotContain("UnknownLoanDomainException", file.Content);
     }
 
-    /// <summary>A qualified configured not-found exception names its own namespace on a Marten read-by-id query.</summary>
+    /// <summary>A Marten read-by-id query throws the refusal-set not-found exception through the standard query session.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Qualified notFoundException supplies its namespace on Marten read-by-id queries")]
-    public void QualifiedNotFoundExceptionSuppliesNamespaceOnMarten()
+    [Fact(DisplayName = "Marten ReadById throws the refusal-set not-found exception")]
+    public void MartenReadByIdThrowsRefusalSetNotFoundException()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "marten-standard", notFoundException: "Library.Lending.Domain.Loans.Exceptions.UnknownLoanDomainException");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
-        Assert.Contains("throw new UnknownLoanDomainException();", file.Content);
+        Assert.Contains("throw new LoanNotFoundDomainException();", file.Content);
         Assert.Contains("private readonly IQuerySession _queries;", file.Content);
         Assert.DoesNotContain("partial Task", file.Content);
-    }
-
-    /// <summary>A configured not-found exception that is not a type name refuses generation with a named error and writes no file.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Invalid notFoundException refuses generation")]
-    public void InvalidNotFoundExceptionRefusesGeneration()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, "relational", notFoundException: "\"not a type!\"");
-        var plan = SyncPlan.Build(TestModel.Model(
-            TestModel.Config(temp.Path),
-            LoanAggregate(temp.Path),
-            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ReadLoanJson())));
-
-        Assert.Empty(plan.Files);
-        Assert.Contains(plan.Errors, error => error.Contains("notFoundException", StringComparison.Ordinal)
-            && error.Contains("is not a type name", StringComparison.Ordinal));
+        Assert.DoesNotContain("UnknownLoanDomainException", file.Content);
     }
 
     /// <summary>A read-by-id nested object output constructs the result part from the child members of the source object member.</summary>
@@ -1381,7 +1413,7 @@ public sealed class QueryHandlersSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", NestedLoanJson())));
@@ -1394,19 +1426,19 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("partial Task", file.Content);
     }
 
-    /// <summary>The same nested object projection renders through the hybrid-sqlite post-load pipeline and the Marten query session.</summary>
+    /// <summary>The same nested object projection renders through the EF Core read context and the Marten query session.</summary>
     /// <param name="dialect">The persistence dialect under test.</param>
     /// <param name="expectedFragment">The dialect-specific code fragment expected in the generated handler.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Theory]
-    [InlineData("hybrid-sqlite", "ApplyPostLoadFilter(query, ref loaded);")]
-    [InlineData("marten-standard", "private readonly IQuerySession _queries;")]
+    [InlineData("efcore", "private readonly IReadDbContext _readContext;")]
+    [InlineData("marten", "private readonly IQuerySession _queries;")]
     [Trait("Category", "Sync")]
     public void NestedObjectOutputRendersAcrossDialects(string dialect, string expectedFragment)
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, dialect);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", NestedLoanJson())));
@@ -1430,7 +1462,7 @@ public sealed class QueryHandlersSyncTests
             "{\"name\": \"city\", \"meaning\": \"The city.\", \"type\": \"text\"}",
             "{\"name\": \"isbn\", \"meaning\": \"The extra field.\", \"type\": \"text\"}",
             StringComparison.Ordinal);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", json)));
@@ -1447,7 +1479,7 @@ public sealed class QueryHandlersSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", ChildListLoanJson())));
@@ -1467,7 +1499,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", FlattenedListLoanJson(paged: false))));
@@ -1488,7 +1520,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", FlattenedListLoanJson(paged: true))));
@@ -1513,7 +1545,7 @@ public sealed class QueryHandlersSyncTests
             "{\"name\": \"amount\", \"meaning\": \"The line amount.\", \"type\": \"integer\", \"required\": true}",
             "{\"name\": \"amount\", \"meaning\": \"The line amount.\", \"type\": \"integer\", \"required\": true}, {\"name\": \"body\", \"meaning\": \"The note body.\", \"type\": \"text\", \"required\": true}",
             StringComparison.Ordinal);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             aggregate,
             ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", json)));
@@ -1522,19 +1554,19 @@ public sealed class QueryHandlersSyncTests
         Assert.Contains(plan.Errors, error => error.Contains("one child collection", StringComparison.Ordinal));
     }
 
-    /// <summary>A text filter against a closed-set part member converts through FromCode on relational and Marten, for scalar and list inputs.</summary>
+    /// <summary>A text filter against a closed-set part member converts through FromCode on EF Core and Marten, for scalar and list inputs.</summary>
     /// <param name="dialect">The persistence dialect under test.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Theory]
-    [InlineData("relational")]
-    [InlineData("marten-standard")]
+    [InlineData("efcore")]
+    [InlineData("marten")]
     [Trait("Category", "Sync")]
     public void ClosedSetTextFilterConvertsThroughFromCode(string dialect)
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, dialect);
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", ClosedSetFilterListJson())));
@@ -1554,7 +1586,7 @@ public sealed class QueryHandlersSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", MultiGroupLoanJson(groupCount: 3))));
@@ -1576,7 +1608,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         var splitJson = MultiGroupLoanJson(groupCount: 3).Replace("\"aggregate/lending.loan\"], \"freshness\": {\"mode\": \"immediate\"}}, \"branchGroup\"", "\"aggregate/lending.copy\"], \"freshness\": {\"mode\": \"immediate\"}}, \"branchGroup\"", StringComparison.Ordinal);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregate(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-four", "read-loan-four", MultiGroupLoanJson(groupCount: 4, stemTitle: "Read Loan Four")),
@@ -1619,7 +1651,7 @@ public sealed class QueryHandlersSyncTests
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan-visible", "read-loan-visible", ReadLoanJson(visibleWhen: true)));
 
         var suppressedAudit = new List<SyncPlan.SyncAuditEntry>();
-        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: suppressedAudit));
+        var suppressedPlan = BuildPlan(model, new SyncPlan.SyncBuildOptions(AuditSink: suppressedAudit));
 
         Assert.Empty(suppressedPlan.Files);
         var suppressedEntry = Assert.Single(suppressedAudit, entry => entry.RecordId == "use-case/lending.read-loan");
@@ -1632,7 +1664,7 @@ public sealed class QueryHandlersSyncTests
         Assert.Contains("visibleWhen", refusedEntry.Reason);
 
         var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
-        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
+        var bypassPlan = BuildPlan(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
 
         var bypassed = Assert.Single(bypassPlan.Files);
         Assert.EndsWith("ReadLoanQueryHandler.generated.cs", bypassed.AbsolutePath);
@@ -1649,7 +1681,7 @@ public sealed class QueryHandlersSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", NestedLoanJson())));
@@ -1815,7 +1847,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", FlattenedListLoanJson(paged: false))));
@@ -1981,7 +2013,7 @@ public sealed class QueryHandlersSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendSyncTarget(temp.Path, "relational");
         DeleteFixtureListLoansFolder(temp.Path);
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateWithChildren(temp.Path),
             ReadLoanRecord(temp.Path, "use-case/lending.list-loans", "list-loans", ClosedSetFilterListJson())));
@@ -2180,7 +2212,7 @@ public sealed class QueryHandlersSyncTests
             """);
 
         var model = TestModel.Model(TestModel.Config(temp.Path), aggRecord, queryRecord);
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.Contains("ReadWhatsappConnectionQueryHandler", StringComparison.OrdinalIgnoreCase));

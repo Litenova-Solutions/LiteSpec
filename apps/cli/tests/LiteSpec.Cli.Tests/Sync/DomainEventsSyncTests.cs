@@ -9,13 +9,13 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves <c>litespec sync</c> writes one sealed partial domain event shell per domain event record, with the generator left to add its classification.</summary>
+/// <summary>Proves <c>litespec sync</c> writes one sealed non-partial domain event record per domain event record.</summary>
 public sealed class DomainEventsSyncTests
 {
-    /// <summary>One event renders as a sealed partial record with its typed fields in record order, its meaning, and its implements mark.</summary>
+    /// <summary>One event renders as a sealed record with its typed fields in record order, its meaning, and its implements mark.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void EventRendersAsASealedPartialRecordWithTypedFields()
+    public void EventRendersAsASealedRecordWithTypedFields()
     {
         var text = DomainEventsRenderer.RenderDotnet(
             "domain-event/expense.reimbursed",
@@ -41,9 +41,9 @@ public sealed class DomainEventsSyncTests
         Assert.Contains("namespace Claimwick.Spending.Domain.Expenses.Events;", text);
         Assert.Contains("/// <summary>An expense was reimbursed.</summary>", text);
         Assert.Contains("/// <implements>domain-event/expense.reimbursed</implements>", text);
-        Assert.DoesNotContain("public sealed partial record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("partial record", text, StringComparison.Ordinal);
         Assert.Contains(
-            "internal sealed partial record ExpenseReimbursedDomainEvent(\n"
+            "internal sealed record ExpenseReimbursedDomainEvent(\n"
             + "    ExpenseId ExpenseId,\n"
             + "    Guid EmployeeId,\n"
             + "    decimal Amount,\n"
@@ -52,10 +52,10 @@ public sealed class DomainEventsSyncTests
             text);
     }
 
-    /// <summary>The shell declares no classification member, so the generator adds the record identifier to the partial type.</summary>
+    /// <summary>The sealed event carries its record mark and declares no classification member or partial companion.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ShellLeavesTheClassificationToTheGenerator()
+    public void EventCarriesItsRecordMarkWithoutAClassificationMember()
     {
         var text = DomainEventsRenderer.RenderDotnet(
             "domain-event/expense.submitted",
@@ -65,8 +65,10 @@ public sealed class DomainEventsSyncTests
             [new("expenseId", "ExpenseId", "aggregate/spending.expense")],
             "Claimwick.Spending.Domain.Expenses.Events");
 
-        Assert.Contains("internal sealed partial record ExpenseSubmittedDomainEvent(", text);
+        Assert.Contains("internal sealed record ExpenseSubmittedDomainEvent(", text);
+        Assert.Contains("/// <implements>domain-event/expense.submitted</implements>", text);
         Assert.DoesNotContain("Classification", text);
+        Assert.DoesNotContain("partial", text);
         Assert.DoesNotContain("public const string", text);
     }
 
@@ -83,7 +85,7 @@ public sealed class DomainEventsSyncTests
             [],
             "Claimwick.Spending.Domain.Expenses.Events");
 
-        Assert.Contains("internal sealed partial record ExpensePersonalDataErasedDomainEvent : IDomainEvent;", text);
+        Assert.Contains("internal sealed record ExpensePersonalDataErasedDomainEvent : IDomainEvent;", text);
         Assert.DoesNotContain("using System;", text);
     }
 
@@ -121,7 +123,6 @@ public sealed class DomainEventsSyncTests
     public void PlanWritesOneShellPerEventInIdentifierOrder()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
@@ -155,7 +156,6 @@ public sealed class DomainEventsSyncTests
     public void PlanMapsEveryRecordFieldType()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
@@ -186,7 +186,6 @@ public sealed class DomainEventsSyncTests
     public void PlanRendersObjectAndMultiFieldListRowsAsTypedNestedRecords()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
@@ -208,20 +207,20 @@ public sealed class DomainEventsSyncTests
             file.Content);
         Assert.Contains(
             "    /// <summary>The borrower who took the copy.</summary>\n"
-            + "    internal sealed partial record Borrower(\n"
+            + "    internal sealed record Borrower(\n"
             + "        ReaderId ReaderId,\n"
             + "        DateOnly JoinedOn);\n",
             file.Content);
         Assert.Contains(
             "    /// <summary>The lines of the loan.</summary>\n"
-            + "    internal sealed partial record LineRow(\n"
+            + "    internal sealed record LineRow(\n"
             + "        CopyId CopyId,\n"
             + "        string Note,\n"
             + "        Money Price);\n",
             file.Content);
         Assert.Contains(
             "    /// <summary>The receipt of the loan.</summary>\n"
-            + "    internal sealed partial record Receipt;\n",
+            + "    internal sealed record Receipt;\n",
             file.Content);
         Assert.DoesNotContain("string Borrower", file.Content);
         Assert.DoesNotContain("IReadOnlyList<string>", file.Content);
@@ -233,7 +232,6 @@ public sealed class DomainEventsSyncTests
     public void PlanMapsFragmentIdentifiesToTheAggregateIdentifier()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
@@ -257,7 +255,6 @@ public sealed class DomainEventsSyncTests
     public void UnusableEventsRenderNoFile()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord("domain-event/loan.loan-borrowed", "lending", """{"meaning": "A copy was lent.", "fields": []}""", derived: true),
@@ -272,13 +269,12 @@ public sealed class DomainEventsSyncTests
         Assert.Empty(DomainEventFiles(model));
     }
 
-    /// <summary>A cross-module identifies field resolves its using against the module named in the aggregate identifier rather than the event module, and honors typed-ids placement.</summary>
+    /// <summary>A cross-module identifies field resolves its using against the module named in the aggregate identifier rather than the event module.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanResolvesCrossModuleIdentifiesAndTypedIdPlacement()
+    public void PlanResolvesCrossModuleIdentifiesAgainstTheAggregateModule()
     {
         using var domainTemp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(domainTemp.Path);
         var domainModel = TestModel.Model(
             ConsumerConfig.Load(domainTemp.Path),
             EventRecord(
@@ -293,36 +289,9 @@ public sealed class DomainEventsSyncTests
         Assert.DoesNotContain("Library.Lending.Domain.BookTitles.Identifiers", domainFile.Content);
         Assert.DoesNotContain("Library.Lending.Domain.Accounts.Identifiers", domainFile.Content);
         Assert.DoesNotContain("Librarians.Identifiers", domainFile.Content);
-        Assert.Contains("internal sealed partial record LoanLoanBorrowedDomainEvent(", domainFile.Content);
+        Assert.Contains("internal sealed record LoanLoanBorrowedDomainEvent(", domainFile.Content);
         Assert.DoesNotContain("Classification", domainFile.Content);
 
-        using var contractsTemp = ModelFixture.Prepare("small");
-        ClearFixtureDomainEvents(contractsTemp.Path);
-        File.AppendAllText(
-            Path.Combine(contractsTemp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}.Contracts
-              namespace: Library.Modules.{Module}.Contracts
-              placement: contracts
-            - kind: domain-events
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
-        var contractsModel = TestModel.Model(
-            ConsumerConfig.Load(contractsTemp.Path),
-            EventRecord(
-                "domain-event/loan.loan-borrowed",
-                "lending",
-                """{"meaning": "A copy was lent.", "fields": [{"name": "bookTitleId", "type": "id", "identifies": "aggregate/catalog.book-title"}]}"""));
-
-        var contractsFile = Assert.Single(DomainEventFiles(contractsModel));
-        Assert.Contains("using Library.Modules.Catalog.Contracts.BookTitles.Identifiers;", contractsFile.Content);
-        Assert.DoesNotContain("Library.Catalog.Domain.BookTitles.Identifiers", contractsFile.Content);
-        Assert.DoesNotContain("Library.Lending.Domain.BookTitles.Identifiers", contractsFile.Content);
     }
 
     /// <summary>Optional fields with required false render nullable types across scalar, object, and list fields while preserving usings and keeping required fields non-nullable.</summary>
@@ -331,7 +300,6 @@ public sealed class DomainEventsSyncTests
     public void PlanEmitsNullableTypesForOptionalFieldsAndKeepsRequiredFieldsNonNullable()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
@@ -376,12 +344,12 @@ public sealed class DomainEventsSyncTests
             + "    IReadOnlyList<LoanLoanReviewedDomainEvent.AdjustmentRow>? Adjustments) : IDomainEvent",
             file.Content);
         Assert.Contains(
-            "    internal sealed partial record OverrideInfo(\n"
+            "    internal sealed record OverrideInfo(\n"
             + "        string? Reason,\n"
             + "        int Code);",
             file.Content);
         Assert.Contains(
-            "    internal sealed partial record AdjustmentRow(\n"
+            "    internal sealed record AdjustmentRow(\n"
             + "        string Label,\n"
             + "        Money? Amount);",
             file.Content);
@@ -396,20 +364,6 @@ public sealed class DomainEventsSyncTests
     public void RenderedDomainEventCompilesWithZeroDiagnostics()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}.Contracts
-              namespace: Library.Modules.{Module}.Contracts
-              placement: contracts
-            - kind: domain-events
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
@@ -444,21 +398,21 @@ public sealed class DomainEventsSyncTests
                 public readonly record struct Money(decimal Amount);
             }
 
-            namespace Library.Modules.Lending.Contracts.Loans.Identifiers
+            namespace Library.Lending.Domain.Loans.Identifiers
             {
                 /// <summary>Loan identifier.</summary>
                 /// <param name="Value">Raw value.</param>
                 public readonly record struct LoanId(System.Guid Value);
             }
 
-            namespace Library.Modules.Lending.Contracts.Copies.Identifiers
+            namespace Library.Lending.Domain.Copies.Identifiers
             {
                 /// <summary>Copy identifier.</summary>
                 /// <param name="Value">Raw value.</param>
                 public readonly record struct CopyId(System.Guid Value);
             }
 
-            namespace Library.Modules.Catalog.Contracts.BookTitles.Identifiers
+            namespace Library.Catalog.Domain.BookTitles.Identifiers
             {
                 /// <summary>Book title identifier.</summary>
                 /// <param name="Value">Raw value.</param>
@@ -467,76 +421,6 @@ public sealed class DomainEventsSyncTests
             """;
 
         AssertCompiles("DomainEventsProbe", support, file.Content);
-    }
-
-    /// <summary>
-    ///     A hand-written domain event carrying a bare <c>&lt;implements&gt;domain-event/...&lt;/implements&gt;</c>
-    ///     mark under a different class name or folder suppresses duplicate <c>*DomainEvent.generated.cs</c>
-    ///     generation, while a faceted translator mark does not.
-    /// </summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void HandWrittenDomainEventUnderDifferentNameOrFolderSuppressesDuplicateGeneration()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendDomainEventsTarget(temp.Path);
-        var moduleRoot = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
-        var singularEventsDir = Path.Combine(moduleRoot, "Domain", "Loan", "Events");
-        var pluralEventsDir = Path.Combine(moduleRoot, "Domain", "Loans", "Events");
-        var messagingDir = Path.Combine(moduleRoot, "Infrastructure", "Messaging");
-        Directory.CreateDirectory(singularEventsDir);
-        Directory.CreateDirectory(pluralEventsDir);
-        Directory.CreateDirectory(messagingDir);
-
-        File.WriteAllText(
-            Path.Combine(singularEventsDir, "LoanLoanBorrowedDomainEvent.cs"),
-            """
-            namespace Library.Lending.Domain.Loan.Events;
-
-            /// <summary>A copy was lent.</summary>
-            /// <implements>domain-event/loan.loan-borrowed</implements>
-            public sealed record LoanLoanBorrowedDomainEvent(string LoanId);
-            """);
-        File.WriteAllText(
-            Path.Combine(pluralEventsDir, "ReturnedLoanDomainEvent.cs"),
-            """
-            namespace Library.Lending.Domain.Loans.Events;
-
-            /// <summary>A copy came back.</summary>
-            /// <implements>domain-event/loan.loan-returned</implements>
-            public sealed record ReturnedLoanDomainEvent(string LoanId);
-            """);
-        File.WriteAllText(
-            Path.Combine(messagingDir, "LoanRenewedTranslator.cs"),
-            """
-            namespace Library.Lending.Infrastructure.Messaging;
-
-            /// <summary>Translates a renewed loan event.</summary>
-            /// <implements>domain-event/loan.loan-renewed#translation</implements>
-            public sealed class LoanRenewedTranslator;
-            """);
-
-        var model = TestModel.Model(
-            ConsumerConfig.Load(temp.Path),
-            EventRecord(
-                "domain-event/loan.loan-borrowed",
-                "lending",
-                """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "text"}]}"""),
-            EventRecord(
-                "domain-event/loan.loan-returned",
-                "lending",
-                """{"meaning": "A copy came back.", "fields": [{"name": "loanId", "type": "text"}]}"""),
-            EventRecord(
-                "domain-event/loan.loan-renewed",
-                "lending",
-                """{"meaning": "A loan was renewed.", "fields": [{"name": "loanId", "type": "text"}]}"""));
-
-        Assert.Equal(("LoanLoanBorrowedDomainEvent", "Library.Lending.Domain.Loan.Events"), SyncPlan.FindDeclaredDomainEvent(model, moduleRoot, "domain-event/loan.loan-borrowed"));
-        Assert.Equal(("ReturnedLoanDomainEvent", "Library.Lending.Domain.Loans.Events"), SyncPlan.FindDeclaredDomainEvent(model, moduleRoot, "domain-event/loan.loan-returned"));
-        Assert.Null(SyncPlan.FindDeclaredDomainEvent(model, moduleRoot, "domain-event/loan.loan-renewed"));
-
-        var file = Assert.Single(DomainEventFiles(model));
-        Assert.EndsWith("LoanLoanRenewedDomainEvent.generated.cs", file.AbsolutePath);
     }
 
     /// <summary>Compiles C# sources with nullable reference types and warnings-as-errors, asserting zero diagnostics.</summary>
@@ -610,34 +494,5 @@ public sealed class DomainEventsSyncTests
             PageId = record.PageId,
             Raw = record.Raw,
         };
-    }
-
-    /// <summary>Appends the domain-events sync target of the fixture module folders to the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    private static void AppendDomainEventsTarget(string root)
-    {
-        ClearFixtureDomainEvents(root);
-
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: domain-events
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
-    }
-
-    /// <summary>Removes pre-existing lending domain event files from a prepared fixture root.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    private static void ClearFixtureDomainEvents(string root)
-    {
-        var fixtureEvents = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Events");
-
-        if (Directory.Exists(fixtureEvents))
-        {
-            Directory.Delete(fixtureEvents, recursive: true);
-        }
     }
 }

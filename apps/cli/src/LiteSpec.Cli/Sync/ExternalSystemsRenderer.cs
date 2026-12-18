@@ -13,21 +13,23 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the typed port, wire models, resilient HTTP client registration, adapter
 ///     shell, and fault-injecting port stub of every module-owned external system the
-///     records declare: one partial port interface per system in the module Ports folder
+///     records declare: one singular port interface
+///     <c>I{Capability}{Role}.generated.cs</c> per system in the module Ports folder,
 ///     with one typed send method per typed send operation, its request and response
 ///     records in Models, the adapter options, adapter exception, HTTP client
-///     registration, and adapter in the module Infrastructure folder of the same name,
-///     its wire records in Models there, and the generated port stub in the folder the
-///     target names when one is configured. A system whose record states
+///     registration, and adapter in the module Infrastructure folder of the same port
+///     name, its wire records in Models there, and the generated port stub in the
+///     <c>Support/Ports/</c> folder of the module unit-test project. Every generated
+///     type is sealed and non-partial. A system whose record states
 ///     <c>transport: custom</c> renders only the port, its request and response or
-///     outcome models, the adapter options, and an independent port stub beside the
-///     module, with no wire models, adapter, registration, or adapter exception: the
+///     outcome models, the adapter options, and an independent port stub in
+///     Support/Ports, with no wire models, adapter, registration, or adapter exception: the
 ///     consumer hand-writes the bespoke adapter against the port. An operation whose
 ///     record states <c>returns: outcomes</c> renders a discriminated outcome union
 ///     hierarchy the port returns instead of a flat response record. A hand-written
 ///     port interface or, for an HTTP JSON system, a hand-written implementation of
-///     the port suppresses the whole system silently, and a hand-written partial
-///     adapter companion suppresses only the adapter methods it already declares.
+///     the port suppresses the whole system silently, and a hand-written adapter of the
+///     generated adapter name suppresses the generated adapter file.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ExternalSystemsRenderer
@@ -98,7 +100,6 @@ static class ExternalSystemsRenderer
     /// <param name="ClientName">The named HttpClient registration name, such as TextGateway.</param>
     /// <param name="SectionName">The configuration section binding the adapter options, such as TextGateway.</param>
     /// <param name="Resilience">The HTTP client resilience setting: standard or none.</param>
-    /// <param name="SuppressedMethods">The adapter method names a hand-written partial adapter companion already declares, so only those methods are left out; null when no hand-written part stands beside the generated file.</param>
     /// <param name="Transport">The adapter transport mode the record states: http-json for the generated HTTP JSON adapter, custom for a hand-written bespoke adapter behind the generated port.</param>
     public sealed record ExternalSystem(
         string RecordId,
@@ -109,7 +110,6 @@ static class ExternalSystemsRenderer
         string ClientName,
         string SectionName,
         string Resilience = "standard",
-        IReadOnlySet<string>? SuppressedMethods = null,
         string Transport = "http-json")
     {
         /// <summary>Gets the PascalCase form of the system name, such as TextGateway for text-gateway.</summary>
@@ -120,6 +120,57 @@ static class ExternalSystemsRenderer
 
         /// <summary>Gets a value indicating whether the system renders a custom port without an HTTP JSON adapter.</summary>
         public bool IsCustom => string.Equals(Transport, "custom", StringComparison.Ordinal);
+
+        /// <summary>Gets the closed port name of the system, such as TextGateway or MailClient: the capability with a closed singular role suffix.</summary>
+        public string PortName => ExternalSystemsRenderer.PortNameOf(Pascal, Transport);
+
+        /// <summary>Gets the singular port interface name, such as ITextGateway.</summary>
+        public string InterfaceName => "I" + PortName;
+    }
+
+    /// <summary>The closed singular port roles of the Ports suffix table, in declaration order.</summary>
+    private static readonly string[] PortRoles =
+        ["Gateway", "Client", "Store", "Reader", "Writer", "Sender", "Parser", "Renderer", "Scanner", "Registry", "Provider"];
+
+    /// <summary>The closed port name of one external system: its PascalCase name, which must spell <c>{Capability}{Role}</c> with one closed singular role suffix. A name ending in <c>Port</c>, a bare noun with no role suffix, and a plural role suffix are rejected instead of rewritten.</summary>
+    /// <param name="pascal">The system name in PascalCase, such as TextGateway or MailClient.</param>
+    /// <param name="transport">The adapter transport mode the record states; it does not supply a role suffix.</param>
+    /// <returns>The port folder and interface stem, such as TextGateway or MailClient.</returns>
+    /// <exception cref="ArgumentException">The name ends in <c>Port</c>, carries a plural role suffix, or is a bare noun with no closed singular role suffix and a capability before it.</exception>
+    public static string PortNameOf(string pascal, string? transport)
+    {
+        ArgumentNullException.ThrowIfNull(pascal);
+
+        if (pascal.EndsWith("Port", StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                $"Port name '{pascal}' ends in 'Port', which is forbidden; use '{{Capability}}{{Role}}' with one closed singular role ({string.Join(", ", PortRoles)}), such as 'MailClient'.",
+                nameof(pascal));
+        }
+
+        foreach (var role in PortRoles)
+        {
+            var plural = string.Equals(role, "Registry", StringComparison.Ordinal) ? "Registries" : role + "s";
+
+            if (pascal.Length > plural.Length && pascal.EndsWith(plural, StringComparison.Ordinal))
+            {
+                throw new ArgumentException(
+                    $"Port name '{pascal}' ends in the plural suffix '{plural}', which is forbidden; use the closed singular role '{role}'.",
+                    nameof(pascal));
+            }
+        }
+
+        foreach (var role in PortRoles)
+        {
+            if (pascal.Length > role.Length && pascal.EndsWith(role, StringComparison.Ordinal))
+            {
+                return pascal;
+            }
+        }
+
+        throw new ArgumentException(
+            $"Port name '{pascal}' is a bare noun with no closed singular role suffix; use '{{Capability}}{{Role}}' with one closed singular role ({string.Join(", ", PortRoles)}), such as 'MailClient'.",
+            nameof(pascal));
     }
 
     /// <summary>The ISO 8601 duration shape the timeout conversion accepts, with one group per named part.</summary>
@@ -128,7 +179,7 @@ static class ExternalSystemsRenderer
         RegexOptions.CultureInvariant);
 
     /// <summary>
-    ///     Renders the typed port interface of one external system as C#: a public partial
+    ///     Renders the typed port interface of one external system as C#: a public
     ///     interface in the module Ports namespace with one method per generated typed send
     ///     operation, each carrying the implements mark of the operation it serves. An
     ///     operation with no typed response returns plain Task.
@@ -164,7 +215,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(system.Summary.Length > 0 ? system.Summary : system.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"internal partial interface I{pascal}");
+        lines.Add($"public interface I{system.PortName}");
         lines.Add("{");
         var emitted = 0;
 
@@ -206,7 +257,7 @@ static class ExternalSystemsRenderer
 
     /// <summary>
     ///     Renders one port or wire request or response record as C#: a public sealed
-    ///     partial record with one positional parameter per declared field in record
+    ///     record with one positional parameter per declared field in record
     ///     order, and one nested record per object or multi-field list field it carries.
     /// </summary>
     /// <param name="summary">The meaning the record states for the model.</param>
@@ -252,14 +303,14 @@ static class ExternalSystemsRenderer
 
         if (fields.Count == 0)
         {
-            lines.Add($"internal sealed partial record {typeName};");
+            lines.Add($"public sealed record {typeName};");
         }
         else
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
             var hasNested = fields.Any(field => field.NestedFields is not null);
 
-            lines.Add($"internal sealed partial record {typeName}(");
+            lines.Add($"public sealed record {typeName}(");
 
             for (var index = 0; index < fields.Count; index++)
             {
@@ -284,9 +335,9 @@ static class ExternalSystemsRenderer
     }
 
     /// <summary>
-    ///     Renders one operation's discriminated outcome union as C#: an abstract partial
+    ///     Renders one operation's discriminated outcome union as C#: a public abstract
     ///     record base with a private parameterless constructor, so only the nested sealed
-    ///     partial case records can extend it, and one nested case per declared outcome
+    ///     case records can extend it, and one nested case per declared outcome
     ///     carrying that case's fields as positional parameters. A case with no fields
     ///     renders parameterless.
     /// </summary>
@@ -335,7 +386,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"The outcome of the {Naming.Kebab(operation.Name)} operation of the {system.Kebab} external system.", ""));
         lines.Add(SyncNaming.ImplementsLine(system.RecordId, Naming.Kebab(operation.Name)));
-        lines.Add($"internal abstract partial record {baseName}");
+        lines.Add($"public abstract record {baseName}");
         lines.Add("{");
         lines.Add("    /// <summary>Prevents subtypes outside the declared outcome cases from extending the closed outcome hierarchy.</summary>");
         lines.Add($"    private {baseName}() {{ }}");
@@ -348,13 +399,13 @@ static class ExternalSystemsRenderer
 
             if (outcomeCase.Fields.Count == 0)
             {
-                lines.Add($"    public sealed partial record {outcomeCase.Pascal} : {baseName};");
+                lines.Add($"    public sealed record {outcomeCase.Pascal} : {baseName};");
                 continue;
             }
 
             var taken = new HashSet<string>(StringComparer.Ordinal);
             var hasNested = outcomeCase.Fields.Any(field => field.NestedFields is not null);
-            lines.Add($"    public sealed partial record {outcomeCase.Pascal}(");
+            lines.Add($"    public sealed record {outcomeCase.Pascal}(");
 
             for (var index = 0; index < outcomeCase.Fields.Count; index++)
             {
@@ -428,7 +479,7 @@ static class ExternalSystemsRenderer
 
     /// <summary>
     ///     Renders the adapter options of one external system as C#: a public sealed
-    ///     partial class holding the required base address, the configuration section
+    ///     class holding the required base address, the configuration section
     ///     name, and the timeout default of the longest generated operation.
     /// </summary>
     /// <param name="system">The external system the options configure.</param>
@@ -451,7 +502,7 @@ static class ExternalSystemsRenderer
         };
         lines.AddRange(SyncNaming.XmlDocLines($"Configuration of the {system.Kebab} adapter.", ""));
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal sealed partial class {pascal}AdapterOptions");
+        lines.Add($"public sealed class {pascal}AdapterOptions");
         lines.Add("{");
         lines.Add($"    /// <summary>The configuration section binding the {SyncNaming.EscapeXml(system.Kebab)} adapter options.</summary>");
         lines.Add($"    public const string SectionName = \"{SyncNaming.EscapeLiteral(system.SectionName)}\";");
@@ -473,7 +524,7 @@ static class ExternalSystemsRenderer
 
     /// <summary>
     ///     Renders the adapter exception of one external system as C#: a public sealed
-    ///     partial exception carrying the operation that failed, the HTTP status code
+    ///     exception carrying the operation that failed, the HTTP status code
     ///     when the system answered one, whether the outcome of the call is unknown, and
     ///     whether the caller must reconcile the unknown outcome against the system.
     /// </summary>
@@ -497,7 +548,7 @@ static class ExternalSystemsRenderer
         };
         lines.AddRange(SyncNaming.XmlDocLines($"A failed call to the {system.Kebab} external system whose outcome the caller must judge.", ""));
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal sealed partial class {pascal}AdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)");
+        lines.Add($"public sealed class {pascal}AdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)");
         lines.Add("{");
         lines.Add($"    /// <summary>The operation of the {SyncNaming.EscapeXml(system.Kebab)} external system the failed call ran.</summary>");
         lines.Add("    public string Operation { get; init; } = operation;");
@@ -517,11 +568,10 @@ static class ExternalSystemsRenderer
 
     /// <summary>
     ///     Renders the HTTP client registration of one external system as C#: a public
-    ///     static partial helper whose Add method binds the adapter options from the
-    ///     configured configuration section, registers the named HttpClient with the base
-    ///     address and the exact timeout of the longest generated operation, attaches the
-    ///     standard resilience handler unless the record selects none, and routes the
-    ///     primary handler through the ConfigurePrimaryHandler hook.
+    ///     static class whose Add method binds the adapter options from the configured
+    ///     configuration section, registers the named HttpClient with the base address
+    ///     and the exact timeout of the longest generated operation, and attaches the
+    ///     standard resilience handler unless the record selects none.
     /// </summary>
     /// <param name="system">The external system the registration serves.</param>
     /// <param name="namespace">The C# namespace of the registration helper.</param>
@@ -562,7 +612,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"Registers the named HttpClient of the {system.Kebab} external system.", ""));
         lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal static partial class {pascal}HttpClientRegistration");
+        lines.Add($"public static class {pascal}HttpClientRegistration");
         lines.Add("{");
         lines.Add($"    /// <summary>Registers the {SyncNaming.EscapeXml(system.Kebab)} HttpClient, binding its options from the {SyncNaming.EscapeXml(system.SectionName)} configuration section.</summary>");
         lines.Add("    /// <param name=\"services\">The service collection to register the HttpClient with.</param>");
@@ -587,13 +637,7 @@ static class ExternalSystemsRenderer
         }
 
         lines.Add("        })");
-        lines.Add("        .ConfigurePrimaryHttpMessageHandler(() =>");
-        lines.Add("        {");
-        lines.Add("            var handler = new HttpClientHandler();");
-        lines.Add("            ConfigurePrimaryHandler(handler);");
-        lines.Add("");
-        lines.Add("            return handler;");
-        lines.Add("        });");
+        lines.Add("        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler());");
 
         if (resilient)
         {
@@ -603,21 +647,16 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.Add("        return services;");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add($"    /// <summary>Configures the primary handler of the {SyncNaming.EscapeXml(system.Kebab)} HttpClient before the resilience handler wraps it.</summary>");
-        lines.Add("    /// <param name=\"handler\">The primary handler to configure.</param>");
-        lines.Add("    static partial void ConfigurePrimaryHandler(HttpClientHandler handler);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
 
     /// <summary>
-    ///     Renders the adapter of one external system as C#: an internal sealed partial
-    ///     class implementing the port over the named HttpClient, sending one wire request
-    ///     per generated operation under a linked timeout, mapping the wire response with
-    ///     the web JSON defaults, and refusing an unknown outcome with the adapter
-    ///     exception. A method a hand-written partial part already declares is left out.
+    ///     Renders the adapter of one external system as C#: a public sealed class
+    ///     implementing the port over the named HttpClient, sending one wire request per
+    ///     generated operation under a linked timeout, mapping the wire response with the
+    ///     web JSON defaults, and refusing an unknown outcome with the adapter exception.
     /// </summary>
     /// <param name="system">The external system the adapter serves.</param>
     /// <param name="namespace">The C# namespace of the adapter.</param>
@@ -626,8 +665,7 @@ static class ExternalSystemsRenderer
     {
         ArgumentNullException.ThrowIfNull(system);
         var pascal = system.Pascal;
-        var portsNamespace = PortsNamespaceOf(@namespace, pascal);
-        var suppressed = system.SuppressedMethods ?? new HashSet<string>(StringComparer.Ordinal);
+        var portsNamespace = PortsNamespaceOf(@namespace, system.PortName);
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "System",
@@ -658,7 +696,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"The generated adapter of the {system.Kebab} external system.", ""));
         lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"internal sealed partial class {pascal}Adapter(IHttpClientFactory httpClientFactory, {pascal}AdapterOptions options) : I{pascal}");
+        lines.Add($"public sealed class {pascal}Adapter(IHttpClientFactory httpClientFactory, {pascal}AdapterOptions options) : I{system.PortName}");
         lines.Add("{");
         lines.Add("    /// <summary>The JSON options mapping wire records with the web defaults.</summary>");
         lines.Add("    private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);");
@@ -666,27 +704,8 @@ static class ExternalSystemsRenderer
 
         foreach (var operation in system.Operations)
         {
-            if (suppressed.Contains(operation.MethodName))
-            {
-                continue;
-            }
-
             emitted = BeginMember(lines, emitted);
             AddAdapterMethod(lines, system, operation);
-        }
-
-        foreach (var operation in system.Operations)
-        {
-            if (suppressed.Contains(operation.MethodName))
-            {
-                continue;
-            }
-
-            emitted = BeginMember(lines, emitted);
-            lines.Add($"    /// <summary>Builds the request message of the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation, replacing the default wire message when a part provides one.</summary>");
-            lines.Add($"    /// <param name=\"request\">The typed request of the operation.</param>");
-            lines.Add($"    /// <param name=\"message\">The request message to build, or null for the default wire message.</param>");
-            lines.Add($"    partial void Build{operation.Pascal}Request({pascal}{operation.Pascal}Request request, ref HttpRequestMessage? message);");
         }
 
         lines.Add("}");
@@ -695,8 +714,8 @@ static class ExternalSystemsRenderer
     }
 
     /// <summary>
-    ///     Renders the port stub of one external system as C#: a public sealed partial
-    ///     test double implementing the port, recording every request per operation,
+    ///     Renders the port stub of one external system as C#: a public sealed test
+    ///     double implementing the port, recording every request per operation,
     ///     returning the configured result, throwing the configured or next-failure
     ///     exception, refusing a call nobody arranged with an InvalidOperationException,
     ///     and rejecting an empty deduplication key of a dedupe-key operation.
@@ -708,7 +727,7 @@ static class ExternalSystemsRenderer
     {
         ArgumentNullException.ThrowIfNull(system);
         var pascal = system.Pascal;
-        var portsNamespace = PortsNamespaceOfStub(@namespace, pascal);
+        var portsNamespace = PortsNamespaceOfStub(@namespace, system.PortName);
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "System",
@@ -736,7 +755,7 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines($"A fault-injecting test double of the {system.Kebab} port.", ""));
         lines.Add(SyncNaming.ImplementsLine(system.RecordId));
-        lines.Add($"internal sealed partial class {pascal}PortStub : I{pascal}");
+        lines.Add($"public sealed class {pascal}PortStub : I{system.PortName}");
         lines.Add("{");
         var emitted = 0;
 
@@ -874,35 +893,62 @@ static class ExternalSystemsRenderer
 
     /// <summary>The port namespace of the namespace a generated file renders in: the module Ports namespace derived from the module segment both namespaces share.</summary>
     /// <param name="namespace">The namespace of the generated file.</param>
-    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The port namespace of the system.</returns>
-    private static string PortsNamespaceOf(string @namespace, string pascal)
+    private static string PortsNamespaceOf(string @namespace, string portName)
     {
-        var suffix = ".Infrastructure." + pascal;
-
-        if (@namespace.EndsWith(suffix, StringComparison.Ordinal))
-        {
-            return @namespace[..^suffix.Length] + ".Ports." + pascal;
-        }
-
         var marker = @namespace.IndexOf(".Infrastructure.", StringComparison.Ordinal);
 
         return marker > 0
-            ? @namespace[..marker] + ".Ports." + pascal
-            : @namespace + ".Ports." + pascal;
+            ? @namespace[..marker] + ".Ports." + portName
+            : @namespace + ".Ports." + portName;
     }
 
     /// <summary>The port namespace of a port stub namespace: the module namespace both namespaces share names the Ports folder of the module.</summary>
-    /// <param name="namespace">The namespace of the port stub.</param>
-    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="namespace">The namespace of the port stub, under the unit-test project Support/Ports folder.</param>
+    /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The port namespace of the system.</returns>
-    private static string PortsNamespaceOfStub(string @namespace, string pascal)
+    private static string PortsNamespaceOfStub(string @namespace, string portName)
     {
-        var marker = @namespace.IndexOf(".Stubs.", StringComparison.Ordinal);
+        var marker = @namespace.IndexOf(".Support.Ports.", StringComparison.Ordinal);
 
-        return marker > 0
-            ? @namespace[..marker] + ".Ports." + pascal
-            : @namespace + ".Ports." + pascal;
+        if (marker > 0)
+        {
+            var head = @namespace[..marker];
+            var lastDot = head.LastIndexOf('.');
+
+            return (lastDot > 0 ? head[..lastDot] : head) + ".Ports." + portName;
+        }
+
+        return @namespace + ".Ports." + portName;
+    }
+
+    /// <summary>The namespace of the generated port stub of one system: the module unit-test project Support/Ports namespace of the port.</summary>
+    /// <param name="moduleNamespace">The C# namespace of the owning module.</param>
+    /// <param name="portName">The closed port name of the system.</param>
+    /// <returns>The stub namespace.</returns>
+    private static string StubNamespaceOf(string moduleNamespace, string portName) =>
+        $"{moduleNamespace}.UnitTests.Support.Ports.{portName}";
+
+    /// <summary>The folder of the generated port stub of one system: the Support/Ports folder of the module unit-test project beside the module source folder.</summary>
+    /// <param name="root">The consumer root.</param>
+    /// <param name="moduleFolder">The resolved folder of the system's module.</param>
+    /// <param name="portName">The closed port name of the system.</param>
+    /// <returns>The stub folder path.</returns>
+    private static string StubFolderOf(string root, string moduleFolder, string portName)
+    {
+        var trimmed = moduleFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var folderName = Path.GetFileName(trimmed);
+        var modulesFolder = Directory.GetParent(trimmed)?.Name;
+
+        if (string.Equals(modulesFolder, "Modules", StringComparison.Ordinal)
+            && Directory.GetParent(trimmed)?.Parent is { } sourceFolder
+            && Directory.GetParent(sourceFolder.FullName) is { } apiFolder)
+        {
+            return Path.Combine(apiFolder.FullName, "tests", folderName + ".UnitTests", "Support", "Ports", portName);
+        }
+
+        return Path.Combine(root, "apps", "api", "tests", folderName + ".UnitTests", "Support", "Ports", portName);
     }
 
     /// <summary>Adds one generated adapter operation: the linked timeout, the request hook and default wire message, the send and web-JSON response mapping, and the unknown-outcome refusals of a cancellation or a failed request.</summary>
@@ -960,9 +1006,7 @@ static class ExternalSystemsRenderer
             lines.Add($"        timeout.CancelAfter(TimeSpan.FromTicks({operation.TimeoutTicks}));");
         }
 
-        lines.Add("        HttpRequestMessage? message = null;");
-        lines.Add($"        Build{opPascal}Request(request, ref message);");
-        lines.Add("        message ??= new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)");
+        lines.Add("        using var message = new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)");
         lines.Add("        {");
         lines.Add($"            Content = JsonContent.Create(new {pascal}{opPascal}WireRequest({MappingOf(operation.RequestFields, "request")}), options: WebJsonOptions),");
         lines.Add("        };");
@@ -1074,8 +1118,8 @@ static class ExternalSystemsRenderer
     ///     without a deduplicationKey field each record a sync error while typed siblings
     ///     still generate. A custom-transport system emits no wire model, adapter,
     ///     registration, or adapter exception, takes scalar port arguments when every
-    ///     request field is scalar, and emits its port stub independently of any
-    ///     hand-written adapter. A product-level system outside every module folder and a
+    ///     request field is scalar, and emits its port stub in Support/Ports
+    ///     independently of any hand-written adapter. A product-level system outside every module folder and a
     ///     system a hand-written port or HTTP JSON implementation already serves are
     ///     skipped silently with every file they would have rendered, unless the active
     ///     build bypasses suppression, in which case an audit entry records each skip.
@@ -1118,6 +1162,18 @@ static class ExternalSystemsRenderer
             }
 
             var isCustom = string.Equals(transport, "custom", StringComparison.Ordinal);
+            string portName;
+
+            try
+            {
+                portName = PortNameOf(pascal, transport);
+            }
+            catch (ArgumentException exception)
+            {
+                errors.Add($"External system '{record.Id}' declares an invalid port name: {exception.Message} So no files generate for it.");
+                continue;
+            }
+
             var module = record.Module;
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var operations = TypedOperationsOf(record, pascal, errors, isCustom);
@@ -1129,8 +1185,8 @@ static class ExternalSystemsRenderer
             }
 
             var (clientName, sectionName, resilience) = HttpClientOf(record, pascal);
-            var (adapterCollides, collidingFile, handMethods) = AdapterCompanionFacts(
-                Path.Combine(moduleFolder, "Infrastructure", pascal),
+            var (adapterExists, adapterFile) = HandWrittenAdapterFacts(
+                Path.Combine(moduleFolder, "Infrastructure", portName),
                 pascal + "Adapter");
             var system = new ExternalSystem(
                 record.Id,
@@ -1141,11 +1197,10 @@ static class ExternalSystemsRenderer
                 clientName,
                 sectionName,
                 resilience,
-                !bypassSuppression && handMethods.Count > 0 ? handMethods : null,
                 transport);
             var suppressor = isCustom
-                ? HandWrittenInterfaceFacts(moduleFolder, pascal)
-                : HandWrittenPortFacts(moduleFolder, pascal);
+                ? HandWrittenInterfaceFacts(moduleFolder, portName)
+                : HandWrittenPortFacts(moduleFolder, portName);
             var emitPortSet = !suppressor.Suppressed || bypassSuppression;
 
             if (!emitPortSet)
@@ -1155,22 +1210,22 @@ static class ExternalSystemsRenderer
                     target.Kind,
                     module,
                     record.Id,
-                    Path.Combine(moduleFolder, "Ports", pascal, $"I{pascal}.generated.cs"),
+                    Path.Combine(moduleFolder, "Ports", portName, $"I{portName}.generated.cs"),
                     "suppressed",
                     suppressor.File,
                     suppressor.Trigger,
                     $"Hand-written port of {record.Id} suppresses generation.");
             }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var portsNamespace = moduleNamespace + ".Ports." + pascal;
-            var infrastructureNamespace = moduleNamespace + ".Infrastructure." + pascal;
-            var portsFolder = Path.Combine(moduleFolder, "Ports", pascal);
-            var infrastructureFolder = Path.Combine(moduleFolder, "Infrastructure", pascal);
+            var portsNamespace = moduleNamespace + ".Ports." + portName;
+            var infrastructureNamespace = moduleNamespace + ".Infrastructure." + portName;
+            var portsFolder = Path.Combine(moduleFolder, "Ports", portName);
+            var infrastructureFolder = Path.Combine(moduleFolder, "Infrastructure", portName);
 
             if (emitPortSet)
             {
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(portsFolder, $"I{pascal}.generated.cs"),
+                    Path.Combine(portsFolder, $"I{portName}.generated.cs"),
                     RenderPortDotnet(system, portsNamespace)));
 
                 foreach (var operation in operations)
@@ -1246,7 +1301,7 @@ static class ExternalSystemsRenderer
                         Path.Combine(infrastructureFolder, $"{pascal}HttpClientRegistration.generated.cs"),
                         RenderHttpClientRegistrationDotnet(system, infrastructureNamespace)));
 
-                    if (!adapterCollides || bypassSuppression)
+                    if (!adapterExists || bypassSuppression)
                     {
                         files.Add(new SyncPlan.SyncedFile(
                             Path.Combine(infrastructureFolder, $"{pascal}Adapter.generated.cs"),
@@ -1261,33 +1316,20 @@ static class ExternalSystemsRenderer
                             record.Id,
                             Path.Combine(infrastructureFolder, $"{pascal}Adapter.generated.cs"),
                             "suppressed",
-                            collidingFile,
-                            "non-partial-type",
+                            adapterFile,
+                            "file-name",
                             $"Hand-written {pascal}Adapter suppresses the generated adapter.");
                     }
                 }
             }
 
-            string? stubFolder = null;
-
-            if (!string.IsNullOrWhiteSpace(target.PortStubPath))
+            if (emitPortSet || isCustom)
             {
-                var stubRelative = SyncNaming.ResolveModule(target.PortStubPath, module);
-                stubFolder = Path.IsPathRooted(stubRelative)
-                    ? stubRelative
-                    : Path.Combine(model.Config.Root, stubRelative.Replace('/', Path.DirectorySeparatorChar));
-            }
-            else if (isCustom)
-            {
-                stubFolder = Path.Combine(moduleFolder, "Stubs", pascal);
-            }
-
-            if (stubFolder is not null && (emitPortSet || isCustom))
-            {
+                var stubFolder = StubFolderOf(model.Config.Root, moduleFolder, portName);
                 var stubPath = Path.Combine(stubFolder, $"{pascal}PortStub.generated.cs");
                 var handStub = Path.Combine(stubFolder, $"{pascal}PortStub.cs");
 
-                if (isCustom && File.Exists(handStub) && !bypassSuppression)
+                if (File.Exists(handStub) && !bypassSuppression)
                 {
                     RecordAudit(
                         model,
@@ -1304,7 +1346,7 @@ static class ExternalSystemsRenderer
                 {
                     files.Add(new SyncPlan.SyncedFile(
                         stubPath,
-                        RenderPortStubDotnet(system, moduleNamespace + ".Stubs." + pascal)));
+                        RenderPortStubDotnet(system, StubNamespaceOf(moduleNamespace, portName))));
                 }
             }
         }
@@ -1701,16 +1743,15 @@ static class ExternalSystemsRenderer
     /// <summary>
     ///     Whether a hand-written port already serves the system inside its module: a
     ///     non-generated interface file of the port name, a hand-written interface of the
-    ///     port name in any file, or a hand-written type implementing the port other than
-    ///     a partial adapter companion of the generated adapter name. A generated file from
+    ///     port name in any file, or a hand-written type implementing the port. A generated file from
     ///     an earlier sync is the standard itself, not an override, so it never suppresses
     ///     the next render.
     /// </summary>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
-    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The suppression facts of the system.</returns>
-    private static PortSuppressionFacts HandWrittenPortFacts(string moduleFolder, string pascal) =>
-        HandWrittenPortFacts(moduleFolder, pascal, includeImplementations: true);
+    private static PortSuppressionFacts HandWrittenPortFacts(string moduleFolder, string portName) =>
+        HandWrittenPortFacts(moduleFolder, portName, includeImplementations: true);
 
     /// <summary>
     ///     Whether a hand-written port interface already serves the system inside its
@@ -1718,30 +1759,34 @@ static class ExternalSystemsRenderer
     ///     hand-written adapter implementing the port, so only the interface suppresses.
     /// </summary>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
-    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The suppression facts of the system.</returns>
-    private static PortSuppressionFacts HandWrittenInterfaceFacts(string moduleFolder, string pascal) =>
-        HandWrittenPortFacts(moduleFolder, pascal, includeImplementations: false);
+    private static PortSuppressionFacts HandWrittenInterfaceFacts(string moduleFolder, string portName) =>
+        HandWrittenPortFacts(moduleFolder, portName, includeImplementations: false);
 
     /// <summary>The hand-written port suppression facts of one system, optionally counting hand-written implementations.</summary>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
-    /// <param name="pascal">The system name in PascalCase.</param>
+    /// <param name="portName">The closed port name of the system.</param>
     /// <param name="includeImplementations">Whether a hand-written implementation of the port also suppresses.</param>
     /// <returns>The suppression facts of the system.</returns>
-    private static PortSuppressionFacts HandWrittenPortFacts(string moduleFolder, string pascal, bool includeImplementations)
+    private static PortSuppressionFacts HandWrittenPortFacts(string moduleFolder, string portName, bool includeImplementations)
     {
         if (!Directory.Exists(moduleFolder))
         {
             return new PortSuppressionFacts(false, null, null);
         }
 
-        var interfaceName = "I" + pascal;
-        var adapterClassName = pascal + "Adapter";
+        var interfaceName = "I" + portName;
 
         try
         {
             foreach (var file in Directory.GetFiles(moduleFolder, "*.cs", SearchOption.AllDirectories))
             {
+                if (IsBuildOutputPath(file, moduleFolder))
+                {
+                    continue;
+                }
+
                 var fileName = Path.GetFileName(file);
 
                 if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
@@ -1782,12 +1827,7 @@ static class ExternalSystemsRenderer
                         continue;
                     }
 
-                    var isPartialAdapterCompanion = type is ClassDeclarationSyntax
-                        && type.Identifier.ValueText == adapterClassName
-                        && type.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword);
-
-                    if (!isPartialAdapterCompanion
-                        && type.BaseList?.Types.Any(baseType => SimpleNameOf(baseType.Type) == interfaceName) == true)
+                    if (type.BaseList?.Types.Any(baseType => SimpleNameOf(baseType.Type) == interfaceName) == true)
                     {
                         return new PortSuppressionFacts(true, file, "interface-impl");
                     }
@@ -1800,6 +1840,20 @@ static class ExternalSystemsRenderer
         }
 
         return new PortSuppressionFacts(false, null, null);
+    }
+
+    /// <summary>Whether one scanned file sits under a <c>bin</c> or <c>obj</c> build-output folder of the module folder, so generated build output never counts as a hand-written port.</summary>
+    /// <param name="file">The scanned file path.</param>
+    /// <param name="moduleFolder">The resolved folder of the system's module.</param>
+    /// <returns>True when any folder segment of the module-relative path is <c>bin</c> or <c>obj</c>; otherwise false.</returns>
+    private static bool IsBuildOutputPath(string file, string moduleFolder)
+    {
+        var relative = Path.GetRelativePath(moduleFolder, file);
+        var segments = relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        return segments.Any(segment =>
+            string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>Records one audit entry for an external-systems file when the active build carries an audit sink.</summary>
@@ -1847,23 +1901,18 @@ static class ExternalSystemsRenderer
         Path.GetRelativePath(model.Config.Root, absolutePath).Replace('\\', '/');
 
     /// <summary>
-    ///     The hand-written partial facts of the generated adapter class in its adapter
-    ///     folder: whether a non-partial hand-written class of the generated name collides
-    ///     with the generated partial declaration, and the names of the methods a
-    ///     hand-written partial part already implements, which the generated part leaves out.
+    ///     Whether a hand-written adapter class of the generated adapter name stands in
+    ///     its adapter folder: any non-generated declaration of that class name, partial
+    ///     or not, because the generated adapter is sealed and non-partial.
     /// </summary>
     /// <param name="folder">The Infrastructure folder of the system the generated file lands in.</param>
     /// <param name="className">The generated adapter class name, such as TextGatewayAdapter.</param>
-    /// <returns>Whether a non-partial namesake stands in the folder, and the implemented method names of its partial parts.</returns>
-    private static (bool Collides, string? CollidingFile, HashSet<string> Methods) AdapterCompanionFacts(string folder, string className)
+    /// <returns>Whether a hand-written adapter stands in the folder, and its file when one does.</returns>
+    private static (bool Exists, string? File) HandWrittenAdapterFacts(string folder, string className)
     {
-        var methods = new HashSet<string>(StringComparer.Ordinal);
-        var collides = false;
-        string? collidingFile = null;
-
         if (!Directory.Exists(folder))
         {
-            return (collides, collidingFile, methods);
+            return (false, null);
         }
 
         try
@@ -1893,29 +1942,16 @@ static class ExternalSystemsRenderer
                         continue;
                     }
 
-                    if (!type.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
-                    {
-                        collides = true;
-                        collidingFile ??= file;
-                        continue;
-                    }
-
-                    foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
-                    {
-                        if (method.Body is not null || method.ExpressionBody is not null)
-                        {
-                            methods.Add(method.Identifier.ValueText);
-                        }
-                    }
+                    return (true, file);
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return (collides, collidingFile, methods);
+            return (false, null);
         }
 
-        return (collides, collidingFile, methods);
+        return (false, null);
     }
 
     /// <summary>The simple name of one base type syntax: its identifier, its generic name, or the right side of a qualified name.</summary>

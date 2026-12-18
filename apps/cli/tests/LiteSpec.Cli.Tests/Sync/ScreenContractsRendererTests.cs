@@ -1249,7 +1249,7 @@ public sealed class ScreenContractsRendererTests
         Assert.Equal(first, second);
         Assert.Contains(
             "    template: \"ListPage\",\n"
-            + "    shell: null,\n"
+            + "    shell: \"ListScreenShell\",\n"
             + "    transport: \"api-client\",\n"
             + "    offlineCapable: false,\n"
             + "    searchParameters: [] as const,\n"
@@ -1257,7 +1257,7 @@ public sealed class ScreenContractsRendererTests
             listBlock);
     }
 
-    /// <summary>Generated shell names emit beside template only when shell is generated and the archetype is list, detail, form, or settings.</summary>
+    /// <summary>Generated shell names emit beside template for the list, detail, form, and settings archetypes whatever the shell setting, and for no other archetype.</summary>
     /// <param name="archetype">The screen archetype.</param>
     /// <param name="template">The default template name.</param>
     /// <param name="shellSetting">The raw shell setting on the screen contract.</param>
@@ -1268,9 +1268,10 @@ public sealed class ScreenContractsRendererTests
     [InlineData("detail", "DetailPage", "generated", "DetailScreenShell")]
     [InlineData("form", "FormPage", "generated", "FormScreenShell")]
     [InlineData("settings", "SettingsPage", "generated", "SettingsScreenShell")]
-    [InlineData("list", "ListPage", "custom", null)]
-    [InlineData("detail", "DetailPage", null, null)]
-    [InlineData("form", "FormPage", "FormScreenShell", null)]
+    [InlineData("settings", "SettingsPage", "custom", "SettingsScreenShell")]
+    [InlineData("list", "ListPage", "custom", "ListScreenShell")]
+    [InlineData("detail", "DetailPage", null, "DetailScreenShell")]
+    [InlineData("form", "FormPage", "FormScreenShell", "FormScreenShell")]
     [InlineData("workbench", "WorkbenchPage", "generated", null)]
     [InlineData("report", "ReportPage", "generated", null)]
     [InlineData("wizard", "WizardPage", "generated", null)]
@@ -1279,7 +1280,7 @@ public sealed class ScreenContractsRendererTests
     [InlineData("auth", "AuthPage", "generated", null)]
     [InlineData("custom", "PageFrame", "generated", null)]
     [InlineData("", "PageFrame", "generated", null)]
-    public void ShellEmitsNonNullOnlyForGeneratedCrudArchetypes(
+    public void ShellEmitsForCrudArchetypesRegardlessOfShellSetting(
         string archetype,
         string template,
         string? shellSetting,

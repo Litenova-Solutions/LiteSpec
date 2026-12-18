@@ -13,9 +13,9 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders recurring job registrations and per-tenant batch sources from the job
-///     records: one <c>internal static partial class {Job}RecurringRegistration</c> and,
+///     records: one <c>internal static class {Job}RecurringRegistration</c> and,
 ///     when the job declares <c>perTenant: true</c> or <c>scope: tenant</c>, one
-///     <c>internal sealed partial class {Job}BatchSource</c> implementing LiteBus 8.3's
+///     <c>internal sealed class {Job}BatchSource</c> implementing LiteBus 8.3's
 ///     <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> under
 ///     <c>Application/Jobs/{Job}/</c>.
 /// </summary>
@@ -57,7 +57,9 @@ static class RecurringJobsRenderer
     /// <param name="Suppressed">Whether a hand-written file replaces the generated type.</param>
     /// <param name="SuppressorPath">The absolute path of the suppressing file, or null.</param>
     /// <param name="Trigger">The audit suppression trigger, or null.</param>
-    private sealed record SuppressInspection(bool Suppressed, string? SuppressorPath, string? Trigger);
+    /// <param name="TypeName">The hand-written type name suppressing generation, or null.</param>
+    /// <param name="TypeNamespace">The namespace declaring the hand-written type, or null.</param>
+    private sealed record SuppressInspection(bool Suppressed, string? SuppressorPath, string? Trigger, string? TypeName = null, string? TypeNamespace = null);
 
     /// <summary>
     ///     Collects generated <c>{Job}RecurringRegistration.generated.cs</c> and optional
@@ -114,6 +116,9 @@ static class RecurringJobsRenderer
                 continue;
             }
 
+            string? handWrittenBatchType = null;
+            string? handWrittenBatchNamespace = null;
+
             if (spec.PerTenant)
             {
                 var batchName = spec.Folder + "BatchSource";
@@ -127,6 +132,8 @@ static class RecurringJobsRenderer
 
                 if (batchInspection.Suppressed && !bypass)
                 {
+                    handWrittenBatchType = batchInspection.TypeName;
+                    handWrittenBatchNamespace = batchInspection.TypeNamespace;
                     RecordAudit(
                         model,
                         target.Kind,
@@ -168,21 +175,23 @@ static class RecurringJobsRenderer
             }
             else
             {
-                files.Add(new SyncPlan.SyncedFile(regPath, RenderRegistrationDotnet(spec)));
+                files.Add(new SyncPlan.SyncedFile(regPath, RenderRegistrationDotnet(spec, handWrittenBatchType, handWrittenBatchNamespace)));
             }
         }
     }
 
-    /// <summary>Renders the partial <c>{Job}RecurringRegistration</c> class wiring the job onto LiteBus.</summary>
+    /// <summary>Renders the sealed <c>{Job}RecurringRegistration</c> class wiring the job onto LiteBus.</summary>
     /// <param name="spec">The resolved recurring job specification.</param>
+    /// <param name="batchTypeName">The hand-written batch source type name to register when generation of the batch source was suppressed, or null to register the generated batch type.</param>
+    /// <param name="batchNamespace">The namespace declaring <paramref name="batchTypeName" /> when it differs from the job namespace, or null.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
-    public static string RenderRegistrationDotnet(RecurringJobSpec spec)
+    public static string RenderRegistrationDotnet(RecurringJobSpec spec, string? batchTypeName = null, string? batchNamespace = null)
     {
         ArgumentNullException.ThrowIfNull(spec);
 
         var kebab = Naming.Kebab(spec.Folder);
         var regName = spec.Folder + "RecurringRegistration";
-        var batchName = spec.Folder + "BatchSource";
+        var batchName = batchTypeName is { Length: > 0 } ? batchTypeName : spec.Folder + "BatchSource";
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "System",
@@ -198,6 +207,11 @@ static class RecurringJobsRenderer
         if (!spec.PerTenant)
         {
             usings.Add(spec.Command.InputsNamespace);
+        }
+        else if (batchNamespace is { Length: > 0 }
+            && !string.Equals(batchNamespace, spec.JobNamespace, StringComparison.Ordinal))
+        {
+            usings.Add(batchNamespace);
         }
 
         usings.Remove(spec.JobNamespace);
@@ -224,7 +238,7 @@ static class RecurringJobsRenderer
             : $"Registers the {SyncNaming.EscapeXml(kebab)} recurring job.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.JobId));
-        lines.Add($"internal static partial class {regName}");
+        lines.Add($"internal static class {regName}");
         lines.Add("{");
         lines.Add($"    /// <summary>Registers the {SyncNaming.EscapeXml(kebab)} recurring job on the LiteBus command module.</summary>");
         lines.Add("    /// <param name=\"commands\">The LiteBus command module builder.</param>");
@@ -263,8 +277,7 @@ static class RecurringJobsRenderer
                 lines.Add($"        {spec.Command.MessageName}? command = null;");
             }
 
-            lines.Add("        OverrideCommand(ref command);");
-            lines.Add($"        return command ?? throw new InvalidOperationException(\"Recurring job '{SyncNaming.EscapeLiteral(spec.JobId)}' requires OverrideCommand to construct {spec.Command.MessageName}.\");");
+            lines.Add($"        return command ?? throw new InvalidOperationException(\"Recurring job '{SyncNaming.EscapeLiteral(spec.JobId)}' cannot construct {spec.Command.MessageName} from its declared inputs.\");");
             lines.Add("    }");
         }
 
@@ -299,27 +312,13 @@ static class RecurringJobsRenderer
             lines.Add($"        options.ErrorBackoff = {ModuleWiringRenderer.FormatTimeSpan(errorBackoffTicks)};");
         }
 
-        lines.Add("        OverrideOptions(options);");
         lines.Add("    }");
-
-        if (!spec.PerTenant)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Allows a hand-written partial companion to construct or customize the recurring command.</summary>");
-            lines.Add("    /// <param name=\"command\">The command instance to supply or update.</param>");
-            lines.Add($"    static partial void OverrideCommand(ref {spec.Command.MessageName}? command);");
-        }
-
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to customize recurring host options.</summary>");
-        lines.Add("    /// <param name=\"options\">The recurring command host options.</param>");
-        lines.Add("    static partial void OverrideOptions(RecurringCommandHostOptions options);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the partial <c>{Job}BatchSource</c> implementing <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> for per-tenant jobs.</summary>
+    /// <summary>Renders the sealed <c>{Job}BatchSource</c> implementing <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> for per-tenant jobs.</summary>
     /// <param name="spec">The resolved recurring job specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderBatchSourceDotnet(RecurringJobSpec spec)
@@ -367,7 +366,7 @@ static class RecurringJobsRenderer
             : $"Enumerates tenants and builds per-tenant commands for the {SyncNaming.EscapeXml(kebab)} recurring job.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.JobId));
-        lines.Add($"internal sealed partial class {batchName} : IRecurringCommandBatchSource<{spec.Command.MessageName}>");
+        lines.Add($"internal sealed class {batchName} : IRecurringCommandBatchSource<{spec.Command.MessageName}>");
         lines.Add("{");
         lines.Add("    /// <summary>The recurring tenant source enumerated on each pass.</summary>");
         lines.Add("    private readonly IRecurringTenantSource _tenantSource;");
@@ -399,8 +398,6 @@ static class RecurringJobsRenderer
         }
 
         EmitTenantCommandBuild(spec.Command, lines);
-
-        lines.Add("            CreateTenantCommand(tenantId, ref command);");
         lines.Add("");
         lines.Add("            if (command is not null)");
         lines.Add("            {");
@@ -408,19 +405,8 @@ static class RecurringJobsRenderer
         lines.Add("            }");
         lines.Add("        }");
         lines.Add("");
-        lines.Add("        OverrideBatch(items, ref hasMoreWork);");
         lines.Add($"        return RecurringCommandBatch<{spec.Command.MessageName}>.From(items, hasMoreWork);");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to construct or customize the command for one tenant.</summary>");
-        lines.Add("    /// <param name=\"tenantId\">The tenant identifier yielded by <see cref=\"IRecurringTenantSource\"/>.</param>");
-        lines.Add("    /// <param name=\"command\">The command instance to supply or skip when null.</param>");
-        lines.Add($"    partial void CreateTenantCommand(string tenantId, ref {spec.Command.MessageName}? command);");
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to adjust the batch items or continuation flag.</summary>");
-        lines.Add("    /// <param name=\"items\">The commands collected for this pass.</param>");
-        lines.Add("    /// <param name=\"hasMoreWork\">Set to true when additional work remains immediately.</param>");
-        lines.Add($"    partial void OverrideBatch(List<{spec.Command.MessageName}> items, ref bool hasMoreWork);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -834,7 +820,7 @@ static class RecurringJobsRenderer
         return text.Length > 0 ? text : null;
     }
 
-    /// <summary>Inspects non-generated C# files in a job folder for hand-written non-partial suppressors, honoring <see cref="SyncPlan.IsDeletedPath"/>.</summary>
+    /// <summary>Inspects non-generated C# files in a job folder for hand-written suppressors of the sealed generated type, honoring <see cref="SyncPlan.IsDeletedPath"/>.</summary>
     /// <param name="jobFolder">The absolute job folder path.</param>
     /// <param name="typeName">The expected generated type name.</param>
     /// <param name="generatedMembers">The member names emitted by the generator.</param>
@@ -877,6 +863,7 @@ static class RecurringJobsRenderer
                 }
 
                 var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+                var fileNamespace = root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString() ?? "";
 
                 foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
@@ -896,7 +883,7 @@ static class RecurringJobsRenderer
                         {
                             if (ImplementsGenericContract(baseType.Type, interfaceName, commandTypeName))
                             {
-                                return new SuppressInspection(true, file, "interface-impl");
+                                return new SuppressInspection(true, file, "interface-impl", declaration.Identifier.ValueText, fileNamespace);
                             }
                         }
                     }
@@ -906,9 +893,11 @@ static class RecurringJobsRenderer
                         continue;
                     }
 
-                    if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+                    var isPartial = declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+
+                    if (!isPartial)
                     {
-                        return new SuppressInspection(true, file, "non-partial-type");
+                        return new SuppressInspection(true, file, "non-partial-type", typeName, fileNamespace);
                     }
 
                     foreach (var member in declaration.Members)
@@ -922,9 +911,11 @@ static class RecurringJobsRenderer
 
                         if (memberName is not null && memberSet.Contains(memberName))
                         {
-                            return new SuppressInspection(true, file, "method-decl");
+                            return new SuppressInspection(true, file, "method-decl", typeName, fileNamespace);
                         }
                     }
+
+                    return new SuppressInspection(true, file, "partial-companion", typeName, fileNamespace);
                 }
             }
         }
@@ -967,7 +958,7 @@ static class RecurringJobsRenderer
         return string.Equals(arg, commandTypeName, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Finds a hand-written recurring batch job or selection file inside <paramref name="jobDirectory" /> whose selection behavior cannot be replaced by single-command generation.</summary>
+    /// <summary>Finds a hand-written recurring batch job or selection file inside <paramref name="jobDirectory" /> whose selection behavior cannot be replaced by single-command generation, deciding from Roslyn syntax: a type implementing <c>IRecurringCommandBatchSource</c> or an <c>AddRecurringBatch</c> invocation.</summary>
     /// <param name="jobDirectory">The <c>Application/Jobs/{Job}</c> folder path on disk.</param>
     /// <returns>The path of the custom batch job file, or null when none exists.</returns>
     internal static string? FindCustomBatchJobFile(string jobDirectory)
@@ -980,7 +971,7 @@ static class RecurringJobsRenderer
         string[] candidates;
         try
         {
-            candidates = Directory.GetFiles(jobDirectory, "*.cs", SearchOption.TopDirectoryOnly);
+            candidates = Directory.GetFiles(jobDirectory, "*.cs", SearchOption.AllDirectories);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -1005,9 +996,9 @@ static class RecurringJobsRenderer
                 continue;
             }
 
-            if ((text.Contains("IRecurringCommandBatchSource", StringComparison.Ordinal)
-                    || text.Contains("AddRecurringBatch", StringComparison.Ordinal))
-                && !text.Contains("partial class ", StringComparison.Ordinal))
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+            if (HasCustomBatchSelection(root))
             {
                 return file;
             }
@@ -1015,6 +1006,41 @@ static class RecurringJobsRenderer
 
         return null;
     }
+
+    /// <summary>Whether one parsed file selects a recurring batch by hand: a type implementing <c>IRecurringCommandBatchSource</c> in its base list, or an <c>AddRecurringBatch</c> invocation.</summary>
+    /// <param name="root">The syntax root of the parsed file.</param>
+    /// <returns>True when the file declares a custom batch selection.</returns>
+    private static bool HasCustomBatchSelection(SyntaxNode root) =>
+        root.DescendantNodes().OfType<TypeDeclarationSyntax>().Any(declaration =>
+            declaration.Parent is not TypeDeclarationSyntax
+            && declaration.BaseList is not null
+            && declaration.BaseList.Types.Any(baseType =>
+                string.Equals(SimpleBaseTypeName(baseType.Type), "IRecurringCommandBatchSource", StringComparison.Ordinal)))
+        || root.DescendantNodes().OfType<InvocationExpressionSyntax>().Any(invocation =>
+            string.Equals(InvokedNameOf(invocation), "AddRecurringBatch", StringComparison.Ordinal));
+
+    /// <summary>The simple name of one base type syntax node, unwrapping generic, qualified and alias-qualified forms.</summary>
+    /// <param name="type">The base type syntax node.</param>
+    /// <returns>The simple type name, or an empty string when the node names no simple type.</returns>
+    private static string SimpleBaseTypeName(TypeSyntax type) => type switch
+    {
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleBaseTypeName(qualified.Right),
+        AliasQualifiedNameSyntax alias => SimpleBaseTypeName(alias.Name),
+        _ => "",
+    };
+
+    /// <summary>The simple invoked name of one invocation expression, for a member access, a plain identifier, or a generic invocation.</summary>
+    /// <param name="invocation">The invocation expression syntax node.</param>
+    /// <returns>The simple invoked name, or an empty string when the invocation target names none.</returns>
+    private static string InvokedNameOf(InvocationExpressionSyntax invocation) => invocation.Expression switch
+    {
+        MemberAccessExpressionSyntax member => member.Name.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        _ => "",
+    };
 
     /// <summary>Records one audit entry when the active sync build carries an audit sink.</summary>
     /// <param name="model">The built project model.</param>

@@ -996,14 +996,14 @@ static class ProofConfirmation
             return false;
         }
 
-        if (File.Exists(Path.Combine(model.Config.Root, "tests", "generated", "scenarios.gen.ts")))
+        if (File.Exists(Path.Combine(model.Config.Root, "tests", "generated", "scenarios.generated.ts")))
         {
             return true;
         }
 
         return model.Config.Frontends.Any(frontend =>
             frontend.Path.Length > 0
-            && File.Exists(Path.Combine(model.Config.Root, frontend.Path.Replace('/', Path.DirectorySeparatorChar), "tests", "generated", "scenarios.gen.ts")));
+            && File.Exists(Path.Combine(model.Config.Root, frontend.Path.Replace('/', Path.DirectorySeparatorChar), "tests", "generated", "scenarios.generated.ts")));
     }
 
     /// <summary>

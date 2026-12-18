@@ -197,6 +197,48 @@ public sealed class PipelineDefinitionsSyncTests
             Render(fromOutputs, "SubmitExpenseCommand"));
     }
 
+    /// <summary>An audit reason carried by one outputs field renders WithReasonFromResult, a reason template over the inputs renders WithReasonFrom, and stated audit properties render WithPropertiesFromResult from the message or the result.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AuditReasonAndPropertiesRenderResultSelectors()
+    {
+        using var temp = TestCli.Temp("sync");
+        var fromOutputs = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "submit-expense.yaml"),
+            """
+            {"title": "Submit Expense", "kind": "command",
+             "access": {"grant": "permission/request-expense", "tenant": "own"},
+             "inputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id", "identifies": "aggregate/spending.expense"}],
+             "audit": {"level": "required", "category": "monetary-action", "targetKind": "expense", "target": "expenseId",
+                       "reasonFromOutput": {"from": "outputs", "field": "outcome"},
+                       "properties": ["expenseId", "outcome"]}}
+            """);
+        var templated = UseCase(
+            "use-case/spending.submit-expense",
+            Path.Combine(temp.Path, "submit-expense-template.yaml"),
+            """
+            {"title": "Submit Expense", "kind": "command",
+             "access": {"grant": "permission/request-expense", "tenant": "own"},
+             "inputs": [{"name": "expenseId", "meaning": "The expense.", "type": "id", "identifies": "aggregate/spending.expense"}],
+             "audit": {"level": "required", "category": "monetary-action", "targetKind": "expense", "target": "expenseId",
+                       "reasonTemplate": "{expenseId} submitted"}}
+            """);
+
+        var fromOutputsText = Render(fromOutputs, "SubmitExpenseCommand");
+        Assert.Contains(
+            ".WithReasonFromResult<SubmitExpenseCommand, SubmitExpenseCommandResult>((message, result) => result.Outcome.ToString())",
+            fromOutputsText);
+        Assert.Contains(
+            ".WithPropertiesFromResult<SubmitExpenseCommand, SubmitExpenseCommandResult>((message, result) => new[] { new KeyValuePair<string, string>(\"expenseId\", message.ExpenseId.ToString()), new KeyValuePair<string, string>(\"outcome\", result.Outcome.ToString()) })",
+            fromOutputsText);
+        Assert.Contains("using System.Collections.Generic;", fromOutputsText);
+
+        Assert.Contains(
+            ".WithReasonFrom<SubmitExpenseCommand>(static command => $\"{command.ExpenseId} submitted\")",
+            Render(templated, "SubmitExpenseCommand"));
+    }
+
     /// <summary>A use case that declares no pipeline position renders no definition class.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -253,8 +295,8 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
 
-        var plan = SyncPlan.Build(model);
-        var again = SyncPlan.Build(ModelBuilder.Build(TestModel.Config(temp.Path)));
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
+        var again = SyncPlan.Build(ModelBuilder.Build(TestModel.Config(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(plan.Files.Select(file => file.AbsolutePath), again.Files.Select(file => file.AbsolutePath));
@@ -312,7 +354,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(config, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Equal(3, plan.Files.Count);
         Assert.EndsWith(
@@ -358,7 +400,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(2, plan.Files.Count);
@@ -405,7 +447,7 @@ public sealed class PipelineDefinitionsSyncTests
             "internal sealed class BorrowCopyCommandAuditDefinition : IAuditDefinition<BorrowCopyCommand>\n");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(3, plan.Files.Count);
@@ -458,7 +500,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Empty(plan.Files);
@@ -484,7 +526,7 @@ public sealed class PipelineDefinitionsSyncTests
         var eventKind = BorrowCopyRecord(temp.Path, "event");
         var model = TestModel.Model(TestModel.Config(temp.Path), aggregate, bare, eventKind);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Empty(plan.Files);
@@ -614,10 +656,10 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("static _ => true", text);
     }
 
-    /// <summary>Holds render their stated mode, key template, and patience through the partial key selector; a multiple hold without a key template derives its key from the guarded aggregate identifier input, and a guards-only record derives the same scoped exclusive key instead of a constant.</summary>
+    /// <summary>Holds render their stated mode, key template, and patience through the sealed key selector; a multiple hold without a key template derives its key from the guarded aggregate identifier input, and a guards-only record derives the same scoped exclusive key instead of a constant.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HoldsRenderKeyedModesWithPatienceAndPartialSelector()
+    public void HoldsRenderKeyedModesWithPatienceAndSealedSelector()
     {
         using var temp = TestCli.Temp("sync");
         var shared = UseCase(
@@ -640,12 +682,12 @@ public sealed class PipelineDefinitionsSyncTests
             "Library.Lending.Application.UseCases.Loans.ClosePeriod.Definitions",
             "Library.Lending.Application.UseCases.Loans.ClosePeriod.Inputs");
         Assert.NotNull(sharedText);
-        Assert.Contains("internal sealed partial class ClosePeriodCommandHoldDefinition : IHoldDefinition<ClosePeriodCommand>", sharedText);
+        Assert.Contains("internal sealed class ClosePeriodCommandHoldDefinition : IHoldDefinition<ClosePeriodCommand>", sharedText);
         Assert.Contains("public HoldDeclaration Hold => HoldDeclaration.Shared<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(10));", sharedText);
         Assert.Contains("private static string HoldKeyOf(ClosePeriodCommand command)", sharedText);
         Assert.Contains("string? key = command.PeriodCode.ToString();", sharedText);
-        Assert.Contains("OverrideHoldKey(command, ref key);", sharedText);
-        Assert.Contains("static partial void OverrideHoldKey(ClosePeriodCommand command, ref string? key);", sharedText);
+        Assert.DoesNotContain("OverrideHoldKey", sharedText);
+        Assert.DoesNotContain("partial", sharedText);
         Assert.DoesNotContain("private static partial string HoldKeyOf", sharedText);
         Assert.Contains("using System;", sharedText);
         Assert.Contains("<implements>use-case/spending.close-period#hold</implements>", sharedText);
@@ -656,21 +698,19 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.Contains("string? resolved = command.PeriodId.ToString();", multipleText);
         Assert.Contains("var keys = new List<HoldKey> { new(resolved ?? string.Empty, HoldMode.Exclusive) };", multipleText);
         Assert.DoesNotContain("new(\"period\", HoldMode.Exclusive)", multipleText);
-        Assert.Contains("OverrideHoldKeys(command, keys);", multipleText);
-        Assert.Contains("static partial void OverrideHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", multipleText);
+        Assert.DoesNotContain("OverrideHoldKeys", multipleText);
         Assert.Contains("using System.Collections.Generic;", multipleText);
 
         var exclusiveText = Render(exclusive, "ClosePeriodCommand");
         Assert.Contains("HoldDeclaration.Exclusive<ClosePeriodCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", exclusiveText);
         Assert.Contains("string? key = command.PeriodId.ToString();", exclusiveText);
         Assert.DoesNotContain("string? key = \"period\";", exclusiveText);
-        Assert.Contains("static partial void OverrideHoldKey(ClosePeriodCommand command, ref string? key);", exclusiveText);
     }
 
-    /// <summary>A complex hold key referencing placeholders outside declared inputs emits the ResolveHoldKey partial void hook instead of a literal placeholder string, while a template resolving no declared input fails the sync as unscoped.</summary>
+    /// <summary>A complex hold key referencing placeholders outside declared inputs fails the sync as unscoped instead of rendering a literal placeholder string or a partial hook, and a template resolving no declared input fails the same way.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ComplexHoldKeyFallsBackToResolveHoldKeyPartialHook()
+    public void ComplexHoldKeyFailsAsHoldKeyUnscoped()
     {
         using var temp = TestCli.Temp("sync");
         var single = UseCase(
@@ -682,21 +722,19 @@ public sealed class PipelineDefinitionsSyncTests
             Path.Combine(temp.Path, "multiple-complex.yaml"),
             """{"title": "Close Period", "kind": "command", "access": {"grant": "permission/close-period", "tenant": "own"}, "inputs": [{"name": "periodCode", "meaning": "The period code.", "type": "string"}], "consistency": {"mode": "atomic", "holdMode": "multiple", "holdKey": "{lineItemIds}"}}""");
 
-        var singleText = Render(single, "ClosePeriodCommand");
-        Assert.Contains("ResolveHoldKey(command, ref key);", singleText);
-        Assert.Contains("static partial void ResolveHoldKey(ClosePeriodCommand command, ref string? key);", singleText);
-        Assert.DoesNotContain("OverrideHoldKey", singleText);
-        Assert.DoesNotContain("{{tenantId}}", singleText);
+        var singleError = Assert.Throws<InvalidOperationException>(() => Render(single, "ClosePeriodCommand"));
+        Assert.Contains("hold-key-unscoped", singleError.Message);
+        Assert.Contains("{tenantId}:{periodCode}", singleError.Message);
 
         var error = Assert.Throws<InvalidOperationException>(() => Render(multiple, "ClosePeriodCommand"));
         Assert.Contains("hold-key-unscoped", error.Message);
         Assert.Contains("{lineItemIds}", error.Message);
     }
 
-    /// <summary>A hand-written partial hold definition implementing OverrideHoldKey keeps the generated definition, while one implementing HoldKeyOf omits only the generated selector body.</summary>
+    /// <summary>A hand-written partial hold definition suppresses the sealed generated hold definition it would otherwise duplicate.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HandWrittenPartialHoldDefinitionPreservesGeneratedContractAndRespectsCustomHoldKeyOf()
+    public void HandWrittenPartialHoldDefinitionSuppressesGeneratedHoldDefinition()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendPipelineSyncTarget(temp.Path);
@@ -720,16 +758,14 @@ public sealed class PipelineDefinitionsSyncTests
 
             internal sealed partial class BorrowCopyCommandHoldDefinition
             {
-                static partial void OverrideHoldKey(BorrowCopyCommand command, ref string? key) => key = $"custom:{key}";
+                private static string HoldKeyOf(BorrowCopyCommand command) => $"custom:{command.CopyId}";
             }
             """);
 
-        var planWithHook = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record));
-        var generatedWithHook = Assert.Single(
+        var planWithHook = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
+        Assert.DoesNotContain(
             planWithHook.Files,
             file => file.AbsolutePath.EndsWith("BorrowCopyCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed partial class BorrowCopyCommandHoldDefinition : IHoldDefinition<BorrowCopyCommand>", generatedWithHook.Content);
-        Assert.Contains("OverrideHoldKey(command, ref key);", generatedWithHook.Content);
 
         File.WriteAllText(
             partialPath,
@@ -742,13 +778,10 @@ public sealed class PipelineDefinitionsSyncTests
             }
             """);
 
-        var planWithCustomSelector = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record));
-        var generatedWithCustomSelector = Assert.Single(
+        var planWithCustomSelector = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
+        Assert.DoesNotContain(
             planWithCustomSelector.Files,
             file => file.AbsolutePath.EndsWith("BorrowCopyCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("HoldDeclaration.Exclusive<BorrowCopyCommand>(static command => HoldKeyOf(command), TimeSpan.FromSeconds(30))", generatedWithCustomSelector.Content);
-        Assert.DoesNotContain("private static string HoldKeyOf(", generatedWithCustomSelector.Content);
-        Assert.DoesNotContain("OverrideHoldKey", generatedWithCustomSelector.Content);
     }
 
     /// <summary>Multiple holds with a resolved key template and multiple guarded aggregates emit one scoped HoldKey entry per guard with HoldMode.Exclusive.</summary>
@@ -776,7 +809,7 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("new(\"period\", HoldMode.Exclusive)", multiGuardText);
     }
 
-    /// <summary>A stated constant hold key and a guards-only record with no identifying input fail rendering as hold-key-unscoped instead of a global lock, while a partially resolved multiple template keeps the ResolveHoldKeys hook.</summary>
+    /// <summary>A stated constant hold key and a guards-only record with no identifying input fail rendering as hold-key-unscoped instead of a global lock, and a partially resolved multiple template fails the same way.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ConstantAndUnscopedHoldKeysFailAsHoldKeyUnscoped()
@@ -807,10 +840,9 @@ public sealed class PipelineDefinitionsSyncTests
         var noInputsError = Assert.Throws<InvalidOperationException>(() => Render(noInputs, "ClosePeriodCommand"));
         Assert.Contains("hold-key-unscoped", noInputsError.Message);
 
-        var complexText = Render(complexMultiple, "ClosePeriodCommand");
-        Assert.Contains("ResolveHoldKeys(command, keys);", complexText);
-        Assert.Contains("static partial void ResolveHoldKeys(ClosePeriodCommand command, List<HoldKey> keys);", complexText);
-        Assert.DoesNotContain("OverrideHoldKeys", complexText);
+        var complexError = Assert.Throws<InvalidOperationException>(() => Render(complexMultiple, "ClosePeriodCommand"));
+        Assert.Contains("hold-key-unscoped", complexError.Message);
+        Assert.Contains("{tenantId}:{periodCode}", complexError.Message);
     }
 
     /// <summary>A guards-only shared hold and a guards-only exclusive hold over the same state derive the identical business-and-year key, whatever the input declaration order.</summary>
@@ -862,7 +894,7 @@ public sealed class PipelineDefinitionsSyncTests
             Path.Combine(temp.Path, "borrow-race.yaml"),
             """{"title": "Borrow Race", "given": "One copy.", "when": "Two commands race.", "then": "One wins.", "result": "result/borrow-copy.borrowed", "competesWith": "use-case/lending.extend-loan"}""");
 
-        var matching = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), own, competitor, scenario));
+        var matching = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), own, competitor, scenario), new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.DoesNotContain(matching.Errors, error => error.Contains("hold-key-unscoped", StringComparison.Ordinal));
         var ownHold = Assert.Single(matching.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandHoldDefinition.generated.cs", StringComparison.Ordinal));
@@ -875,7 +907,7 @@ public sealed class PipelineDefinitionsSyncTests
             "use-case/lending.extend-loan",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
             """{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/extend-loan", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy"}], "consistency": {"mode": "atomic", "guards": ["aggregate/lending.loan"], "holdMode": "shared", "holdKey": "{copyId}"}}""");
-        var mismatched = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), own, mismatchedCompetitor, scenario));
+        var mismatched = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), own, mismatchedCompetitor, scenario), new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         var error = Assert.Single(mismatched.Errors, candidate => candidate.Contains("hold-key-unscoped", StringComparison.Ordinal));
         Assert.Contains("use-case/lending.borrow-copy", error);
@@ -989,7 +1021,7 @@ public sealed class PipelineDefinitionsSyncTests
         var audit = new List<SyncPlan.SyncAuditEntry>();
         var suppressed = SyncPlan.Build(
             TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record),
-            new SyncPlan.SyncBuildOptions(AuditSink: audit));
+            new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions", AuditSink: audit));
 
         Assert.Empty(suppressed.Errors);
         Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuditDefinition.generated.cs", StringComparison.Ordinal));
@@ -1003,7 +1035,7 @@ public sealed class PipelineDefinitionsSyncTests
         var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
         var bypassed = SyncPlan.Build(
             TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record),
-            new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
+            new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions", BypassSuppression: true, AuditSink: bypassAudit));
 
         Assert.Empty(bypassed.Errors);
         Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuditDefinition.generated.cs", StringComparison.Ordinal));
@@ -1037,7 +1069,7 @@ public sealed class PipelineDefinitionsSyncTests
             """{"title": "Manual Check", "kind": "command", "access": {"grant": "permission/manual-check", "tenant": "own"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy"}], "consistency": {"mode": "atomic", "holdMode": "exclusive", "holdKey": "{copyId}"}}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         var hold = Assert.Single(
@@ -1108,7 +1140,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Contains(
@@ -1119,10 +1151,10 @@ public sealed class PipelineDefinitionsSyncTests
             file => file.AbsolutePath.EndsWith("BorrowCopyCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>A pipeline-definitions target that configures its AccessPolicies namespace renders that namespace, not the platform access default.</summary>
+    /// <summary>A pipeline-definitions authorization renders the convention-derived platform access namespace for AccessPolicies.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ConfiguredAccessPoliciesNamespaceRendersConfiguredUsing()
+    public void DerivedAccessPoliciesNamespaceRendersPlatformAccessUsing()
     {
         using var temp = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -1134,7 +1166,6 @@ public sealed class PipelineDefinitionsSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              accessPoliciesNamespace: Library.Custom.Access
 
             """);
         var record = TestModel.Record(
@@ -1148,14 +1179,14 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         var authorization = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith("ListLoansQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("using Library.Custom.Access;", authorization.Content);
-        Assert.DoesNotContain("using Library.Platform.Access;", authorization.Content);
+        Assert.Contains("using Library.Platform.Access;", authorization.Content);
+        Assert.DoesNotContain("using Library.Custom.Access;", authorization.Content);
     }
 
     /// <summary>A hand-written tenancy definition under a non-default class name suppresses the generated tenancy definition; the other concerns still render.</summary>
@@ -1184,7 +1215,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(3, plan.Files.Count);
@@ -1215,7 +1246,7 @@ public sealed class PipelineDefinitionsSyncTests
         File.WriteAllText(elsewhere, "// not a synced folder\n");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         var deletion = Assert.Single(plan.Deletions);
@@ -1247,7 +1278,7 @@ public sealed class PipelineDefinitionsSyncTests
             """);
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         var concerns = new[] { "Authorization", "Audit", "Tenancy", "Idempotency", "Hold" };
@@ -1293,7 +1324,7 @@ public sealed class PipelineDefinitionsSyncTests
             """{"title": "Manual Check", "kind": "command", "access": {"grant": "permission/manual-check", "tenant": "own"}}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         var auth = Assert.Single(
@@ -1304,20 +1335,11 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("Application.UseCases.Loans.ManualCheck.Inputs", auth.Content);
     }
 
-    /// <summary>Appends the pipeline-definitions sync target to the fixture project file.</summary>
+    /// <summary>No target needs appending: the pipeline-definitions target is derived by convention when the fixture config loads.</summary>
     /// <param name="root">The prepared fixture root.</param>
-    private static void AppendPipelineSyncTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: pipeline-definitions
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-
-            """);
+    private static void AppendPipelineSyncTarget(string root)
+    {
+    }
 
     /// <summary>The loans aggregate record of the model, at its fixture file.</summary>
     /// <param name="root">The prepared fixture root.</param>
@@ -1394,7 +1416,7 @@ public sealed class PipelineDefinitionsSyncTests
             """{"title": "Manual Check", "kind": "command", "access": {"grant": "permission/manual-check", "tenant": "own"}}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
 
         Assert.Empty(plan.Errors);
         var auth = Assert.Single(

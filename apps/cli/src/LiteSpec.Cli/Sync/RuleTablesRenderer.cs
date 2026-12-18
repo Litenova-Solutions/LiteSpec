@@ -51,8 +51,8 @@ static class RuleTablesRenderer
         IReadOnlyList<RuleTableRow> Rows);
 
     /// <summary>
-    ///     Renders one rule table as C#: the row record of the table, then a static
-    ///     partial class holding the unit when the record states one and the dated
+    ///     Renders one rule table as C#: the sealed row record of the table, then a static
+    ///     class holding the unit when the record states one and the dated
     ///     rows as literals in record order. The value type comes from the row
     ///     values: boolean when every value is boolean, decimal when every value is
     ///     a number, and string otherwise.
@@ -79,7 +79,7 @@ static class RuleTablesRenderer
 
         lines.AddRange(SyncNaming.XmlDocLines(table.Summary.Length > 0 ? table.Summary : table.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(table.RecordId, "row"));
-        lines.Add($"{table.Visibility} sealed partial record {pascal}TableRow(");
+        lines.Add($"{table.Visibility} sealed record {pascal}TableRow(");
         lines.Add("    string? Key,");
         lines.Add("    string? Role,");
         lines.Add("    DateOnly EffectiveFrom,");
@@ -90,7 +90,7 @@ static class RuleTablesRenderer
         lines.Add("");
         lines.Add($"/// <summary>The dated rows of the {SyncNaming.EscapeXml(Naming.Kebab(table.Name))} rule table ({SyncNaming.EscapeXml(table.RecordId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(table.RecordId));
-        lines.Add($"{table.Visibility} static partial class {pascal}Table");
+        lines.Add($"{table.Visibility} static class {pascal}Table");
         lines.Add("{");
 
         if (table.Unit is { Length: > 0 } unit)
@@ -288,19 +288,7 @@ static class RuleTablesRenderer
         lines.Add("");
         lines.Add("            (object? Value, string? RefersTo)? external = resolveExternal?.Invoke(tableId, targetKey, asOf);");
         lines.Add("");
-        lines.Add("            if (external is null)");
-        lines.Add("            {");
-        lines.Add("                object? hookValue = null;");
-        lines.Add("                string? hookNext = null;");
-        lines.Add("                var hookResolved = false;");
-        lines.Add("                ResolveExternalRefersTo(tableId, targetKey, asOf, ref hookValue, ref hookNext, ref hookResolved);");
-        lines.Add("");
-        lines.Add("                if (hookResolved)");
-        lines.Add("                {");
-        lines.Add("                    external = (hookValue, hookNext);");
-        lines.Add("                }");
-        lines.Add("            }");
-        lines.Add("");
+
         lines.Add("            if (external is not { } found)");
         lines.Add("            {");
         lines.Add("                return false;");
@@ -395,21 +383,6 @@ static class RuleTablesRenderer
         lines.Add("    /// <returns>True when <paramref name=\"asOf\"/> falls within the row's inclusive effective window; otherwise false.</returns>");
         lines.Add($"    private static bool IsEffectiveOn({pascal}TableRow row, DateOnly asOf) =>");
         lines.Add("        row.EffectiveFrom <= asOf && (row.EffectiveTo is null || asOf <= row.EffectiveTo);");
-        lines.Add("");
-        lines.Add("    /// <summary>Optional partial hook to resolve a <c>RefersTo</c> target in another rule table.</summary>");
-        lines.Add("    /// <param name=\"tableId\">The target rule-table identifier.</param>");
-        lines.Add("    /// <param name=\"key\">The target row key.</param>");
-        lines.Add("    /// <param name=\"asOf\">The calendar date to evaluate.</param>");
-        lines.Add("    /// <param name=\"value\">Receives the target row value when resolved.</param>");
-        lines.Add("    /// <param name=\"nextRefersTo\">Receives the target row's next <c>RefersTo</c> reference, or null.</param>");
-        lines.Add("    /// <param name=\"resolved\">Set to true when the external row was resolved.</param>");
-        lines.Add("    static partial void ResolveExternalRefersTo(");
-        lines.Add("        string tableId,");
-        lines.Add("        string key,");
-        lines.Add("        DateOnly asOf,");
-        lines.Add("        ref object? value,");
-        lines.Add("        ref string? nextRefersTo,");
-        lines.Add("        ref bool resolved);");
 
         lines.Add("}");
 

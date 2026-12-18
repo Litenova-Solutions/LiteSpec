@@ -15,11 +15,10 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the MCP tool adapter of every use case offered through the <c>ai-mcp</c>
-///     extension: one internal sealed partial class implementing <c>IMcpTool</c> under
+///     extension: one public sealed class implementing <c>IMcpTool</c> under
 ///     <c>Mcp/{Aggregates}/{Stem}/</c> or <c>Mcp/Module/{Stem}/</c>, carrying its
-///     record-derived <c>InputSchemaJson</c>, mediating through <c>ICommandMediator</c> or
-///     <c>IQueryMediator</c> with explicit <c>call.Identity</c>, and exposing a
-///     <c>partial</c> context-resolution hook for connection-scoped context precedence.
+///     record-derived <c>InputSchemaJson</c> and mediating through <c>ICommandMediator</c>
+///     or <c>IQueryMediator</c> with explicit <c>call.Identity</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class McpToolsRenderer
@@ -54,9 +53,9 @@ static class McpToolsRenderer
     ///     Collects one generated MCP tool file per use case exposed through MCP when the
     ///     <c>ai-mcp</c> extension is selected: a use case offered by a declared <c>mcp</c>
     ///     entry point (via <c>via</c> or <c>mcp.tools</c>) or declaring an <c>mcp.tool</c>
-    ///     block. A hand-written <c>{Stem}McpTool.cs</c> that implements <c>IMcpTool</c>
-    ///     suppresses the generated file; a hand-written partial companion that only
-    ///     implements <c>ResolveContext</c> keeps the generated file active.
+    ///     block. Any hand-written <c>{Stem}McpTool</c> declaration in
+    ///     <c>{Stem}McpTool.cs</c> suppresses the generated file, because the generated
+    ///     tool class is sealed and non-partial.
     /// </summary>
     /// <param name="model">The built project model holding the configuration, entry points, and use case records.</param>
     /// <param name="target">The validated <c>mcp-tools</c> sync target.</param>
@@ -168,12 +167,11 @@ static class McpToolsRenderer
     }
 
     /// <summary>
-    ///     Renders one MCP tool class as C#: an <c>internal sealed partial class</c>
-    ///     implementing <c>IMcpTool</c>, exposing <c>Name</c>, <c>Description</c>,
-    ///     <c>ReadOnly</c>, <c>ContentTrust</c>, <c>Confirmation</c>, and
-    ///     <c>InputSchemaJson</c>, resolving <c>call.Identity</c> through a
-    ///     <c>partial void ResolveContext</c> hook, and dispatching the message with explicit
-    ///     mediation settings through <c>ICommandMediator</c> or <c>IQueryMediator</c>.
+    ///     Renders one MCP tool class as C#: a <c>public sealed class</c> implementing
+    ///     <c>IMcpTool</c>, exposing <c>Name</c>, <c>Description</c>, <c>ReadOnly</c>,
+    ///     <c>ContentTrust</c>, <c>Confirmation</c>, and <c>InputSchemaJson</c>, and
+    ///     dispatching the message with explicit mediation settings and <c>call.Identity</c>
+    ///     through <c>ICommandMediator</c> or <c>IQueryMediator</c>.
     /// </summary>
     /// <param name="model">The built project model used to resolve typed identifier placements.</param>
     /// <param name="target">The active sync target.</param>
@@ -191,8 +189,6 @@ static class McpToolsRenderer
         var rootNamespace = moduleNamespace.Split('.')[0];
         var layerSegment = spec.Segment ?? "Module";
         var mcpNamespace = $"{moduleNamespace}.Mcp.{layerSegment}.{spec.Stem}";
-        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
-        var messageTarget = messagesTarget ?? target;
         var (inputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, useCase, spec.Module, spec.Segment, spec.Stem);
         var messageName = spec.Stem + (isCommand ? "Command" : "Query");
         var mediatorInterface = isCommand ? "ICommandMediator" : "IQueryMediator";
@@ -200,9 +196,7 @@ static class McpToolsRenderer
         var mediatorParam = isCommand ? "commands" : "queries";
         var settingsType = isCommand ? "CommandMediationSettings" : "QueryMediationSettings";
         var sendMethod = isCommand ? "SendAsync" : "QueryAsync";
-        var callType = string.IsNullOrWhiteSpace(target.McpCallType) ? "McpToolCall" : target.McpCallType.Trim();
-        var jsonError = string.Equals(target.McpResultStyle, "json-error", StringComparison.Ordinal);
-        var connectionContextFields = target.ConnectionContextFields;
+        const string callType = "McpToolCall";
 
         var allInputs = useCase.Objects(RecordFields.Inputs)
             .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name)))
@@ -211,10 +205,10 @@ static class McpToolsRenderer
             .Where(input => !string.Equals(TextOf(input, RecordFields.Origin), "derived", StringComparison.Ordinal))
             .ToList();
         var inputFields = UseCaseMessagesRenderer.InputFieldsOf(useCase, messageName);
-        var inputSchemaJson = BuildInputSchemaJson(allInputs, connectionContextFields);
+        var inputSchemaJson = BuildInputSchemaJson(allInputs);
 
         var neededHelpers = new HashSet<string>(StringComparer.Ordinal);
-        var messageValue = BuildMessageExpression(messageInputs, inputFields, messageName, messageTarget.RecordStyle, neededHelpers, connectionContextFields);
+        var messageValue = BuildMessageExpression(messageInputs, inputFields, messageName, neededHelpers);
 
         var usings = CollectUsings(
             model,
@@ -247,7 +241,7 @@ static class McpToolsRenderer
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
         lines.AddRange(SyncNaming.XmlDocLines(title + " MCP tool.", ""));
         lines.Add(SyncNaming.ImplementsLine(useCase.Id));
-        lines.Add($"internal sealed partial class {spec.Stem}McpTool : IMcpTool");
+        lines.Add($"public sealed class {spec.Stem}McpTool : IMcpTool");
         lines.Add("{");
         lines.Add("    /// <summary>The JSON Schema describing the caller arguments accepted by this tool.</summary>");
         lines.Add($"    private const string InputSchema = \"{SyncNaming.EscapeLiteral(inputSchemaJson)}\";");
@@ -291,7 +285,7 @@ static class McpToolsRenderer
         lines.Add("    /// <inheritdoc />");
         lines.Add("    public string InputSchemaJson => InputSchema;");
         lines.Add("");
-        lines.Add("    /// <summary>Executes the MCP tool call by resolving connection context and mediating the use case with the caller identity.</summary>");
+        lines.Add("    /// <summary>Executes the MCP tool call by mediating the use case with the caller identity.</summary>");
         lines.Add("    /// <param name=\"call\">The incoming MCP tool call holding arguments and caller identity.</param>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>The tool call result carrying the mediated output and content trust classification.</returns>");
@@ -299,39 +293,14 @@ static class McpToolsRenderer
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(call);");
         lines.Add("");
-        lines.Add("        var identity = call.Identity;");
-        lines.Add("        ResolveContext(call, ref identity);");
-        lines.Add("");
 
-        if (jsonError)
-        {
-            lines.Add("        try");
-            lines.Add("        {");
-            lines.Add($"            var message = {messageValue};");
-            lines.Add($"            var settings = new {settingsType} {{ Identity = identity }};");
-            lines.Add($"            var result = await {mediatorField}.{sendMethod}(message, settings, cancellationToken).ConfigureAwait(false);");
-            lines.Add("            return McpToolResult.Json(result);");
-            lines.Add("        }");
-            lines.Add("        catch (Exception exception)");
-            lines.Add("        {");
-            lines.Add("            return McpToolResult.Error(exception.Message);");
-            lines.Add("        }");
-        }
-        else
-        {
-            lines.Add($"        var message = {messageValue};");
-            lines.Add($"        var settings = new {settingsType} {{ Identity = identity }};");
-            lines.Add($"        var result = await {mediatorField}.{sendMethod}(message, settings, cancellationToken).ConfigureAwait(false);");
-            lines.Add("        return McpToolResult.Ok(result, ContentTrust);");
-        }
+        lines.Add($"        var message = {messageValue};");
+        lines.Add($"        var settings = new {settingsType} {{ Identity = call.Identity }};");
+        lines.Add($"        var result = await {mediatorField}.{sendMethod}(message, settings, cancellationToken).ConfigureAwait(false);");
+        lines.Add("        return McpToolResult.Ok(result, ContentTrust);");
 
         lines.Add("    }");
         lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial part to override the resolved execution identity for connection-scoped context precedence.</summary>");
-        lines.Add("    /// <param name=\"call\">The incoming MCP tool call.</param>");
-        lines.Add("    /// <param name=\"identity\">The execution identity passed into mediation.</param>");
-        lines.Add($"    partial void ResolveContext({callType} call, ref ExecutionIdentity identity);");
-
         AppendNeededHelpers(lines, neededHelpers);
 
         lines.Add("}");
@@ -345,16 +314,14 @@ static class McpToolsRenderer
     ///     inputs out of the client schema.
     /// </summary>
     /// <param name="inputs">The named input entries of the use case record.</param>
-    /// <param name="excludeConnectionContextFields">Whether inputs bound from connection context stay out of the client schema.</param>
     /// <returns>The serialized JSON Schema string.</returns>
-    public static string BuildInputSchemaJson(IReadOnlyList<JsonElement> inputs, bool excludeConnectionContextFields = false)
+    public static string BuildInputSchemaJson(IReadOnlyList<JsonElement> inputs)
     {
         ArgumentNullException.ThrowIfNull(inputs);
 
         var callerInputs = inputs
             .Where(input => (TextOf(input, RecordFields.Origin) ?? "caller") == "caller"
-                && TextOf(input, RecordFields.Name) is { Length: > 0 } name
-                && !(excludeConnectionContextFields && ConnectionContextPropertyOf(name) is not null))
+                && TextOf(input, RecordFields.Name) is { Length: > 0 })
             .ToList();
 
         var buffer = new ArrayBufferWriter<byte>();
@@ -687,17 +654,13 @@ static class McpToolsRenderer
     /// <param name="inputs">The non-derived input nodes in record order.</param>
     /// <param name="inputFields">The typed message fields aligned with the non-derived inputs.</param>
     /// <param name="messageName">The message type name.</param>
-    /// <param name="recordStyle">The configured message record style (<c>positional</c>, <c>init-properties</c>, or null).</param>
     /// <param name="neededHelpers">The helper keys required by the emitted expressions.</param>
-    /// <param name="connectionContextFields">Whether workspace and business inputs bind from connection context.</param>
     /// <returns>The message construction expression.</returns>
     private static string BuildMessageExpression(
         List<JsonElement> inputs,
         List<UseCaseMessagesRenderer.MessageField> inputFields,
         string messageName,
-        string? recordStyle,
-        HashSet<string> neededHelpers,
-        bool connectionContextFields = false)
+        HashSet<string> neededHelpers)
     {
         var values = new List<string>(inputs.Count);
 
@@ -705,7 +668,7 @@ static class McpToolsRenderer
         {
             var input = inputs[index];
             var field = index < inputFields.Count ? inputFields[index] : null;
-            values.Add(InputValueExpression(input, field, neededHelpers, connectionContextFields));
+            values.Add(InputValueExpression(input, field, neededHelpers));
         }
 
         if (values.Count == 0)
@@ -713,8 +676,7 @@ static class McpToolsRenderer
             return $"new {messageName}()";
         }
 
-        var useInitProperties = string.Equals(recordStyle, "init-properties", StringComparison.Ordinal)
-            || (recordStyle is null && values.Count > MaxPositionalFields);
+        var useInitProperties = values.Count > MaxPositionalFields;
 
         if (useInitProperties)
         {
@@ -739,24 +701,17 @@ static class McpToolsRenderer
     /// <param name="input">The input node.</param>
     /// <param name="field">The typed message field corresponding to the input, or null.</param>
     /// <param name="neededHelpers">The helper keys required by the emitted expression.</param>
-    /// <param name="connectionContextFields">Whether workspace and business inputs bind from connection context.</param>
     /// <returns>The C# argument expression.</returns>
     private static string InputValueExpression(
         JsonElement input,
         UseCaseMessagesRenderer.MessageField? field,
-        HashSet<string> neededHelpers,
-        bool connectionContextFields = false)
+        HashSet<string> neededHelpers)
     {
         var name = TextOf(input, RecordFields.Name) ?? "value";
         var origin = TextOf(input, RecordFields.Origin) ?? "caller";
         var type = TextOf(input, RecordFields.Type) ?? "text";
         var required = FlagOf(input, RecordFields.Required, out var explicitRequired) && explicitRequired;
         var identifies = TextOf(input, RecordFields.Identifies);
-
-        if (connectionContextFields && ConnectionContextPropertyOf(name) is { } contextProperty)
-        {
-            return ConnectionContextExpression(input, field, name, contextProperty, type, identifies, required, neededHelpers);
-        }
 
         if (origin == "verified-claim")
         {
@@ -937,80 +892,6 @@ static class McpToolsRenderer
     /// <returns>The camelCase local name.</returns>
     private static string CamelLocal(string name) =>
         SyncNaming.Camel(SyncNaming.Kebab(name)) + "Guid";
-
-    /// <summary>The connection context property an input name binds from: WorkspaceId or BusinessId.</summary>
-    /// <param name="name">The input name.</param>
-    /// <returns>The connection context property name, or null when the input binds no connection field.</returns>
-    private static string? ConnectionContextPropertyOf(string name) =>
-        ScaffoldNaming.PropertyName(name) switch
-        {
-            "WorkspaceId" => "WorkspaceId",
-            "BusinessId" => "BusinessId",
-            _ => null,
-        };
-
-    /// <summary>Builds the expression binding one input from the call connection context.</summary>
-    /// <param name="input">The input node.</param>
-    /// <param name="field">The typed message field corresponding to the input, or null.</param>
-    /// <param name="name">The input name.</param>
-    /// <param name="contextProperty">The connection context property the input binds from.</param>
-    /// <param name="type">The record field type.</param>
-    /// <param name="identifies">The optional <c>identifies</c> target.</param>
-    /// <param name="required">Whether the input is required.</param>
-    /// <param name="neededHelpers">The helper keys required by the emitted expression.</param>
-    /// <returns>The C# expression.</returns>
-    private static string ConnectionContextExpression(
-        JsonElement input,
-        UseCaseMessagesRenderer.MessageField? field,
-        string name,
-        string contextProperty,
-        string type,
-        string? identifies,
-        bool required,
-        HashSet<string> neededHelpers)
-    {
-        var source = $"call.ConnectionContext.{contextProperty}";
-        var label = contextProperty == "WorkspaceId" ? "workspace" : "business";
-
-        if (type is "text" or "choice" or "email" && FromCodeTypeOf(input, field) is { } closedSetType)
-        {
-            if (required)
-            {
-                return $"{closedSetType}.FromCode({source} ?? string.Empty)";
-            }
-
-            var local = CamelLocal(name) + "Code";
-            return $"{source} is {{ }} {local} ? {closedSetType}.FromCode({local}) : null";
-        }
-
-        if (type == "id")
-        {
-            var idType = ScaffoldNaming.IdType(identifies);
-
-            if (idType == "Guid")
-            {
-                if (required)
-                {
-                    neededHelpers.Add(HelperParseRequiredIdentityGuid);
-                    return $"ParseRequiredIdentityGuid({source}, \"{label}\")";
-                }
-
-                neededHelpers.Add(HelperParseOptionalIdentityGuid);
-                return $"ParseOptionalIdentityGuid({source})";
-            }
-
-            if (required)
-            {
-                neededHelpers.Add(HelperParseRequiredIdentityGuid);
-                return $"{idType}.From(ParseRequiredIdentityGuid({source}, \"{label}\"))";
-            }
-
-            neededHelpers.Add(HelperParseOptionalIdentityGuid);
-            return $"ParseOptionalIdentityGuid({source}) is {{ }} {CamelLocal(name)} ? {idType}.From({CamelLocal(name)}) : null";
-        }
-
-        return required ? $"{source} ?? string.Empty" : source;
-    }
 
     /// <summary>The closed-set type an input code converts through <c>FromCode</c>: its aggregate state type when it identifies a state, else its message field type when that type is no scalar.</summary>
     /// <param name="input">The input node.</param>
@@ -1745,10 +1626,10 @@ static class McpToolsRenderer
     }
 
     /// <summary>
-    ///     Inspects a hand-written <c>{Stem}McpTool.cs</c> with Roslyn: a tool type that
-    ///     implements <c>IMcpTool</c> in its base list, or that is not partial, suppresses
-    ///     the generated file; a partial companion that only carries hooks does not.
-    ///     Text that merely mentions the interface in a comment or a string never suppresses.
+    ///     Inspects a hand-written <c>{Stem}McpTool.cs</c> with Roslyn: any declaration
+    ///     of the tool type suppresses the generated file, because the generated tool
+    ///     class is sealed and non-partial. Text that merely mentions the type in a
+    ///     comment or a string never suppresses.
     /// </summary>
     /// <param name="handFile">The path to the hand-written tool file.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
@@ -1777,22 +1658,30 @@ static class McpToolsRenderer
 
         foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
-            if (!string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.OrdinalIgnoreCase))
+            if (declaration.Parent is TypeDeclarationSyntax)
             {
                 continue;
             }
 
-            if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            if (!string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
             {
-                suppress = true;
-                trigger = "non-partial-type";
+                continue;
             }
+
+            suppress = true;
 
             if (declaration.BaseList is not null
                 && declaration.BaseList.Types.Any(baseType => string.Equals(SimpleNameOf(baseType.Type), "IMcpTool", StringComparison.Ordinal)))
             {
-                suppress = true;
-                trigger = "interface-impl";
+                trigger ??= "interface-impl";
+            }
+            else if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            {
+                trigger ??= "non-partial-type";
+            }
+            else
+            {
+                trigger ??= "partial-type";
             }
         }
 

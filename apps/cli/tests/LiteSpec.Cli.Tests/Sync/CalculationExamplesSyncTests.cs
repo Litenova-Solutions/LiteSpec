@@ -31,8 +31,8 @@ public sealed class CalculationExamplesSyncTests
             "scenario/borrow-copy.extension-examples-hold",
             Rows("""[{"extra-days": 2, "waived": true}]"""));
 
-        var text = CalculationExamplesRenderer.RenderDotnet("lending", [lateFee, extension], "Library.Lending.Tests.Generated");
-        var again = CalculationExamplesRenderer.RenderDotnet("lending", [extension, lateFee], "Library.Lending.Tests.Generated");
+        var text = CalculationExamplesRenderer.RenderDotnet("lending", [lateFee, extension], "Library.Lending.UnitTests.Generated");
+        var again = CalculationExamplesRenderer.RenderDotnet("lending", [extension, lateFee], "Library.Lending.UnitTests.Generated");
 
         Assert.Equal(text, again);
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
@@ -41,7 +41,7 @@ public sealed class CalculationExamplesSyncTests
         Assert.Contains("using System.Collections.Generic;", text);
         Assert.DoesNotContain("using Xunit;", text, StringComparison.Ordinal);
         Assert.DoesNotContain("TheoryData", text, StringComparison.Ordinal);
-        Assert.Contains("namespace Library.Lending.Tests.Generated;", text);
+        Assert.Contains("namespace Library.Lending.UnitTests.Generated;", text);
         Assert.Contains("public static class LendingCalculationExamples", text);
         Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee, bool GraceApplied, string Label, string? Note);", text);
         Assert.Contains("public const string BorrowCopyLateFeeExamplesHoldScenarioId = \"scenario/borrow-copy.late-fee-examples-hold\";", text);
@@ -60,6 +60,8 @@ public sealed class CalculationExamplesSyncTests
         Assert.Contains("public static IReadOnlyList<BorrowCopyExtensionExamplesHoldRow> BorrowCopyExtensionExamplesHold()", text);
         Assert.Contains("ExtraDays: 2,", text);
         Assert.DoesNotContain("ExtraDays: 2m", text);
+        Assert.DoesNotContain("LightBDD", text);
+        Assert.DoesNotContain("NSubstitute", text);
         Assert.DoesNotContain('\r', text);
         Assert.EndsWith("}\n", text);
     }
@@ -78,7 +80,7 @@ public sealed class CalculationExamplesSyncTests
                 ]
                 """));
 
-        var text = CalculationExamplesRenderer.RenderDotnet("lending", [scenario], "Library.Lending.Tests.Generated");
+        var text = CalculationExamplesRenderer.RenderDotnet("lending", [scenario], "Library.Lending.UnitTests.Generated");
 
         Assert.Contains("public sealed record BorrowCopyFeeExamplesHoldRow(decimal VatRate, decimal VatRate2, string Class, int _2ndFee, string Mixed, bool? ExtraFlag);", text);
         Assert.Contains("Mixed: \"1\"", text);
@@ -101,7 +103,6 @@ public sealed class CalculationExamplesSyncTests
     public void ScenariosWithoutExamplesRenderNoFile()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendCalculationExamplesTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             ScenarioRecord("scenario/borrow-copy.late-fee-examples-hold", "lending", """{"given": "A loan stands overdue."}"""),
@@ -116,20 +117,19 @@ public sealed class CalculationExamplesSyncTests
             .ToList();
 
         Assert.Equal(2, files.Count);
-        Assert.EndsWith(Path.Combine("Catalog", "Generated", "CatalogCalculationExamples.generated.cs"), files[0].AbsolutePath);
-        Assert.EndsWith(Path.Combine("Lending", "Generated", "LendingCalculationExamples.generated.cs"), files[1].AbsolutePath);
-        Assert.Contains("namespace Library.Catalog.Tests.Generated;", files[0].Content);
-        Assert.Contains("namespace Library.Lending.Tests.Generated;", files[1].Content);
+        Assert.EndsWith(Path.Combine(".Catalog.UnitTests", "Generated", "CatalogCalculationExamples.generated.cs"), files[0].AbsolutePath);
+        Assert.EndsWith(Path.Combine(".Lending.UnitTests", "Generated", "LendingCalculationExamples.generated.cs"), files[1].AbsolutePath);
+        Assert.Contains(".Catalog.UnitTests.Generated;", files[0].Content);
+        Assert.Contains(".Lending.UnitTests.Generated;", files[1].Content);
         Assert.Contains("public const string BorrowCopyLateFeeTotalsHoldScenarioId = \"scenario/borrow-copy.late-fee-totals-hold\";", files[1].Content);
     }
 
-    /// <summary>Sync writes the module file beside the declared test folder, reports drift before it exists, and a check run then passes.</summary>
+    /// <summary>Sync writes the module file at the derived UnitTests Generated folder, reports drift before it exists, and a check run then passes.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesCalculationExamplesFileAndCheckPasses()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendCalculationExamplesTarget(temp.Path);
         var useCase = Path.Combine(
             temp.Path,
             ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
@@ -158,13 +158,11 @@ public sealed class CalculationExamplesSyncTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var file = Path.Combine(
-            temp.Path,
-            "apps", "api", "tests", "Library.Lending.Tests", "Lending", "Generated", "LendingCalculationExamples.generated.cs");
-        Assert.True(File.Exists(file), "calculation examples file");
+        var file = Assert.Single(Directory.EnumerateFiles(temp.Path, "LendingCalculationExamples.generated.cs", SearchOption.AllDirectories));
+        Assert.EndsWith(Path.Combine(".Lending.UnitTests", "Generated", "LendingCalculationExamples.generated.cs"), file);
 
         var text = File.ReadAllText(file);
-        Assert.Contains("namespace Library.Lending.Tests.Generated;", text);
+        Assert.Contains(".Lending.UnitTests.Generated;", text);
         Assert.Contains("public static class LendingCalculationExamples", text);
         Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee);", text);
         Assert.Contains("Fee: 1.5m", text);
@@ -195,16 +193,4 @@ public sealed class CalculationExamplesSyncTests
         Raw = JsonElement.Parse(json),
     };
 
-    /// <summary>Appends the calculation-examples sync target of the fixture test folders to the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    static void AppendCalculationExamplesTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: calculation-examples
-              stack: dotnet
-              path: apps/api/tests/Library.{Module}.Tests/{Module}/Generated
-              namespace: Library.{Module}.Tests.Generated
-            """);
 }

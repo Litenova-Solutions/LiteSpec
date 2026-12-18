@@ -8,13 +8,13 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Tests for the generated partial command handlers: derivation, clock injection, composite keys, conditional acts, hooks, suppression, refusals, and Roslyn compilation.</summary>
+/// <summary>Tests for the generated sealed command handlers: derivation, clock injection, composite keys, conditional acts, the custom handler hook, suppression, refusals, and Roslyn compilation.</summary>
 public sealed class CommandHandlersSyncTests
 {
     /// <summary>Prepares the small fixture with every lending command writing its aggregate, mapped extend-loan outputs, and one command-handlers target.</summary>
-    /// <param name="clockAbstraction">The configured clock abstraction, or null for the default.</param>
+    /// <param name="clockAbstraction">Unused legacy parameter; v7 always injects <c>TimeProvider</c>.</param>
     /// <param name="extendOutputs">Whether extend-loan carries the loanId and days outputs.</param>
-    /// <param name="notFoundException">The configured notFoundException sync target option, or null for the default.</param>
+    /// <param name="notFoundException">Unused legacy parameter; v7 falls back to the default not-found exception.</param>
     /// <returns>The prepared fixture folder; the caller deletes it.</returns>
     private static TempFolder Prepare(string? clockAbstraction = null, bool extendOutputs = true, string? notFoundException = null)
     {
@@ -57,14 +57,14 @@ public sealed class CommandHandlersSyncTests
     /// <param name="root">The prepared fixture folder.</param>
     /// <returns>The rendered sync plan.</returns>
     private static SyncPlan.Plan BuildPlan(string root) =>
-        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)));
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), new SyncPlan.SyncBuildOptions(FilterKind: "command-handlers"));
 
     /// <summary>Builds the sync plan of one prepared fixture folder under explicit build options.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     /// <param name="options">The sync build options: bypass suppression and audit sink.</param>
     /// <returns>The rendered sync plan.</returns>
     private static SyncPlan.Plan BuildPlan(string root, SyncPlan.SyncBuildOptions options) =>
-        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), options);
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), options with { FilterKind = options.FilterKind ?? "command-handlers" });
 
     /// <summary>The content of the single generated file with one file name.</summary>
     /// <param name="plan">The rendered sync plan.</param>
@@ -191,14 +191,15 @@ public sealed class CommandHandlersSyncTests
         var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
 
         Assert.Empty(plan.Errors);
-        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
+        Assert.Contains("internal sealed class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
         Assert.Contains("private readonly ILoanRepository _loanRepository;", text);
         Assert.Contains("public ExtendLoanCommandHandler(ILoanRepository loanRepository)", text);
         Assert.Contains("var loan = await _loanRepository.GetByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("loan.Extend(command.Days);", text);
         Assert.Contains("_loanRepository.Store(loan);", text);
         Assert.Contains("return new ExtendLoanCommandResult(loan.Id, command.Days);", text);
-        Assert.Contains("partial void OnAfterAct(ExtendLoanCommand command, Loan loan);", text);
+        Assert.DoesNotContain("OnAfterAct", text);
+        Assert.DoesNotContain("partial void", text);
         Assert.DoesNotContain("ConfigureAudit", text);
         Assert.DoesNotContain("IAuditScope", text);
         Assert.DoesNotContain("LiteBus.Auditing.Abstractions", text);
@@ -303,39 +304,24 @@ public sealed class CommandHandlersSyncTests
         Assert.Contains("Note6 = command.Note6 }", text);
     }
 
-    /// <summary>An explicit init-properties messages target styles the handler result the same way.</summary>
+    /// <summary>A two-field result uses the automatic positional style: v7 derives no record-style target option.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Init-properties record style styles the handler result")]
-    public void InitPropertiesRecordStyleStylesResult()
+    [Fact(DisplayName = "Two-field result uses the automatic positional style")]
+    public void TwoFieldResultUsesPositionalStyle()
     {
         using var temp = Prepare();
-        SyncCommandTests.AppendGenerate(temp.Path, """
-            - kind: use-case-messages
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              recordStyle: init-properties
-            """);
 
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains("return new ExtendLoanCommandResult { LoanId = loan.Id, Days = command.Days };", text);
+        Assert.Contains("return new ExtendLoanCommandResult(loan.Id, command.Days);", text);
     }
 
-    /// <summary>Each clockAbstraction injects its clock and passes its timestamp expression to a handledAt act argument.</summary>
-    /// <param name="mode">The configured clockAbstraction value.</param>
-    /// <param name="clockType">The injected clock type the mode declares.</param>
-    /// <param name="clockField">The injected clock field the mode declares.</param>
-    /// <param name="expression">The timestamp expression the mode declares.</param>
+    /// <summary>Every command handler injects <c>TimeProvider</c> and passes its UTC timestamp expression to a handledAt act argument.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Theory]
-    [InlineData("time-provider", "TimeProvider", "_timeProvider", "_timeProvider.GetUtcNow()")]
-    [InlineData("execution-context", "IExecutionContext", "_executionContext", "_executionContext.HandledAt")]
-    [InlineData("handled-clock", "IHandledClock", "_handledClock", "_handledClock.Now")]
-    [Trait("Category", "Sync")]
-    public void ClockAbstractionInjectsMatchingClock(string mode, string clockType, string clockField, string expression)
+    [Fact(DisplayName = "Command handler injects TimeProvider for a handledAt act argument")]
+    public void CommandHandlerInjectsTimeProviderClock()
     {
-        using var temp = Prepare(mode);
+        using var temp = Prepare();
         PatchFile(
             UseCasePath(temp.Path, "loans", "extend-loan"),
             "idempotency:",
@@ -343,8 +329,8 @@ public sealed class CommandHandlersSyncTests
 
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains($"private readonly {clockType} {clockField};", text);
-        Assert.Contains($"loan.Extend(command.Days, {expression});", text);
+        Assert.Contains("private readonly TimeProvider _timeProvider;", text);
+        Assert.Contains("loan.Extend(command.Days, _timeProvider.GetUtcNow());", text);
         Assert.DoesNotContain("command.HandledAt", text);
     }
 
@@ -593,7 +579,7 @@ public sealed class CommandHandlersSyncTests
             internal sealed class ExtendLoanCommandHandler
             {
                 public Task<ExtendLoanCommandResult> HandleAsync(object command, CancellationToken cancellationToken) =>
-                    throw new System.NotImplementedException();
+                    throw new System.InvalidOperationException();
             }
             """);
 
@@ -620,7 +606,7 @@ public sealed class CommandHandlersSyncTests
             internal sealed partial class ExtendLoanCommandHandler
             {
                 public Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
-                    throw new System.NotImplementedException();
+                    throw new System.InvalidOperationException();
             }
             """);
 
@@ -648,7 +634,7 @@ public sealed class CommandHandlersSyncTests
             internal sealed class CustomExtendLoanHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>
             {
                 public Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
-                    throw new System.NotImplementedException();
+                    throw new System.InvalidOperationException();
             }
             """);
 
@@ -748,12 +734,12 @@ public sealed class CommandHandlersSyncTests
         Assert.Contains("loan.Extend(command.Days);", compositeText);
     }
 
-    /// <summary>A Domain aggregate act declaring a timestamp parameter binds the configured clock even when the command omits that input.</summary>
+    /// <summary>A Domain aggregate act declaring a timestamp parameter binds <c>TimeProvider</c> even when the command omits that input.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Domain act clock parameter binds configured clock abstraction")]
+    [Fact(DisplayName = "Domain act clock parameter binds TimeProvider")]
     public void DomainActClockParameterBindsClock()
     {
-        using var temp = Prepare("execution-context");
+        using var temp = Prepare();
         WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
             using System;
 
@@ -771,8 +757,8 @@ public sealed class CommandHandlersSyncTests
 
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains("private readonly IExecutionContext _executionContext;", text);
-        Assert.Contains("loan.ExtendLoan(command.Days, _executionContext.HandledAt);", text);
+        Assert.Contains("private readonly TimeProvider _timeProvider;", text);
+        Assert.Contains("loan.ExtendLoan(command.Days, _timeProvider.GetUtcNow());", text);
     }
 
     /// <summary>An output matching an aggregate data field name with a different type refuses generation.</summary>
@@ -844,46 +830,62 @@ public sealed class CommandHandlersSyncTests
         Assert.DoesNotContain(plan.Errors, error => error.Contains("reconcile-lending", StringComparison.Ordinal));
     }
 
-    /// <summary>The partial companion source the hook and compile tests share.</summary>
+    /// <summary>The custom handler companion source the hook and compile tests share: it implements the one <c>ExecuteAsync</c> hook.</summary>
     private const string CompanionSource = """
         using System.Threading;
         using System.Threading.Tasks;
-        using LiteBus.Auditing.Abstractions;
         using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
-        using Library.Lending.Domain.Loans;
+        using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
 
         namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
 
         internal sealed partial class ExtendLoanCommandHandler
         {
-            private Task BeforeActAsync(ExtendLoanCommand command, CancellationToken cancellationToken) => Task.CompletedTask;
-
-            private Task AfterActAsync(ExtendLoanCommand command, Loan loan, CancellationToken cancellationToken) => Task.CompletedTask;
-
-            partial void ConfigureAudit(ExtendLoanCommand command, Loan loan, IAuditScope auditScope)
-            {
-                auditScope.WithTarget(loan.Id);
-            }
+            private partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                Task.FromResult(new ExtendLoanCommandResult(command.LoanId, command.Days));
         }
         """;
 
-    /// <summary>A companion defining the async hooks and ConfigureAudit makes the generated file call them and inject the audit scope.</summary>
+    /// <summary>Gives extend-loan the <c>customHandler: true</c> opt-in so generation emits the partial <c>ExecuteAsync</c> hook.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void PatchCustomHandler(string root) =>
+        PatchFile(
+            UseCasePath(root, "loans", "extend-loan"),
+            "kind: command\n",
+            "kind: command\ncustomHandler: true\n");
+
+    /// <summary>With <c>customHandler: true</c> the generated file is partial, declares only <c>ExecuteAsync</c>, and delegates <c>HandleAsync</c> to it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Companion hooks are called and the audit scope is injected only when implemented")]
-    public void CompanionHooksAreCalledAndAuditInjected()
+    [Fact(DisplayName = "Custom handler companion hook is declared only with customHandler true")]
+    public void CustomHandlerHookDeclaredOnlyWithOptIn()
     {
         using var temp = Prepare();
+        PatchCustomHandler(temp.Path);
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
 
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains("await BeforeActAsync(command, cancellationToken).ConfigureAwait(false);", text);
-        Assert.Contains("await AfterActAsync(command, loan, cancellationToken).ConfigureAwait(false);", text);
-        Assert.Contains("using LiteBus.Auditing.Abstractions;", text);
-        Assert.Contains("ConfigureAudit(command, loan, _auditScope);", text);
-        Assert.Contains("private readonly IAuditScope _auditScope;", text);
-        Assert.Contains("IAuditScope auditScope", text);
-        Assert.Contains("partial void ConfigureAudit(ExtendLoanCommand command, Loan loan, IAuditScope auditScope);", text);
+        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
+        Assert.Contains("private partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken);", text);
+        Assert.Contains("ExecuteAsync(command, cancellationToken)", text);
+        Assert.DoesNotContain("ConfigureAudit", text);
+        Assert.DoesNotContain("IAuditScope", text);
+        Assert.DoesNotContain("BeforeActAsync", text);
+        Assert.DoesNotContain("OnAfterAct", text);
+        Assert.DoesNotContain("loan.Extend(command.Days);", text);
+    }
+
+    /// <summary>Without <c>customHandler: true</c> a hand-written companion defining <c>ExecuteAsync</c> suppresses generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written ExecuteAsync companion without customHandler suppresses generation")]
+    public void CustomCompanionWithoutOptInSuppressesGeneration()
+    {
+        using var temp = Prepare();
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
+
+        var plan = BuildPlan(temp.Path);
+
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
     }
 
     /// <summary>Asserts one non-blocking Tier A/B shape-gate skip: a warning for extend-loan, empty errors, and no generated handler file.</summary>
@@ -970,6 +972,92 @@ public sealed class CommandHandlersSyncTests
         PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\neffects:\n- timing: inline\n  sends: use-case/lending.return-copy\naccess:");
 
         AssertRefused(BuildPlan(temp.Path), "inline effect");
+    }
+
+    /// <summary>A command declaring an inline effect with <c>customHandler: true</c> emits the partial <c>ExecuteAsync</c> hook instead of refusing generation.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Inline effect with customHandler emits the partial ExecuteAsync hook")]
+    public void InlineEffectWithCustomHandlerEmitsPartialHook()
+    {
+        using var temp = Prepare();
+        PatchCustomHandler(temp.Path);
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\neffects:\n- timing: inline\n  sends: use-case/lending.return-copy\naccess:");
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
+        Assert.Contains("private partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken);", text);
+        Assert.Contains("ExecuteAsync(command, cancellationToken)", text);
+        Assert.DoesNotContain("loan.Extend(command.Days);", text);
+    }
+
+    /// <summary>A per-slice generated context loader in the use-case folder binds its context to the handler.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Per-slice generated context loader binds the handler context")]
+    public void GeneratedContextLoaderBindsHandlerContext()
+    {
+        using var temp = Prepare();
+        WriteCode(
+            HandlerFolder(temp.Path, "Loans", "ExtendLoan"),
+            "ExtendLoanContextLoader.generated.cs",
+            """
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed record ExtendLoanContext(string Shelf);
+
+            internal sealed class ExtendLoanContextLoader : IMessageContextLoader<ExtendLoanCommand, ExtendLoanContext>
+            {
+            }
+            """);
+        WriteCode(DomainFolder(temp.Path, "Loans"), "Loan.cs", """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed class Loan
+            {
+                public LoanId Id { get; } = default;
+
+                public void ExtendLoan(int days, ExtendLoanContext context)
+                {
+                }
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains("private readonly IMessageContext<ExtendLoanContext> _context;", text);
+        Assert.Contains("loan.ExtendLoan(command.Days, _context.Value);", text);
+    }
+
+    /// <summary>A context loader under Application/Contexts is ignored because v7 binds only per-slice loaders in the use-case folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Application Contexts loader is ignored")]
+    public void ContextsFolderLoaderIsIgnored()
+    {
+        using var temp = Prepare();
+        WriteCode(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Contexts"),
+            "ExtendLoanContextLoader.cs",
+            """
+            namespace Library.Lending.Application.Contexts;
+
+            internal sealed record ExtendLoanContext(string Shelf);
+
+            internal sealed class ExtendLoanContextLoader : ICommandContextLoader<ExtendLoanCommand, ExtendLoanContext>
+            {
+            }
+            """);
+
+        var plan = BuildPlan(temp.Path);
+        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain("IMessageContext<ExtendLoanContext>", text);
+        Assert.Contains("loan.Extend(command.Days);", text);
     }
 
     /// <summary>Derived inputs such as pipeline, idempotency, or tenant fields are skipped when building domain act arguments.</summary>
@@ -1107,7 +1195,7 @@ public sealed class CommandHandlersSyncTests
     public void SyncCheckExitsZeroWhenShapeGateSkipsAndZeroFilesDrift()
     {
         using var temp = Prepare();
-        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.copy\naccess:");
 
         var sync = TestCli.Run("sync", "--root", temp.Path);
         Assert.Equal(0, sync.Status);
@@ -1117,12 +1205,12 @@ public sealed class CommandHandlersSyncTests
         Assert.Contains("0 files would change.", check.Stdout);
     }
 
-    /// <summary>A configured notFoundException sync target option replaces the hardcoded InvalidOperationException in the null guard and imports the exception namespace.</summary>
+    /// <summary>The default not-found exception is thrown in the null guard when the aggregate is missing; no target option overrides it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Configured notFoundException is thrown when the aggregate is missing")]
-    public void ConfiguredNotFoundExceptionIsThrownWhenAggregateMissing()
+    [Fact(DisplayName = "Default not-found exception is thrown when the aggregate is missing")]
+    public void DefaultNotFoundExceptionIsThrownWhenAggregateMissing()
     {
-        using var temp = Prepare(notFoundException: "UnknownLoanDomainException");
+        using var temp = Prepare();
         WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
             using System.Threading;
             using System.Threading.Tasks;
@@ -1148,9 +1236,8 @@ public sealed class CommandHandlersSyncTests
 
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains("using Library.Shared.Errors;", text);
-        Assert.Contains("throw new UnknownLoanDomainException();", text);
-        Assert.DoesNotContain("InvalidOperationException", text);
+        Assert.DoesNotContain("UnknownLoanDomainException", text);
+        Assert.Contains("throw new InvalidOperationException(\"The loan was not found.\");", text);
         Assert.DoesNotContain("IAuditScope", text);
         const string stubs = """
             #pragma warning disable CS1591
@@ -2056,7 +2143,7 @@ public sealed class CommandHandlersSyncTests
             internal sealed class ExtendLoanCommandHandler
             {
                 public Task<ExtendLoanCommandResult> HandleAsync(object command, CancellationToken cancellationToken) =>
-                    throw new System.NotImplementedException();
+                    throw new System.InvalidOperationException();
             }
             """);
         var sink = new List<SyncPlan.SyncAuditEntry>();
@@ -2073,7 +2160,7 @@ public sealed class CommandHandlersSyncTests
         var bypassPlan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: sink));
         var text = GeneratedText(bypassPlan, "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler", text);
+        Assert.Contains("internal sealed class ExtendLoanCommandHandler", text);
         Assert.DoesNotContain("partial Task", text);
     }
 
@@ -2162,24 +2249,25 @@ public sealed class CommandHandlersSyncTests
         AssertCompilesClean(HandlerStubs, text);
     }
 
-    /// <summary>The generated handler compiles with zero diagnostics and no CS8795 error when a companion implements the hooks.</summary>
+    /// <summary>The generated partial handler compiles clean when a <c>customHandler: true</c> companion implements <c>ExecuteAsync</c>.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Generated handler compiles clean with a companion")]
+    [Fact(DisplayName = "Generated custom handler compiles clean with its companion")]
     public void GeneratedHandlerCompilesWithCompanion()
     {
         using var temp = Prepare();
+        PatchCustomHandler(temp.Path);
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
         AssertCompilesClean(HandlerStubs, text, CompanionSource);
     }
 
-    /// <summary>A generated handler using handled-clock, conditional bool act, and FindByIdAsync compiles clean with zero CS8795 errors.</summary>
+    /// <summary>A generated handler using TimeProvider, conditional bool act, and FindByIdAsync compiles clean with zero CS8795 errors.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Handled-clock conditional bool FindByIdAsync handler compiles clean")]
-    public void HandledClockConditionalBoolHandlerCompilesClean()
+    [Fact(DisplayName = "TimeProvider conditional bool FindByIdAsync handler compiles clean")]
+    public void TimeProviderConditionalBoolHandlerCompilesClean()
     {
-        using var temp = Prepare("handled-clock");
+        using var temp = Prepare();
         WriteCode(DomainFolder(temp.Path, "Loans"), "ILoanRepository.cs", """
             using System.Threading;
             using System.Threading.Tasks;
@@ -2327,10 +2415,10 @@ public sealed class CommandHandlersSyncTests
         Assert.DoesNotContain("Application.UseCases.Loans.ExtendLoan.Outputs", text);
     }
 
-    /// <summary>Case-insensitive use-case folder matching suppresses duplicate handlers when acronyms differ in casing, and missing messages skip emitting dangling handlers.</summary>
+    /// <summary>Case-insensitive use-case folder matching suppresses duplicate handlers when acronyms differ in casing; a command without a hand-written message still generates because the derived use-case-messages target emits its message.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Case-insensitive folder matching suppresses acronym handlers and missing messages skip")]
-    public void CaseInsensitiveFolderSuppressesAndMissingMessageSkips()
+    [Fact(DisplayName = "Case-insensitive folder matching suppresses acronym handlers and derived messages target supplies the message")]
+    public void CaseInsensitiveFolderSuppressesAndDerivedMessageGenerates()
     {
         using var temp = Prepare();
         var aggDir = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "whatsapp-connections");
@@ -2405,7 +2493,7 @@ public sealed class CommandHandlersSyncTests
 
         Assert.True(NoFile(plan, "ConnectWhatsappCommandHandler.generated.cs"));
         Assert.True(NoFile(plan, "ConnectWhatsAppCommandHandler.generated.cs"));
-        Assert.True(NoFile(plan, "DisconnectWhatsappCommandHandler.generated.cs"));
+        Assert.False(NoFile(plan, "DisconnectWhatsappCommandHandler.generated.cs"));
     }
 
     /// <summary>Compiles the given sources against the trusted platform assemblies and requires zero warnings or errors.</summary>

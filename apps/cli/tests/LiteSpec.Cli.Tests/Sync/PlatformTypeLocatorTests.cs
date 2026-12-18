@@ -198,10 +198,10 @@ public sealed class PlatformTypeLocatorTests
         Assert.Contains("using Library.Platform.Messaging.Envelopes;", qualifiedDispatcher);
     }
 
-    /// <summary>CommandHandlersRenderer resolves IHandledClock from its nested Platform namespace instead of hardcoding Platform.Messaging.</summary>
+    /// <summary>CommandHandlersRenderer injects <c>TimeProvider</c> for a handled-timestamp input even when an <c>IHandledClock</c> type exists on disk.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void CommandHandlersRendererResolvesNestedHandledClockNamespace()
+    public void CommandHandlersRendererUsesTimeProviderForClockTimestamp()
     {
         using var temp = ModelFixture.Prepare("small");
         var clockDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Persistence", "Clock");
@@ -230,22 +230,16 @@ public sealed class PlatformTypeLocatorTests
             StringComparison.Ordinal);
         File.WriteAllText(extendLoanPath, text);
 
-        SyncCommandTests.AppendGenerate(
-            temp.Path,
-            """
-            sync:
-            - kind: command-handlers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              clockAbstraction: handled-clock
-            """);
-
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(
+            ModelBuilder.Build(ConsumerConfig.Load(temp.Path)),
+            new SyncPlan.SyncBuildOptions(FilterKind: "command-handlers"));
         var handler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("using Library.Platform.Persistence.Clock;", handler.Content);
-        Assert.DoesNotContain("using Library.Platform.Messaging;", handler.Content);
+        Assert.Contains("private readonly TimeProvider _timeProvider;", handler.Content);
+        Assert.Contains("TimeProvider timeProvider", handler.Content);
+        Assert.Contains("_timeProvider.GetUtcNow()", handler.Content);
+        Assert.DoesNotContain("IHandledClock", handler.Content);
+        Assert.DoesNotContain("Persistence.Clock", handler.Content);
     }
 
     /// <summary>QueryHandlersRenderer emits a using directive for the resolved DocumentSql namespace when Marten state filters emit DocumentSql calls.</summary>
@@ -323,7 +317,9 @@ public sealed class PlatformTypeLocatorTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), aggregate, query));
+        var plan = SyncPlan.Build(
+            TestModel.Model(TestModel.Config(temp.Path), aggregate, query),
+            new SyncPlan.SyncBuildOptions(FilterKind: "query-handlers"));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -331,28 +327,12 @@ public sealed class PlatformTypeLocatorTests
         Assert.Contains("candidate.MatchesSql(DocumentSql.StateIs(query.State))", file.Content);
     }
 
-    /// <summary>MartenConfigurationsRenderer resolves IStoreConfiguration and IModuleDocumentStore namespaces and suppresses generation when a non-partial store configuration already exists.</summary>
+    /// <summary>MartenConfigurationsRenderer generates one sealed store configuration per aggregate and suppresses generation when a non-partial namesake already exists.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void MartenConfigurationsRendererResolvesPlatformModulesAndRespectsPartiality()
+    public void MartenConfigurationsRendererGeneratesStoreConfigurationAndRespectsPartiality()
     {
         using var temp = ModelFixture.Prepare("small");
-        var modulesDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Modules");
-        Directory.CreateDirectory(modulesDir);
-        File.WriteAllText(
-            Path.Combine(modulesDir, "IStoreConfiguration.cs"),
-            "namespace Library.Platform.Modules;\n\npublic interface IStoreConfiguration { }\npublic interface IModuleDocumentStore { }\n");
-
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: marten-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: marten-module-store
-            """);
 
         var copy = new Record
         {
@@ -364,25 +344,30 @@ public sealed class PlatformTypeLocatorTests
         };
 
         var persistenceDir = Path.Combine(
-            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence");
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence", "Copies");
         Directory.CreateDirectory(persistenceDir);
 
-        // Partial companion allows generated file and resolves Library.Platform.Modules.
+        // A partial namesake does not suppress the generated sealed configuration.
         File.WriteAllText(
-            Path.Combine(persistenceDir, "LendingStoreConfiguration.cs"),
-            "namespace Library.Lending.Infrastructure.Persistence;\n\ninternal sealed partial class LendingStoreConfiguration { }\n");
+            Path.Combine(persistenceDir, "CopyStoreConfiguration.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence.Copies;\n\ninternal sealed partial class CopyStoreConfiguration { }\n");
 
-        var partialPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), copy));
+        var partialPlan = SyncPlan.Build(
+            TestModel.Model(TestModel.Config(temp.Path), copy),
+            new SyncPlan.SyncBuildOptions(FilterKind: "marten-configurations"));
         var partialFile = Assert.Single(partialPlan.Files);
-        Assert.Contains("using Library.Platform.Modules;", partialFile.Content);
-        Assert.DoesNotContain("using Library.Platform.Persistence;", partialFile.Content);
+        Assert.Contains("internal sealed class CopyStoreConfiguration", partialFile.Content);
+        Assert.Contains("using Marten;", partialFile.Content);
+        Assert.DoesNotContain("IStoreConfiguration", partialFile.Content);
 
         // Non-partial hand-written configuration suppresses generation.
         File.WriteAllText(
-            Path.Combine(persistenceDir, "LendingStoreConfiguration.cs"),
-            "namespace Library.Lending.Infrastructure.Persistence;\n\ninternal sealed class LendingStoreConfiguration { }\n");
+            Path.Combine(persistenceDir, "CopyStoreConfiguration.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence.Copies;\n\ninternal sealed class CopyStoreConfiguration { }\n");
 
-        var nonPartialPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), copy));
+        var nonPartialPlan = SyncPlan.Build(
+            TestModel.Model(TestModel.Config(temp.Path), copy),
+            new SyncPlan.SyncBuildOptions(FilterKind: "marten-configurations"));
         Assert.Empty(nonPartialPlan.Files);
     }
 }

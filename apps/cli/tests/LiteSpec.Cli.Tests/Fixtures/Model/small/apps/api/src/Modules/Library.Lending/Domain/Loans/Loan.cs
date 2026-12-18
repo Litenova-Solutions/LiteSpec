@@ -3,7 +3,7 @@ using Library.Lending.Domain.Loans.Events;
 namespace Library.Lending.Domain.Loans;
 
 /// <implements>aggregate/lending.loan</implements>
-public sealed class Loan : AggregateRoot<Guid>
+public sealed partial class Loan : AggregateRoot<Guid>
 {
     public Guid Id { get; init; }
 

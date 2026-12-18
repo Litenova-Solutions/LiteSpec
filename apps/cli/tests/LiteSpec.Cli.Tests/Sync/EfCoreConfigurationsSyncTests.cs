@@ -13,7 +13,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one EF Core entity configuration per aggregate the records declare.</summary>
 public sealed class EfCoreConfigurationsSyncTests
 {
-    /// <summary>One aggregate renders as an internal sealed partial configuration with the typed identifier converter, the state discriminator, the version token, and its unique index.</summary>
+    /// <summary>One aggregate renders as an internal sealed configuration with the platform hybrid mapping, the state discriminator, and its unique index.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateRendersAsAnEfCoreConfiguration()
@@ -37,17 +37,19 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", text);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
         Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", text);
-        Assert.Contains("internal sealed partial class CopyConfiguration : IEntityTypeConfiguration<Copy>", text);
-        Assert.Contains("builder.ToTable(\"copies\");", text);
-        Assert.Contains("builder.HasKey(entity => entity.Id);", text);
-        Assert.Contains("new ValueConverter<CopyId, Guid>(", text);
-        Assert.Contains("guid == Guid.Empty ? default : CopyId.From(guid)", text);
+        Assert.Contains("internal sealed class CopyConfiguration : IEntityTypeConfiguration<Copy>", text);
+        Assert.DoesNotContain("partial class CopyConfiguration", text);
+        Assert.DoesNotContain("partial void ConfigureDetails", text);
+        Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\");", text);
+        Assert.Contains("builder.IgnoreUnmappedProperties();", text);
+        Assert.DoesNotContain("builder.ToTable", text);
+        Assert.DoesNotContain("new ValueConverter<CopyId, Guid>(", text);
+        Assert.DoesNotContain("guid == Guid.Empty", text, StringComparison.Ordinal);
+        Assert.Contains("builder.Property(entity => entity.Id)", text);
+        Assert.Contains(".HasColumnName(\"id\");", text);
         Assert.Contains("code => CopyState.FromCode(code),", text);
-        Assert.Contains("builder.Property(entity => entity.Version)", text);
-        Assert.Contains(".IsConcurrencyToken()", text);
-        Assert.Contains(".ValueGeneratedNever()", text);
-        Assert.DoesNotContain("ValueGeneratedOnAddOrUpdate", text, StringComparison.Ordinal);
-        Assert.Contains("partial void ConfigureDetails(EntityTypeBuilder<Copy> builder);", text);
+        Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
         Assert.Contains("builder.HasIndex(entity => entity.ShelfLabel)", text);
         Assert.Contains(".IsUnique()", text);
         Assert.Contains(".HasDatabaseName(\"uq_shelf_label\");", text);
@@ -86,31 +88,23 @@ public sealed class EfCoreConfigurationsSyncTests
     public void SyncPlanCollectsOneConfigurationPerAggregate()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), AggregateRecord("aggregate/lending.copy", "lending"));
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
 
         var file = Assert.Single(plan.Files);
         Assert.EndsWith(
             Path.Combine("Infrastructure", "Persistence", "Copies", "CopyConfiguration.generated.cs"),
             file.AbsolutePath);
-        Assert.Contains("internal sealed partial class CopyConfiguration : IEntityTypeConfiguration<Copy>", file.Content);
+        Assert.Contains("internal sealed class CopyConfiguration : IEntityTypeConfiguration<Copy>", file.Content);
         Assert.Contains("/// <implements>aggregate/lending.copy#persistence</implements>", file.Content);
     }
 
-    /// <summary>A hybrid-sqlite aggregate renders the platform hybrid mapping with indexed scalar columns, no inline Guid converter, and no CLR Version property mapping, keeping the state code converter with its comparer.</summary>
+    /// <summary>An aggregate renders the platform hybrid mapping with indexed scalar columns, no inline Guid converter, and no CLR Version property mapping, keeping the state code converter with its comparer.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HybridAggregateRendersHybridMappingWithoutInlineGuidConverters()
+    public void AggregateRendersHybridMappingWithoutInlineGuidConverters()
     {
         var text = EfCoreConfigurationsRenderer.RenderDotnet(
             new EfCoreConfigurationsRenderer.EfCoreConfiguration(
@@ -123,8 +117,7 @@ public sealed class EfCoreConfigurationsSyncTests
                 "CopyState",
                 IsStoredAggregate: true,
                 Properties: [],
-                Indexes: [new SyncPlan.IndexEntry("shelf-label", ["ShelfLabel"], Unique: true, TenantScoped: false, Order: "by shelf label, newest first", Refusal: "lending.copy-already-registered")],
-                Dialect: EfCoreDialect.HybridSqlite),
+                Indexes: [new SyncPlan.IndexEntry("shelf-label", ["ShelfLabel"], Unique: true, TenantScoped: false, Order: "by shelf label, newest first", Refusal: "lending.copy-already-registered")]),
             "Library.Lending");
 
         Assert.Contains("using Library.Platform.Persistence;", text);
@@ -145,35 +138,6 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("builder.Metadata.SetAnnotation(\"LiteSpec.IndexOrder:shelf-label\", \"by shelf label, newest first\");", text);
         Assert.Contains("builder.HasIndex(entity => entity.ShelfLabel)", text);
         Assert.Contains("internal const string ShelfLabelConflictRefusal = \"lending.copy-already-registered\";", text);
-    }
-
-    /// <summary>The relational dialect renders no hybrid mapping, keeps the inline typed identifier converter, and keeps the CLR Version concurrency token.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void RelationalAggregateRendersNoHybridMapping()
-    {
-        var text = EfCoreConfigurationsRenderer.RenderDotnet(
-            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
-                "aggregate/lending.copy",
-                "Copy",
-                "Library.Lending.Domain.Copies",
-                "CopyId",
-                "Library.Lending.Domain.Copies.Identifiers",
-                "Id",
-                StateType: null,
-                IsStoredAggregate: true,
-                Properties: [],
-                Indexes: []),
-            "Library.Lending");
-
-        Assert.DoesNotContain("MapHybridAggregate", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("IgnoreUnmappedProperties", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
-        Assert.Contains("builder.ToTable(\"copies\");", text);
-        Assert.Contains("new ValueConverter<CopyId, Guid>(", text);
-        Assert.Contains("builder.Property(entity => entity.Version)", text);
-        Assert.Contains(".IsConcurrencyToken()", text);
-        Assert.Contains(".ValueGeneratedNever();", text);
     }
 
     /// <summary>A tuple-keyed read model renders a key over its composite key struct with a string converter that joins and parses every component.</summary>
@@ -255,42 +219,21 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.DoesNotContain("Guid.Parse", text, StringComparison.Ordinal);
     }
 
-    /// <summary>The sync plan collects a hybrid configuration and the product DbContext wiring when the target selects the hybrid dialect and names a DbContext.</summary>
+    /// <summary>The sync plan collects the hybrid configuration of one aggregate under the closed sqlite and EF Core binding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanCollectsHybridConfigurationAndProductDbContext()
+    public void SyncPlanCollectsHybridConfiguration()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: hybrid-sqlite
-              dbContext: LibraryDbContext
-            """);
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), AggregateRecord("aggregate/lending.copy", "lending"));
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, plan.Files.Count);
         var configuration = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("CopyConfiguration.generated.cs", StringComparison.Ordinal));
         Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\");", configuration.Content);
         Assert.DoesNotContain("ValueConverter<CopyId, Guid>", configuration.Content, StringComparison.Ordinal);
-        var dbContext = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
-        Assert.EndsWith(
-            Path.Combine("Library.Lending", "Infrastructure", "Persistence", "LibraryDbContext.generated.cs"),
-            dbContext.AbsolutePath);
-        Assert.Contains("namespace Library.Platform.Persistence;", dbContext.Content);
-        Assert.Contains("public partial class LibraryDbContext", dbContext.Content);
-        Assert.Contains("public DbSet<Copy> Copies => Set<Copy>();", dbContext.Content);
-        Assert.Contains("modelBuilder.ApplyConfiguration(new CopyConfiguration());", dbContext.Content);
-        Assert.Contains("OnModelCreatingDetails(modelBuilder);", dbContext.Content);
-        Assert.Contains("partial void OnModelCreatingDetails(ModelBuilder modelBuilder);", dbContext.Content);
     }
 
     /// <summary>The sync plan collects a tuple-keyed read model configuration with the composite key converter the record keyedBy tuple determines.</summary>
@@ -299,15 +242,6 @@ public sealed class EfCoreConfigurationsSyncTests
     public void SyncPlanCollectsTupleKeyedReadModelConfiguration()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var readModel = TestModel.Record(
             "read-model",
             "read-model/lending.loan-summary",
@@ -320,9 +254,10 @@ public sealed class EfCoreConfigurationsSyncTests
                {"name": "loan-id", "type": "id", "identifies": "aggregate/lending.loan"},
                {"name": "balance", "type": "money"}]}
             """);
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), readModel);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
 
         var file = Assert.Single(plan.Files);
         Assert.EndsWith(
@@ -334,22 +269,12 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("BranchId.From(Guid.Parse(parts[0])),", file.Content);
     }
 
-    /// <summary>An indexed closed-set, Money, and value-wrapper column on a hybrid-sqlite aggregate emit their converters and comparer.</summary>
+    /// <summary>An indexed closed-set, Money, and value-wrapper column on an aggregate emit their converters and comparer.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HybridIndexedClosedSetMoneyAndValueWrapperEmitConverters()
+    public void IndexedClosedSetMoneyAndValueWrapperEmitConverters()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: hybrid-sqlite
-            """);
         var parsed = TestModel.Record(
             "aggregate",
             "aggregate/lending.copy",
@@ -377,9 +302,10 @@ public sealed class EfCoreConfigurationsSyncTests
             Line = parsed.Line,
             Raw = parsed.Raw,
         };
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -398,22 +324,12 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains(".HasConversion(new MoneyValueConverter());", file.Content);
     }
 
-    /// <summary>A read model under hybrid-sqlite falls back to relational table mapping with inline typed identifier converters.</summary>
+    /// <summary>A read model renders table mapping with inline typed identifier converters under the closed EF Core binding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HybridSqliteReadModelFallsBackToRelationalWithInlineGuidConverters()
+    public void ReadModelRendersTableMappingWithInlineGuidConverters()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: hybrid-sqlite
-            """);
         var readModel = TestModel.Record(
             "read-model",
             "read-model/lending.copy-overview",
@@ -424,9 +340,10 @@ public sealed class EfCoreConfigurationsSyncTests
              "fields": [
                {"name": "branch-id", "type": "id", "identifies": "aggregate/lending.branch"}]}
             """);
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), readModel);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -441,10 +358,10 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains("new ValueConverter<BranchId, Guid>(", file.Content);
     }
 
-    /// <summary>A stateless hybrid-sqlite aggregate emits hybrid mapping without a state comparer, state property mapping, or CLR Version property mapping.</summary>
+    /// <summary>A stateless aggregate emits hybrid mapping without a state comparer, state property mapping, or CLR Version property mapping.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void StatelessHybridAggregateRendersWithoutStateComparer()
+    public void StatelessAggregateRendersWithoutStateComparer()
     {
         var text = EfCoreConfigurationsRenderer.RenderDotnet(
             new EfCoreConfigurationsRenderer.EfCoreConfiguration(
@@ -457,8 +374,7 @@ public sealed class EfCoreConfigurationsSyncTests
                 StateType: null,
                 IsStoredAggregate: true,
                 Properties: [],
-                Indexes: [],
-                Dialect: EfCoreDialect.HybridSqlite),
+                Indexes: []),
             "Library.Lending");
 
         Assert.Contains("builder.MapHybridAggregate<Copy>(\"copies\");", text);
@@ -490,8 +406,7 @@ public sealed class EfCoreConfigurationsSyncTests
                 [
                     new SyncPlan.IndexEntry("shelf-label", ["ShelfLabel"], Unique: false, TenantScoped: false, Order: "ascending by label", Refusal: ""),
                     new SyncPlan.IndexEntry("acquired-at", ["AcquiredAt"], Unique: false, TenantScoped: false, Order: "newest first", Refusal: ""),
-                ],
-                Dialect: EfCoreDialect.HybridSqlite),
+                ]),
             "Library.Lending");
 
         Assert.Contains("builder.Metadata.SetAnnotation(\"LiteSpec.IndexOrder:shelf-label\", \"ascending by label\");", text);
@@ -504,15 +419,6 @@ public sealed class EfCoreConfigurationsSyncTests
     public void SingleComponentTupleKeyAndPipeValuesUseJsonConverter()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var readModel = TestModel.Record(
             "read-model",
             "read-model/lending.shelf-summary",
@@ -523,9 +429,10 @@ public sealed class EfCoreConfigurationsSyncTests
              "fields": [
                {"name": "region", "type": "text"}]}
             """);
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), readModel);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "efcore-configurations"));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -540,31 +447,6 @@ public sealed class EfCoreConfigurationsSyncTests
         var roundTripped = JsonSerializer.Deserialize<string[]>(serialized);
         Assert.NotNull(roundTripped);
         Assert.Equal(["east|wing", "shelf|2"], roundTripped);
-    }
-
-    /// <summary>A Marten persistence dialect on an efcore-configurations target reports a clean sync plan error instead of throwing.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void MartenDialectOnEfCoreConfigurationsTargetProducesPlanError()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: marten-standard
-            """);
-        var model = TestModel.Model(TestModel.Config(temp.Path), AggregateRecord("aggregate/lending.copy", "lending"));
-
-        var plan = SyncPlan.Build(model);
-
-        var error = Assert.Single(plan.Errors);
-        Assert.Contains("marten-standard", error);
-        Assert.Empty(plan.Files);
     }
 
     /// <summary>An aggregate whose singular and plural PascalCase names are identical qualifies its entity type in the generated configuration so C# does not hit CS0118 against the enclosing namespace.</summary>
@@ -583,13 +465,12 @@ public sealed class EfCoreConfigurationsSyncTests
                 StateType: null,
                 IsStoredAggregate: true,
                 Properties: [],
-                Indexes: [],
-                Dialect: EfCoreDialect.HybridSqlite),
+                Indexes: []),
             "Claimwick.Spending");
 
         Assert.Contains("namespace Claimwick.Spending.Infrastructure.Persistence.ExpenseSettings;", hybridText);
         Assert.Contains(
-            "internal sealed partial class ExpenseSettingsConfiguration : IEntityTypeConfiguration<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings>",
+            "internal sealed class ExpenseSettingsConfiguration : IEntityTypeConfiguration<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings>",
             hybridText);
         Assert.Contains(
             "public void Configure(EntityTypeBuilder<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings> builder)",
@@ -597,12 +478,10 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains(
             "builder.MapHybridAggregate<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings>(\"expense_settings\");",
             hybridText);
-        Assert.Contains(
-            "partial void ConfigureDetails(EntityTypeBuilder<Claimwick.Spending.Domain.ExpenseSettings.ExpenseSettings> builder);",
-            hybridText);
+        Assert.DoesNotContain("partial void ConfigureDetails", hybridText);
         Assert.DoesNotContain("entity.Version", hybridText, StringComparison.Ordinal);
 
-        var relationalText = EfCoreConfigurationsRenderer.RenderDotnet(
+        var seriesText = EfCoreConfigurationsRenderer.RenderDotnet(
             new EfCoreConfigurationsRenderer.EfCoreConfiguration(
                 "aggregate/lending.series",
                 "Series",
@@ -613,21 +492,21 @@ public sealed class EfCoreConfigurationsSyncTests
                 StateType: null,
                 IsStoredAggregate: true,
                 Properties: [],
-                Indexes: [],
-                Dialect: EfCoreDialect.Relational),
+                Indexes: []),
             "Library.Lending");
 
-        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Series;", relationalText);
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Series;", seriesText);
         Assert.Contains(
-            "internal sealed partial class SeriesConfiguration : IEntityTypeConfiguration<Library.Lending.Domain.Series.Series>",
-            relationalText);
-        Assert.Contains("builder.Property(entity => entity.Version)", relationalText);
+            "internal sealed class SeriesConfiguration : IEntityTypeConfiguration<Library.Lending.Domain.Series.Series>",
+            seriesText);
+        Assert.Contains("builder.MapHybridAggregate<Library.Lending.Domain.Series.Series>(\"series\");", seriesText);
+        Assert.DoesNotContain("entity.Version", seriesText, StringComparison.Ordinal);
     }
 
-    /// <summary>Generated hybrid-sqlite configurations for plural-named aggregates without a CLR Version property compile with zero errors or warnings (no CS0118 and no missing Version property).</summary>
+    /// <summary>Generated configurations for plural-named aggregates without a CLR Version property compile with zero errors or warnings (no CS0118 and no missing Version property).</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HybridPluralNamedAggregateCompilesCleanlyWithoutVersionOrCs0118()
+    public void PluralNamedAggregateCompilesCleanlyWithoutVersionOrCs0118()
     {
         var generated = EfCoreConfigurationsRenderer.RenderDotnet(
             new EfCoreConfigurationsRenderer.EfCoreConfiguration(
@@ -640,8 +519,7 @@ public sealed class EfCoreConfigurationsSyncTests
                 StateType: null,
                 IsStoredAggregate: true,
                 Properties: [],
-                Indexes: [],
-                Dialect: EfCoreDialect.HybridSqlite),
+                Indexes: []),
             "Claimwick.Spending");
 
         const string stubs = """
@@ -705,7 +583,7 @@ public sealed class EfCoreConfigurationsSyncTests
             {
                 using Claimwick.Spending.Domain.ExpenseSettings.Identifiers;
 
-                // Deliberately omits CLR Version property because hybrid-sqlite owns the shadow version concurrency token.
+                // Deliberately omits CLR Version property because the hybrid mapping owns the shadow version concurrency token.
                 public sealed class ExpenseSettings
                 {
                     public ExpenseSettingsId Id { get; init; }
@@ -745,6 +623,21 @@ public sealed class EfCoreConfigurationsSyncTests
             .Select(diagnostic => diagnostic.ToString())
             .ToList();
         Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
+    }
+
+    /// <summary>Declares SQLite with EF Core as the fixture .NET persistence choice, so EF Core configurations are convention-derived targets.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void DeclareEfCore(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "project.yaml");
+        var text = File.ReadAllText(file);
+        const string modules = "    modules: apps/api/src/Modules/Library.Lending\n";
+
+        Assert.Contains(modules, text);
+        File.WriteAllText(file, text.Replace(
+            modules,
+            modules + "    persistence:\n      provider: sqlite\n      orm: efcore\n",
+            StringComparison.Ordinal));
     }
 
     /// <summary>One aggregate record with the given identifier and module folder.</summary>

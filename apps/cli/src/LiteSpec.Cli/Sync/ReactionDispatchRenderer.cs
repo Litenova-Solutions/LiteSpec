@@ -16,13 +16,15 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders continuous dispatch code for reactions and recurring jobs from the records:
-///     one <c>internal sealed partial class</c> per declared trigger of each reaction under
+///     one <c>internal sealed class</c> per declared trigger of each reaction under
 ///     <c>Application/Reactions/On{Fact}/{Name}EventHandler.generated.cs</c> dispatching
 ///     every declared <c>runs</c> and <c>onRefusal</c> effect with <c>from</c> input mappings
-///     and idempotency key forwarding, and one schedule and job companion pair per declared
+///     and idempotency key forwarding, and one sealed schedule and job pair per declared
 ///     job under <c>Application/Jobs/{Job}/</c> carrying <c>every</c> (duration or setting),
-///     <c>cron</c>, <c>at: startup</c>, <c>timeZone</c>, <c>batchSize</c>, and <c>lease</c>
-///     with <c>partial</c> hooks for custom selection and effects.
+///     <c>cron</c>, <c>at: startup</c>, <c>timeZone</c>, <c>batchSize</c>, and <c>lease</c>.
+///     Sealed dispatch declares no companion hooks: a reaction declaring <c>skippedWhen</c> or
+///     <c>sends</c>, <c>calls</c>, or <c>queries</c> effects shape-refuses instead of emitting
+///     a handler that would silently drop the declared behavior.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReactionDispatchRenderer
@@ -183,7 +185,7 @@ static class ReactionDispatchRenderer
         string? SystemIdentityExpression = null);
 
     /// <summary>
-    ///     Collects generated partial reaction handlers and recurring job schedules/dispatchers
+    ///     Collects generated sealed reaction handlers and recurring job schedules/dispatchers
     ///     for every reaction and job record in the model.
     /// </summary>
     /// <param name="model">The built project model.</param>
@@ -200,7 +202,7 @@ static class ReactionDispatchRenderer
         CollectJobs(model, target, files, errors);
     }
 
-    /// <summary>Collects generated partial reaction handlers across all reaction records.</summary>
+    /// <summary>Collects generated sealed reaction handlers across all reaction records.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -323,18 +325,6 @@ static class ReactionDispatchRenderer
 
             foreach (var (trigger, className, _, generatedPath, suppressor) in triggerPlans)
             {
-                if (reactionEffects.Count == 0 && notificationDispatchers.Count == 0)
-                {
-                    RecordShapeRefused(
-                        model,
-                        module,
-                        reaction.Id,
-                        generatedPath,
-                        suppressor?.File,
-                        $"Reaction '{reaction.Id}' dispatches no command or notification; keep the hand-written handler.");
-                    continue;
-                }
-
                 if (suppressor is { } foundSuppressor)
                 {
                     var unrenderedAttributes = UnrenderedClassAttributes(foundSuppressor.File, foundSuppressor.TypeName);
@@ -350,6 +340,47 @@ static class ReactionDispatchRenderer
                             $"Hand-written handler '{Path.GetFileName(foundSuppressor.File)}' declares unrendered attribute(s) ({string.Join(", ", unrenderedAttributes)}).");
                         continue;
                     }
+                }
+
+                if ((hasSkippedWhen || hasCustomEffects)
+                    && !(suppressor is not null && SyncPlan.CurrentOptions.BypassSuppression))
+                {
+                    if (suppressor is { } customSuppressor)
+                    {
+                        RecordSuppressed(
+                            model,
+                            module,
+                            reaction.Id,
+                            generatedPath,
+                            customSuppressor.File,
+                            "A hand-written handler already declares the generated handler type or handles this trigger in the reaction folder.");
+                    }
+                    else
+                    {
+                        RecordShapeRefused(
+                            model,
+                            module,
+                            reaction.Id,
+                            generatedPath,
+                            suppressor?.File,
+                            hasSkippedWhen
+                                ? $"Reaction '{reaction.Id}' declares 'skippedWhen', which sealed reaction-dispatch does not render; keep the hand-written handler."
+                                : $"Reaction '{reaction.Id}' declares 'sends', 'calls', or 'queries' effects, which sealed reaction-dispatch does not render; keep the hand-written handler.");
+                    }
+
+                    continue;
+                }
+
+                if (reactionEffects.Count == 0 && notificationDispatchers.Count == 0)
+                {
+                    RecordShapeRefused(
+                        model,
+                        module,
+                        reaction.Id,
+                        generatedPath,
+                        suppressor?.File,
+                        $"Reaction '{reaction.Id}' dispatches no command or notification; keep the hand-written handler.");
+                    continue;
                 }
 
                 var mappingErrors = new List<string>();
@@ -415,8 +446,8 @@ static class ReactionDispatchRenderer
                     mappedEffects,
                     hasCustomEffects,
                     hasSkippedWhen,
-                    SubscriberNameAttribute: target.SubscriberNameAttribute,
-                    SystemIdentityExpression: target.SystemIdentityExpression,
+                    SubscriberNameAttribute: false,
+                    SystemIdentityExpression: null,
                     NotificationDispatchers: notificationDispatchers);
 
                 files.Add(new SyncPlan.SyncedFile(
@@ -507,7 +538,7 @@ static class ReactionDispatchRenderer
         }
     }
 
-    /// <summary>Renders one generated partial reaction handler class.</summary>
+    /// <summary>Renders one generated sealed reaction handler class.</summary>
     /// <param name="spec">The resolved reaction handler specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderReactionDotnet(ReactionHandlerSpec spec)
@@ -598,7 +629,7 @@ static class ReactionDispatchRenderer
             lines.Add($"[SubscriberName(\"{SyncNaming.EscapeLiteral(spec.Module + "." + reactionName)}\")]");
         }
 
-        lines.Add($"internal sealed partial class {spec.ClassName} : IEventHandler<{spec.Trigger.EventType}>");
+        lines.Add($"internal sealed class {spec.ClassName} : IEventHandler<{spec.Trigger.EventType}>");
         lines.Add("{");
 
         if (hasCommands || (spec.NotificationDispatchers is { Count: > 0 }))
@@ -682,13 +713,6 @@ static class ReactionDispatchRenderer
         lines.Add($"    public async Task HandleAsync({spec.Trigger.EventType} @event, CancellationToken cancellationToken = default)");
         lines.Add("    {");
         lines.Add("        global::System.ArgumentNullException.ThrowIfNull(@event);");
-        lines.Add("        var skip = false;");
-        lines.Add("        ShouldSkip(@event, ref skip);");
-        lines.Add("");
-        lines.Add("        if (skip)");
-        lines.Add("        {");
-        lines.Add("            return;");
-        lines.Add("        }");
 
         var multiEffect = spec.Effects.Count > 1;
 
@@ -703,9 +727,6 @@ static class ReactionDispatchRenderer
             lines.Add("");
             lines.Add($"        var {cmdVar} = {BuildCommandConstruction(primary.Command, primary.ArgumentExpressions)};");
             EmitSettingsBlock(lines, settingsVar, primary.IdempotencyKeyExpression, primary.TenantIdExpression, "        ", spec.SystemIdentityExpression);
-            lines.Add(multiEffect
-                ? $"        ConfigureSettings(@event, \"{SyncNaming.EscapeLiteral(primary.Command.UseCaseId)}\", ref {settingsVar});"
-                : $"        ConfigureSettings(@event, ref {settingsVar});");
 
             if (effect.Refusal is { } refusal)
             {
@@ -717,13 +738,15 @@ static class ReactionDispatchRenderer
                 lines.Add("        {");
                 lines.Add($"            await _commands.SendAsync({cmdVar}, {settingsVar}, cancellationToken).ConfigureAwait(false);");
                 lines.Add("        }");
-                lines.Add("        catch (LiteBusMessageDeniedException refusal)");
+                var refusalUsed = refusal.ArgumentExpressions.Any(expression => expression.Contains("refusal.", StringComparison.Ordinal))
+                    || refusal.IdempotencyKeyExpression?.Contains("refusal.", StringComparison.Ordinal) == true
+                    || refusal.TenantIdExpression?.Contains("refusal.", StringComparison.Ordinal) == true;
+                lines.Add(refusalUsed
+                    ? "        catch (LiteBusMessageDeniedException refusal)"
+                    : "        catch (LiteBusMessageDeniedException)");
                 lines.Add("        {");
                 lines.Add($"            var {refusalCmdVar} = {BuildCommandConstruction(refusal.Command, refusal.ArgumentExpressions)};");
                 EmitSettingsBlock(lines, refusalSettingsVar, refusal.IdempotencyKeyExpression, refusal.TenantIdExpression, "            ", spec.SystemIdentityExpression);
-                lines.Add(multiEffect
-                    ? $"            ConfigureRefusalSettings(@event, \"{SyncNaming.EscapeLiteral(refusal.Command.UseCaseId)}\", refusal, ref {refusalSettingsVar});"
-                    : $"            ConfigureRefusalSettings(@event, refusal, ref {refusalSettingsVar});");
                 lines.Add($"            await _commands.SendAsync({refusalCmdVar}, {refusalSettingsVar}, cancellationToken).ConfigureAwait(false);");
                 lines.Add("        }");
             }
@@ -733,73 +756,13 @@ static class ReactionDispatchRenderer
             }
         }
 
-        lines.Add("");
-        lines.Add("        Task? customTask = null;");
-        lines.Add("        HandleCustomEffects(@event, cancellationToken, ref customTask);");
-        lines.Add("");
-        lines.Add("        if (customTask is not null)");
-        lines.Add("        {");
-        lines.Add("            await customTask.ConfigureAwait(false);");
-        lines.Add("        }");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Evaluates whether this event delivery should be skipped.</summary>");
-        lines.Add("    /// <param name=\"event\">The trigger event instance.</param>");
-        lines.Add("    /// <param name=\"skip\">Set to true to skip handling the event.</param>");
-        lines.Add($"    partial void ShouldSkip({spec.Trigger.EventType} @event, ref bool skip);");
-
-        if (hasCommands)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Adjusts command mediation settings before dispatching a primary command.</summary>");
-            lines.Add("    /// <param name=\"event\">The trigger event instance.</param>");
-
-            if (multiEffect)
-            {
-                lines.Add("    /// <param name=\"commandUseCaseId\">The use case identifier of the command being dispatched.</param>");
-                lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-                lines.Add($"    partial void ConfigureSettings({spec.Trigger.EventType} @event, string commandUseCaseId, ref CommandMediationSettings settings);");
-            }
-            else
-            {
-                lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-                lines.Add($"    partial void ConfigureSettings({spec.Trigger.EventType} @event, ref CommandMediationSettings settings);");
-            }
-        }
-
-        if (hasAnyRefusal)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Adjusts command mediation settings before dispatching a refusal command.</summary>");
-            lines.Add("    /// <param name=\"event\">The trigger event instance.</param>");
-
-            if (multiEffect)
-            {
-                lines.Add("    /// <param name=\"commandUseCaseId\">The use case identifier of the refusal command being dispatched.</param>");
-                lines.Add("    /// <param name=\"refusal\">The domain refusal raised by the primary command.</param>");
-                lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-                lines.Add($"    partial void ConfigureRefusalSettings({spec.Trigger.EventType} @event, string commandUseCaseId, LiteBusMessageDeniedException refusal, ref CommandMediationSettings settings);");
-            }
-            else
-            {
-                lines.Add("    /// <param name=\"refusal\">The domain refusal raised by the primary command.</param>");
-                lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-                lines.Add($"    partial void ConfigureRefusalSettings({spec.Trigger.EventType} @event, LiteBusMessageDeniedException refusal, ref CommandMediationSettings settings);");
-            }
-        }
-
-        lines.Add("");
-        lines.Add("    /// <summary>Executes custom notification, external-system, or query effects declared by the reaction.</summary>");
-        lines.Add("    /// <param name=\"event\">The trigger event instance.</param>");
-        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
-        lines.Add("    /// <param name=\"customTask\">Optional task returned by custom effects.</param>");
-        lines.Add($"    partial void HandleCustomEffects({spec.Trigger.EventType} @event, CancellationToken cancellationToken, ref Task? customTask);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the generated partial schedule class for a job.</summary>
+    /// <summary>Renders the generated sealed schedule class for a job.</summary>
     /// <param name="spec">The resolved job dispatch specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderJobScheduleDotnet(JobDispatchSpec spec)
@@ -819,7 +782,7 @@ static class ReactionDispatchRenderer
             "",
             $"/// <summary>The schedule of the {SyncNaming.EscapeXml(kebab)} job ({SyncNaming.EscapeXml(spec.JobId)}).</summary>",
             SyncNaming.ImplementsLine(spec.JobId, "schedule"),
-            $"internal sealed partial class {spec.Folder}Schedule",
+            $"internal sealed class {spec.Folder}Schedule",
             "{",
             "    /// <summary>Gets the job record identifier.</summary>",
             $"    public string JobId => \"{SyncNaming.EscapeLiteral(spec.JobId)}\";",
@@ -839,10 +802,8 @@ static class ReactionDispatchRenderer
             "        get",
             "        {",
             spec.IntervalTicks is { } intervalTicks
-                ? $"            TimeSpan? interval = TimeSpan.FromTicks({intervalTicks.ToString(CultureInfo.InvariantCulture)}L);"
-                : "            TimeSpan? interval = null;",
-            "            OverrideInterval(ref interval);",
-            "            return interval;",
+                ? $"            return TimeSpan.FromTicks({intervalTicks.ToString(CultureInfo.InvariantCulture)}L);"
+                : "            return null;",
             "        }",
             "    }",
             "",
@@ -867,10 +828,8 @@ static class ReactionDispatchRenderer
             "        get",
             "        {",
             spec.TimeZoneLiteral is { Length: > 0 } tzLiteral
-                ? $"            string? timeZone = \"{SyncNaming.EscapeLiteral(tzLiteral)}\";"
-                : "            string? timeZone = null;",
-            "            OverrideTimeZone(ref timeZone);",
-            "            return timeZone;",
+                ? $"            return \"{SyncNaming.EscapeLiteral(tzLiteral)}\";"
+                : "            return null;",
             "        }",
             "    }",
             "",
@@ -885,21 +844,13 @@ static class ReactionDispatchRenderer
             "",
             "    /// <summary>Gets the declared distributed lease duration, or null when no lease is declared.</summary>",
             $"    public TimeSpan? LeaseDuration => {(spec.LeaseDurationTicks is { } leaseTicks ? $"TimeSpan.FromTicks({leaseTicks.ToString(CultureInfo.InvariantCulture)}L)" : "null")};",
-            "",
-            "    /// <summary>Allows a hand-written partial companion to supply or override the resolved repeat interval.</summary>",
-            "    /// <param name=\"interval\">The interval value to update.</param>",
-            "    partial void OverrideInterval(ref TimeSpan? interval);",
-            "",
-            "    /// <summary>Allows a hand-written partial companion to supply or override the resolved IANA time zone.</summary>",
-            "    /// <param name=\"timeZone\">The time zone identifier to update.</param>",
-            "    partial void OverrideTimeZone(ref string? timeZone);",
             "}",
         };
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the generated partial job dispatcher class with hooks for custom selection and effects.</summary>
+    /// <summary>Renders the generated sealed job dispatcher class.</summary>
     /// <param name="spec">The resolved job dispatch specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderJobDotnet(JobDispatchSpec spec)
@@ -962,7 +913,7 @@ static class ReactionDispatchRenderer
             : $"Runs the {Naming.Kebab(spec.Folder)} job.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.JobId));
-        lines.Add($"internal sealed partial class {spec.Folder}Job");
+        lines.Add($"internal sealed class {spec.Folder}Job");
         lines.Add("{");
 
         if (hasCommands)
@@ -979,17 +930,16 @@ static class ReactionDispatchRenderer
             lines.Add("");
         }
 
-        lines.Add("    /// <summary>Runs one batch: selects items within the declared batch size, dispatches each command, executes custom effects, and stores the cursor.</summary>");
+        lines.Add("    /// <summary>Runs one batch over the selected items within the declared batch size, dispatching each item's command.</summary>");
         lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
         lines.Add("    /// <returns>A task representing the asynchronous batch run.</returns>");
         lines.Add("    public async Task RunBatchAsync(CancellationToken cancellationToken = default)");
         lines.Add("    {");
-        lines.Add("        var items = new List<object?>();");
-        lines.Add($"        SelectBatch(items, {(spec.BatchSize is { } batchSize ? batchSize.ToString(CultureInfo.InvariantCulture) : "null")});");
-        lines.Add("        var processed = 0;");
 
         if (spec.PrimaryCommand is { } primary)
         {
+            lines.Add("        var items = new List<object?>();");
+            lines.Add("        var processed = 0;");
             lines.Add("");
             lines.Add("        foreach (var item in items)");
             lines.Add("        {");
@@ -1011,7 +961,6 @@ static class ReactionDispatchRenderer
                 ? $"\"{SyncNaming.EscapeLiteral(spec.IdempotencyKeyTemplate!)}\""
                 : null;
             EmitSettingsBlock(lines, "settings", initialKeyExpr, null, "            ", spec.SystemIdentityExpression);
-            lines.Add("            CreateCommand(item, ref command, ref settings);");
             lines.Add("");
             lines.Add("            if (command is null)");
             lines.Add("            {");
@@ -1025,11 +974,10 @@ static class ReactionDispatchRenderer
                 lines.Add("            {");
                 lines.Add("                await _commands.SendAsync(command, settings, cancellationToken).ConfigureAwait(false);");
                 lines.Add("            }");
-                lines.Add("            catch (LiteBusMessageDeniedException refusal)");
+                lines.Add("            catch (LiteBusMessageDeniedException)");
                 lines.Add("            {");
                 lines.Add($"                {refusal.MessageName}? refusalCommand = null;");
                 EmitSettingsBlock(lines, "refusalSettings", null, null, "            ", spec.SystemIdentityExpression);
-                lines.Add("                CreateRefusalCommand(item, refusal, ref refusalCommand, ref refusalSettings);");
                 lines.Add("");
                 lines.Add("                if (refusalCommand is not null)");
                 lines.Add("                {");
@@ -1048,54 +996,7 @@ static class ReactionDispatchRenderer
             lines.Add("        }");
         }
 
-        lines.Add("");
-        lines.Add("        Task? customTask = null;");
-        lines.Add("        ExecuteCustomEffects(processed, cancellationToken, ref customTask);");
-        lines.Add("");
-        lines.Add("        if (customTask is not null)");
-        lines.Add("        {");
-        lines.Add("            await customTask.ConfigureAwait(false);");
-        lines.Add("        }");
-        lines.Add("");
-        lines.Add("        StoreCursor(processed);");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Selects the next batch of items for this job run.</summary>");
-        lines.Add("    /// <param name=\"items\">The list receiving selected items.</param>");
-        lines.Add("    /// <param name=\"batchSize\">The configured batch size limit, or null.</param>");
-        lines.Add("    partial void SelectBatch(List<object?> items, int? batchSize);");
-
-        if (spec.PrimaryCommand is { } primaryCmd)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Builds the command and mediation settings for one selected item.</summary>");
-            lines.Add("    /// <param name=\"item\">The selected item.</param>");
-            lines.Add("    /// <param name=\"command\">The command instance to dispatch, or null to skip the item.</param>");
-            lines.Add("    /// <param name=\"settings\">The mediation settings carrying tenant identity and occurrence idempotency key.</param>");
-            lines.Add($"    partial void CreateCommand(object? item, ref {primaryCmd.MessageName}? command, ref CommandMediationSettings settings);");
-        }
-
-        if (spec.RefusalCommand is { } refusalCmd)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Builds the refusal-recording command when the primary command raises a domain refusal.</summary>");
-            lines.Add("    /// <param name=\"item\">The selected item.</param>");
-            lines.Add("    /// <param name=\"refusal\">The domain refusal exception.</param>");
-            lines.Add("    /// <param name=\"command\">The refusal command to dispatch, or null to ignore.</param>");
-            lines.Add("    /// <param name=\"settings\">The mediation settings for the refusal command.</param>");
-            lines.Add($"    partial void CreateRefusalCommand(object? item, LiteBusMessageDeniedException refusal, ref {refusalCmd.MessageName}? command, ref CommandMediationSettings settings);");
-        }
-
-        lines.Add("");
-        lines.Add("    /// <summary>Executes custom notification, external-system, or query effects declared by the job.</summary>");
-        lines.Add("    /// <param name=\"processedCount\">The number of items processed in this batch.</param>");
-        lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
-        lines.Add("    /// <param name=\"customTask\">Optional task returned by custom effects.</param>");
-        lines.Add("    partial void ExecuteCustomEffects(int processedCount, CancellationToken cancellationToken, ref Task? customTask);");
-        lines.Add("");
-        lines.Add("    /// <summary>Persists the batch cursor after processing completes.</summary>");
-        lines.Add("    /// <param name=\"processedCount\">The number of items processed in this batch.</param>");
-        lines.Add("    partial void StoreCursor(int processedCount);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -1322,7 +1223,7 @@ static class ReactionDispatchRenderer
             module,
             messageName,
             homeNamespace + ".Inputs",
-            messagesTarget.RecordStyle,
+            null,
             inputs,
             keyed,
             keyTemplate,
@@ -1549,8 +1450,8 @@ static class ReactionDispatchRenderer
     ///     Finds a hand-written process orchestrator file in <paramref name="dir"/> that handles
     ///     <paramref name="processId"/>: the exact overriding <c>{Stem}ProcessOrchestrator.cs</c>, or any
     ///     other non-generated <c>*Orchestrator.cs</c> or <c>*Saga.cs</c> file in the process folder that
-    ///     does not mark a different process. A thin partial companion of the generated orchestrator
-    ///     does not suppress, because the generated half is still needed.
+    ///     does not mark a different process. Any hand-written declaration of the generated
+    ///     orchestrator type suppresses generation, because the generated type is sealed.
     /// </summary>
     /// <param name="dir">The process folder under <c>Application/Processes/</c>.</param>
     /// <param name="orchestratorName">The generated orchestrator class name.</param>
@@ -1716,7 +1617,7 @@ static class ReactionDispatchRenderer
     ///     Finds an existing hand-written <c>*EventHandler.cs</c> in <paramref name="dir"/> that suppresses
     ///     generating <paramref name="className"/>: either the exact <c>{className}.cs</c> overriding handler,
     ///     or any non-generated <c>*EventHandler.cs</c> in the same trigger folder (unless it explicitly marks
-    ///     a different reaction or is a non-overriding partial companion of <paramref name="className"/>).
+    ///     a different reaction or declares <paramref name="className"/> without overriding it).
     /// </summary>
     /// <param name="dir">The trigger folder under <c>Application/Reactions/</c>.</param>
     /// <param name="className">The generated handler class name.</param>
@@ -2140,13 +2041,15 @@ static class ReactionDispatchRenderer
         return segments.Length >= 3 ? string.Join('.', segments[..^2]) : null;
     }
 
-    /// <summary>Whether a hand-written file exists and overrides generation (either non-partial or declaring one of the generated members).</summary>
+    /// <summary>Whether a hand-written file declares the generated type name, so sealed generation is suppressed.</summary>
     /// <param name="handFile">The absolute path to the hand-written file.</param>
     /// <param name="className">The expected type name.</param>
     /// <param name="generatedMembers">Member names generated by sync.</param>
     /// <returns>True when the hand-written file replaces the generated file; false when generation should proceed.</returns>
     internal static bool HandWrittenTypeOverrides(string handFile, string className, IReadOnlyList<string> generatedMembers)
     {
+        _ = generatedMembers;
+
         if (SyncPlan.IsDeletedPath(handFile) || !File.Exists(handFile))
         {
             return false;
@@ -2157,44 +2060,10 @@ static class ReactionDispatchRenderer
             var text = File.ReadAllText(handFile);
             var tree = CSharpSyntaxTree.ParseText(text);
             var root = tree.GetCompilationUnitRoot();
-            var declaration = root.DescendantNodes()
+
+            return root.DescendantNodes()
                 .OfType<TypeDeclarationSyntax>()
-                .FirstOrDefault(candidate => string.Equals(candidate.Identifier.ValueText, className, StringComparison.Ordinal));
-
-            if (declaration is null)
-            {
-                return false;
-            }
-
-            if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
-            {
-                return true;
-            }
-
-            if (declaration is RecordDeclarationSyntax { ParameterList.Parameters.Count: > 0 })
-            {
-                return true;
-            }
-
-            var memberSet = generatedMembers.ToHashSet(StringComparer.Ordinal);
-
-            foreach (var member in declaration.Members)
-            {
-                var name = member switch
-                {
-                    MethodDeclarationSyntax method => method.Identifier.ValueText,
-                    PropertyDeclarationSyntax property => property.Identifier.ValueText,
-                    FieldDeclarationSyntax field => field.Declaration.Variables.FirstOrDefault()?.Identifier.ValueText,
-                    _ => null,
-                };
-
-                if (name is not null && memberSet.Contains(name))
-                {
-                    return true;
-                }
-            }
-
-            return false;
+                .Any(candidate => string.Equals(candidate.Identifier.ValueText, className, StringComparison.Ordinal));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -2735,7 +2604,7 @@ static class ReactionDispatchRenderer
             refusalCommand,
             hasCustomEffects,
             IdempotencyKeyTemplateOf(job),
-            SystemIdentityExpression: target.SystemIdentityExpression);
+            SystemIdentityExpression: null);
 
         return true;
     }
@@ -2881,14 +2750,8 @@ static class ReactionDispatchRenderer
     /// <returns>True when the message belongs in <c>Contracts</c>; otherwise false.</returns>
     private static bool IsPublicMessage(SyncTarget target, Record record)
     {
-        if (target.Visibility == "internal" || target.Placement == "domain")
-        {
-            return false;
-        }
-
-        return target.Visibility == "public"
-            || target.Placement == "contracts"
-            || record.Ids(RecordFields.Via).Any(id =>
+        _ = target;
+        return record.Ids(RecordFields.Via).Any(id =>
                 Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
     }
 

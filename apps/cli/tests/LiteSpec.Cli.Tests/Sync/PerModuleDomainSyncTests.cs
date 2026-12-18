@@ -12,7 +12,6 @@ public sealed class PerModuleDomainSyncTests
     public void SyncWritesPerModuleDomainFilesAndCheckPasses()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendDomainSyncTargets(temp.Path);
         var useCase = Path.Combine(
             temp.Path,
             ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
@@ -37,7 +36,7 @@ public sealed class PerModuleDomainSyncTests
 
         Assert.Equal(1, drift.Status);
         Assert.Contains("LendingCalculationExamples.generated.cs", drift.Stdout);
-        Assert.Contains("LendingAggregateTransitions.generated.cs", drift.Stdout);
+        Assert.Contains("Generated/AggregateTransitions.generated.cs", drift.Stdout);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -45,15 +44,15 @@ public sealed class PerModuleDomainSyncTests
 
         var calculationFile = Path.Combine(
             temp.Path,
-            "apps", "api", "tests", "Library.Lending.Domain.Tests", "Generated", "LendingCalculationExamples.generated.cs");
+            "apps", "api", "tests", "Library.Lending.UnitTests", "Generated", "LendingCalculationExamples.generated.cs");
         var transitionsFile = Path.Combine(
             temp.Path,
-            "apps", "api", "tests", "Library.Lending.Domain.Tests", "Generated", "LendingAggregateTransitions.generated.cs");
+            "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs");
         Assert.True(File.Exists(calculationFile), "lending calculation examples file");
         Assert.True(File.Exists(transitionsFile), "lending aggregate transitions file");
 
         var calculation = File.ReadAllText(calculationFile);
-        Assert.Contains("namespace Library.Lending.Domain.Tests.Generated;", calculation);
+        Assert.Contains("namespace Library.Lending.UnitTests.Generated;", calculation);
         Assert.Contains("public static class LendingCalculationExamples", calculation);
         Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee);", calculation);
         Assert.Contains("Fee: 1.5m", calculation);
@@ -62,7 +61,6 @@ public sealed class PerModuleDomainSyncTests
         Assert.EndsWith("}\n", calculation);
 
         var transitions = File.ReadAllText(transitionsFile);
-        Assert.Contains("namespace Library.Lending.Domain.Tests.Generated;", transitions);
         Assert.Contains("public static class LendingAggregateTransitions", transitions);
         Assert.Contains("public static class Copy", transitions);
         Assert.Contains("public static class Hold", transitions);
@@ -73,22 +71,4 @@ public sealed class PerModuleDomainSyncTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
-
-    /// <summary>Appends the per-module Domain test sync targets to the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    static void AppendDomainSyncTargets(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: calculation-examples
-              stack: dotnet
-              path: apps/api/tests/Library.{Module}.Domain.Tests/Generated
-              namespace: Library.{Module}.Domain.Tests.Generated
-            - kind: aggregate-transitions
-              stack: dotnet
-              path: apps/api/tests/Library.{Module}.Domain.Tests/Generated
-              namespace: Library.{Module}.Domain.Tests.Generated
-            """);
 }

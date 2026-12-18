@@ -92,8 +92,8 @@ static partial class SettingsAccessorsRenderer
     /// <summary>
     ///     Collects one generated typed setting accessor per <c>setting</c> record under
     ///     <c>Application/Settings/{Pascal}SettingAccessor.generated.cs</c>. A hand-written
-    ///     <c>{Pascal}SettingAccessor.cs</c> that is non-partial or defines <c>Resolve</c>
-    ///     suppresses generation.
+    ///     <c>{Pascal}SettingAccessor.cs</c> declaring the accessor type suppresses generation,
+    ///     because the generated accessor is sealed.
     /// </summary>
     /// <param name="model">The built project model holding the setting records.</param>
     /// <param name="target">The validated <c>settings-accessors</c> sync target.</param>
@@ -199,7 +199,7 @@ static partial class SettingsAccessorsRenderer
         var summary = spec.Summary.Length > 0 ? spec.Summary : spec.SettingId;
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.SettingId));
-        lines.Add($"internal sealed partial class {className}");
+        lines.Add($"internal sealed class {className}");
         lines.Add("{");
         lines.Add("    /// <summary>The setting record identifier.</summary>");
         lines.Add($"    public const string RecordId = \"{SyncNaming.EscapeLiteral(spec.SettingId)}\";");
@@ -1244,7 +1244,7 @@ static partial class SettingsAccessorsRenderer
     /// <summary>Inspects a hand-written accessor file to determine whether it suppresses generation.</summary>
     /// <param name="handFile">The path to the hand-written accessor file.</param>
     /// <param name="className">The expected accessor class name.</param>
-    /// <returns>True when a hand-written non-partial class or <c>Resolve</c> method overrides generation.</returns>
+    /// <returns>True when a hand-written accessor class overrides generation.</returns>
     private static bool HandWrittenAccessorOverrides(string handFile, string className)
     {
         if (!File.Exists(handFile))
@@ -1272,16 +1272,8 @@ static partial class SettingsAccessorsRenderer
                 continue;
             }
 
-            if (!type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
-            {
-                return true;
-            }
-
-            if (type.Members.OfType<MethodDeclarationSyntax>()
-                .Any(method => string.Equals(method.Identifier.ValueText, "Resolve", StringComparison.Ordinal)))
-            {
-                return true;
-            }
+            _ = type.Modifiers;
+            return true;
         }
 
         return false;

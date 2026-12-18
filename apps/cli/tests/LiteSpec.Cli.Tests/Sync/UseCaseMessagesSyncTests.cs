@@ -13,10 +13,10 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one generated command or query message and one generated result per use case record, under the Application folder the scaffold resolves, unless a hand-written file of the same name already stands there.</summary>
 public sealed class UseCaseMessagesSyncTests
 {
-    /// <summary>A command message renders as a public sealed partial record implementing ICommand of its result, with typed inputs in record order, their meanings, and its implements mark.</summary>
+    /// <summary>A command message renders as a public sealed record implementing ICommand of its result, with typed inputs in record order, their meanings, and its implements mark.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void CommandMessageRendersAsPartialRecordImplementingCommandOfItsResult()
+    public void CommandMessageRendersAsSealedRecordImplementingCommandOfItsResult()
     {
         var text = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.borrow-copy",
@@ -47,7 +47,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("/// <param name=\"CopyId\">The copy the reader borrows.</param>", text);
         Assert.Contains("/// <implements>use-case/lending.borrow-copy#inputs</implements>", text);
         Assert.Contains(
-            "public sealed partial record BorrowCopyCommand(\n"
+            "public sealed record BorrowCopyCommand(\n"
             + "    CopyId CopyId,\n"
             + "    ReaderId? ReaderId,\n"
             + "    string? Note) : ICommand<BorrowCopyCommandResult>;\n",
@@ -73,7 +73,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using LiteBus.Queries.Abstractions;", text);
         Assert.Contains("[MessageContract(\"lending.list-loans\", 1)]", text);
         Assert.DoesNotContain("LiteBus.Commands.Abstractions", text);
-        Assert.Contains("public sealed partial record ListLoansQuery : IQuery<ListLoansQueryResult>;", text);
+        Assert.Contains("public sealed record ListLoansQuery : IQuery<ListLoansQueryResult>;", text);
         Assert.DoesNotContain("using System;", text);
     }
 
@@ -122,7 +122,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;", text);
         Assert.Contains("/// <implements>use-case/lending.list-loans#outputs</implements>", text);
         Assert.Contains(
-            "public sealed partial record ListLoansQueryResult(\n"
+            "public sealed record ListLoansQueryResult(\n"
             + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
             + "    ListLoansQueryResultBorrower Borrower);\n",
             text);
@@ -142,7 +142,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("/// <summary>One row per loan.</summary>", loanRow);
         Assert.Contains("/// <implements>use-case/lending.list-loans#outputs</implements>", loanRow);
         Assert.Contains(
-            "public sealed partial record ListLoansQueryResultLoanRow(\n"
+            "public sealed record ListLoansQueryResultLoanRow(\n"
             + "    LoanId LoanId,\n"
             + "    DateOnly DueDate,\n"
             + "    string? Note);\n",
@@ -158,7 +158,7 @@ public sealed class UseCaseMessagesSyncTests
 
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower);
         Assert.Contains(
-            "public sealed partial record ListLoansQueryResultBorrower(\n"
+            "public sealed record ListLoansQueryResultBorrower(\n"
             + "    ReaderId ReaderId);\n",
             borrower);
     }
@@ -206,8 +206,8 @@ public sealed class UseCaseMessagesSyncTests
             TestModel.Config(temp.Path),
             [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
 
-        var plan = SyncPlan.Build(model);
-        var again = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
+        var again = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(
@@ -226,7 +226,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", message.Content);
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", message.Content);
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommand(\n"
+            "internal sealed record BorrowCopyCommand(\n"
             + "    CopyId CopyId,\n"
             + "    ReaderId? ReaderId) : ICommand<BorrowCopyCommandResult>;\n",
             message.Content);
@@ -245,7 +245,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", result.Content);
         Assert.Contains("/// <summary>The copy is lent.</summary>", result.Content);
         Assert.Contains("/// <param name=\"LoanId\">The identity of the loan.</param>", result.Content);
-        Assert.Contains("internal sealed partial record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
+        Assert.Contains("internal sealed record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
     }
 
     /// <summary>A field that identifies an aggregate or an actor of another module brings the using of that module identifier folder, not the use case module folder.</summary>
@@ -261,7 +261,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "expenseId", "meaning": "The expense the loan settles.", "type": "id", "identifies": "aggregate/spending.expense", "required": true, "origin": "caller"}, {"name": "approverId", "meaning": "The approver of the expense.", "type": "id", "identifies": "actor/spending.approver", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
@@ -270,7 +270,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain("using Library.Lending.Domain.Expenses.Identifiers;", message.Content);
         Assert.DoesNotContain("using Library.Lending.Domain.Approvers.Identifiers;", message.Content);
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommand(\n"
+            "internal sealed record BorrowCopyCommand(\n"
             + "    ExpenseId ExpenseId,\n"
             + "    ApproverId ApproverId) : ICommand<BorrowCopyCommandResult>;\n",
             message.Content);
@@ -294,7 +294,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "List loans", "kind": "query", "inputs": [{"name": "readerId", "meaning": "The signed-in reader whose loans are listed.", "type": "id", "identifies": "actor/reader", "required": false, "origin": "verified-claim"}], "outputs": {"include": {"rows": {"fields": [{"name": "loans", "meaning": "One row per loan.", "type": "list", "items": {"fields": [{"name": "loan", "meaning": "The loan identity.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "dueDate", "meaning": "The day the loan is due.", "type": "date", "required": true}]}}, {"name": "total", "meaning": "The number of loans listed.", "type": "integer"}]}}}}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(3, plan.Files.Count);
@@ -304,7 +304,7 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Inputs", "ListLoansQuery.generated.cs"),
             message.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Inputs;", message.Content);
-        Assert.Contains("internal sealed partial record ListLoansQuery(\n    ReaderId? ReaderId) : IQuery<ListLoansQueryResult>;\n", message.Content);
+        Assert.Contains("internal sealed record ListLoansQuery(\n    ReaderId? ReaderId) : IQuery<ListLoansQueryResult>;\n", message.Content);
 
         var result = plan.Files[1];
         Assert.EndsWith(
@@ -313,7 +313,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Outputs;", result.Content);
         Assert.DoesNotContain("Identifiers;", result.Content);
         Assert.Contains(
-            "internal sealed partial record ListLoansQueryResult(\n"
+            "internal sealed record ListLoansQueryResult(\n"
             + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
             + "    int Total);\n",
             result.Content);
@@ -324,7 +324,7 @@ public sealed class UseCaseMessagesSyncTests
             loanRow.AbsolutePath);
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", loanRow.Content);
         Assert.Contains(
-            "internal sealed partial record ListLoansQueryResultLoanRow(\n"
+            "internal sealed record ListLoansQueryResultLoanRow(\n"
             + "    LoanId Loan,\n"
             + "    DateOnly DueDate);\n",
             loanRow.Content);
@@ -345,14 +345,14 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "lines", "meaning": "The lines of the loan.", "type": "list", "required": true, "origin": "caller", "items": {"fields": [{"name": "copyId", "meaning": "The copy in one row.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}, {"name": "note", "meaning": "The note in one row.", "type": "text", "required": false}]}}, {"name": "borrower", "meaning": "The borrower who takes the copy.", "type": "object", "required": false, "origin": "caller", "fields": [{"name": "readerId", "meaning": "The borrower identity.", "type": "id", "identifies": "actor/reader", "required": true}]}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
 
         Assert.DoesNotContain("Identifiers;", message.Content);
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommand(\n"
+            "internal sealed record BorrowCopyCommand(\n"
             + "    IReadOnlyList<BorrowCopyCommandLineRow> Lines,\n"
             + "    BorrowCopyCommandBorrower? Borrower) : ICommand<BorrowCopyCommandResult>;\n",
             message.Content);
@@ -365,7 +365,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", lineRow.Content);
         Assert.Contains("/// <summary>The lines of the loan.</summary>", lineRow.Content);
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommandLineRow(\n"
+            "internal sealed record BorrowCopyCommandLineRow(\n"
             + "    CopyId CopyId,\n"
             + "    string? Note);\n",
             lineRow.Content);
@@ -378,7 +378,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower.Content);
         Assert.Contains("/// <summary>The borrower who takes the copy.</summary>", borrower.Content);
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommandBorrower(\n"
+            "internal sealed record BorrowCopyCommandBorrower(\n"
             + "    ReaderId ReaderId);\n",
             borrower.Content);
     }
@@ -396,7 +396,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "label", "meaning": "The label.", "type": "choice", "required": true, "origin": "caller"}, {"name": "count", "meaning": "The count.", "type": "integer", "required": true, "origin": "caller"}, {"name": "price", "meaning": "The price.", "type": "money", "required": true, "origin": "caller"}, {"name": "rush", "meaning": "Whether it rushes.", "type": "boolean", "required": false, "origin": "caller"}, {"name": "span", "meaning": "The span.", "type": "duration", "required": true, "origin": "caller"}, {"name": "blob", "meaning": "The blob.", "type": "file", "required": true, "origin": "caller"}, {"name": "tags", "meaning": "The tags.", "type": "list", "required": false, "origin": "caller", "items": {"type": "text"}}, {"name": "copyIds", "meaning": "The copies.", "type": "list", "required": true, "origin": "caller", "items": {"type": "id", "identifies": "aggregate/lending.copy"}}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
@@ -405,7 +405,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using System.Collections.Generic;", message.Content);
         Assert.Contains("using Library.Kernel.Values;", message.Content);
         Assert.DoesNotContain("Identifiers;", message.Content);
-        Assert.Contains("internal sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n", message.Content);
+        Assert.Contains("internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n", message.Content);
         Assert.Contains("    public required string Label { get; init; }\n", message.Content);
         Assert.Contains("    public required int Count { get; init; }\n", message.Content);
         Assert.Contains("    public required Money Price { get; init; }\n", message.Content);
@@ -430,7 +430,7 @@ public sealed class UseCaseMessagesSyncTests
             "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\ninternal sealed record BorrowCopyCommand(CopyId CopyId);\n");
         var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -455,7 +455,7 @@ public sealed class UseCaseMessagesSyncTests
         File.WriteAllText(
             Path.Combine(appFolder, "Inputs", "BorrowCopyCommand.generated.cs"),
             "// an earlier sync output\n");
-        Assert.Equal(2, SyncPlan.Build(generatedOnly).Files.Count);
+        Assert.Equal(2, SyncPlan.Build(generatedOnly, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files.Count);
 
         Directory.CreateDirectory(Path.Combine(appFolder, "Outputs"));
         File.WriteAllText(
@@ -466,7 +466,7 @@ public sealed class UseCaseMessagesSyncTests
             "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;\n");
         var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Empty(plan.Files);
@@ -487,13 +487,13 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "List loans", "kind": "query", "inputs": [], "outputs": {"include": {}}}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(2, plan.Files.Count);
-        Assert.Contains("internal sealed partial record ListLoansQuery : IQuery<ListLoansQueryResult>;\n", plan.Files[0].Content);
+        Assert.Contains("internal sealed record ListLoansQuery : IQuery<ListLoansQueryResult>;\n", plan.Files[0].Content);
         Assert.Contains("[MessageContract(\"lending.list-loans\", 1)]", plan.Files[0].Content);
-        Assert.Contains("internal sealed partial record ListLoansQueryResult;\n", plan.Files[1].Content);
+        Assert.Contains("internal sealed record ListLoansQueryResult;\n", plan.Files[1].Content);
         Assert.DoesNotContain("using System;", plan.Files[0].Content);
         Assert.DoesNotContain("using System;", plan.Files[1].Content);
     }
@@ -512,7 +512,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Expire loans", "kind": "command", "inputs": [{"name": "asOf", "meaning": "The moment the sweep runs as of.", "type": "date-time", "required": true, "origin": "caller"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(2, plan.Files.Count);
@@ -520,12 +520,12 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ExpireLoans", "Inputs", "ExpireLoansCommand.generated.cs"),
             plan.Files[0].AbsolutePath);
         Assert.Contains(
-            "internal sealed partial record ExpireLoansCommand(\n    DateTimeOffset AsOf) : ICommand<ExpireLoansCommandResult>;\n",
+            "internal sealed record ExpireLoansCommand(\n    DateTimeOffset AsOf) : ICommand<ExpireLoansCommandResult>;\n",
             plan.Files[0].Content);
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ExpireLoans", "Outputs", "ExpireLoansCommandResult.generated.cs"),
             plan.Files[1].AbsolutePath);
-        Assert.Contains("internal sealed partial record ExpireLoansCommandResult;\n", plan.Files[1].Content);
+        Assert.Contains("internal sealed record ExpireLoansCommandResult;\n", plan.Files[1].Content);
     }
 
     /// <summary>A command that declares outputs carries its title as the result summary, not its success meaning.</summary>
@@ -540,12 +540,12 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}], "results": [{"id": "result/borrow-copy.borrowed", "title": "Borrowed", "outcome": "success", "meaning": "The copy is lent."}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. records]);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
         Assert.Contains("/// <summary>Borrow copy.</summary>", result.Content);
-        Assert.Contains("internal sealed partial record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
+        Assert.Contains("internal sealed record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
     }
 
     /// <summary>A derived use case, a use case whose kind is neither command nor query, a use case identifier with no module segment, and another record type render no file.</summary>
@@ -571,7 +571,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Loan"}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), derived, eventKind, noModule, otherType);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Empty(plan.Files);
@@ -590,7 +590,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(3, plan.Files.Count);
@@ -602,7 +602,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Contracts.Loans.BorrowCopy.Outputs;", message.Content);
         Assert.Contains("[MessageContract(\"lending.borrow-copy\", 1)]", message.Content);
         Assert.Contains(
-            "public sealed partial record BorrowCopyCommand(\n"
+            "public sealed record BorrowCopyCommand(\n"
             + "    CopyId CopyId) : ICommand<BorrowCopyCommandResult>;\n",
             message.Content);
         var dispatch = plan.Files[1];
@@ -616,13 +616,13 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Outputs", "BorrowCopyCommandResult.generated.cs"),
             result.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Loans.BorrowCopy.Outputs;", result.Content);
-        Assert.Contains("public sealed partial record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
+        Assert.Contains("public sealed record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
     }
 
-    /// <summary>A target that declares internal visibility keeps a cross-module use case internal in Application.</summary>
+    /// <summary>A use case whose via names a consuming module renders public in Contracts.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanKeepsCrossModuleUseCaseInternalWhenTargetDeclaresInternalVisibility()
+    public void PlanWritesCrossModuleUseCasePublicInContracts()
     {
         using var temp = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -634,7 +634,6 @@ public sealed class UseCaseMessagesSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              visibility: internal
 
             """);
         DeleteHandWrittenBorrowCopyMessage(temp.Path);
@@ -643,20 +642,20 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
+            Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("internal sealed partial record BorrowCopyCommand(", message.Content);
+        Assert.Contains("public sealed record BorrowCopyCommand(", message.Content);
     }
 
-    /// <summary>A target that declares a contracts placement renders a module-internal use case public in Contracts.</summary>
+    /// <summary>A module-internal use case without a consuming module in via renders internal in Application.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanWritesContractsPublicWhenTargetDeclaresContractsPlacement()
+    public void PlanKeepsModuleInternalUseCaseInternalInApplication()
     {
         using var temp = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -668,7 +667,6 @@ public sealed class UseCaseMessagesSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              placement: contracts
 
             """);
         DeleteHandWrittenBorrowCopyMessage(temp.Path);
@@ -677,14 +675,14 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
+            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("public sealed partial record BorrowCopyCommand(", message.Content);
+        Assert.Contains("internal sealed record BorrowCopyCommand(", message.Content);
     }
 
     /// <summary>The init-properties style renders a required init property per required field and an optional init property per optional field, with no parameter list or parameter documents.</summary>
@@ -709,7 +707,7 @@ public sealed class UseCaseMessagesSyncTests
             recordStyle: "init-properties");
 
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
+            "internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
             + "{\n"
             + "    /// <summary>The copy the reader borrows.</summary>\n"
             + "    public required CopyId CopyId { get; init; }\n",
@@ -779,7 +777,7 @@ public sealed class UseCaseMessagesSyncTests
             idempotencyKeyTemplate: "{copyId}");
 
         Assert.Contains(
-            "public sealed partial record BorrowCopyCommand(\n"
+            "public sealed record BorrowCopyCommand(\n"
             + "    CopyId CopyId) : ICommand<BorrowCopyCommandResult>\n"
             + "{\n"
             + "    /// <summary>The idempotency key the command declares.</summary>\n"
@@ -829,11 +827,11 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "idempotency": {"mode": "key", "key": "{copyId}", "scope": "tenant"}, "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed partial record BorrowCopyCommand(\n    CopyId CopyId) : ICommand<BorrowCopyCommandResult>\n{\n", message.Content);
+        Assert.Contains("internal sealed record BorrowCopyCommand(\n    CopyId CopyId) : ICommand<BorrowCopyCommandResult>\n{\n", message.Content);
         Assert.Contains("    public string IdempotencyKey => CopyId.ToString();\n", message.Content);
     }
 
@@ -870,22 +868,22 @@ public sealed class UseCaseMessagesSyncTests
         var stateMode = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "idempotency": {"mode": "state"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}]}""");
-        var statePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), stateMode));
+        var statePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), stateMode), new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
         var stateMessage = Assert.Single(statePlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("IdempotencyKey", stateMessage.Content);
 
         var missingKey = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "idempotency": {"mode": "key", "scope": "tenant"}, "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}]}""");
-        var missingKeyPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), missingKey));
+        var missingKeyPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), missingKey), new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
         var missingKeyMessage = Assert.Single(missingKeyPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("IdempotencyKey", missingKeyMessage.Content);
     }
 
-    /// <summary>A target that declares domain placement keeps even a cross-module use case internal in Application with no Contracts dispatch factory.</summary>
+    /// <summary>A cross-module use case renders public in Contracts with its dispatch factory beside the message.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanHonorsDomainPlacementForCrossModuleUseCase()
+    public void PlanWritesCrossModuleUseCasePublicInContractsWithDispatchFactory()
     {
         using var temp = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -897,7 +895,6 @@ public sealed class UseCaseMessagesSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              placement: domain
 
             """);
         DeleteHandWrittenBorrowCopyMessage(temp.Path);
@@ -906,16 +903,16 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, plan.Files.Count);
+        Assert.Equal(3, plan.Files.Count);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
+            Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("internal sealed partial record BorrowCopyCommand(", message.Content);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("Dispatch.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed record BorrowCopyCommand(", message.Content);
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>A module-level cross-module use case renders public under Contracts/Module with its dispatch factory beside it.</summary>
@@ -932,7 +929,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Expire loans", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "asOf", "meaning": "The cutoff moment.", "type": "date-time", "required": true, "origin": "caller"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(3, plan.Files.Count);
@@ -941,7 +938,7 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Contracts", "Module", "ExpireLoans", "Inputs", "ExpireLoansCommand.generated.cs"),
             message.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Module.ExpireLoans.Inputs;", message.Content);
-        Assert.Contains("public sealed partial record ExpireLoansCommand(", message.Content);
+        Assert.Contains("public sealed record ExpireLoansCommand(", message.Content);
 
         var dispatch = plan.Files[1];
         Assert.EndsWith(
@@ -954,7 +951,7 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Contracts", "Module", "ExpireLoans", "Outputs", "ExpireLoansCommandResult.generated.cs"),
             result.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Module.ExpireLoans.Outputs;", result.Content);
-        Assert.Contains("public sealed partial record ExpireLoansCommandResult;", result.Content);
+        Assert.Contains("public sealed record ExpireLoansCommandResult;", result.Content);
     }
 
     /// <summary>An explicit positional recordStyle keeps records with more than six fields positional.</summary>
@@ -978,7 +975,7 @@ public sealed class UseCaseMessagesSyncTests
             "Library.{Module}",
             recordStyle: "positional");
 
-        Assert.Contains("public sealed partial record ListLoansQuery(\n", text);
+        Assert.Contains("public sealed record ListLoansQuery(\n", text);
         Assert.Contains("    string Field8) : IQuery<ListLoansQueryResult>;\n", text);
         Assert.DoesNotContain("{ get; init; }", text);
     }
@@ -1006,7 +1003,7 @@ public sealed class UseCaseMessagesSyncTests
             idempotencyKeyTemplate: "{copyId}");
 
         Assert.Contains(
-            "internal sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
+            "internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
             + "{\n"
             + "    /// <summary>The copy the reader borrows.</summary>\n"
             + "    public required CopyId CopyId { get; init; }\n"
@@ -1049,7 +1046,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "List loans", "kind": "query", "via": ["module/reporting"], "inputs": []}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), keyedCommand, crossQuery);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryDispatch.generated.cs", StringComparison.Ordinal));
@@ -1098,7 +1095,7 @@ public sealed class UseCaseMessagesSyncTests
         var inputs = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs");
         Directory.CreateDirectory(inputs);
         File.WriteAllText(Path.Combine(inputs, "BorrowCopyCommandDispatch.cs"), "namespace Library.Lending.Contracts.Loans.BorrowCopy.Inputs;\n");
-        var suppressedPlan = SyncPlan.Build(model);
+        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
     }
 
@@ -1116,7 +1113,7 @@ public sealed class UseCaseMessagesSyncTests
         var crossModuleRecord = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
-        var appToContractsPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), crossModuleRecord));
+        var appToContractsPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), crossModuleRecord), new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.DoesNotContain(appToContractsPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.Contains(appToContractsPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
@@ -1133,7 +1130,7 @@ public sealed class UseCaseMessagesSyncTests
         var internalRecord = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
-        var contractsToAppPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), internalRecord));
+        var contractsToAppPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), internalRecord), new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.DoesNotContain(contractsToAppPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(contractsToAppPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
@@ -1185,13 +1182,13 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("    Guid ActingAccountId,\n    string? Note) : ICommand<BorrowCopyCommandResult>;\n", unmarked);
     }
 
-    /// <summary>The plan marks only messages that declare the configured claim input: a command and a query with the claim implement their marker, and a command without it implements none.</summary>
+    /// <summary>The plan marks no message with an acting-account marker: a command and a query declaring a verified-claim input keep the claim property and implement no marker interface.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanMarksOnlyMessagesDeclaringTheActingAccountClaimInput()
+    public void PlanDoesNotMarkMessagesWithActingAccountMarker()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendActingAccountMessagesTarget(temp.Path);
+        AppendUseCaseMessagesTarget(temp.Path);
         DeleteHandWrittenBorrowCopyMessage(temp.Path);
         DeleteHandWrittenListLoansQuery(temp.Path);
         var command = UseCaseMessagesRecord(
@@ -1209,14 +1206,14 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Expire loans", "kind": "command", "inputs": [{"name": "asOf", "meaning": "The cutoff moment.", "type": "date-time", "required": true, "origin": "caller"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), command, query, unmarkedCommand);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var commandMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.Contains("ReaderId ActingAccountId", commandMessage.Content);
-        Assert.Contains("ICommand<BorrowCopyCommandResult>, IActingAccountCommand;", commandMessage.Content);
+        Assert.DoesNotContain("IActingAccount", commandMessage.Content);
         var queryMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansQuery.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("IQuery<ListLoansQueryResult>, IActingAccountQuery;", queryMessage.Content);
+        Assert.DoesNotContain("IActingAccount", queryMessage.Content);
         var unmarkedMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireLoansCommand.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("IActingAccount", unmarkedMessage.Content);
     }
@@ -1280,7 +1277,7 @@ public sealed class UseCaseMessagesSyncTests
     public void PlanRendersOutputsNoneAsEmptyResultWithoutAggregateFallback()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendActingAccountMessagesTarget(temp.Path);
+        AppendUseCaseMessagesTarget(temp.Path);
         DeleteHandWrittenBorrowCopyMessage(temp.Path);
         var noneCommand = UseCaseMessagesRecord(
             temp.Path,
@@ -1292,22 +1289,22 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Extend loan", "kind": "command", "inputs": [{"name": "loanId", "meaning": "The loan to extend.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), noneCommand, omittedCommand);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("ICommand<BorrowCopyCommandResult>, IActingAccountCommand;", message.Content);
+        Assert.DoesNotContain("IActingAccount", message.Content);
         var dispatch = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
         Assert.Contains("public static class BorrowCopyCommandDispatch", dispatch.Content);
         Assert.Contains("ForSystem(", dispatch.Content);
         var noneResult = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public sealed partial record BorrowCopyCommandResult;\n", noneResult.Content);
+        Assert.Contains("public sealed record BorrowCopyCommandResult;\n", noneResult.Content);
         Assert.DoesNotContain("LoanId", noneResult.Content);
         var omittedResult = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandResult.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed partial record ExtendLoanCommandResult(\n    LoanId LoanId);\n", omittedResult.Content);
+        Assert.Contains("internal sealed record ExtendLoanCommandResult(\n    LoanId LoanId);\n", omittedResult.Content);
     }
 
     /// <summary>The plan records a suppressed audit entry for a hand-written message, and suppression bypass renders the message through it with a generated audit entry instead.</summary>
@@ -1320,7 +1317,7 @@ public sealed class UseCaseMessagesSyncTests
         var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
 
         var suppressedAudit = new List<SyncPlan.SyncAuditEntry>();
-        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: suppressedAudit));
+        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages", AuditSink: suppressedAudit));
 
         Assert.Empty(suppressedPlan.Errors);
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
@@ -1335,7 +1332,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.EndsWith("BorrowCopyCommand.cs", suppressed.SuppressorPath ?? "");
 
         var bypassAudit = new List<SyncPlan.SyncAuditEntry>();
-        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true, AuditSink: bypassAudit));
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages", BypassSuppression: true, AuditSink: bypassAudit));
 
         Assert.Empty(bypassPlan.Errors);
         Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
@@ -1495,6 +1492,326 @@ public sealed class UseCaseMessagesSyncTests
         File.Delete(
             Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs"));
 
+    /// <summary>The per-slice context and context loader render as sealed non-partial shapes: the context records the read aggregate and the loader loads it by the identifying input at PreStage.ContextLoad.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ContextAndContextLoaderRenderSealedPerSliceShapes()
+    {
+        var spec = new ContextLoadersRenderer.ContextLoaderSpec(
+            "use-case/lending.borrow-copy",
+            "Borrow copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyContext",
+            "BorrowCopyContextLoader",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            [new("aggregate/lending.copy", "Copy", "Copy", "Library.Lending.Domain.Copies", "CopyId", true)]);
+
+        var context = ContextLoadersRenderer.RenderContextDotnet(spec);
+        var loader = ContextLoadersRenderer.RenderContextLoaderDotnet(spec);
+
+        Assert.Contains("internal sealed record BorrowCopyContext(Copy Copy);", context);
+        Assert.Contains("using Library.Lending.Domain.Copies;", context);
+        Assert.Contains("<implements>use-case/lending.borrow-copy#context</implements>", context);
+        Assert.DoesNotContain("partial", context);
+        Assert.Contains("internal sealed class BorrowCopyContextLoader : IMessageContextLoader<BorrowCopyCommand, BorrowCopyContext>", loader);
+        Assert.Contains("public async Task<BorrowCopyContext> LoadAsync(BorrowCopyCommand message, CancellationToken cancellationToken)", loader);
+        Assert.Contains("await _copyRepository.GetByIdAsync(message.CopyId, cancellationToken).ConfigureAwait(false)", loader);
+        Assert.Contains("return new BorrowCopyContext(copy);", loader);
+        Assert.Contains("PreStage.ContextLoad", loader);
+        Assert.DoesNotContain("partial", loader);
+    }
+
+    /// <summary>A use case reading an aggregate beyond the one it writes generates its per-slice context and loader inside its own use-case folder, never under a shared Contexts folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanGeneratesPerSliceContextLoaderFromDeclaredReads()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(plan.Errors);
+        var context = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        var loader = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("Application/UseCases/Loans/BorrowCopy/BorrowCopyContext.generated.cs", context.AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("Application/UseCases/Loans/BorrowCopy/BorrowCopyContextLoader.generated.cs", loader.AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("internal sealed record BorrowCopyContext(Copy Copy);", context.Content);
+        Assert.Contains("using Library.Lending.Domain.Copies;", context.Content);
+        Assert.Contains("IMessageContextLoader<BorrowCopyCommand, BorrowCopyContext>", loader.Content);
+        Assert.Contains("message.CopyId", loader.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Replace('\\', '/').Contains("Application/Contexts/", StringComparison.Ordinal));
+    }
+
+    /// <summary>A use case reading only the aggregate it writes generates no context files, and a read aggregate with no identifying input fails the sync with an error instead of a loader.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanSkipsContextLoaderWithoutReadsBeyondWritesAndFailsWithoutIdentifyingInput()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var writesOnly = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.loan"], "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var writesOnlyPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), writesOnly), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(writesOnlyPlan.Errors);
+        Assert.DoesNotContain(writesOnlyPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(writesOnlyPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+
+        var unidentified = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "note", "meaning": "A note.", "type": "text", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var unidentifiedPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), unidentified), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Contains(unidentifiedPlan.Errors, error => error.Contains("without an identifying input", StringComparison.Ordinal));
+        Assert.DoesNotContain(unidentifiedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written context loader in the use-case folder suppresses both generated context files.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenContextLoaderSuppressesGeneratedContextFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "BorrowCopyContextLoader.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\ninternal sealed class BorrowCopyContextLoader\n{\n}\n");
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>The rendered context and loader compile against the LiteBus 8.3.0 <c>IMessageContextLoader&lt;TMessage, TContext&gt;</c> contract: one <c>LoadAsync(message, cancellationToken)</c> returning the context task, staged at <c>PreStage.ContextLoad</c>.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ContextAndContextLoaderCompileAgainstLiteBusMessageContextLoaderContract()
+    {
+        var spec = new ContextLoadersRenderer.ContextLoaderSpec(
+            "use-case/lending.borrow-copy",
+            "Borrow copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyContext",
+            "BorrowCopyContextLoader",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            [new("aggregate/lending.copy", "Copy", "Copy", "Library.Lending.Domain.Copies", "CopyId", true)]);
+
+        var context = ContextLoadersRenderer.RenderContextDotnet(spec);
+        var loader = ContextLoadersRenderer.RenderContextLoaderDotnet(spec);
+
+        Assert.Contains("using LiteBus.Messaging.Abstractions;", loader);
+        Assert.Contains("Loads the read-only BorrowCopyContext of Borrow copy at PreStage.ContextLoad, after holds and parsing.", loader);
+
+        var stub = """
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Messaging.Abstractions
+            {
+                /// <summary>Loads the read-only context of one message before its handler runs, at the context-load stage after holds and parsing.</summary>
+                /// <typeparam name="TMessage">The message type.</typeparam>
+                /// <typeparam name="TContext">The context type carried to the handler.</typeparam>
+                public interface IMessageContextLoader<TMessage, TContext>
+                {
+                    /// <summary>Loads the context of one message.</summary>
+                    /// <param name="message">The message being handled.</param>
+                    /// <param name="cancellationToken">The cancellation token.</param>
+                    /// <returns>The loaded context.</returns>
+                    Task<TContext> LoadAsync(TMessage message, CancellationToken cancellationToken);
+                }
+            }
+
+            namespace Library.Lending.Domain.Copies
+            {
+                /// <summary>The identity of one copy.</summary>
+                /// <param name="Value">The underlying identity.</param>
+                public readonly record struct CopyId(Guid Value);
+
+                /// <summary>One lendable copy.</summary>
+                /// <param name="Id">The copy identity.</param>
+                public sealed record Copy(CopyId Id);
+
+                /// <summary>The copy store.</summary>
+                public interface ICopyRepository
+                {
+                    /// <summary>Loads one copy by its identity, failing when absent.</summary>
+                    /// <param name="id">The copy identity.</param>
+                    /// <param name="cancellationToken">The cancellation token.</param>
+                    /// <returns>The loaded copy.</returns>
+                    Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken);
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs
+            {
+                /// <summary>The borrow-copy command carrying the copy identity.</summary>
+                /// <param name="CopyId">The copy identity.</param>
+                public sealed record BorrowCopyCommand(Library.Lending.Domain.Copies.CopyId CopyId);
+            }
+            """;
+
+        AssertCompilesClean(stub, context, loader);
+    }
+
+    /// <summary>A declared tenant-scoped repository loader binds its tenant parameter from the tenant input ahead of the copy identity in the generated loader call.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanResolvesTenantRepositoryLoaderSignatureFromDeclaredInterface()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Copies;
+
+            /// <summary>The copy store.</summary>
+            internal interface ICopyRepository
+            {
+                /// <summary>Loads one copy of one tenant by its identity, failing when absent.</summary>
+                Task<Copy> GetByIdAsync(TenantId tenantId, CopyId copyId, CancellationToken cancellationToken);
+            }
+            """);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "tenantId", "meaning": "The tenant.", "type": "id", "identifies": "aggregate/lending.tenant", "required": true, "origin": "caller"}, {"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(plan.Errors);
+        var loader = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("GetByIdAsync(message.TenantId, message.CopyId, cancellationToken)", loader.Content);
+    }
+
+    /// <summary>A declared nullable find loader loads through <c>FindByIdAsync</c> and the generated loader refuses an absent read instead of passing null into the required context property.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanResolvesFindByIdLoaderAndGuardsNullableResult()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Copies;
+
+            /// <summary>The copy store.</summary>
+            internal interface ICopyRepository
+            {
+                /// <summary>Finds one copy by its identity, or null when absent.</summary>
+                Task<Copy?> FindByIdAsync(CopyId copyId, CancellationToken cancellationToken);
+            }
+            """);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(plan.Errors);
+        var loader = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("FindByIdAsync(message.CopyId, cancellationToken)", loader.Content);
+        Assert.Contains("if (copy is null)", loader.Content);
+        Assert.Contains("throw new InvalidOperationException(", loader.Content);
+    }
+
+    /// <summary>A declared repository loader whose tenant parameter no input binds fails the sync with an error instead of an uncompilable loader.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanFailsWhenDeclaredRepositoryLoaderCannotBind()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Copies;
+
+            /// <summary>The copy store.</summary>
+            internal interface ICopyRepository
+            {
+                /// <summary>Loads one copy of one tenant by its identity, failing when absent.</summary>
+                Task<Copy> GetByIdAsync(TenantId tenantId, CopyId copyId, CancellationToken cancellationToken);
+            }
+            """);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Contains(plan.Errors, error => error.Contains("ICopyRepository", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>An audit property naming a declared output projects from the result, while one naming neither a declared input nor a declared output fails instead of emitting an uncompilable result member.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AuditPropertyNamingNeitherInputNorOutputFailsInsteadOfEmittingResultMember()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var valid = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}], "audit": {"properties": ["loanId"]}}""");
+        var validText = PipelineDefinitionsRenderer.RenderDotnet(
+            valid,
+            "BorrowCopyCommand",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs");
+        Assert.Contains("result.LoanId.ToString()", validText);
+
+        var invalid = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}], "audit": {"properties": ["outcome"]}}""");
+        var failure = Assert.Throws<InvalidOperationException>(() => PipelineDefinitionsRenderer.RenderDotnet(
+            invalid,
+            "BorrowCopyCommand",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs"));
+        Assert.Contains("outcome", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("neither a declared input nor a declared output", failure.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>Deletes the hand-written ListLoans query the small fixture holds, so module-level ListLoans tests render the generated query instead of suppressing it.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void DeleteHandWrittenListLoansQuery(string root)
@@ -1507,37 +1824,17 @@ public sealed class UseCaseMessagesSyncTests
         }
     }
 
-    /// <summary>Appends the use-case-messages sync target to the fixture project file.</summary>
+    /// <summary>No target needs appending: the use-case-messages target is derived by convention when the fixture config loads.</summary>
     /// <param name="root">The prepared fixture root.</param>
-    private static void AppendUseCaseMessagesTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
+    private static void AppendUseCaseMessagesTarget(string root)
+    {
+    }
 
-            sync:
-            - kind: use-case-messages
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-
-            """);
-
-    /// <summary>Appends the use-case-messages sync target configured with the acting-account marker prefix and claim input to the fixture project file.</summary>
+    /// <summary>No target needs appending: the context-loaders target is derived by convention when the fixture config loads.</summary>
     /// <param name="root">The prepared fixture root.</param>
-    private static void AppendActingAccountMessagesTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: use-case-messages
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              actingAccountInterface: IActingAccount
-              actingAccountClaimInput: actingAccountId
-
-            """);
+    private static void AppendContextLoadersTarget(string root)
+    {
+    }
 
     /// <summary>The loans aggregate record of the model, at its fixture file.</summary>
     /// <param name="root">The prepared fixture root.</param>
@@ -1611,14 +1908,14 @@ public sealed class UseCaseMessagesSyncTests
 
         Assert.Contains("using Library.Platform.Access.Contracts;", rendered);
         Assert.Contains("using Library.Kernel.Domain;", rendered);
-        Assert.Contains("internal sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountCommand", rendered);
+        Assert.Contains("internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountCommand", rendered);
         Assert.Contains("    Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", rendered);
     }
 
-    /// <summary>A cross-module message emitted into a separate Contracts project implements only the Kernel acting-account interface instead of referencing Platform.</summary>
+    /// <summary>A cross-module message emitted into a separate Contracts project carries no acting-account marker and no Platform reference.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Separate Contracts project uses Kernel acting-account interface without Platform")]
-    public void SeparateContractsProjectUsesKernelActingAccountInterfaceWithoutPlatform()
+    [Fact(DisplayName = "Separate Contracts project message carries no acting-account marker")]
+    public void SeparateContractsProjectMessageCarriesNoActingAccountMarker()
     {
         using var temp = ModelFixture.Prepare("small");
         DeleteHandWrittenBorrowCopyMessage(temp.Path);
@@ -1635,10 +1932,6 @@ public sealed class UseCaseMessagesSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              recordStyle: init-properties
-              actingAccountInterface: Library.Platform.Access.Contracts.IActingAccount
-              actingAccountClaimInput: actingAccountId
-              actingAccountGuidMember: Library.Kernel.Domain.IActingAccountMessage.ActingAccountGuid
 
             """);
         var crossModule = UseCaseMessagesRecord(
@@ -1651,19 +1944,20 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Extend loan", "kind": "command", "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}, {"name": "actingAccountId", "meaning": "The acting account.", "type": "id", "identifies": "actor/reader", "required": true, "origin": "verified-claim"}], "outputs": "none"}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), crossModule, internalCommand);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var contractsMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.Contains("Library.Lending.Contracts", contractsMessage.AbsolutePath);
-        Assert.Contains("using Library.Kernel.Domain;", contractsMessage.Content);
         Assert.DoesNotContain("Library.Platform", contractsMessage.Content);
-        Assert.Contains("public sealed partial record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountMessage", contractsMessage.Content);
-        Assert.Contains("Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", contractsMessage.Content);
+        Assert.Contains("public sealed record BorrowCopyCommand(", contractsMessage.Content);
+        Assert.DoesNotContain("IActingAccount", contractsMessage.Content);
+        Assert.DoesNotContain("ActingAccountGuid", contractsMessage.Content);
 
         var internalMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommand.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("using Library.Platform.Access.Contracts;", internalMessage.Content);
-        Assert.Contains("internal sealed partial record ExtendLoanCommand : ICommand<ExtendLoanCommandResult>, IActingAccountCommand", internalMessage.Content);
+        Assert.DoesNotContain("Library.Platform", internalMessage.Content);
+        Assert.Contains("internal sealed record ExtendLoanCommand(", internalMessage.Content);
+        Assert.DoesNotContain("IActingAccount", internalMessage.Content);
     }
 
     /// <summary>A command declaring list and object outputs emits both its result record and every companion row and detail record.</summary>
@@ -1679,7 +1973,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "summary", "meaning": "The loan summary.", "type": "object", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}, {"name": "items", "meaning": "The borrowed items.", "type": "list", "items": {"fields": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}, {"name": "title", "meaning": "The title.", "type": "text", "required": true}]}}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), command);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
@@ -1704,7 +1998,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "expenseId", "meaning": "The opaque cross-module expense.", "type": "id", "identifies": "aggregate/spending.expense", "held": "opaque", "required": true, "origin": "caller"}, {"name": "workspaceId", "meaning": "The optional opaque workspace.", "type": "id", "identifies": "aggregate/tenancy.workspace", "held": "opaque", "required": false, "origin": "caller"}], "outputs": "none"}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
@@ -1778,7 +2072,6 @@ public sealed class UseCaseMessagesSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              recordStyle: init-properties
             """);
 
         var outputsDir = Path.Combine(
@@ -1794,7 +2087,10 @@ public sealed class UseCaseMessagesSyncTests
 
             namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;
 
-            internal sealed record BorrowCopyCommandResult(LoanId LoanId);
+            internal sealed record BorrowCopyCommandResult
+            {
+                public required LoanId LoanId { get; init; }
+            }
             """);
 
         var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
@@ -1886,7 +2182,7 @@ public sealed class UseCaseMessagesSyncTests
             """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "accountHolderId", "meaning": "The account holder.", "type": "text", "required": false, "origin": "caller"}, {"name": "incurredOn", "meaning": "The day it was incurred.", "type": "date", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
 
         Assert.Empty(plan.Errors);
         var parsed = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyParsed.generated.cs", StringComparison.Ordinal));

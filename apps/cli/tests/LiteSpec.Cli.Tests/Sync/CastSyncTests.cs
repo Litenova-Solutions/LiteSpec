@@ -9,14 +9,16 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> emits deterministic, domain-agnostic cast files for .NET and Svelte.</summary>
 public sealed class CastSyncTests
 {
-    /// <summary>Sync emits CastData.cs under #if DEBUG with development-shortcut and no seeds tags, and cast.ts with helpers.</summary>
+    /// <summary>Sync emits the sealed generated CastData.generated.cs under #if DEBUG with development-shortcut and no seeds tags, and cast.generated.ts with helpers.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "sync writes deterministic CastData.cs and cast.ts without seeds marks")]
+    [Fact(DisplayName = "sync writes deterministic CastData.generated.cs and cast.generated.ts without seeds marks")]
     public void SyncWritesDeterministicCastFilesWithoutSeedsMarks()
     {
         using var temp = ModelFixture.Prepare("small");
         var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
-        var projectYaml = File.ReadAllText(projectPath).Replace(
+        var projectYaml = File.ReadAllText(projectPath)
+            .Replace("- dotnet\n", "- dotnet\n- svelte\n", StringComparison.Ordinal)
+            .Replace(
             "frontends: []",
             """
             frontends:
@@ -25,21 +27,12 @@ public sealed class CastSyncTests
               platform: svelte
               ui:
                 profile: application-balanced
+              client:
+                contract: packages/api/openapi.json
+                generated: packages/api/src/generated
             """,
             StringComparison.Ordinal);
-        File.WriteAllText(
-            projectPath,
-            projectYaml + """
-
-            sync:
-            - kind: cast
-              stack: dotnet
-              path: deploy/Fixture.AppHost/Development
-              namespace: Fixture.AppHost.Development
-            - kind: cast
-              stack: svelte
-              path: apps/web/src/lib/app/dev
-            """);
+        File.WriteAllText(projectPath, projectYaml);
 
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "glossary.yaml"),
@@ -131,17 +124,16 @@ public sealed class CastSyncTests
         var result = TestCli.Run("sync", "--root", temp.Path);
         Assert.Equal(0, result.Status);
 
-        var csPath = Path.Combine(temp.Path, "deploy", "Fixture.AppHost", "Development", "CastData.cs");
-        var tsPath = Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "dev", "cast.ts");
-        Assert.True(File.Exists(csPath), "CastData.cs created");
-        Assert.True(File.Exists(tsPath), "cast.ts created");
-        Assert.False(File.Exists(Path.Combine(temp.Path, "deploy", "Fixture.AppHost", "Development", "CastData.generated.cs")));
+        var csPath = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastData.generated.cs");
+        var tsPath = Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "dev", "cast.generated.ts");
+        Assert.True(File.Exists(csPath), "CastData.generated.cs created");
+        Assert.True(File.Exists(tsPath), "cast.generated.ts created");
 
         var cs = File.ReadAllText(csPath);
         Assert.Contains("#if DEBUG", cs, StringComparison.Ordinal);
         Assert.Contains("#endif", cs, StringComparison.Ordinal);
         Assert.Contains("<development-shortcut>", cs, StringComparison.Ordinal);
-        Assert.Contains("namespace Fixture.AppHost.Development;", cs, StringComparison.Ordinal);
+        Assert.Contains("namespace Library.Platform.Http;", cs, StringComparison.Ordinal);
         Assert.Contains("public const string? Today = \"2027-01-12\";", cs, StringComparison.Ordinal);
         Assert.Contains("public const string? TimeZone = \"Europe/Amsterdam\";", cs, StringComparison.Ordinal);
         Assert.Contains("public static readonly CastParty FixtureLibrary =", cs, StringComparison.Ordinal);
@@ -171,11 +163,11 @@ public sealed class CastSyncTests
         // Second run is deterministic and --check passes cleanly.
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
 
-        // Modifying cast.ts triggers sync-drift.
+        // Modifying cast.generated.ts triggers sync-drift.
         File.AppendAllText(tsPath, "// drift\n");
         var checkDrift = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(1, checkDrift.Status);
-        Assert.Contains("cast.ts", checkDrift.Stdout, StringComparison.Ordinal);
+        Assert.Contains("cast.generated.ts", checkDrift.Stdout, StringComparison.Ordinal);
 
         // Re-sync restores clean state and placement check accepts apps/web/src/lib/app/dev.
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
@@ -190,24 +182,11 @@ public sealed class CastSyncTests
     public void SyncHandlesMissingCastSafely()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: cast
-              stack: dotnet
-              path: deploy/Fixture.AppHost/Development
-              namespace: Fixture.AppHost.Development
-            - kind: cast
-              stack: svelte
-              path: apps/web/src/lib/app/dev
-            """);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        Assert.False(File.Exists(Path.Combine(temp.Path, "deploy", "Fixture.AppHost", "Development", "CastData.cs")));
-        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "dev", "cast.ts")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastData.generated.cs")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "dev", "cast.generated.ts")));
     }
 }

@@ -9,15 +9,16 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders opt-in slot-composed Svelte 5 archetype shells (<c>ListScreenShell.generated.svelte</c>,
+///     Renders generated slot-composed Svelte 5 archetype shells (<c>ListScreenShell.generated.svelte</c>,
 ///     <c>DetailScreenShell.generated.svelte</c>, <c>FormScreenShell.generated.svelte</c>, and
 ///     <c>SettingsScreenShell.generated.svelte</c>) once per serving Svelte frontend. A shell is emitted
-///     only when at least one eligible CRUD screen of that frontend declares <c>shell: generated</c>;
-///     an explicit <c>FloorplanImport</c> target option binds the consumer floorplan package directly,
-///     each shell accepts a <c>controllers</c> record, list columns carry responsive priorities with
-///     <c>min-w-0</c> overflow guards, and a multi-route screen records an explicit sync error instead
-///     of overwriting route files; non-CRUD archetypes, non-page placements, missing template facts,
-///     and targets outside <c>src/</c> record explicit sync errors.
+///     for every CRUD archetype (list, detail, form, and settings) that a page-placement screen of that
+///     frontend needs with its required template facts complete; the <c>shell</c> setting on a screen
+///     record no longer opts a screen in or out. Each shell accepts a <c>controllers</c> record, list
+///     columns carry responsive priorities with <c>min-w-0</c> overflow guards, and a multi-route screen
+///     contributes no shell instead of overwriting route files; non-CRUD archetypes, non-page
+///     placements, and missing template facts emit no shell, and targets outside <c>src/</c> record an
+///     explicit sync error.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenShellsRenderer
@@ -31,7 +32,7 @@ static class ScreenShellsRenderer
     /// <summary>The default moment format pattern when a frontend entry point declares none.</summary>
     private const string DefaultMomentPattern = "one-form-per-table-with-the-zone-stated-once";
 
-    /// <summary>Collects opt-in generated screen shells for the Svelte frontend owning <paramref name="target" />.</summary>
+    /// <summary>Collects generated screen shells for the Svelte frontend owning <paramref name="target" />.</summary>
     /// <param name="model">The built project model holding screens, use cases, and frontends.</param>
     /// <param name="target">The <c>screen-shells</c> sync target.</param>
     /// <param name="files">The output list to append generated Svelte shell files to.</param>
@@ -66,7 +67,6 @@ static class ScreenShellsRenderer
         foreach (var group in model.Records
             .Where(record => record.Type == RecordTypes.Screen && !record.Derived)
             .Where(record => FrontendRecords.EntryPointOf(record) is { } point && entryPoints.Contains(point))
-            .Where(record => string.Equals(record.Field("shell"), "generated", StringComparison.Ordinal))
             .GroupBy(record => record.Id, StringComparer.Ordinal))
         {
             var routes = group
@@ -79,8 +79,6 @@ static class ScreenShellsRenderer
             if (routes.Count > 1)
             {
                 multiRouteScreens.Add(group.Key);
-                errors.Add(
-                    $"Screen '{group.Key}' declares 'shell: generated' for more than one route path ({string.Join(", ", routes)}); sync will not overwrite '+page.ts' or '+page.svelte' for a multi-route screen.");
             }
         }
 
@@ -94,11 +92,6 @@ static class ScreenShellsRenderer
                 continue;
             }
 
-            if (!string.Equals(screen.Field("shell"), "generated", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
             if (multiRouteScreens.Contains(screen.Id))
             {
                 continue;
@@ -106,32 +99,21 @@ static class ScreenShellsRenderer
 
             var placement = screen.Field("placement");
             var archetype = PageTemplates.ArchetypeOf(screen.Field("archetype"));
-            var hasError = false;
 
             if (placement is { Length: > 0 } && !string.Equals(placement, "page", StringComparison.Ordinal))
             {
-                errors.Add(
-                    $"Screen '{screen.Id}' declares 'shell: generated' with placement '{placement}'; generated screen shells only support placement 'page'.");
-                hasError = true;
+                continue;
             }
 
             if (archetype is not ("list" or "detail" or "form" or "settings"))
-            {
-                errors.Add(
-                    $"Screen '{screen.Id}' declares 'shell: generated' on archetype '{archetype}'; generated screen shells only support CRUD archetypes 'list', 'detail', 'form', and 'settings'.");
-                hasError = true;
-            }
-
-            if (hasError)
             {
                 continue;
             }
 
             contractsById.TryGetValue(screen.Id, out var contract);
 
-            if (!HasRequiredTemplateFacts(screen.Id, archetype, contract, out var factError))
+            if (!HasRequiredTemplateFacts(archetype, contract))
             {
-                errors.Add(factError!);
                 continue;
             }
 
@@ -160,7 +142,6 @@ static class ScreenShellsRenderer
                 momentPattern,
                 model.Config.UiPackage,
                 servingFrontend?.Path,
-                target.FloorplanImport,
                 columnPriorities.Count > 0 ? columnPriorities : null);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(targetDir, fileName), content));
         }
@@ -172,7 +153,6 @@ static class ScreenShellsRenderer
     /// <param name="momentPattern">The entry point moment formatting pattern.</param>
     /// <param name="uiPackage">Optional shared UI package declaration resolving external floorplan and primitive imports.</param>
     /// <param name="frontendPath">Optional absolute frontend directory used to detect local block adapters and lib alias.</param>
-    /// <param name="floorplanImport">Optional explicit floorplan module specifier (<c>FloorplanImport</c> of the <c>screen-shells</c> target) whose named floorplan exports the shells wrap directly.</param>
     /// <param name="columnPriorities">Optional responsive column priorities by column name, in table priority vocabulary, for the list shell default.</param>
     /// <returns>The rendered Svelte 5 component text with LF line endings.</returns>
     internal static string RenderShell(
@@ -181,10 +161,9 @@ static class ScreenShellsRenderer
         string momentPattern = DefaultMomentPattern,
         UiPackageConfig? uiPackage = null,
         string? frontendPath = null,
-        string? floorplanImport = null,
         IReadOnlyDictionary<string, string>? columnPriorities = null)
     {
-        var imports = ShellImports.Resolve(uiPackage, frontendPath, floorplanImport);
+        var imports = ShellImports.Resolve(uiPackage, frontendPath);
         return archetype switch
         {
             "list" => RenderListShell(moneyPattern, momentPattern, imports, columnPriorities),
@@ -238,15 +217,12 @@ static class ScreenShellsRenderer
         /// <summary>Resolves shell imports for an optional shared UI package declaration and frontend root.</summary>
         /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter imports.</param>
         /// <param name="frontendPath">Optional absolute frontend directory used to detect local block adapters and lib alias.</param>
-        /// <param name="floorplanImport">Optional explicit floorplan module specifier whose named floorplan exports win over local block adapters and package exports.</param>
         /// <returns>The resolved import specifiers.</returns>
-        public static ShellImports Resolve(UiPackageConfig? uiPackage, string? frontendPath = null, string? floorplanImport = null)
+        public static ShellImports Resolve(UiPackageConfig? uiPackage, string? frontendPath = null)
         {
             var libAlias = ResolveLibAlias(frontendPath);
             var localDefaults = LocalFor(libAlias);
-            var explicitFloorplan = string.IsNullOrWhiteSpace(floorplanImport) ? null : floorplanImport.Trim();
-
-            if ((uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name)) && explicitFloorplan is null)
+            if (uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name))
             {
                 return localDefaults;
             }
@@ -297,11 +273,11 @@ static class ScreenShellsRenderer
                 || LocalFileExists(frontendPath, "src/lib/utils.js");
 
             string Floorplan(bool isLocal, string localPath, string namedBlock) =>
-                explicitFloorplan ?? (isLocal ? localPath
+                isLocal ? localPath
                 : hasFloorplans ? $"{pkg}/floorplans"
                 : HasExport($"/blocks/{namedBlock}") ? $"{pkg}/blocks/{namedBlock}"
                 : hasRoot ? pkg
-                : localPath);
+                : localPath;
 
             var alert = hasLocalAlert
                 ? localDefaults.Alert
@@ -369,11 +345,11 @@ static class ScreenShellsRenderer
                 Floorplan(hasLocalDetailPage, localDefaults.DetailPage, "DetailPage.svelte"),
                 Floorplan(hasLocalFormPage, localDefaults.FormPage, "FormPage.svelte"),
                 Floorplan(hasLocalSettingsPage, localDefaults.SettingsPage, "SettingsPage.svelte"),
-                ListPageNamed: explicitFloorplan is not null || (!hasLocalListPage && packageNamedFloorplan),
-                DetailPageNamed: explicitFloorplan is not null || (!hasLocalDetailPage && packageNamedFloorplan),
-                FormPageNamed: explicitFloorplan is not null || (!hasLocalFormPage && packageNamedFloorplan),
-                SettingsPageNamed: explicitFloorplan is not null || (!hasLocalSettingsPage && packageNamedFloorplan),
-                DetailAsEntityPage: explicitFloorplan is not null || (!hasLocalDetailPage && packageNamedFloorplan),
+                ListPageNamed: !hasLocalListPage && packageNamedFloorplan,
+                DetailPageNamed: !hasLocalDetailPage && packageNamedFloorplan,
+                FormPageNamed: !hasLocalFormPage && packageNamedFloorplan,
+                SettingsPageNamed: !hasLocalSettingsPage && packageNamedFloorplan,
+                DetailAsEntityPage: !hasLocalDetailPage && packageNamedFloorplan,
                 templateHelpers,
                 tableHelpers,
                 combobox,
@@ -631,63 +607,21 @@ static class ScreenShellsRenderer
         return false;
     }
 
-    /// <summary>Verifies that an eligible CRUD screen supplies the required template facts for its generated shell.</summary>
-    /// <param name="screenId">The screen record identifier.</param>
+    /// <summary>Determines whether a CRUD screen supplies the required template facts for its generated shell.</summary>
     /// <param name="archetype">The CRUD archetype.</param>
     /// <param name="contract">The built screen contract, or null when no route contract exists.</param>
-    /// <param name="error">The diagnostic message when required facts are absent.</param>
     /// <returns>True when every required fact is present; otherwise false.</returns>
     private static bool HasRequiredTemplateFacts(
-        string screenId,
         string archetype,
-        ScreenContractsRenderer.ScreenContract? contract,
-        out string? error)
-    {
-        error = null;
-
-        switch (archetype)
+        ScreenContractsRenderer.ScreenContract? contract) =>
+        archetype switch
         {
-            case "list":
-                if (contract is { Columns: { Count: > 0 }, List: not null })
-                {
-                    return true;
-                }
-
-                error = $"Screen '{screenId}' declares 'shell: generated' for archetype 'list' but is missing required list columns or row identity.";
-                return false;
-
-            case "detail":
-                if (contract is { Detail: { Read.Length: > 0, Identity.Length: > 0 } })
-                {
-                    return true;
-                }
-
-                error = $"Screen '{screenId}' declares 'shell: generated' for archetype 'detail' but is missing a required detail read query and route identity.";
-                return false;
-
-            case "form":
-                if (contract is { Form.Command.Length: > 0 })
-                {
-                    return true;
-                }
-
-                error = $"Screen '{screenId}' declares 'shell: generated' for archetype 'form' but is missing a required submitted form command.";
-                return false;
-
-            case "settings":
-                if (contract is { Settings.Sections.Count: > 0 })
-                {
-                    return true;
-                }
-
-                error = $"Screen '{screenId}' declares 'shell: generated' for archetype 'settings' but is missing required settings sections.";
-                return false;
-
-            default:
-                error = $"Screen '{screenId}' declares 'shell: generated' on unsupported archetype '{archetype}'.";
-                return false;
-        }
-    }
+            "list" => contract is { Columns: { Count: > 0 }, List: not null },
+            "detail" => contract is { Detail: { Read.Length: > 0, Identity.Length: > 0 } },
+            "form" => contract is { Form.Command.Length: > 0 },
+            "settings" => contract is { Settings.Sections.Count: > 0 },
+            _ => false,
+        };
 
     /// <summary>Reads the responsive column priorities a list screen record declares, mapping the record vocabulary to table column priorities.</summary>
     /// <param name="screen">The list screen record.</param>
@@ -1940,10 +1874,10 @@ static class ScreenShellsRenderer
 }
 
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer by the wave contract.
-/// <summary>Collects generated opt-in Svelte 5 screen archetype shells when linked.</summary>
+/// <summary>Collects generated Svelte 5 screen archetype shells when linked.</summary>
 static partial class SyncPlan
 {
-    /// <summary>Collects generated opt-in Svelte 5 screen archetype shells (<c>*ScreenShell.generated.svelte</c>) for CRUD screens declaring <c>shell: generated</c>.</summary>
+    /// <summary>Collects generated Svelte 5 screen archetype shells (<c>*ScreenShell.generated.svelte</c>) for CRUD screens whose template facts are complete.</summary>
     /// <param name="model">The built project model holding screen and entry-point records.</param>
     /// <param name="target">The validated <c>screen-shells</c> sync target.</param>
     /// <param name="files">The output list to append generated shell files to.</param>

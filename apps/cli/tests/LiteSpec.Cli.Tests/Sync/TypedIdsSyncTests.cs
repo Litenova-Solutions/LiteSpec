@@ -16,7 +16,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one deterministic strongly typed identifier file per aggregate record.</summary>
 public sealed class TypedIdsSyncTests
 {
-    /// <summary>One aggregate renders as an internal readonly partial record struct on the shared typed identifier contract, with every factory turning away the empty value.</summary>
+    /// <summary>One aggregate renders as an internal readonly record struct on the shared typed identifier contract, with every factory turning away the empty value.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void AggregateRendersAsAReadonlyRecordStructWithEveryFactory()
@@ -30,7 +30,7 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("using System;", text);
         Assert.Contains("using System.Diagnostics.CodeAnalysis;", text);
         Assert.Contains("namespace Claimwick.Spending.Domain.Expenses.Identifiers;", text);
-        Assert.Contains("internal readonly partial record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
+        Assert.Contains("internal readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
         Assert.Contains("private ExpenseId(Guid value)", text);
         Assert.Contains("public Guid Value { get; }", text);
         Assert.Contains("public static ExpenseId New() => new(Guid.CreateVersion7());", text);
@@ -53,7 +53,7 @@ public sealed class TypedIdsSyncTests
     {
         var text = TypedIdsRenderer.RenderDotnet("reminder-preference", "Claimwick.Spending.Domain.ReminderPreferences.Identifiers");
 
-        Assert.Contains("internal readonly partial record struct ReminderPreferenceId : ITypedId, IParsable<ReminderPreferenceId>", text);
+        Assert.Contains("internal readonly record struct ReminderPreferenceId : ITypedId, IParsable<ReminderPreferenceId>", text);
         Assert.Contains("throw new ArgumentException(\"The reminder-preference identifier is empty.\", nameof(value));", text);
         Assert.Contains("/// <summary>The identifier of the reminder-preference aggregate.</summary>", text);
     }
@@ -78,7 +78,6 @@ public sealed class TypedIdsSyncTests
     public void SyncWritesOneGeneratedFilePerAggregate()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendTypedIdsTarget(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -95,7 +94,7 @@ public sealed class TypedIdsSyncTests
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", loanText);
         Assert.Contains("using Library.Kernel.Values;", loanText);
-        Assert.Contains("internal readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
+        Assert.Contains("internal readonly record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", loanText);
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
@@ -107,7 +106,6 @@ public sealed class TypedIdsSyncTests
     public void PlanOrdersFilesByAggregateIdentifierDeterministically()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendTypedIdsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             AggregateRecord("aggregate/lending.loan", "lending"),
@@ -130,7 +128,6 @@ public sealed class TypedIdsSyncTests
     public void UnusableAggregatesRenderNoFile()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendTypedIdsTarget(temp.Path);
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             AggregateRecord("aggregate/lending.loan", "lending", derived: true),
@@ -141,146 +138,17 @@ public sealed class TypedIdsSyncTests
         Assert.Empty(TypedIdFiles(model));
     }
 
-    /// <summary>Contracts placement writes public readonly partial record structs under Contracts/{Plural}/Identifiers with New() enabled by default.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void ContractsPlacementEmitsPublicIdsWithNewByDefault()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              placement: contracts
-            """);
-
-        var model = TestModel.Model(
-            ConsumerConfig.Load(temp.Path),
-            AggregateRecord("aggregate/lending.loan", "lending"));
-
-        var file = Assert.Single(TypedIdFiles(model));
-        Assert.EndsWith(Path.Combine("Library.Lending", "Contracts", "Loans", "Identifiers", "LoanId.generated.cs"), file.AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Contracts.Loans.Identifiers;", file.Content);
-        Assert.Contains("public readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", file.Content);
-        Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", file.Content);
-        Assert.DoesNotContain("internal readonly partial record struct LoanId", file.Content);
-    }
-
-    /// <summary>Setting allowNewInContracts to false omits New() on contracts placement while domain placement still emits New().</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void AllowNewInContractsFalseOmitsNewOnlyInContracts()
-    {
-        using var contractsTemp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(contractsTemp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}.Contracts
-              placement: contracts
-              allowNewInContracts: false
-            """);
-
-        var contractsModel = TestModel.Model(
-            ConsumerConfig.Load(contractsTemp.Path),
-            AggregateRecord("aggregate/lending.loan", "lending"));
-
-        var contractsFile = Assert.Single(TypedIdFiles(contractsModel));
-        Assert.Contains("namespace Library.Lending.Contracts.Loans.Identifiers;", contractsFile.Content);
-        Assert.Contains("public readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", contractsFile.Content);
-        Assert.DoesNotContain("New()", contractsFile.Content);
-        Assert.Contains("public static LoanId From(Guid value)", contractsFile.Content);
-
-        using var domainTemp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(domainTemp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              placement: domain
-              allowNewInContracts: false
-            """);
-
-        var domainModel = TestModel.Model(
-            ConsumerConfig.Load(domainTemp.Path),
-            AggregateRecord("aggregate/lending.loan", "lending"));
-
-        var domainFile = Assert.Single(TypedIdFiles(domainModel));
-        Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", domainFile.Content);
-        Assert.Contains("internal readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", domainFile.Content);
-        Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", domainFile.Content);
-    }
-
-    /// <summary>Explicit visibility overrides the default visibility implied by placement.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void ExplicitVisibilityOverridesPlacementDefault()
-    {
-        using var internalContracts = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(internalContracts.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              placement: contracts
-              visibility: internal
-            """);
-
-        var internalModel = TestModel.Model(
-            ConsumerConfig.Load(internalContracts.Path),
-            AggregateRecord("aggregate/lending.loan", "lending"));
-        var internalFile = Assert.Single(TypedIdFiles(internalModel));
-        Assert.Contains("namespace Library.Lending.Contracts.Loans.Identifiers;", internalFile.Content);
-        Assert.Contains("internal readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", internalFile.Content);
-
-        using var publicDomain = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(publicDomain.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              placement: domain
-              visibility: public
-            """);
-
-        var publicModel = TestModel.Model(
-            ConsumerConfig.Load(publicDomain.Path),
-            AggregateRecord("aggregate/lending.loan", "lending"));
-        var publicFile = Assert.Single(TypedIdFiles(publicModel));
-        Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", publicFile.Content);
-        Assert.Contains("public readonly partial record struct LoanId : ITypedId, IParsable<LoanId>", publicFile.Content);
-    }
-
-    /// <summary>Generated public and internal typed IDs compile with zero warnings, expose no public constructor, mint v7 GUIDs, reject empty GUIDs, and satisfy public message signatures without CS0051.</summary>
+    /// <summary>Generated internal typed IDs compile with zero warnings, expose no public constructor, mint v7 GUIDs, and reject or fail to parse empty GUIDs.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void GeneratedTypedIdsCompileCleanlyAndEnforceEmptyAndTryParseContracts()
     {
-        var publicId = TypedIdsRenderer.RenderDotnet("expense", "Claimwick.Spending.Contracts.Expenses.Identifiers", visibility: "public", includeNew: true);
-        var noNewId = TypedIdsRenderer.RenderDotnet("receipt", "Claimwick.Spending.Contracts.Receipts.Identifiers", visibility: "public", includeNew: false);
-        var internalId = TypedIdsRenderer.RenderDotnet("audit-entry", "Claimwick.Spending.Domain.AuditEntries.Identifiers", visibility: "internal", includeNew: true);
+        var expenseId = TypedIdsRenderer.RenderDotnet("expense", "Claimwick.Spending.Domain.Expenses.Identifiers");
+        var receiptId = TypedIdsRenderer.RenderDotnet("receipt", "Claimwick.Spending.Domain.Receipts.Identifiers");
 
         const string support = """
             #nullable enable
             using System;
-            using Claimwick.Spending.Contracts.Expenses.Identifiers;
-            using Claimwick.Spending.Contracts.Receipts.Identifiers;
 
             namespace Claimwick.Kernel.Values
             {
@@ -291,20 +159,12 @@ public sealed class TypedIdsSyncTests
                     Guid Value { get; }
                 }
             }
-
-            namespace Claimwick.Spending.Contracts.Expenses.SubmitExpense
-            {
-                /// <summary>Public command carrying a public typed identifier without CS0051.</summary>
-                /// <param name="ExpenseId">The expense identifier.</param>
-                /// <param name="ReceiptId">The receipt identifier.</param>
-                public sealed record SubmitExpenseCommand(ExpenseId ExpenseId, ReceiptId ReceiptId);
-            }
             """;
 
-        var assembly = CompileIds(support, publicId, noNewId, internalId);
+        var assembly = CompileIds(support, expenseId, receiptId);
 
-        var expenseIdType = assembly.GetType("Claimwick.Spending.Contracts.Expenses.Identifiers.ExpenseId")!;
-        Assert.True(expenseIdType.IsPublic);
+        var expenseIdType = assembly.GetType("Claimwick.Spending.Domain.Expenses.Identifiers.ExpenseId")!;
+        Assert.True(expenseIdType.IsNotPublic);
         Assert.Empty(expenseIdType.GetConstructors(BindingFlags.Public | BindingFlags.Instance));
 
         var minted = expenseIdType.GetMethod("New")!.Invoke(null, null)!;
@@ -333,79 +193,8 @@ public sealed class TypedIdsSyncTests
             Assert.Equal(defaultVal, badArgs[2]);
         }
 
-        var receiptIdType = assembly.GetType("Claimwick.Spending.Contracts.Receipts.Identifiers.ReceiptId")!;
-        Assert.Null(receiptIdType.GetMethod("New"));
-
-        var auditIdType = assembly.GetType("Claimwick.Spending.Domain.AuditEntries.Identifiers.AuditEntryId")!;
-        Assert.True(auditIdType.IsNotPublic);
-        Assert.NotNull(auditIdType.GetMethod("New"));
-    }
-
-    /// <summary>A thin hand-written partial record struct companion with custom factory methods compiles beside the generated typed ID with zero warnings or CS0260.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void PartialCompanionCompilesCleanlyBesideGeneratedTypedId()
-    {
-        var generated = TypedIdsRenderer.RenderDotnet(
-            "expense",
-            "Claimwick.Spending.Contracts.Expenses.Identifiers",
-            visibility: "public",
-            includeNew: true);
-
-        const string support = """
-            #nullable enable
-            using System;
-
-            namespace Claimwick.Kernel.Values
-            {
-                /// <summary>Shared typed identifier contract.</summary>
-                public interface ITypedId
-                {
-                    /// <summary>The underlying GUID value.</summary>
-                    Guid Value { get; }
-                }
-            }
-            """;
-
-        const string companion = """
-            #nullable enable
-            using System;
-            using System.Security.Cryptography;
-            using System.Text;
-
-            namespace Claimwick.Spending.Contracts.Expenses.Identifiers;
-
-            public readonly partial record struct ExpenseId
-            {
-                /// <summary>Creates a deterministic expense identifier for a named segment.</summary>
-                /// <param name="segment">The non-empty segment key.</param>
-                /// <returns>The deterministic expense identifier.</returns>
-                public static ExpenseId ForSegment(string segment)
-                {
-                    ArgumentException.ThrowIfNullOrWhiteSpace(segment);
-                    var hash = SHA256.HashData(Encoding.UTF8.GetBytes(segment));
-                    return From(new Guid(hash.AsSpan(0, 16)));
-                }
-            }
-            """;
-
-        var assembly = CompileIds(support, generated, companion);
-
-        var expenseIdType = assembly.GetType("Claimwick.Spending.Contracts.Expenses.Identifiers.ExpenseId")!;
-        var forSegment = expenseIdType.GetMethod("ForSegment")!;
-        var first = forSegment.Invoke(null, ["travel"])!;
-        var second = forSegment.Invoke(null, ["travel"])!;
-        Assert.Equal(first, second);
-        Assert.NotEqual(Guid.Empty, (Guid)expenseIdType.GetProperty("Value")!.GetValue(first)!);
-    }
-
-    /// <summary>Invalid visibility throws ArgumentOutOfRangeException rather than emitting malformed C#.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void InvalidVisibilityThrowsArgumentOutOfRangeException()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() =>
-            TypedIdsRenderer.RenderDotnet("expense", "Claimwick.Spending.Domain.Expenses.Identifiers", visibility: "protected"));
+        var receiptIdType = assembly.GetType("Claimwick.Spending.Domain.Receipts.Identifiers.ReceiptId")!;
+        Assert.NotNull(receiptIdType.GetMethod("New"));
     }
 
     /// <summary>Compiles C# sources with warnings treated as errors and loads the resulting assembly.</summary>
@@ -469,37 +258,6 @@ public sealed class TypedIdsSyncTests
                 public static AccountHolderId New() => new(Guid.CreateVersion7());
                 public static AccountHolderId From(Guid value) => new(value);
             }
-            """);
-
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              placement: contracts
-            - kind: use-case-messages
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: parsers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: validators
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: webapi-transport
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: persistence-registry
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
             """);
 
         var accountHolderAggregate = new Record
@@ -576,7 +334,7 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("using Library.Kernel.Values;", endpoint.Content);
         Assert.DoesNotContain("AccountHolders.Identifiers", endpoint.Content);
 
-        var registry = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingPersistenceRegistry.generated.cs", StringComparison.Ordinal));
+        var registry = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PersistenceRegistry.generated.cs", StringComparison.Ordinal));
         Assert.Contains("\"Library.Kernel.Values\"", registry.Content);
         Assert.DoesNotContain("AccountHolders.Identifiers", registry.Content);
     }
@@ -601,19 +359,6 @@ public sealed class TypedIdsSyncTests
         Derived = derived,
         Raw = JsonElement.Parse("{}"),
     };
-
-    /// <summary>Appends the typed-ids sync target of the fixture module folders to the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    private static void AppendTypedIdsTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
     /// <summary>Loads compiled probe assemblies in isolation.</summary>
     private sealed class ProbeContext : AssemblyLoadContext

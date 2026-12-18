@@ -192,7 +192,7 @@ public sealed class SyncRendererTests
         var plan = SyncPlan.Build(model);
         var file = Assert.Single(
             plan.Files,
-            candidate => candidate.AbsolutePath.EndsWith("LendingEventDecisions.cs", StringComparison.Ordinal));
+            candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Generated", "EventDecisions.generated.cs"), StringComparison.Ordinal));
         var values = DecisionValues(file.Content);
         var events = model.Records
             .Where(record => record.Type == RecordTypes.DomainEvent && !record.Derived)
@@ -314,15 +314,11 @@ public sealed class SyncRendererTests
         Assert.Contains("    form: {\n      command: \"use-case/lending.place-hold\",\n", ScreenBlock(text, "screen/library-app.place-hold"));
     }
 
-    /// <summary>Prepares the large fixture copy with the event-decisions sync target and the extra screens these tests render.</summary>
+    /// <summary>Prepares the large fixture copy with the extra screens these tests render.</summary>
     /// <returns>The temp folder holding the prepared fixture; the caller deletes it.</returns>
     static TempFolder PrepareLibrary()
     {
         var temp = ModelFixture.Prepare("large");
-        var project = Path.Combine(temp.Path, ".litespec", "project.yaml");
-        File.AppendAllText(
-            project,
-            "\nsync:\n- kind: event-decisions\n  stack: dotnet\n  path: apps/api/src/Modules/Library.Lending\n  namespace: Library.Lending\n");
         WriteScreen(temp.Path, "library-app.loan-extend", "Extend Loan", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"]);
         WriteScreen(temp.Path, "library-app.settings", "Library Settings", "/settings", "settings", ["use-case/lending.extend-loan", "use-case/lending.return-copy"]);
         WriteScreen(temp.Path, "library-app.loan-report", "Loan Report", "/loan-report", "report", ["use-case/lending.list-loans"]);
@@ -485,12 +481,12 @@ public sealed class SyncRendererTests
             "Library.Lending.WebApi.Loans.ReadLoan.Responses",
             "Library.{Module}", model);
 
-        Assert.Contains("internal sealed partial record ReadLoanRoute(", route);
+        Assert.Contains("public sealed record ReadLoanRoute(", route);
         Assert.Contains("[FromRoute] LoanId LoanId", route);
         Assert.Contains("/// <implements>use-case/lending.read-loan#route</implements>", route);
         Assert.Contains("using Microsoft.AspNetCore.Mvc;", route);
         Assert.DoesNotContain("[FromQuery", route);
-        Assert.Contains("internal sealed partial record ReadLoanQueryString(", queryString);
+        Assert.Contains("public sealed record ReadLoanQueryString(", queryString);
         Assert.Contains("[FromQuery(Name = \"status\")] string? Status", queryString);
         Assert.Contains("/// <implements>use-case/lending.read-loan#query-string</implements>", queryString);
         Assert.DoesNotContain("[FromRoute]", queryString);
@@ -664,10 +660,10 @@ public sealed class SyncRendererTests
         Assert.Contains("TypedResults.Created($\"/api/lending/copies/{route.CopyId}/loans/{result.LoanId}\"", bodylessEndpoint);
     }
 
-    /// <summary>The target session binder and endpoint style select the handler session parameter type and the MapEndpoint mapping method; an unknown binder falls back to the verified session.</summary>
+    /// <summary>An endpoint maps through Map only and binds a verified-claim input through the verified session the model conventions select, whatever persistence dialect the five-property sync target states.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SessionBinderAndEndpointStyleSelectHandlerDialect()
+    public void EndpointBindsVerifiedSessionAndMapsThroughMap()
     {
         using var temp = TestCli.Temp("sync");
         var record = TestModel.Record(
@@ -675,8 +671,7 @@ public sealed class SyncRendererTests
             """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans"}, "inputs": [{"name": "readerId", "meaning": "The signed-in reader borrowing the copy.", "type": "id", "identifies": "actor/reader", "required": false, "origin": "verified-claim", "verifiedBy": "entry-point/library-app"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
         var target = new SyncTarget(
-            "webapi-transport", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}",
-            EndpointStyle: "map-endpoint", SessionBinder: "VerifiedWorkspace");
+            "webapi-transport", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}", "marten");
 
         var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
             record, "BorrowCopy", "Library.Lending.WebApi.Loans.BorrowCopy",
@@ -686,13 +681,14 @@ public sealed class SyncRendererTests
             "Library.Lending.WebApi.Loans.BorrowCopy.Responses",
             "Library.{Module}", model, target);
 
-        Assert.Contains("VerifiedWorkspace session", endpoint);
-        Assert.Contains("public void MapEndpoint(IEndpointRouteBuilder group)", endpoint);
+        Assert.Contains("VerifiedSession session", endpoint);
+        Assert.Contains("public void Map(IEndpointRouteBuilder group)", endpoint);
         Assert.Contains("session.ReaderId", endpoint);
+        Assert.DoesNotContain("MapEndpoint", endpoint);
+        Assert.DoesNotContain("VerifiedWorkspace", endpoint);
 
         var fallback = new SyncTarget(
-            "webapi-transport", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}",
-            SessionBinder: "ClaimReader");
+            "webapi-transport", "dotnet", "apps/api/src/Modules/Library.{Module}", "Library.{Module}", "efcore");
         var fallbackEndpoint = WebApiTransportRenderer.RenderEndpointDotnet(
             record, "BorrowCopy", "Library.Lending.WebApi.Loans.BorrowCopy",
             "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
@@ -702,7 +698,7 @@ public sealed class SyncRendererTests
             "Library.{Module}", model, fallback);
 
         Assert.Contains("VerifiedSession session", fallbackEndpoint);
-        Assert.DoesNotContain("ClaimReader", fallbackEndpoint);
+        Assert.Contains("public void Map(IEndpointRouteBuilder group)", fallbackEndpoint);
         Assert.DoesNotContain("MapEndpoint", fallbackEndpoint);
     }
 

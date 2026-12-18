@@ -13,8 +13,8 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders inbound message parsers and parsed payload records the use case records
-///     determine: one <c>internal sealed partial record {UseCase}Parsed</c> and one
-///     <c>internal sealed partial class {UseCase}Parser</c> implementing
+///     determine: one <c>internal sealed record {UseCase}Parsed</c> and one
+///     <c>internal sealed class {UseCase}Parser</c> implementing
 ///     <c>ICommandParser&lt;{Message}, {UseCase}Parsed&gt;</c> or
 ///     <c>IQueryParser&lt;{Message}, {UseCase}Parsed&gt;</c> under
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> or
@@ -37,7 +37,7 @@ static class ParsersRenderer
     /// <param name="Sign">The optional <c>sign</c> constraint (<c>positive</c>, <c>non-negative</c>).</param>
     /// <param name="NeedsParsing">Whether this field triggers parser generation.</param>
     /// <param name="IsMonth">Whether this field parses a <c>yyyy-MM</c> month value.</param>
-    /// <param name="ClosedSetType">Optional closed-set hierarchy type name when <c>fromCodeHierarchy</c> applies.</param>
+    /// <param name="ClosedSetType">Optional closed-set type name when a closed-set type exists in source.</param>
     /// <param name="ClosedSetNamespace">Optional namespace declaring <paramref name="ClosedSetType"/>.</param>
     internal sealed record ParserField(
         string Name,
@@ -79,15 +79,13 @@ static class ParsersRenderer
         IReadOnlyList<string> ExtraUsings);
 
     /// <summary>Inspection findings for hand-written parser files in one use-case folder.</summary>
-    /// <param name="OverridesAll">Whether a non-partial or overriding hand-written parser replaces the generated parser.</param>
-    /// <param name="HasAdditionalHook">Whether a partial companion implements <c>ParseAdditional</c>.</param>
-    /// <param name="ParsedSuppressed">Whether a hand-written non-partial type declares <c>{UseCase}Parsed</c>.</param>
+    /// <param name="OverridesAll">Whether a hand-written parser replaces the generated parser.</param>
+    /// <param name="ParsedSuppressed">Whether a hand-written type declares <c>{UseCase}Parsed</c>.</param>
     /// <param name="SuppressorPath">The path of the suppressing parser file, or null.</param>
     /// <param name="SuppressionTrigger">The audit suppression trigger, or null.</param>
     /// <param name="ParsedSuppressorPath">The path of the file suppressing <c>{UseCase}Parsed</c>, or null.</param>
     private sealed record FolderInspection(
         bool OverridesAll,
-        bool HasAdditionalHook,
         bool ParsedSuppressed,
         string? SuppressorPath,
         string? SuppressionTrigger,
@@ -166,9 +164,9 @@ static class ParsersRenderer
             var fields = ReadParserFields(model, target, module, record, messageName, sourceTypes);
             var hasShapeRefs = record.Ids("usesShapes").Count > 0;
             var needsParser = fields.Count > 0
-                && (fields.Any(field => field.NeedsParsing) || hasShapeRefs || inspection.HasAdditionalHook);
+                && (fields.Any(field => field.NeedsParsing) || hasShapeRefs);
 
-            if (!needsParser && !inspection.HasAdditionalHook)
+            if (!needsParser)
             {
                 continue;
             }
@@ -226,7 +224,7 @@ static class ParsersRenderer
         }
     }
 
-    /// <summary>Renders the strongly typed <c>{UseCase}Parsed</c> partial record as C#.</summary>
+    /// <summary>Renders the strongly typed <c>{UseCase}Parsed</c> record as C#.</summary>
     /// <param name="spec">The resolved parser specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderParsedDotnet(ParserSpec spec)
@@ -283,16 +281,16 @@ static class ParsersRenderer
 
         if (spec.Fields.Count == 0)
         {
-            lines.Add($"internal sealed partial record {spec.ParsedTypeName};");
+            lines.Add($"internal sealed record {spec.ParsedTypeName};");
         }
         else if (spec.Fields.Count == 1)
         {
             var only = spec.Fields[0];
-            lines.Add($"internal sealed partial record {spec.ParsedTypeName}({only.TargetType} {only.PropertyName});");
+            lines.Add($"internal sealed record {spec.ParsedTypeName}({only.TargetType} {only.PropertyName});");
         }
         else
         {
-            lines.Add($"internal sealed partial record {spec.ParsedTypeName}(");
+            lines.Add($"internal sealed record {spec.ParsedTypeName}(");
 
             for (var index = 0; index < spec.Fields.Count; index++)
             {
@@ -305,7 +303,7 @@ static class ParsersRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the <c>{UseCase}Parser</c> partial class implementing <c>ICommandParser</c> or <c>IQueryParser</c> as C#.</summary>
+    /// <summary>Renders the <c>{UseCase}Parser</c> class implementing <c>ICommandParser</c> or <c>IQueryParser</c> as C#.</summary>
     /// <param name="spec">The resolved parser specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderParserDotnet(ParserSpec spec)
@@ -375,7 +373,7 @@ static class ParsersRenderer
         var title = spec.Title.Length > 0 ? spec.Title : spec.UseCaseId;
         lines.AddRange(SyncNaming.XmlDocLines($"Parses and converts raw inputs of {title} before Domain runs.", ""));
         lines.Add(SyncNaming.ImplementsLine(spec.UseCaseId, "parser"));
-        lines.Add($"internal sealed partial class {spec.ParserClassName} : {contractInterface}");
+        lines.Add($"internal sealed class {spec.ParserClassName} : {contractInterface}");
         lines.Add("{");
 
         if (staticMembers.Count > 0)
@@ -423,21 +421,9 @@ static class ParsersRenderer
             }
         }
 
-        lines.Add("        ParseAdditional(message, ref parsed, failures);");
-        lines.Add("");
-        lines.Add("        if (failures.Count > 0)");
-        lines.Add("        {");
-        lines.Add($"            return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Invalid<{spec.ParsedTypeName}>(failures));");
-        lines.Add("        }");
         lines.Add("");
         lines.Add($"        return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Valid(parsed));");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to parse or refine additional inputs.</summary>");
-        lines.Add("    /// <param name=\"message\">The inbound message being parsed.</param>");
-        lines.Add("    /// <param name=\"parsed\">The parsed payload to refine.</param>");
-        lines.Add("    /// <param name=\"failures\">The failure list to append to.</param>");
-        lines.Add($"    partial void ParseAdditional({spec.MessageName} message, ref {spec.ParsedTypeName} parsed, List<ValidationFailure> failures);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -463,7 +449,7 @@ static class ParsersRenderer
         var sourceBase = StripNullable(field.SourceType);
         var targetBase = StripNullable(field.TargetType);
 
-        // 1. Closed-set hierarchy with TryFromCode
+        // 1. Closed-set type with TryFromCode
         if (field.ClosedSetType is { Length: > 0 } closedSetType)
         {
             if (string.Equals(sourceBase, closedSetType, StringComparison.Ordinal))
@@ -961,7 +947,7 @@ static class ParsersRenderer
         var takenProps = new HashSet<string>(StringComparer.Ordinal);
         var takenNested = new HashSet<string>(StringComparer.Ordinal);
         var closedSetsTarget = model.Config.Sync.FirstOrDefault(item =>
-            item.Kind == "closed-sets" && item.Stack == "dotnet" && item.FromCodeHierarchy);
+            item.Kind == "closed-sets" && item.Stack == "dotnet");
 
         foreach (var node in record.Objects(RecordFields.Inputs))
         {
@@ -1047,9 +1033,9 @@ static class ParsersRenderer
         return fields;
     }
 
-    /// <summary>Resolves a matching closed-set hierarchy type when <c>closed-sets</c> enables <c>fromCodeHierarchy</c>.</summary>
+    /// <summary>Resolves a matching closed-set type when a <c>closed-sets</c> target is configured and the type exists in source.</summary>
     /// <param name="model">The built project model.</param>
-    /// <param name="closedSetsTarget">The <c>closed-sets</c> sync target when configured with hierarchy emission, or null.</param>
+    /// <param name="closedSetsTarget">The <c>closed-sets</c> sync target, or null.</param>
     /// <param name="module">The owning module name.</param>
     /// <param name="yamlType">The input field YAML type.</param>
     /// <param name="fieldName">The input field YAML name.</param>
@@ -1365,7 +1351,7 @@ static class ParsersRenderer
     /// <param name="parserClassName">The expected generated parser class name.</param>
     /// <param name="parsedTypeName">The expected generated parsed payload record name.</param>
     /// <param name="messageName">The inbound message type name.</param>
-    /// <returns>The inspection summary describing any suppressor or companion extension hook.</returns>
+    /// <returns>The inspection summary describing any suppressing hand-written parser.</returns>
     private static FolderInspection InspectHandWrittenParser(
         string useCaseFolder,
         string parserClassName,
@@ -1374,11 +1360,10 @@ static class ParsersRenderer
     {
         if (!Directory.Exists(useCaseFolder))
         {
-            return new FolderInspection(false, false, false, null, null, null);
+            return new FolderInspection(false, false, null, null, null);
         }
 
         var overridesAll = false;
-        var hasAdditional = false;
         var parsedSuppressed = false;
         string? suppressorPath = null;
         string? suppressionTrigger = null;
@@ -1417,7 +1402,7 @@ static class ParsersRenderer
                     var isPartial = type.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
                     var typeName = type.Identifier.ValueText;
 
-                    if (string.Equals(typeName, parsedTypeName, StringComparison.OrdinalIgnoreCase) && !isPartial)
+                    if (string.Equals(typeName, parsedTypeName, StringComparison.OrdinalIgnoreCase))
                     {
                         parsedSuppressed = true;
                         parsedSuppressorPath ??= file;
@@ -1450,6 +1435,12 @@ static class ParsersRenderer
                         suppressorPath ??= file;
                         suppressionTrigger ??= "non-partial-type";
                     }
+                    else
+                    {
+                        overridesAll = true;
+                        suppressorPath ??= file;
+                        suppressionTrigger ??= "partial-type";
+                    }
 
                     foreach (var method in type.Members.OfType<MethodDeclarationSyntax>())
                     {
@@ -1459,20 +1450,16 @@ static class ParsersRenderer
                             suppressorPath ??= file;
                             suppressionTrigger ??= "method-decl";
                         }
-                        else if (string.Equals(method.Identifier.ValueText, "ParseAdditional", StringComparison.Ordinal))
-                        {
-                            hasAdditional = true;
-                        }
                     }
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return new FolderInspection(overridesAll, hasAdditional, parsedSuppressed, suppressorPath, suppressionTrigger, parsedSuppressorPath);
+            return new FolderInspection(overridesAll, parsedSuppressed, suppressorPath, suppressionTrigger, parsedSuppressorPath);
         }
 
-        return new FolderInspection(overridesAll, hasAdditional, parsedSuppressed, suppressorPath, suppressionTrigger, parsedSuppressorPath);
+        return new FolderInspection(overridesAll, parsedSuppressed, suppressorPath, suppressionTrigger, parsedSuppressorPath);
     }
 
     /// <summary>Whether <paramref name="type"/> names <c>ICommandParser</c>, <c>IQueryParser</c>, or <c>IMessageParser</c> matching <paramref name="messageName"/>.</summary>
@@ -1571,7 +1558,7 @@ static class ParsersRenderer
         }
     }
 
-    /// <summary>Adds standard framework and collection usings required by a target C# type.</summary>
+    /// <summary>Adds standard framework and collection usings required by a target C# type, plus the inputs namespace when any nested or row DTO type of the type text lives there.</summary>
     /// <param name="usings">The using directive set to populate.</param>
     /// <param name="typeText">The resolved C# type string.</param>
     /// <param name="inputsNamespace">The module's inputs/contracts namespace.</param>
@@ -1590,9 +1577,13 @@ static class ParsersRenderer
             usings.Add("System.Collections.Generic");
         }
 
-        if (!IsBuiltInOrFrameworkType(StripNullable(typeText)))
+        foreach (var token in typeText.Split(['<', '>', '[', ']', ' ', '.', '?', ','], StringSplitOptions.RemoveEmptyEntries))
         {
-            usings.Add(inputsNamespace);
+            if (!IsBuiltInOrFrameworkType(token))
+            {
+                usings.Add(inputsNamespace);
+                break;
+            }
         }
     }
 
@@ -1601,8 +1592,9 @@ static class ParsersRenderer
     /// <returns>True when the type is built-in or an <c>Id</c>/<c>Money</c>/<c>IReadOnlyList</c>; otherwise false.</returns>
     private static bool IsBuiltInOrFrameworkType(string simpleType) =>
         simpleType is "string" or "int" or "long" or "decimal" or "bool" or "double" or "float"
-            or "byte[]" or "Guid" or "DateOnly" or "DateTimeOffset" or "TimeSpan" or "Money"
-            || simpleType.StartsWith("IReadOnlyList<", StringComparison.Ordinal)
+            or "byte" or "sbyte" or "short" or "ushort" or "uint" or "ulong" or "char" or "object"
+            or "Guid" or "DateOnly" or "DateTimeOffset" or "TimeSpan" or "DateTime" or "Money"
+            or "IReadOnlyList" or "IEnumerable" or "List" or "IReadOnlyCollection"
             || simpleType.EndsWith("Id", StringComparison.Ordinal);
 
     /// <summary>Whether a rendered C# type contains the given simple identifier.</summary>

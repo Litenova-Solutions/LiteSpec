@@ -290,7 +290,7 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 
 **Example:** The Claimwick list-expenses query handler projects directly through `IReadDbContext` with a tenant filter and store-level paging, while the submit-expense command handler uses its repository without `IReadDbContext` or `IServiceProvider`.
 
-**Checked by:** `dotnet build` reports `LS2011` for a query handler taking a repository, `LS2043` for exceeding the constructor dependency budget, `LS2063` for a tenant-scoped query omitting a tenant filter, `LS2074` for exceeding the handler size budget, `LS2076` for an Application service locator or imperative leak, and `LS2077` for a command handler using a read context or a list query paging in memory; `litespec model check` reports `write-undeclared`, `handler-size-limit` (level S), and `helper-duplicate` (level S), and `litespec model review` reports `sync-suppressed` (level R).
+**Checked by:** `dotnet build` reports `LS2011` for a query handler taking a repository, `LS2043` for exceeding the constructor dependency budget, `LS2063` for a tenant-scoped query omitting a tenant filter, `LS2074` for exceeding the handler size budget, `LS2076` for an Application service locator or imperative leak, and `LS2077` for a command handler using a read context or a list query paging in memory; `litespec model check` reports `write-undeclared`, `handler-size-limit` (level S), and `helper-duplicate` (level S), and `litespec model review` reports `sync-suppressed` (level S).
 
 ### Call Shared Logic Instead of Copying It
 

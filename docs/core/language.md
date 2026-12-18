@@ -195,6 +195,7 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 | `height` | cards in one grid row of differing heights | `card-row-height` |
 | `oversized` | a file or class exceeds its size or scope limit | `test-class-oversized` |
 | `suppressed` | generated output is suppressed by a hand-written file | `sync-suppressed` |
+| `unauthorized` | a hand-written partial companion sits beside a sealed generated file outside the four sanctioned partial hooks | `generated-partial-unauthorized` |
 
 A finding message states one present-tense fact: it opens with the subject title and its quoted identifier and says what is true, not what to do. What to do appears in the finding table on the [model command page](../tools/model.md), in its own column. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
 

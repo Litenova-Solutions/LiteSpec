@@ -96,7 +96,7 @@ static class PipelineDefinitionsRenderer
                 ?? yamlOutputsNamespace;
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment ?? "Module", stem);
             var folder = Path.Combine(useCaseFolder, "Definitions");
-            var (handWritten, handWrittenHoldMethods, suppressors) = InspectUseCaseFolder(message, folder);
+            var (handWritten, suppressors) = InspectUseCaseFolder(message, folder);
             var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
             var accessPoliciesNamespace = SyncNaming.ResolveModule(
                 SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
@@ -121,7 +121,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, bypassSuppression ? null : handWrittenHoldMethods, outputsNamespace, inTenantIsMethod) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -154,10 +154,9 @@ static class PipelineDefinitionsRenderer
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="handWrittenConcerns">The concerns whose definition class a hand-written file already defines.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
-    /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null, bool inTenantIsMethod = true)
+    public static string RenderDotnet(Record useCase, string message, string definitionsNamespace, string inputsNamespace, IReadOnlySet<string> handWrittenConcerns, string? accessPoliciesNamespace = null, bool inTenantIsMethod = true)
     {
         var blocks = new List<(string Concern, List<string> Lines)>();
 
@@ -167,7 +166,7 @@ static class PipelineDefinitionsRenderer
             ("Audit", () => AuditBlock(useCase, message)),
             ("Tenancy", () => TenancyBlock(useCase, message)),
             ("Idempotency", () => IdempotencyBlock(useCase, message)),
-            ("Hold", () => HoldBlock(useCase, message, handWrittenHoldMethods)),
+            ("Hold", () => HoldBlock(useCase, message)),
         })
         {
             if (handWrittenConcerns.Contains(concern))
@@ -234,11 +233,10 @@ static class PipelineDefinitionsRenderer
     /// <param name="definitionsNamespace">The C# namespace of the synced file.</param>
     /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
-    /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <param name="outputsNamespace">Optional resolved namespace holding the result type; defaults to the Outputs sibling of <paramref name="inputsNamespace" /> when null.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, IReadOnlySet<string>? handWrittenHoldMethods = null, string? outputsNamespace = null, bool inTenantIsMethod = true)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true)
     {
         var block = concern switch
         {
@@ -246,7 +244,7 @@ static class PipelineDefinitionsRenderer
             "Audit" => AuditBlock(useCase, message),
             "Tenancy" => TenancyBlock(useCase, message),
             "Idempotency" => IdempotencyBlock(useCase, message),
-            "Hold" => HoldBlock(useCase, message, handWrittenHoldMethods),
+            "Hold" => HoldBlock(useCase, message),
             _ => null,
         };
 
@@ -330,7 +328,8 @@ static class PipelineDefinitionsRenderer
         }
 
         if (blockText.Contains("IReadOnlyList<", StringComparison.Ordinal)
-            || blockText.Contains("List<", StringComparison.Ordinal))
+            || blockText.Contains("List<", StringComparison.Ordinal)
+            || blockText.Contains("KeyValuePair<", StringComparison.Ordinal))
         {
             usings.Add("System.Collections.Generic");
         }
@@ -349,9 +348,8 @@ static class PipelineDefinitionsRenderer
     /// <summary>Renders the hold definition of a command that declares cross-aggregate guards, a hold mode, or a hold key, or null when it declares none.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
-    /// <param name="handWrittenHoldMethods">Optional hold selector method names already implemented in a hand-written partial hold definition.</param>
     /// <returns>The class lines, or null.</returns>
-    private static List<string>? HoldBlock(Record useCase, string message, IReadOnlySet<string>? handWrittenHoldMethods = null)
+    private static List<string>? HoldBlock(Record useCase, string message)
     {
         if (useCase.Field(RecordFields.Kind) != "command" || !DeclaresHold(useCase))
         {
@@ -373,27 +371,19 @@ static class PipelineDefinitionsRenderer
         var summary = $"Declares a {mode} hold keyed by {resolution.SummaryTemplate} for {useCase.Title}.";
         var patience = PatienceOf(consistency);
         var lines = DefinitionDocs(summary, useCase.Id, "hold");
-        lines.Add($"internal sealed partial class {message}HoldDefinition : IHoldDefinition<{message}>");
+        lines.Add($"internal sealed class {message}HoldDefinition : IHoldDefinition<{message}>");
         lines.Add("{");
         lines.Add("    /// <summary>Gets the hold the pipeline takes for the message.</summary>");
 
         if (mode == "multiple")
         {
             lines.Add($"    public HoldDeclaration Hold => HoldDeclaration.Multiple<{message}>(static command => HoldKeysOf(command), {patience});");
-
-            if (handWrittenHoldMethods?.Contains("HoldKeysOf") != true)
-            {
-                AppendMultipleHoldKeyMethods(lines, message, resolution, complexKey);
-            }
+            AppendMultipleHoldKeyMethods(lines, useCase, message, resolution, complexKey);
         }
         else
         {
             lines.Add($"    public HoldDeclaration Hold => HoldDeclaration.{factory}<{message}>(static command => HoldKeyOf(command), {patience});");
-
-            if (handWrittenHoldMethods?.Contains("HoldKeyOf") != true)
-            {
-                AppendSingleHoldKeyMethods(lines, message, resolution, complexKey);
-            }
+            AppendSingleHoldKeyMethods(lines, useCase, message, resolution, complexKey);
         }
 
         lines.Add("}");
@@ -401,75 +391,60 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
-    /// <summary>Appends the single-key hold selector and its partial extension hook to a hold definition class.</summary>
+    /// <summary>Appends the single-key hold selector to a hold definition class.</summary>
     /// <param name="lines">The class lines to append to.</param>
+    /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="resolution">The resolved hold key template of the command.</param>
-    /// <param name="complexKey">Whether the key requires hand-written resolution in a partial companion.</param>
+    /// <param name="complexKey">Whether the stated template names inputs the command does not declare.</param>
     private static void AppendSingleHoldKeyMethods(
         List<string> lines,
+        Record useCase,
         string message,
         HoldKeyResolution resolution,
         bool complexKey)
     {
+        if (complexKey)
+        {
+            throw UnscopedHoldKey(
+                useCase,
+                $"its stated hold key '{resolution.Template}' names inputs the command does not declare, so the hold key cannot be resolved from the command");
+        }
+
         lines.Add("");
         lines.Add($"    /// <summary>Selects the hold key of one {message} from the scoped key the record resolves.</summary>");
         lines.Add($"    private static string HoldKeyOf({message} command)");
         lines.Add("    {");
-
-        if (complexKey)
-        {
-            var source = resolution.Template;
-            lines.Add("        string? key = null;");
-            lines.Add("        ResolveHoldKey(command, ref key);");
-            lines.Add($"        return key ?? throw new InvalidOperationException(\"Hold key '{SyncNaming.EscapeLiteral(source)}' for {message} must be resolved in ResolveHoldKey.\");");
-            lines.Add("    }");
-            lines.Add("");
-            lines.Add($"    static partial void ResolveHoldKey({message} command, ref string? key);");
-            return;
-        }
-
         var defaultKey = HoldKeySelectorBody(resolution.Template, resolution.DeclaredInputs);
         lines.Add($"        string? key = {defaultKey};");
-        lines.Add("        OverrideHoldKey(command, ref key);");
         lines.Add("        return key ?? string.Empty;");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add($"    static partial void OverrideHoldKey({message} command, ref string? key);");
     }
 
-    /// <summary>Appends the multi-key hold selector and its partial extension hook to a multiple-hold definition class.</summary>
+    /// <summary>Appends the multi-key hold selector to a multiple-hold definition class.</summary>
     /// <param name="lines">The class lines to append to.</param>
+    /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="resolution">The resolved hold key templates of the command.</param>
-    /// <param name="complexKey">Whether the keys require hand-written resolution in a partial companion.</param>
+    /// <param name="complexKey">Whether the stated template names inputs the command does not declare.</param>
     private static void AppendMultipleHoldKeyMethods(
         List<string> lines,
+        Record useCase,
         string message,
         HoldKeyResolution resolution,
         bool complexKey)
     {
+        if (complexKey)
+        {
+            throw UnscopedHoldKey(
+                useCase,
+                $"its stated hold key '{resolution.Template}' names inputs the command does not declare, so the hold key cannot be resolved from the command");
+        }
+
         lines.Add("");
         lines.Add($"    /// <summary>Selects the hold keys of one {message} from the scoped keys the record resolves.</summary>");
         lines.Add($"    private static IReadOnlyList<HoldKey> HoldKeysOf({message} command)");
         lines.Add("    {");
-
-        if (complexKey)
-        {
-            var source = resolution.Template;
-            lines.Add("        var keys = new List<HoldKey>();");
-            lines.Add("        ResolveHoldKeys(command, keys);");
-            lines.Add("        if (keys.Count == 0)");
-            lines.Add("        {");
-            lines.Add($"            throw new InvalidOperationException(\"Hold keys '{SyncNaming.EscapeLiteral(source)}' for {message} must be resolved in ResolveHoldKeys.\");");
-            lines.Add("        }");
-            lines.Add("");
-            lines.Add("        return keys;");
-            lines.Add("    }");
-            lines.Add("");
-            lines.Add($"    static partial void ResolveHoldKeys({message} command, List<HoldKey> keys);");
-            return;
-        }
 
         if (resolution.PerGuardTemplates is { Count: > 1 } perGuard)
         {
@@ -484,11 +459,8 @@ static class PipelineDefinitionsRenderer
             lines.Add("        var keys = new List<HoldKey> { new(resolved ?? string.Empty, HoldMode.Exclusive) };");
         }
 
-        lines.Add("        OverrideHoldKeys(command, keys);");
         lines.Add("        return keys;");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add($"    static partial void OverrideHoldKeys({message} command, List<HoldKey> keys);");
     }
 
     /// <summary>One declared command input read for hold-key derivation.</summary>
@@ -499,10 +471,10 @@ static class PipelineDefinitionsRenderer
     /// <param name="Role">The input role as written, or null.</param>
     private sealed record InputFact(string RawName, string PascalName, string? Type, string? Identifies, string? Role);
 
-    /// <summary>The resolved hold key of one command: its template, its per-guard templates for a multiple hold, and whether it needs hand-written resolution.</summary>
+    /// <summary>The resolved hold key of one command: its template, its per-guard templates for a multiple hold, and whether it names undeclared inputs.</summary>
     /// <param name="Template">The single hold key template, or the joined per-guard templates of a multiple hold.</param>
     /// <param name="PerGuardTemplates">The per-guard templates of a derived multiple hold, or null.</param>
-    /// <param name="Complex">Whether the stated template needs the partial Resolve hook.</param>
+    /// <param name="Complex">Whether the stated template names inputs the command does not declare.</param>
     /// <param name="DeclaredInputs">The declared input member names in PascalCase.</param>
     private sealed record HoldKeyResolution(
         string Template,
@@ -1061,19 +1033,17 @@ static class PipelineDefinitionsRenderer
     ];
 
     /// <summary>
-    ///     Inspects non-generated C# files in the use case subtree for hand-written pipeline definitions
-    ///     and partial hold-key selector implementations. A non-partial top-level type carrying the generated
-    ///     definition name or any type implementing a concern's definition interface suppresses that concern;
-    ///     a partial hold definition implementing <c>HoldKeyOf</c> or <c>HoldKeysOf</c> suppresses only the
-    ///     generated selector body while keeping the generated <c>IHoldDefinition</c> declaration.
+    ///     Inspects non-generated C# files in the use case subtree for hand-written pipeline definitions.
+    ///     A top-level type carrying the generated definition name or any type implementing a concern's
+    ///     definition interface suppresses that concern, and a hand-written partial hold definition
+    ///     suppresses the sealed generated hold definition it would otherwise duplicate.
     /// </summary>
     /// <param name="message">The message type name, such as SubmitExpenseCommand.</param>
     /// <param name="definitionsFolder">The Definitions folder of the use case Application folder.</param>
-    /// <returns>The suppressed concern names, any hand-written hold selector method names, and the first suppressor file and trigger of each suppressed concern.</returns>
-    private static (HashSet<string> SuppressedConcerns, HashSet<string> HoldMethods, Dictionary<string, (string? Path, string? Trigger)> Suppressors) InspectUseCaseFolder(string message, string definitionsFolder)
+    /// <returns>The suppressed concern names and the first suppressor file and trigger of each suppressed concern.</returns>
+    private static (HashSet<string> SuppressedConcerns, Dictionary<string, (string? Path, string? Trigger)> Suppressors) InspectUseCaseFolder(string message, string definitionsFolder)
     {
         var suppressed = new HashSet<string>(StringComparer.Ordinal);
-        var holdMethods = new HashSet<string>(StringComparer.Ordinal);
         var suppressors = new Dictionary<string, (string? Path, string? Trigger)>(StringComparer.Ordinal);
 
         void Suppress(string concern, string file, string trigger)
@@ -1090,7 +1060,7 @@ static class PipelineDefinitionsRenderer
 
         if (useCaseFolder is null || !Directory.Exists(useCaseFolder))
         {
-            return (suppressed, holdMethods, suppressors);
+            return (suppressed, suppressors);
         }
 
         try
@@ -1135,17 +1105,9 @@ static class PipelineDefinitionsRenderer
                     }
 
                     if (isPartial
-                        && declaration is TypeDeclarationSyntax holdType
                         && string.Equals(declaration.Identifier.ValueText, message + "HoldDefinition", StringComparison.OrdinalIgnoreCase))
                     {
-                        foreach (var method in holdType.Members.OfType<MethodDeclarationSyntax>())
-                        {
-                            if (method.Identifier.ValueText is "HoldKeyOf" or "HoldKeysOf"
-                                && (method.Body is not null || method.ExpressionBody is not null))
-                            {
-                                holdMethods.Add(method.Identifier.ValueText);
-                            }
-                        }
+                        Suppress("Hold", file, "partial-type");
                     }
 
                     if (declaration.BaseList is null)
@@ -1168,7 +1130,7 @@ static class PipelineDefinitionsRenderer
             // An unreadable subtree keeps the concerns found so far; the generated files still render.
         }
 
-        return (suppressed, holdMethods, suppressors);
+        return (suppressed, suppressors);
     }
 
     /// <summary>The concern a base type suppresses for the message: its definition interface, or its <c>IMessageDefinition</c> declaration type, when its message argument names this message.</summary>
@@ -1735,6 +1697,16 @@ static class PipelineDefinitionsRenderer
                     : $"static command => $\"{string.Join(":", targets.Select(target => $"{{command.{target}}}"))}\"";
                 declaration += $".WithTargetFrom<{message}>({projector})";
             }
+
+            if (AuditReasonSelectorOf(useCase, audit, message) is { Length: > 0 } reasonSelector)
+            {
+                declaration += "." + reasonSelector;
+            }
+
+            if (AuditPropertiesSelectorOf(useCase, audit, message) is { Length: > 0 } propertiesSelector)
+            {
+                declaration += "." + propertiesSelector;
+            }
         }
 
         var lines = DefinitionDocs(summary, useCase.Id, "audit");
@@ -1807,6 +1779,77 @@ static class PipelineDefinitionsRenderer
             if (TextOf(entry, RecordFields.Name) is { Length: > 0 } name)
             {
                 names.Add(Naming.Pascal(name));
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The declared output member names of a use case record, in PascalCase: the names of its outputs array for a command, or of every include group field for a query.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The declared output member names.</returns>
+    private static HashSet<string> DeclaredOutputNames(Record useCase)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        if (useCase.Field(RecordFields.Kind) == "query")
+        {
+            if (useCase.Raw.ValueKind == JsonValueKind.Object
+                && useCase.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+                && outputs.ValueKind == JsonValueKind.Object
+                && outputs.TryGetProperty(RecordFields.Include, out var include)
+                && include.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var group in include.EnumerateObject())
+                {
+                    if (group.Value.ValueKind == JsonValueKind.Object
+                        && group.Value.TryGetProperty(RecordFields.Fields, out var listed)
+                        && listed.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var entry in listed.EnumerateArray())
+                        {
+                            if (TextOf(entry, RecordFields.Name) is { Length: > 0 } name)
+                            {
+                                names.Add(Naming.Pascal(name));
+                            }
+                        }
+                    }
+                }
+            }
+
+            return names;
+        }
+
+        foreach (var entry in useCase.Objects(RecordFields.Outputs))
+        {
+            if (TextOf(entry, RecordFields.Name) is { Length: > 0 } name)
+            {
+                names.Add(Naming.Pascal(name));
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>Whether the record states an outputs declaration at all: a command outputs entry (array, empty array or <c>none</c>) or a query outputs object.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when an outputs entry stands on the record.</returns>
+    private static bool DeclaresOutputs(Record useCase) =>
+        useCase.Raw.ValueKind == JsonValueKind.Object
+        && useCase.Raw.TryGetProperty(RecordFields.Outputs, out _);
+
+    /// <summary>The fallback output member names of a command that states no outputs: the identity of each aggregate it writes, as the scaffold result carries.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The fallback output member names.</returns>
+    private static HashSet<string> FallbackOutputNames(Record useCase)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var write in useCase.Ids(RecordFields.Writes))
+        {
+            if (Identifiers.TrySplit(SyncNaming.StripFragment(write), out _, out _, out var leaf) && leaf.Length > 0)
+            {
+                names.Add(Naming.Pascal(leaf) + "Id");
             }
         }
 
@@ -2001,6 +2044,132 @@ static class PipelineDefinitionsRenderer
         }
 
         return $"static command => command.{condition} ? command.{thenMember}.ToString() : command.{elseMember}.ToString()";
+    }
+
+    /// <summary>The result-aware audit reason selector of one audit record: <c>WithReasonFromResult</c> when the reason is carried by one outputs field, <c>WithReasonFrom</c> for a reason template over the inputs, or null when the record states neither.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="audit">The audit object, or null when the record states none.</param>
+    /// <param name="message">The message type name.</param>
+    /// <returns>The selector chain segment, or null.</returns>
+    private static string? AuditReasonSelectorOf(Record useCase, JsonElement? audit, string message)
+    {
+        if (audit is not JsonElement element || element.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var resultType = ResultTypeNameOf(message);
+
+        if (element.TryGetProperty("reasonFromOutput", out var reasonFromOutput)
+            && reasonFromOutput.ValueKind == JsonValueKind.Object
+            && TextOf(reasonFromOutput, "from") == "outputs"
+            && TextOf(reasonFromOutput, "field") is { Length: > 0 } field)
+        {
+            var member = Naming.Pascal(field);
+
+            if (TextOf(reasonFromOutput, "template") is { Length: > 0 } template)
+            {
+                var placeholders = PlaceholderNames(template, out var malformed);
+
+                if (!malformed && placeholders.Count > 0 && placeholders.All(name => string.Equals(Naming.Pascal(name), member, StringComparison.Ordinal)))
+                {
+                    return $"WithReasonFromResult<{message}, {resultType}>((message, result) => {InterpolatedResultProjector(template, member)})";
+                }
+            }
+
+            return $"WithReasonFromResult<{message}, {resultType}>((message, result) => result.{member}.ToString())";
+        }
+
+        if (TextOf(element, "reasonTemplate") is { Length: > 0 } reasonTemplate
+            && InterpolatedTargetProjector(reasonTemplate, DeclaredInputNames(useCase)) is { Length: > 0 } projector)
+        {
+            return $"WithReasonFrom<{message}>({projector})";
+        }
+
+        return null;
+    }
+
+    /// <summary>The interpolated projector of one audit reason template read from the result member.</summary>
+    /// <param name="template">The reason template as written.</param>
+    /// <param name="member">The result member name in PascalCase.</param>
+    /// <returns>The projector expression.</returns>
+    private static string InterpolatedResultProjector(string template, string member)
+    {
+        var builder = new StringBuilder();
+        var index = 0;
+
+        while (index < template.Length)
+        {
+            var open = template.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                builder.Append(SyncNaming.EscapeLiteral(template[index..]));
+                break;
+            }
+
+            var close = template.IndexOf('}', open + 1);
+            builder.Append(SyncNaming.EscapeLiteral(template[index..open]));
+            builder.Append("{result.");
+            builder.Append(member);
+            builder.Append('}');
+            index = close + 1;
+        }
+
+        return $"$\"{builder}\"";
+    }
+
+    /// <summary>The result-aware audit properties selector of one audit record: <c>WithPropertiesFromResult</c> projecting each stated field from the message when it names a declared input and from the result when it names a declared output, or null when the record states no properties.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="audit">The audit object, or null when the record states none.</param>
+    /// <param name="message">The message type name.</param>
+    /// <returns>The selector chain segment, or null.</returns>
+    /// <exception cref="InvalidOperationException">A stated audit property names neither a declared input nor a declared output, so no result member carries it.</exception>
+    private static string? AuditPropertiesSelectorOf(Record useCase, JsonElement? audit, string message)
+    {
+        if (audit is not JsonElement element
+            || element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty("properties", out var properties)
+            || properties.ValueKind != JsonValueKind.Array)
+        {
+            return null;
+        }
+
+        var declaredInputs = DeclaredInputNames(useCase);
+        var declaredOutputs = DeclaredOutputNames(useCase);
+        var resultMembers = declaredOutputs.Count > 0 || DeclaresOutputs(useCase)
+            ? declaredOutputs
+            : FallbackOutputNames(useCase);
+        var verifyResult = DeclaresOutputs(useCase) || resultMembers.Count > 0;
+        var entries = new List<string>();
+
+        foreach (var entry in properties.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.String || entry.GetString() is not { Length: > 0 } field)
+            {
+                continue;
+            }
+
+            var member = Naming.Pascal(field);
+
+            if (!declaredInputs.Contains(member) && verifyResult && !resultMembers.Contains(member))
+            {
+                throw new InvalidOperationException(
+                    $"Audit property '{field}' of use case '{useCase.Id}' names neither a declared input nor a declared output; pipeline-definitions cannot project it from the result.");
+            }
+
+            var source = declaredInputs.Contains(member) ? $"message.{member}" : $"result.{member}";
+            entries.Add($"new KeyValuePair<string, string>(\"{SyncNaming.EscapeLiteral(field)}\", {source}.ToString())");
+        }
+
+        if (entries.Count == 0)
+        {
+            return null;
+        }
+
+        var resultType = ResultTypeNameOf(message);
+
+        return $"WithPropertiesFromResult<{message}, {resultType}>((message, result) => new[] {{ {string.Join(", ", entries)} }})";
     }
 
     /// <summary>Renders the tenancy definition from the access tenant reach, or null when the record states none.</summary>

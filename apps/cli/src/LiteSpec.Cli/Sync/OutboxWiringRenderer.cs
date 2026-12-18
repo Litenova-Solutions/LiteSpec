@@ -21,7 +21,7 @@ namespace LiteSpec.Cli.Sync;
 ///     under <c>Infrastructure/Messaging/{DomainEvent}Translator.generated.cs</c>
 ///     delegating to <see cref="ContractEventsRenderer"/>'s <c>From</c> factory while
 ///     preserving domain-event or deterministic message identities across retries, plus
-///     one <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> per module
+///     one sealed generated <c>Generated/OutboxWiring.generated.cs</c> per module
 ///     carrying <c>ConfigureGeneratedOutbox</c>, <c>ContributeGeneratedRefusals</c>,
 ///     <c>ContributeGeneratedRefusalProblems</c>, <c>ConfigureGeneratedLiteBus</c>,
 ///     <c>AddRecurringJobs</c>, <c>AddGeneratedServices</c>, and <c>VerifyEventProducers</c>.
@@ -96,7 +96,7 @@ static class OutboxWiringRenderer
         CollectModuleOutboxWiring(model, target, translatorsByDomainEvent, files);
     }
 
-    /// <summary>Renders one <c>IDomainEventTranslator&lt;T&gt;</c> partial class delegating to <c>From</c> factories and preserving message identities.</summary>
+    /// <summary>Renders one sealed <c>IDomainEventTranslator&lt;T&gt;</c> class delegating to <c>From</c> factories and preserving message identities.</summary>
     /// <param name="spec">The translator specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderTranslatorDotnet(TranslatorSpec spec)
@@ -163,7 +163,7 @@ static class OutboxWiringRenderer
             $"/// <summary>Translates <see cref=\"{SyncNaming.EscapeXml(spec.DomainEventType)}\"/> into the module and integration contract events declared for it.</summary>",
             SyncNaming.ImplementsLine(spec.DomainEventId, "translation"),
             "[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]",
-            $"internal sealed partial class {spec.TranslatorTypeName} : IDomainEventTranslator<{spec.DomainEventType}>",
+            $"internal sealed class {spec.TranslatorTypeName} : IDomainEventTranslator<{spec.DomainEventType}>",
             "{",
             $"    /// <summary>Translates a <see cref=\"{SyncNaming.EscapeXml(spec.DomainEventType)}\"/> into its outbound contract events while preserving message identities across retries.</summary>",
             "    /// <param name=\"domainEvent\">The raised domain event.</param>",
@@ -496,7 +496,7 @@ static class OutboxWiringRenderer
         return translators;
     }
 
-    /// <summary>Collects per-module <c>{Module}OutboxWiring.generated.cs</c> files combining refusals, outbox decisions, contracts, failure policies, jobs, and services.</summary>
+    /// <summary>Collects per-module <c>Generated/OutboxWiring.generated.cs</c> files combining refusals, outbox decisions, contracts, failure policies, jobs, and services.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>outbox-wiring</c> sync target.</param>
     /// <param name="translatorsByDomainEvent">The active translators keyed by domain-event identifier.</param>
@@ -556,7 +556,7 @@ static class OutboxWiringRenderer
             var moduleName = SyncNaming.ModulePascal(module);
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var moduleNs = SyncNaming.ResolveModule(target.Namespace, module);
-            var wiringNs = $"{moduleNs}.Infrastructure.Messaging";
+            var wiringNs = moduleNs;
             var moduleRefusals = refusalsByModule.TryGetValue(module, out var heldRefusals) ? heldRefusals : [];
             var useCases = model.Records
                 .Where(record => record.Type == RecordTypes.UseCase && !record.Derived && string.Equals(record.Module, module, StringComparison.Ordinal))
@@ -637,7 +637,6 @@ static class OutboxWiringRenderer
             var rendered = ModuleWiringRenderer.RenderWiringClass(
                 module,
                 className: $"{moduleName}OutboxWiring",
-                isPartial: true,
                 emitGeneratedCodeAttribute: true,
                 moduleRefusals,
                 useCases,
@@ -646,7 +645,7 @@ static class OutboxWiringRenderer
                 spec);
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(moduleFolder, "Infrastructure", "Messaging", $"{moduleName}OutboxWiring.generated.cs"),
+                Path.Combine(moduleFolder, "Generated", "OutboxWiring.generated.cs"),
                 rendered));
         }
     }

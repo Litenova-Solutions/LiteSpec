@@ -405,31 +405,25 @@ internal static class ClosedTestFolderChecks
         return false;
     }
 
-    /// <summary>The absolute folders the external-systems sync targets name in their portStubPath option, with the module placeholders spelled with each declared module.</summary>
+    /// <summary>The canonical port stub folders for declared modules under the closed test project layout.</summary>
     /// <param name="model">The loaded project model that holds the sync targets and declared modules.</param>
     /// <param name="modules">The declared module names.</param>
-    /// <returns>The configured port stub folders, each trimmed of a trailing separator.</returns>
+    /// <returns>The derived port stub folders, each trimmed of a trailing separator.</returns>
     internal static HashSet<string> ConfiguredPortStubFolders(ProjectModel model, IReadOnlyList<string> modules)
     {
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var target in model.Config.Sync.Where(candidate => candidate.Kind == "external-systems" && !string.IsNullOrWhiteSpace(candidate.PortStubPath)))
+        foreach (var root in model.Config.TestRoots)
         {
-            IReadOnlyList<string> names = modules.Count > 0 ? modules : [""];
-
-            foreach (var module in names)
+            if (!Directory.Exists(root))
             {
-                var resolved = target.PortStubPath!
-                    .Replace("{Module}", Naming.Pascal(module), StringComparison.Ordinal)
-                    .Replace("{module}", module, StringComparison.Ordinal);
+                continue;
+            }
 
-                if (resolved.Contains('{') || resolved.Contains('}'))
-                {
-                    continue;
-                }
-
-                var folder = Path.GetFullPath(Path.Combine(model.Config.Root, resolved.Replace('/', Path.DirectorySeparatorChar)));
-                folders.Add(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            foreach (var projectDir in Directory.EnumerateDirectories(root))
+            {
+                var supportPorts = Path.GetFullPath(Path.Combine(projectDir, "Support", "Ports"));
+                folders.Add(supportPorts.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             }
         }
 

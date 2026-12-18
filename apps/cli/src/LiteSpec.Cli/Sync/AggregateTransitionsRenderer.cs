@@ -530,11 +530,11 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = ResolveDotnetFolder(model.Config.Root, target, group.Key);
+            var folder = Path.Combine(ResolveDotnetFolder(model.Config.Root, target, group.Key), "Generated");
             var fileNamespace = SyncNaming.ResolveModule(target.Namespace, group.Key);
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{SyncNaming.ModulePascal(group.Key)}AggregateTransitions.generated.cs"),
+                Path.Combine(folder, "AggregateTransitions.generated.cs"),
                 AggregateTransitionsRenderer.RenderDotnet(group.Key, matrices, fileNamespace)));
         }
     }

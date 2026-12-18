@@ -58,17 +58,10 @@ public sealed class PersistenceRegistrySyncTests
     public void SyncPlanCollectsModuleRegistryFromFixtureAggregates()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: persistence-registry
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-
-            """);
+        var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectPath,
+            File.ReadAllText(projectPath).Replace("name: Fixture Library", "name: Library", StringComparison.Ordinal));
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -76,9 +69,9 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Empty(plan.Errors);
         var registry = Assert.Single(
             plan.Files,
-            file => file.AbsolutePath.EndsWith("LendingPersistenceRegistry.generated.cs", StringComparison.Ordinal));
+            file => file.AbsolutePath.EndsWith("PersistenceRegistry.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "Infrastructure", "Persistence", "LendingPersistenceRegistry.generated.cs"),
+            Path.Combine("Library.Lending", "Generated", "PersistenceRegistry.generated.cs"),
             registry.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence;", registry.Content);
         Assert.Contains("internal static class LendingPersistenceRegistry", registry.Content);
@@ -112,7 +105,8 @@ public sealed class PersistenceRegistrySyncTests
             "persistence-registry",
             "dotnet",
             "apps/api/src/Modules/Library.{Module}",
-            "Library.{Module}");
+            "Library.{Module}",
+            "");
         var files = new List<SyncPlan.SyncedFile>();
 
         PersistenceRegistryRenderer.Collect(model, target, files);
@@ -187,10 +181,10 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Contains("new(\"LoanId\", \"Library.Lending.Domain.Loans.Identifiers\"),", text);
     }
 
-    /// <summary>One DbContext wiring renders a partial context with one set per stored entity, the registration of every generated configuration, and the details hook.</summary>
+    /// <summary>One DbContext wiring renders a sealed context with an options constructor, one set per stored entity, and the registration of every generated configuration, with no partial hook.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void DbContextWiringRendersSetsRegistrationsAndHook()
+    public void DbContextWiringRendersSealedContextSetsAndRegistrations()
     {
         var wiring = new PersistenceRegistryRenderer.DbContextWiring(
             "LibraryDbContext",
@@ -205,19 +199,21 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
         Assert.Contains("namespace Library.Platform.Persistence;", text);
         Assert.Contains("[GeneratedCode(\"LiteSpec\", \"7.0.0\")]", text);
-        Assert.Contains("public partial class LibraryDbContext", text);
+        Assert.Contains("public sealed class LibraryDbContext : DbContext", text);
+        Assert.Contains("public LibraryDbContext(DbContextOptions<LibraryDbContext> options)", text);
+        Assert.DoesNotContain("partial class", text);
         Assert.Contains("public DbSet<Copy> Copies => Set<Copy>();", text);
         Assert.Contains("public DbSet<LoanSummary> LoanSummaries => Set<LoanSummary>();", text);
         Assert.Contains("protected override void OnModelCreating(ModelBuilder modelBuilder)", text);
         Assert.Contains("modelBuilder.ApplyConfiguration(new CopyConfiguration());", text);
         Assert.Contains("modelBuilder.ApplyConfiguration(new LoanSummaryConfiguration());", text);
-        Assert.Contains("OnModelCreatingDetails(modelBuilder);", text);
-        Assert.Contains("partial void OnModelCreatingDetails(ModelBuilder modelBuilder);", text);
+        Assert.DoesNotContain("OnModelCreatingDetails", text);
+        Assert.DoesNotContain("partial void", text);
         Assert.DoesNotContain('\r', text);
         Assert.EndsWith("}\n", text);
     }
 
-    /// <summary>A DbContext wiring without stored entities renders no set and no configuration registration, keeping the details hook.</summary>
+    /// <summary>A DbContext wiring without stored entities renders no set and no configuration registration and no partial hook.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void DbContextWiringWithoutEntitiesRendersNoSetsOrRegistrations()
@@ -231,27 +227,17 @@ public sealed class PersistenceRegistrySyncTests
 
         Assert.DoesNotContain("DbSet<", text, StringComparison.Ordinal);
         Assert.DoesNotContain("ApplyConfiguration", text, StringComparison.Ordinal);
-        Assert.Contains("partial void OnModelCreatingDetails(ModelBuilder modelBuilder);", text);
+        Assert.DoesNotContain("OnModelCreatingDetails", text);
+        Assert.DoesNotContain("partial void", text);
     }
 
-    /// <summary>The sync plan collects the product DbContext wiring file once when the persistence registry target names a DbContext.</summary>
+    /// <summary>The sync plan collects the canonical sealed product DbContext wiring file once under the EF Core binding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanCollectsProductDbContextFromPersistenceRegistryTarget()
+    public void SyncPlanCollectsProductDbContextUnderEfCoreBinding()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: persistence-registry
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              dbContext: LibraryDbContext
-
-            """);
+        UseEfCoreBinding(temp.Path);
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -260,35 +246,20 @@ public sealed class PersistenceRegistrySyncTests
         var dbContext = Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed class LibraryDbContext : DbContext", dbContext.Content);
         Assert.Contains("public DbSet<Loan> Loans => Set<Loan>();", dbContext.Content);
         Assert.Contains("public DbSet<Copy> Copies => Set<Copy>();", dbContext.Content);
         Assert.Contains("modelBuilder.ApplyConfiguration(new LoanConfiguration());", dbContext.Content);
         Assert.Contains("modelBuilder.ApplyConfiguration(new CopyConfiguration());", dbContext.Content);
     }
 
-    /// <summary>The sync plan collects the product DbContext wiring exactly once when both the registry and the EF Core configurations targets name the same DbContext.</summary>
+    /// <summary>Under the EF Core binding the persistence-registry and EF Core configurations targets derive together, yet the canonical product DbContext wiring is collected exactly once.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanCollectsProductDbContextOnceWhenBothTargetsNameIt()
+    public void SyncPlanCollectsProductDbContextOnceUnderEfCoreBinding()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              dbContext: LibraryDbContext
-            - kind: persistence-registry
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              dbContext: LibraryDbContext
-
-            """);
+        UseEfCoreBinding(temp.Path);
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -298,40 +269,6 @@ public sealed class PersistenceRegistrySyncTests
             .Where(file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal))
             .ToList();
         Assert.Single(dbContexts);
-    }
-
-    /// <summary>The sync plan collects the product DbContext wiring when efcore-configurations names a DbContext beside a DbContext-less persistence-registry target.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void SyncPlanCollectsProductDbContextFromEfCoreConfigurationsBesideDbContextLessPersistenceRegistry()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              dbContext: LibraryDbContext
-            - kind: persistence-registry
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-
-            """);
-        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-
-        var plan = SyncPlan.Build(model);
-
-        Assert.Empty(plan.Errors);
-        var dbContext = Assert.Single(
-            plan.Files,
-            file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public DbSet<Loan> Loans => Set<Loan>();", dbContext.Content);
-        Assert.Contains("modelBuilder.ApplyConfiguration(new LoanConfiguration());", dbContext.Content);
     }
 
     /// <summary>Duplicate hierarchy base names across namespaces qualify both the base type and case types in the emitted converters.</summary>
@@ -377,24 +314,13 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Contains("typeof(Library.Lending.Domain.Copies.States.PartRetiredState)", text);
     }
 
-    /// <summary>A qualified dbContext name places the generated DbContext in the specified namespace with its short class name.</summary>
+    /// <summary>The canonical product DbContext name derives from the product root: LibraryDbContext in Library.Platform.Persistence under the EF Core binding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanCollectsQualifiedDbContextName()
+    public void SyncPlanCollectsCanonicalDbContextName()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              dbContext: Library.Platform.Persistence.LibraryDbContext
-
-            """);
+        UseEfCoreBinding(temp.Path);
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -404,7 +330,8 @@ public sealed class PersistenceRegistrySyncTests
             plan.Files,
             file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
         Assert.Contains("namespace Library.Platform.Persistence;", dbContext.Content);
-        Assert.Contains("public partial class LibraryDbContext", dbContext.Content);
+        Assert.Contains("public sealed class LibraryDbContext : DbContext", dbContext.Content);
+        Assert.Contains("public LibraryDbContext(DbContextOptions<LibraryDbContext> options)", dbContext.Content);
     }
 
     /// <summary>When two modules share a same-named stored entity type, the generated DbContext qualifies both entity and configuration type names.</summary>
@@ -434,18 +361,7 @@ public sealed class PersistenceRegistrySyncTests
     public void SyncPlanCollectsProductDbContextWithReadModelConfigurationUnderReadModelMappings()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: efcore-configurations
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              dbContext: LibraryDbContext
-
-            """);
+        UseEfCoreBinding(temp.Path);
         var readModel = TestModel.Record(
             "read-model",
             "read-model/lending.loan-summary",
@@ -466,6 +382,21 @@ public sealed class PersistenceRegistrySyncTests
             file => file.AbsolutePath.EndsWith("LibraryDbContext.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Infrastructure.Persistence.ReadModelMappings.LoanSummaries;", dbContext.Content);
         Assert.Contains("modelBuilder.ApplyConfiguration(new LoanSummaryConfiguration());", dbContext.Content);
+    }
+
+    /// <summary>Selects the sqlite EF Core binding in the fixture project file so convention-derived targets carry the efcore dialect.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    static void UseEfCoreBinding(string root)
+    {
+        var projectPath = Path.Combine(root, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectPath,
+            File.ReadAllText(projectPath)
+                .Replace("name: Fixture Library", "name: Library", StringComparison.Ordinal)
+                .Replace(
+                    "    modules: apps/api/src/Modules/Library.Lending",
+                    "    modules: apps/api/src/Modules/Library.Lending\n    persistence:\n      provider: sqlite\n      orm: efcore",
+                    StringComparison.Ordinal));
     }
 
     /// <summary>The registry renders byte-identical output for the same records whatever order the model holds them in, and a changed version stamp changes the bytes.</summary>
@@ -497,7 +428,8 @@ public sealed class PersistenceRegistrySyncTests
             "persistence-registry",
             "dotnet",
             "apps/api/src/Modules/Library.{Module}",
-            "Library.{Module}");
+            "Library.{Module}",
+            "");
 
         string CollectRegistry(ProjectModel model)
         {

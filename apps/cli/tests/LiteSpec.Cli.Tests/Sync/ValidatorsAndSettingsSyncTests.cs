@@ -85,7 +85,7 @@ public sealed class ValidatorsAndSettingsSyncTests
         """;
 
     [Fact]
-    public void CommandValidatorCompilesAndEnforcesAllStructuralChecksAndValidateAdditional()
+    public void CommandValidatorCompilesAndEnforcesAllStructuralChecksAndValidateCrossFieldRules()
     {
         using var temp = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -200,7 +200,11 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
         Assert.Empty(plan.Errors);
 
         var validatorFile = Assert.Single(
@@ -208,7 +212,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             file => file.AbsolutePath.EndsWith("SubmitClaimCommandValidator.generated.cs", StringComparison.Ordinal));
         Assert.Contains("internal sealed partial class SubmitClaimCommandValidator : ICommandValidator<SubmitClaimCommand>", validatorFile.Content);
         Assert.Contains("private const long MaxReceiptBytes = 5120L;", validatorFile.Content);
-        Assert.Contains("ValidateAdditional(message, failures);", validatorFile.Content);
+        Assert.Contains("ValidateCrossFieldRules(message, failures);", validatorFile.Content);
         Assert.Contains("failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures)", validatorFile.Content);
 
         var additionalHook = """
@@ -221,7 +225,7 @@ public sealed class ValidatorsAndSettingsSyncTests
 
             internal sealed partial class SubmitClaimCommandValidator
             {
-                partial void ValidateAdditional(SubmitClaimCommand message, List<ValidationFailure> failures)
+                partial void ValidateCrossFieldRules(SubmitClaimCommand message, List<ValidationFailure> failures)
                 {
                     if (message.Reason == "forbidden-word")
                     {
@@ -232,7 +236,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             """;
 
         var sources = new List<string> { SharedTestContracts, validatorFile.Content, additionalHook };
-        sources.AddRange(plan.Files
+        sources.AddRange(supportFiles
             .Where(file => file.AbsolutePath.EndsWith("LoanId.generated.cs", StringComparison.Ordinal)
                 || file.AbsolutePath.Contains("SubmitClaim", StringComparison.Ordinal)
                 && !file.AbsolutePath.EndsWith("SubmitClaimCommandValidator.generated.cs", StringComparison.Ordinal))
@@ -267,7 +271,7 @@ public sealed class ValidatorsAndSettingsSyncTests
         Assert.True(isValid, string.Join("; ", failures));
         Assert.Empty(failures);
 
-        // Negative case: empty typed ID, empty Guid, blank text, bad choice, oversized non-PDF file, duplicate unique row, missing nested field, and custom ValidateAdditional failure.
+        // Negative case: empty typed ID, empty Guid, blank text, bad choice, oversized non-PDF file, duplicate unique row, missing nested field, and custom ValidateCrossFieldRules failure.
         var badDetails = Activator.CreateInstance(rowDetailsType, " ", "unknown-kind")!;
         var dupRow1 = Activator.CreateInstance(rowType, "DUP-1", validDetails)!;
         var dupRow2 = Activator.CreateInstance(rowType, "DUP-1", badDetails)!;
@@ -293,7 +297,7 @@ public sealed class ValidatorsAndSettingsSyncTests
         Assert.Contains(badFailures, f => f.PropertyName == "Lines[1].Details.Description" && f.ErrorCode == "required");
         Assert.Contains(badFailures, f => f.PropertyName == "Lines[1].Details.Kind" && f.ErrorCode == "invalid-choice");
 
-        // ValidateAdditional hook runs even when structural checks pass.
+        // ValidateCrossFieldRules hook runs even when structural checks pass.
         var hookCommand = Activator.CreateInstance(
             cmdType,
             loanId,
@@ -358,7 +362,7 @@ public sealed class ValidatorsAndSettingsSyncTests
               classification: internal
             """);
 
-        // Query with zero structural rules and no ValidateAdditional -> omitted.
+        // Query with zero structural rules and no ValidateCrossFieldRules -> omitted.
         var emptyFile = Path.Combine(
             temp.Path,
             ".litespec",
@@ -381,7 +385,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             - entry-point/library-app
             """);
 
-        // Query with zero structural rules but hand-written ValidateAdditional -> emitted.
+        // Query with zero structural rules but hand-written ValidateCrossFieldRules -> emitted.
         var pingFile = Path.Combine(
             temp.Path,
             ".litespec",
@@ -427,7 +431,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             }
             """);
 
-        // Hand-written partial companion implementing ValidateAdditional on a no-input query still keeps generated validator active.
+        // Hand-written partial companion implementing ValidateCrossFieldRules on a no-input query still keeps generated validator active.
         var pingValidatorDir = Path.Combine(
             temp.Path,
             "apps",
@@ -451,14 +455,18 @@ public sealed class ValidatorsAndSettingsSyncTests
 
             internal sealed partial class PingLendingQueryValidator
             {
-                partial void ValidateAdditional(PingLendingQuery message, List<ValidationFailure> failures)
+                partial void ValidateCrossFieldRules(PingLendingQuery message, List<ValidationFailure> failures)
                 {
                 }
             }
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
         Assert.Empty(plan.Errors);
 
         Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("BorrowCopyCommandValidator.generated.cs", StringComparison.Ordinal));
@@ -471,7 +479,7 @@ public sealed class ValidatorsAndSettingsSyncTests
         Assert.Contains("internal sealed partial class SearchCatalogQueryValidator : IQueryValidator<SearchCatalogQuery>", queryValidator.Content);
 
         var sources = new List<string> { SharedTestContracts, queryValidator.Content };
-        sources.AddRange(plan.Files
+        sources.AddRange(supportFiles
             .Where(f => f.AbsolutePath.Contains("SearchCatalog", StringComparison.Ordinal)
                 && !f.AbsolutePath.EndsWith("SearchCatalogQueryValidator.generated.cs", StringComparison.Ordinal))
             .Select(f => f.Content));
@@ -548,7 +556,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
 
         Assert.Contains(plan.Errors, e => e.Contains("invalid maxSize '5 TB'", StringComparison.Ordinal));
         Assert.Contains(plan.Errors, e => e.Contains("missingField", StringComparison.Ordinal));
@@ -662,7 +670,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "settings-accessors"));
         Assert.Empty(plan.Errors);
         Assert.Equal(5, plan.Files.Count);
 
@@ -783,7 +791,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "settings-accessors"));
 
         Assert.Contains(plan.Errors, e => e.Contains("broken-range", StringComparison.Ordinal) && e.Contains("minimum exceeds maximum", StringComparison.Ordinal));
         Assert.Contains(plan.Errors, e => e.Contains("broken-policy", StringComparison.Ordinal) && e.Contains("outOfRange 'panic'", StringComparison.Ordinal));
@@ -895,7 +903,11 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
         Assert.Empty(plan.Errors);
 
         var validatorFile = Assert.Single(
@@ -903,7 +915,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             f => f.AbsolutePath.EndsWith("BulkAttachCommandValidator.generated.cs", StringComparison.Ordinal));
 
         var sources = new List<string> { SharedTestContracts, validatorFile.Content };
-        sources.AddRange(plan.Files
+        sources.AddRange(supportFiles
             .Where(f => f.AbsolutePath.Contains("BulkAttach", StringComparison.Ordinal)
                 && !f.AbsolutePath.EndsWith("BulkAttachCommandValidator.generated.cs", StringComparison.Ordinal))
             .Select(f => f.Content));
@@ -1042,7 +1054,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "settings-accessors"));
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("CustomOverriddenSettingAccessor.generated.cs", StringComparison.Ordinal));
 
@@ -1079,7 +1091,6 @@ public sealed class ValidatorsAndSettingsSyncTests
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
-              placement: contracts
             - kind: use-case-messages
               stack: dotnet
               path: apps/api/src/Modules/Library.{Module}
@@ -1129,7 +1140,11 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
         Assert.Empty(plan.Errors);
 
         var validatorFile = Assert.Single(
@@ -1162,15 +1177,31 @@ public sealed class ValidatorsAndSettingsSyncTests
             }
             """;
 
-        var sources = new List<string> { SharedTestContracts, mediationStubs, validatorFile.Content };
-        sources.AddRange(plan.Files
-            .Where(file => file.AbsolutePath.EndsWith("LoanId.generated.cs", StringComparison.Ordinal)
-                || (file.AbsolutePath.Contains("SubmitClaim", StringComparison.Ordinal)
-                    && !file.AbsolutePath.EndsWith("SubmitClaimCommandValidator.generated.cs", StringComparison.Ordinal)))
+        // The generated LoanId is internal in Domain, which a public Contracts message cannot expose (CS0051);
+        // the probe therefore stubs a public LoanId in the same Domain identifiers namespace.
+        const string loanIdStub = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using Library.Kernel.Values;
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                public readonly record struct LoanId(Guid Value) : ITypedId
+                {
+                    public static LoanId New() => new(Guid.CreateVersion7());
+                }
+            }
+            """;
+
+        var sources = new List<string> { SharedTestContracts, mediationStubs, loanIdStub, validatorFile.Content };
+        sources.AddRange(supportFiles
+            .Where(file => file.AbsolutePath.Contains("SubmitClaim", StringComparison.Ordinal)
+                && !file.AbsolutePath.EndsWith("SubmitClaimCommandValidator.generated.cs", StringComparison.Ordinal))
             .Select(file => file.Content));
 
         var assembly = CompileProbe("CrossModuleValidatorProbe", sources.ToArray());
-        var loanIdType = assembly.GetType("Library.Lending.Contracts.Loans.Identifiers.LoanId")!;
+        var loanIdType = assembly.GetType("Library.Lending.Domain.Loans.Identifiers.LoanId")!;
         var loanId = loanIdType.GetMethod("New")!.Invoke(null, null)!;
         var cmdType = assembly.GetType("Library.Lending.Contracts.Loans.SubmitClaim.Inputs.SubmitClaimCommand")!;
         var validatorType = assembly.GetType("Library.Lending.Application.UseCases.Loans.SubmitClaim.SubmitClaimCommandValidator")!;
@@ -1241,7 +1272,7 @@ public sealed class ValidatorsAndSettingsSyncTests
             """);
 
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
         Assert.Empty(plan.Errors);
 
         var validatorFile = Assert.Single(
@@ -1252,7 +1283,7 @@ public sealed class ValidatorsAndSettingsSyncTests
     }
 
     [Fact]
-    public void CaseInsensitiveUseCaseFolderSuppressesAndMissingMessageSkipsValidator()
+    public void CaseInsensitiveUseCaseFolderSuppressesAndDerivedMessageEmitsValidator()
     {
         using var temp = ModelFixture.Prepare("small");
         File.AppendAllText(
@@ -1344,13 +1375,17 @@ public sealed class ValidatorsAndSettingsSyncTests
             Path.Combine(disconnectInputs, "DisconnectWhatsAppCommand.cs"),
             "namespace Library.Lending.Application.UseCases.WhatsAppConnections.DisconnectWhatsApp.Inputs;\n\npublic sealed record DisconnectWhatsAppCommand(string PhoneNumber);\n");
 
-        // 3. MissingWhatsappCommand has neither hand-written message nor use-case-messages -> skipped.
+        // 3. MissingWhatsappCommand has no hand-written message, but the derived use-case-messages
+        // target emits its message in a full sync, so its validator emits too.
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, f => Path.GetFileName(f.AbsolutePath).StartsWith("ConnectWhatsappCommandValidator", StringComparison.OrdinalIgnoreCase));
-        Assert.DoesNotContain(plan.Files, f => Path.GetFileName(f.AbsolutePath).StartsWith("MissingWhatsappCommandValidator", StringComparison.OrdinalIgnoreCase));
+        var missingValidator = Assert.Single(
+            plan.Files,
+            f => f.AbsolutePath.EndsWith("MissingWhatsappCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("ICommandValidator<MissingWhatsappCommand>", missingValidator.Content);
 
         var disconnectValidator = Assert.Single(
             plan.Files,

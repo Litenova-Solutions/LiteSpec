@@ -13,7 +13,7 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders headless Svelte 5 runes form controllers (<c>forms.generated.svelte.ts</c>)
 ///     for eligible <c>form</c>, <c>wizard</c>, and <c>settings</c> screens under
 ///     <c>src/lib/screens/{screen}/</c>. Each controller binds <c>@tanstack/svelte-form</c>
-///     to the HeyAPI Zod body schema (configurable via <c>zodExportPattern</c>), wires
+///     to the HeyAPI Zod body schema (the closed <c>z{Pascal}Body</c> export pattern), wires
 ///     <c>createMutation</c> from <c>./commands.generated.ts</c>, maps RFC 7807 field
 ///     problems, exposes reactive refusal state and <c>leadsToHref()</c>, reads route
 ///     parameters through a reactive <c>() =&gt; pathParams</c> accessor so a changed route
@@ -25,8 +25,8 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenFormsRenderer
 {
-    /// <summary>Default HeyAPI Zod export pattern for operation request bodies.</summary>
-    private const string DefaultZodExportPattern = "z{Pascal}Body";
+    /// <summary>The closed HeyAPI Zod body export pattern for operation request bodies.</summary>
+    private const string ZodBodyExportPattern = "z{Pascal}Body";
 
     /// <summary>One resolved command controller descriptor emitted into <c>forms.generated.svelte.ts</c>.</summary>
     /// <param name="CommandId">The use-case record identifier.</param>
@@ -83,7 +83,7 @@ static class ScreenFormsRenderer
 
             foreach (var contract in contracts)
             {
-                if (!IsEligible(model, contract, out var commands))
+                if (!IsEligible(contract, out var commands))
                 {
                     continue;
                 }
@@ -119,7 +119,7 @@ static class ScreenFormsRenderer
                 var folder = ScreenScaffoldRender.FolderOf(contract.Id);
                 var sliceFolder = ResolveScreenFolder(model.Config.Root, target.Path, folder);
                 var zodModule = ResolveZodImportPath(model, frontend, sliceFolder);
-                var content = RenderTypeScript(contract, commands, zodModule, target.ZodExportPattern, globalNames, zodExports);
+                var content = RenderTypeScript(contract, commands, zodModule, globalNames, zodExports);
 
                 files.Add(new SyncPlan.SyncedFile(
                     Path.Combine(sliceFolder, "forms.generated.svelte.ts"),
@@ -135,7 +135,6 @@ static class ScreenFormsRenderer
     /// <param name="contract">The screen contract.</param>
     /// <param name="commands">The ordered commands to emit form factories for.</param>
     /// <param name="zodModule">The TypeScript import specifier for the generated HeyAPI Zod module.</param>
-    /// <param name="zodExportPattern">Optional HeyAPI Zod body export pattern (defaults to <c>z{Pascal}Body</c>).</param>
     /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
     /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
     /// <returns>The rendered TypeScript runes module with LF line endings.</returns>
@@ -143,11 +142,10 @@ static class ScreenFormsRenderer
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
         string zodModule,
-        string? zodExportPattern = null,
         IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames = null,
         IReadOnlySet<string>? zodExports = null)
     {
-        var specs = BuildCommandSpecs(contract, commands, zodExportPattern, globalNames, zodExports);
+        var specs = BuildCommandSpecs(contract, commands, globalNames, zodExports);
         var isSettings = string.Equals(contract.Archetype, "settings", StringComparison.Ordinal);
         var leadsToTargets = isSettings ? [] : ResolveLeadsToTargets(contract.LeadsTo);
         var hasRouteBoundFields = specs.Any(spec => spec.Fields.Any(field => !string.IsNullOrWhiteSpace(field.FromRoute)));
@@ -268,12 +266,10 @@ static class ScreenFormsRenderer
     }
 
     /// <summary>Checks whether a screen is eligible for <c>forms.generated.svelte.ts</c> generation and extracts its command list.</summary>
-    /// <param name="model">The built project model holding screen records.</param>
     /// <param name="contract">The screen contract under evaluation.</param>
     /// <param name="commands">The ordered commands to emit factories for when eligible.</param>
     /// <returns>True when the screen should emit <c>forms.generated.svelte.ts</c>; otherwise false.</returns>
     private static bool IsEligible(
-        ProjectModel model,
         ScreenContractsRenderer.ScreenContract contract,
         out IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands)
     {
@@ -292,17 +288,6 @@ static class ScreenFormsRenderer
         if (contract.Archetype is not ("form" or "wizard" or "settings"))
         {
             return false;
-        }
-
-        if (model.ById.TryGetValue(contract.Id, out var screenRecord))
-        {
-            var slicesMode = screenRecord.Field("slices");
-            var formsMode = screenRecord.Field("forms") ?? slicesMode;
-
-            if (string.Equals(formsMode, "custom", StringComparison.Ordinal))
-            {
-                return false;
-            }
         }
 
         commands = contract.Archetype switch
@@ -580,18 +565,15 @@ static class ScreenFormsRenderer
     /// <summary>Builds unique naming and Zod export descriptors for each command on the screen.</summary>
     /// <param name="contract">The screen contract carrying operation metadata.</param>
     /// <param name="commands">The ordered commands.</param>
-    /// <param name="zodExportPattern">The optional Zod export pattern.</param>
     /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
     /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
     /// <returns>The resolved command descriptors in screen order.</returns>
     private static List<FormCommandSpec> BuildCommandSpecs(
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
-        string? zodExportPattern,
         IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames,
         IReadOnlySet<string>? zodExports)
     {
-        var pattern = string.IsNullOrWhiteSpace(zodExportPattern) ? DefaultZodExportPattern : zodExportPattern;
         var takenCamel = new HashSet<string>(StringComparer.Ordinal);
         var takenPascal = new HashSet<string>(StringComparer.Ordinal);
 
@@ -628,7 +610,7 @@ static class ScreenFormsRenderer
                 ?.OperationId;
             var opBase = string.IsNullOrWhiteSpace(operationId) ? SyncNaming.SanitizeConstName(rawName) : operationId;
             var pascalOp = SyncNaming.SanitizeConstName(opBase);
-            var zodBodyName = pattern
+            var zodBodyName = ZodBodyExportPattern
                 .Replace("{PascalOperationId}", pascalOp, StringComparison.Ordinal)
                 .Replace("{Pascal}", pascalOp, StringComparison.Ordinal)
                 .Replace("{OperationId}", opBase, StringComparison.Ordinal);

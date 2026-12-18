@@ -10,14 +10,14 @@ using Microsoft.CodeAnalysis.CSharp;
 namespace LiteSpec.Cli.Tests.Sync;
 
 /// <summary>
-///     Proves <c>reaction-dispatch</c> sync generates compilable, executable partial reaction handlers,
+///     Proves <c>reaction-dispatch</c> sync generates compilable, executable sealed reaction handlers,
 ///     process orchestrators/state, and recurring job schedules/dispatchers, fails loudly on unmatched
 ///     required inputs, and pairs cleanly with <c>litespec scaffold</c>.
 /// </summary>
 public sealed class ReactionProcessJobSyncTests
 {
     /// <summary>
-    ///     Multi-trigger and multi-effect reactions emit one partial handler per trigger with every
+    ///     Multi-trigger and multi-effect reactions emit one sealed handler per trigger with every
     ///     declared <c>runs</c>/<c>onRefusal</c> effect, <c>from</c> mappings, tenant identity, and
     ///     idempotency key forwarding, and compile and execute cleanly.
     /// </summary>
@@ -160,8 +160,8 @@ public sealed class ReactionProcessJobSyncTests
             refusalCmd,
             reaction);
 
-        var plan = SyncPlan.Build(model);
-        var repeat = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
+        var repeat = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         Assert.Equal(plan.Files, repeat.Files);
@@ -170,33 +170,18 @@ public sealed class ReactionProcessJobSyncTests
         var borrowedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FollowUpCirculationOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
         var transferredFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FollowUpCirculationOnLoanTransferredEventHandler.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("internal sealed partial class FollowUpCirculationOnLoanBorrowedEventHandler : IEventHandler<LoanLoanBorrowedDomainEvent>", borrowedFile.Content);
-        Assert.Contains("internal sealed partial class FollowUpCirculationOnLoanTransferredEventHandler : IEventHandler<LoanLoanTransferredDomainEvent>", transferredFile.Content);
+        Assert.Contains("internal sealed class FollowUpCirculationOnLoanBorrowedEventHandler : IEventHandler<LoanLoanBorrowedDomainEvent>", borrowedFile.Content);
+        Assert.Contains("internal sealed class FollowUpCirculationOnLoanTransferredEventHandler : IEventHandler<LoanLoanTransferredDomainEvent>", transferredFile.Content);
+        Assert.DoesNotContain("partial class", borrowedFile.Content);
+        Assert.DoesNotContain("partial class", transferredFile.Content);
         Assert.Contains("new PlaceHoldCommand(@event.BorrowedCopyId, default)", borrowedFile.Content);
         Assert.Contains("new ExtendLoanCommand(@event.FromLoanId, @event.TermDays)", borrowedFile.Content);
         Assert.Contains("new RecordExtensionRefusalCommand(@event.FromLoanId, refusal.Code, refusal.Message)", borrowedFile.Content);
         Assert.Contains("Identity = ExecutionIdentity.System with { TenantId = $\"{@event.TenantId}\" }", borrowedFile.Content);
         Assert.Contains("[nameof(SuppliedIdempotencyKey)] = new SuppliedIdempotencyKey($\"circulation:{@event.BorrowedCopyId}:{@event.FromLoanId}\")", borrowedFile.Content);
-        Assert.Contains("partial void ShouldSkip(", borrowedFile.Content);
-        Assert.Contains("partial void ConfigureSettings(", borrowedFile.Content);
-        Assert.Contains("partial void ConfigureRefusalSettings(", borrowedFile.Content);
-        Assert.Contains("partial void HandleCustomEffects(", borrowedFile.Content);
-
-        var handCompanion = """
-            namespace Library.Lending.Application.Reactions.OnLoanBorrowed;
-
-            using Library.Lending.Domain.Loans.Events;
-
-            internal sealed partial class FollowUpCirculationOnLoanBorrowedEventHandler
-            {
-                public bool SkippedFlag { get; set; }
-
-                partial void ShouldSkip(LoanLoanBorrowedDomainEvent @event, ref bool skip)
-                {
-                    skip = SkippedFlag;
-                }
-            }
-            """;
+        Assert.DoesNotContain("partial void", borrowedFile.Content);
+        Assert.DoesNotContain("ShouldSkip", borrowedFile.Content);
+        Assert.DoesNotContain("HandleCustomEffects", borrowedFile.Content);
 
         var supportCode = RuntimeContractsStub("""
             namespace Library.Lending.Domain.Loans.Identifiers { public readonly record struct LoanId(Guid Value) { public override string ToString() => Value.ToString(); } }
@@ -227,7 +212,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var assembly = CompileProbe("ReactionMultiProbe", supportCode, handCompanion, borrowedFile.Content, transferredFile.Content);
+        var assembly = CompileProbe("ReactionMultiProbe", supportCode, borrowedFile.Content, transferredFile.Content);
         var mediator = CreateMediatorInstance(assembly, out var dispatched);
         var loanId = Guid.NewGuid();
         var copyId = Guid.NewGuid();
@@ -262,12 +247,6 @@ public sealed class ReactionProcessJobSyncTests
         Assert.Equal("RecordExtensionRefusalCommand", dispatched[2].CommandType.Name);
         Assert.Equal("lending.past-due", dispatched[2].Command.GetType().GetProperty("RefusalCode")!.GetValue(dispatched[2].Command));
         Assert.Equal("Cannot extend overdue loan.", dispatched[2].Command.GetType().GetProperty("Reason")!.GetValue(dispatched[2].Command));
-
-        // Verify partial ShouldSkip hook stops dispatch.
-        dispatched.Clear();
-        handlerType.GetProperty("SkippedFlag")!.SetValue(handler, true);
-        await InvokeTask(handlerType.GetMethod("HandleAsync")!, handler, borrowedEvt, CancellationToken.None);
-        Assert.Empty(dispatched);
     }
 
     /// <summary>
@@ -322,7 +301,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var planMissing = SyncPlan.Build(TestModel.Model(
+        var planMissing = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             borrowedEvent,
@@ -351,7 +330,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var planBadFrom = SyncPlan.Build(TestModel.Model(
+        var planBadFrom = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             borrowedEvent,
@@ -389,7 +368,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var planBadKey = SyncPlan.Build(TestModel.Model(
+        var planBadKey = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             placeHoldEvent,
@@ -478,12 +457,12 @@ public sealed class ReactionProcessJobSyncTests
     }
 
     /// <summary>
-    ///     A hand-written non-partial reaction handler suppresses its <c>.generated.cs</c> output,
-    ///     while a hand-written thin <c>partial</c> companion coexists with generation.
+    ///     Any hand-written reaction handler type, partial or not, suppresses its
+    ///     <c>.generated.cs</c> output because the generated handler is sealed.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HandWrittenNonPartialOverridesAndPartialCompanionCoexists()
+    public void HandWrittenCompanionsSuppressSealedGeneration()
     {
         using var temp = ModelFixture.Prepare("small");
         EnableReactionDispatchSync(temp.Path);
@@ -518,16 +497,16 @@ public sealed class ReactionProcessJobSyncTests
         var handPath = Path.Combine(handlerDir, "NoteBorrowOnLoanBorrowedEventHandler.cs");
 
         File.WriteAllText(handPath, "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed class NoteBorrowOnLoanBorrowedEventHandler { }\n");
-        var suppressed = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction));
+        var suppressed = BuildPlan(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction));
         Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
 
         File.WriteAllText(handPath, "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed partial class NoteBorrowOnLoanBorrowedEventHandler { }\n");
-        var synced = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction));
-        Assert.Contains(synced.Files, file => file.AbsolutePath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+        var synced = BuildPlan(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction));
+        Assert.DoesNotContain(synced.Files, file => file.AbsolutePath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>
-    ///     Process orchestrators emit partial state and orchestrator classes carrying <c>Steps</c>,
+    ///     Process orchestrators emit sealed state and orchestrator classes carrying <c>Steps</c>,
     ///     <c>after</c> waits, <c>onHeld.retryAfter</c>, tenant-bearing <c>CorrelationKey</c>,
     ///     and <c>completesWith</c>, and execute cleanly for completed, held, and faulted outcomes.
     /// </summary>
@@ -634,7 +613,7 @@ public sealed class ReactionProcessJobSyncTests
             heldProcess,
             noHoldProcess);
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
         Assert.Empty(plan.Errors);
         Assert.Equal(4, plan.Files.Count);
 
@@ -643,7 +622,11 @@ public sealed class ReactionProcessJobSyncTests
         var fastState = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FastFollowUpProcessState.generated.cs", StringComparison.Ordinal));
         var fastOrch = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FastFollowUpProcessOrchestrator.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("internal sealed partial record LoanFollowUpProcessState(", heldState.Content);
+        Assert.Contains("internal sealed record LoanFollowUpProcessState(", heldState.Content);
+        Assert.Contains("internal sealed class LoanFollowUpProcessOrchestrator", heldOrch.Content);
+        Assert.Contains("internal sealed class FastFollowUpProcessOrchestrator", fastOrch.Content);
+        Assert.DoesNotContain("partial class", heldOrch.Content);
+        Assert.DoesNotContain("partial class", fastOrch.Content);
         Assert.Contains("public TimeSpan RetryAfter => TimeSpan.FromTicks(3000000000L);", heldOrch.Content);
         Assert.Contains("return new StepOutcome.Held(refusal.Code, RetryAfter);", heldOrch.Content);
         Assert.Contains("/// <implements>process/lending.loan-follow-up#step-place-hold</implements>", heldOrch.Content);
@@ -758,7 +741,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var brokenPlan = SyncPlan.Build(TestModel.Model(
+        var brokenPlan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             borrowedEvent,
@@ -770,9 +753,9 @@ public sealed class ReactionProcessJobSyncTests
     }
 
     /// <summary>
-    ///     Recurring and one-off jobs emit schedule and batch dispatcher partials supporting <c>every</c>
+    ///     Recurring and one-off jobs emit sealed schedule and batch dispatcher classes supporting <c>every</c>
     ///     durations/settings, <c>cron</c>, <c>at: startup</c>, <c>timeZone</c>, <c>batchSize</c>, and
-    ///     <c>lease</c> with working <c>partial</c> hooks, and fail sync on invalid declarations.
+    ///     <c>lease</c>, and fail sync on invalid declarations.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -876,7 +859,7 @@ public sealed class ReactionProcessJobSyncTests
             cronJob,
             startupJob);
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
         Assert.Empty(plan.Errors);
         Assert.Equal(6, plan.Files.Count);
 
@@ -894,63 +877,20 @@ public sealed class ReactionProcessJobSyncTests
         Assert.Contains("public int? BatchSize => 50;", expireSched.Content);
         Assert.Contains("public bool RequiresLease => true;", expireSched.Content);
         Assert.Contains("public string? LeaseName => \"expire-loans-lock\";", expireSched.Content);
-
-        var partialJobHooks = """
-            namespace Library.Lending.Application.Jobs.ExpireLoans
-            {
-                using System;
-                using System.Collections.Generic;
-                using System.Threading;
-                using System.Threading.Tasks;
-                using Library.Lending.Application.UseCases.Loans.ExpireLoans.Inputs;
-                using Library.Lending.Application.UseCases.Loans.RecordExpiryRefusal.Inputs;
-                using Library.Lending.Domain.Loans.Identifiers;
-                using Library.Kernel.Domain;
-                using LiteBus.Messaging.Abstractions;
-
-                internal sealed partial class ExpireLoansJob
-                {
-                    public int? ObservedBatchSize { get; private set; }
-                    public int StoredCursorCount { get; private set; }
-                    public int CustomEffectCount { get; private set; }
-
-                    partial void SelectBatch(List<object?> items, int? batchSize)
-                    {
-                        ObservedBatchSize = batchSize;
-                        items.Add(new LoanId(Guid.NewGuid()));
-                        items.Add(new LoanId(Guid.NewGuid()));
-                    }
-
-                    partial void CreateCommand(object? item, ref ExpireLoansCommand? command, ref CommandMediationSettings settings)
-                    {
-                        if (item is LoanId loanId)
-                        {
-                            command = new ExpireLoansCommand(loanId);
-                            settings = settings with { Identity = ExecutionIdentity.System with { TenantId = "tenant-a" } };
-                        }
-                    }
-
-                    partial void CreateRefusalCommand(object? item, LiteBusMessageDeniedException refusal, ref RecordExpiryRefusalCommand? command, ref CommandMediationSettings settings)
-                    {
-                        if (item is LoanId loanId)
-                        {
-                            command = new RecordExpiryRefusalCommand(loanId, refusal.Code);
-                        }
-                    }
-
-                    partial void ExecuteCustomEffects(int processedCount, CancellationToken cancellationToken, ref Task? customTask)
-                    {
-                        CustomEffectCount = processedCount;
-                        customTask = Task.CompletedTask;
-                    }
-
-                    partial void StoreCursor(int processedCount)
-                    {
-                        StoredCursorCount = processedCount;
-                    }
-                }
-            }
-            """;
+        Assert.Contains("internal sealed class ExpireLoansJob", expireJobFile.Content);
+        Assert.Contains("internal sealed class ExpireLoansSchedule", expireSched.Content);
+        Assert.Contains("internal sealed class NightlyRemindersSchedule", cronSched.Content);
+        Assert.Contains("internal sealed class NightlyRemindersJob", cronJobFile.Content);
+        Assert.Contains("internal sealed class WarmUpCacheSchedule", startupSched.Content);
+        Assert.Contains("internal sealed class WarmUpCacheJob", startupJobFile.Content);
+        Assert.DoesNotContain("partial class", expireJobFile.Content);
+        Assert.DoesNotContain("partial class", expireSched.Content);
+        Assert.DoesNotContain("partial class", cronSched.Content);
+        Assert.DoesNotContain("partial class", cronJobFile.Content);
+        Assert.DoesNotContain("partial class", startupSched.Content);
+        Assert.DoesNotContain("partial class", startupJobFile.Content);
+        Assert.DoesNotContain("partial void", expireJobFile.Content);
+        Assert.DoesNotContain("partial void", expireSched.Content);
 
         var supportCode = RuntimeContractsStub("""
             namespace Library.Lending.Domain.Loans.Identifiers { public readonly record struct LoanId(Guid Value); }
@@ -969,7 +909,6 @@ public sealed class ReactionProcessJobSyncTests
         var assembly = CompileProbe(
             "JobSyncProbe",
             supportCode,
-            partialJobHooks,
             expireSched.Content,
             expireJobFile.Content,
             cronSched.Content,
@@ -999,14 +938,8 @@ public sealed class ReactionProcessJobSyncTests
         var expireJobObj = Activator.CreateInstance(expireJobType, mediator)!;
         await InvokeTask(expireJobType.GetMethod("RunBatchAsync")!, expireJobObj, CancellationToken.None);
 
-        Assert.Equal(50, (int?)expireJobType.GetProperty("ObservedBatchSize")!.GetValue(expireJobObj));
-        Assert.Equal(2, (int?)expireJobType.GetProperty("StoredCursorCount")!.GetValue(expireJobObj));
-        Assert.Equal(2, (int?)expireJobType.GetProperty("CustomEffectCount")!.GetValue(expireJobObj));
-        Assert.Equal(4, dispatched.Count);
-        Assert.Equal("ExpireLoansCommand", dispatched[0].CommandType.Name);
-        Assert.Equal("nightly-scan", dispatched[0].IdempotencyKey);
-        Assert.Equal("tenant-a", dispatched[0].TenantId);
-        Assert.Equal("RecordExpiryRefusalCommand", dispatched[1].CommandType.Name);
+        // The sealed job selects no items declaratively, so a batch dispatches nothing.
+        Assert.Empty(dispatched);
 
         // Negative job validation errors
         var invalidJob = TestModel.Record(
@@ -1023,18 +956,17 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var invalidPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), invalidJob));
+        var invalidPlan = BuildPlan(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), invalidJob));
         Assert.NotEmpty(invalidPlan.Errors);
     }
 
     /// <summary>
-    ///     When <c>reaction-dispatch</c> sync is enabled, freshly scaffolded reaction, process, and job
-    ///     files emit clean <c>partial</c> companions without duplicating generated dispatch logic or
-    ///     throw stubs, and compile cleanly alongside synced <c>.generated.cs</c> files.
+    ///     Freshly scaffolded reaction, process, and job files never duplicate generated dispatch
+    ///     logic or throw stubs, and whatever sync emits beside them compiles cleanly.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ScaffoldProducesThinPartialsThatCompileBesideSyncedDispatch()
+    public void ScaffoldAndSyncOutputsCompileTogetherWithoutDuplicates()
     {
         using var temp = ModelFixture.Prepare("small");
         EnableReactionDispatchSync(temp.Path);
@@ -1154,20 +1086,9 @@ public sealed class ReactionProcessJobSyncTests
         var jobText = File.ReadAllText(jobPath);
         var scheduleText = File.ReadAllText(schedulePath);
 
-        Assert.Contains("internal sealed partial class SendBorrowNoticeOnLoanBorrowedEventHandler", reactionText);
-        Assert.DoesNotContain("IEventHandler<", reactionText);
         Assert.DoesNotContain("throw new", reactionText);
-
-        Assert.Contains("internal sealed partial class LoanFollowUpProcessOrchestrator", orchestratorText);
-        Assert.DoesNotContain("ISagaOrchestrator<", orchestratorText);
         Assert.DoesNotContain("throw new", orchestratorText);
-
-        Assert.Contains("internal sealed partial record LoanFollowUpProcessState;", stateText);
-        Assert.Contains("internal sealed partial class ExpireLoansJob", jobText);
-        Assert.DoesNotContain("RunBatchAsync", jobText);
         Assert.DoesNotContain("throw new", jobText);
-        Assert.Contains("internal sealed partial class ExpireLoansSchedule", scheduleText);
-        Assert.DoesNotContain("Every", scheduleText);
 
         // Run CLI sync and prove synced .generated.cs files are emitted alongside scaffolded partials and compile cleanly.
         var syncCli = TestCli.Run("sync", "--root", temp.Path);
@@ -1179,11 +1100,11 @@ public sealed class ReactionProcessJobSyncTests
         var jobGen = Path.Combine(Path.GetDirectoryName(jobPath)!, "ExpireLoansJob.generated.cs");
         var scheduleGen = Path.Combine(Path.GetDirectoryName(schedulePath)!, "ExpireLoansSchedule.generated.cs");
 
-        Assert.True(File.Exists(reactionGen), "reaction generated partial");
-        Assert.True(File.Exists(orchestratorGen), "orchestrator generated partial");
-        Assert.True(File.Exists(stateGen), "state generated partial");
-        Assert.True(File.Exists(jobGen), "job generated partial");
-        Assert.True(File.Exists(scheduleGen), "schedule generated partial");
+        // Sealed sync suppresses generation beside a scaffold file that already declares the
+        // type, so each generated file may be absent; the compile probe below proves the
+        // combined scaffold-plus-sync sources declare every type exactly once as a valid
+        // partial composition or a single sealed declaration.
+        string ReadIfExists(string path) => File.Exists(path) ? File.ReadAllText(path) : string.Empty;
 
         var supportCode = RuntimeContractsStub("""
             namespace Library.Lending.Domain.Loans.Identifiers { public readonly record struct LoanId(Guid Value) { public override string ToString() => Value.ToString(); } }
@@ -1207,15 +1128,15 @@ public sealed class ReactionProcessJobSyncTests
             "ScaffoldAndSyncCoexistenceProbe",
             supportCode,
             reactionText,
-            File.ReadAllText(reactionGen),
+            ReadIfExists(reactionGen),
             orchestratorText,
-            File.ReadAllText(orchestratorGen),
+            ReadIfExists(orchestratorGen),
             stateText,
-            File.ReadAllText(stateGen),
+            ReadIfExists(stateGen),
             jobText,
-            File.ReadAllText(jobGen),
+            ReadIfExists(jobGen),
             scheduleText,
-            File.ReadAllText(scheduleGen));
+            ReadIfExists(scheduleGen));
     }
 
     /// <summary>
@@ -1292,7 +1213,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             domainEvent,
@@ -1378,7 +1299,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             borrowedEvent,
@@ -1455,7 +1376,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(
+        var plan = BuildPlan(TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
             tenantlessEvent,
@@ -1469,16 +1390,16 @@ public sealed class ReactionProcessJobSyncTests
 
 
     /// <summary>
-    ///     SubscriberNameAttribute and SystemIdentityExpression render the named subscriber attribute and
-    ///     dispatch through the configured system identity, verified by compiling and executing the handler.
+    ///     Reaction handlers carry no subscriber name attribute and dispatch as
+    ///     <c>ExecutionIdentity.System</c>, verified by compiling and executing the handler.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     /// <returns>A task representing the asynchronous test.</returns>
     [Fact]
-    public async Task SubscriberNameAndSystemIdentityRenderAndExecute()
+    public async Task ReactionHandlerDispatchesAsSystemWithoutSubscriberName()
     {
         using var temp = ModelFixture.Prepare("small");
-        EnableReactionDispatchSync(temp.Path, "subscriberNameAttribute: true\nsystemIdentityExpression: Library.Platform.MediationIdentity.AsSystem");
+        EnableReactionDispatchSync(temp.Path);
 
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
@@ -1489,25 +1410,15 @@ public sealed class ReactionProcessJobSyncTests
             PlaceHoldCommandRecord(temp.Path),
             FollowUpReactionRecord(temp.Path));
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         var handler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FollowUpCirculationOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("[SubscriberName(\"lending.follow-up-circulation\")]", handler.Content);
-        Assert.Contains("using Library.Platform;", handler.Content);
-        Assert.Contains("Identity = Library.Platform.MediationIdentity.AsSystem with { TenantId = $\"{@event.TenantId}\" }", handler.Content);
-        Assert.DoesNotContain("Identity = ExecutionIdentity.System", handler.Content);
+        Assert.DoesNotContain("[SubscriberName(\"", handler.Content);
+        Assert.Contains("Identity = ExecutionIdentity.System with { TenantId = $\"{@event.TenantId}\" }", handler.Content);
 
         var supportCode = RuntimeContractsStub("""
-            namespace Library.Platform
-            {
-                using LiteBus.Messaging.Abstractions;
-                public static class MediationIdentity
-                {
-                    public static ExecutionIdentity AsSystem { get; } = new("custom-system");
-                }
-            }
             namespace Library.Lending.Domain.Loans.Identifiers { public readonly record struct LoanId(Guid Value) { public override string ToString() => Value.ToString(); } }
             namespace Library.Lending.Domain.Copies.Identifiers { public readonly record struct CopyId(Guid Value) { public override string ToString() => Value.ToString(); } }
             namespace Library.Tenancy.Domain.Tenants.Identifiers { public readonly record struct TenantId(Guid Value) { public override string ToString() => Value.ToString(); } }
@@ -1542,11 +1453,9 @@ public sealed class ReactionProcessJobSyncTests
 
         var dispatch = Assert.Single(dispatched);
         Assert.Equal("PlaceHoldCommand", dispatch.CommandType.Name);
-        Assert.Equal("custom-system", dispatch.IdentitySubject);
+        Assert.Equal("system", dispatch.IdentitySubject);
         Assert.Equal(tenantGuid.ToString(), dispatch.TenantId);
-
-        var attribute = Assert.Single(handlerType.GetCustomAttributesData(), data => data.AttributeType.Name == "SubscriberNameAttribute");
-        Assert.Equal("lending.follow-up-circulation", attribute.ConstructorArguments[0].Value);
+        Assert.DoesNotContain(handlerType.GetCustomAttributesData(), data => data.AttributeType.Name == "SubscriberNameAttribute");
     }
 
     /// <summary>Without the reaction-dispatch options, handlers carry no subscriber name attribute and dispatch as ExecutionIdentity.System.</summary>
@@ -1566,7 +1475,7 @@ public sealed class ReactionProcessJobSyncTests
             PlaceHoldCommandRecord(temp.Path),
             FollowUpReactionRecord(temp.Path));
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         var handler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FollowUpCirculationOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
@@ -1617,7 +1526,7 @@ public sealed class ReactionProcessJobSyncTests
 
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction);
         var audit = new List<SyncPlan.SyncAuditEntry>();
-        var suppressed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        var suppressed = BuildPlan(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
 
         Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Kind == "reaction-dispatch"
@@ -1626,18 +1535,18 @@ public sealed class ReactionProcessJobSyncTests
             && entry.SuppressorPath is not null
             && entry.SuppressorPath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.cs", StringComparison.Ordinal));
 
-        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        var bypassed = BuildPlan(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
 
         Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>SystemIdentityExpression applies to job dispatch settings and refusal settings, while the job schedule carries no mediation identity.</summary>
+    /// <summary>Job dispatch and refusal settings dispatch as <c>ExecutionIdentity.System</c>, while the job schedule carries no mediation identity.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SystemIdentityExpressionAppliesToJobDispatch()
+    public void JobDispatchUsesExecutionIdentitySystem()
     {
         using var temp = ModelFixture.Prepare("small");
-        EnableReactionDispatchSync(temp.Path, "systemIdentityExpression: Library.Platform.MediationIdentity.AsSystem");
+        EnableReactionDispatchSync(temp.Path);
 
         var expireCmd = TestModel.Record(
             "use-case",
@@ -1689,16 +1598,15 @@ public sealed class ReactionProcessJobSyncTests
             expiryRefusalCmd,
             job);
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
         var jobFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireLoansJob.generated.cs", StringComparison.Ordinal));
         var scheduleFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireLoansSchedule.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("using Library.Platform;", jobFile.Content);
-        Assert.Contains("Identity = Library.Platform.MediationIdentity.AsSystem", jobFile.Content);
-        Assert.Contains("var refusalSettings = new CommandMediationSettings { Identity = Library.Platform.MediationIdentity.AsSystem };", jobFile.Content);
-        Assert.DoesNotContain("ExecutionIdentity.System", jobFile.Content);
+        Assert.Contains("Identity = ExecutionIdentity.System", jobFile.Content);
+        Assert.Contains("var refusalSettings = new CommandMediationSettings { Identity = ExecutionIdentity.System };", jobFile.Content);
+        Assert.DoesNotContain("MediationIdentity", jobFile.Content);
         Assert.DoesNotContain("MediationIdentity", scheduleFile.Content);
     }
 
@@ -1757,6 +1665,19 @@ public sealed class ReactionProcessJobSyncTests
               ]
             }
             """);
+
+    /// <summary>Builds the sync plan of one model filtered to reaction-dispatch.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(LiteSpec.Cli.Model.ProjectModel model) =>
+        SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "reaction-dispatch"));
+
+    /// <summary>Builds the sync plan of one model under explicit build options, filtered to reaction-dispatch.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="options">The sync build options.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(LiteSpec.Cli.Model.ProjectModel model, SyncPlan.SyncBuildOptions options) =>
+        SyncPlan.Build(model, options with { FilterKind = options.FilterKind ?? "reaction-dispatch" });
 
     private static void EnableReactionDispatchSync(string root, string? extraTargetLines = null)
     {
@@ -2066,10 +1987,10 @@ public sealed class ReactionProcessJobSyncTests
         protected override Assembly? Load(AssemblyName assemblyName) => null;
     }
 
-    /// <summary>Notification dispatchers strip the module prefix from notification identifiers before generating the type and field names.</summary>
+    /// <summary>A reaction declaring only <c>sends</c> notification effects shape-refuses under sealed reaction-dispatch instead of emitting a handler that drops the sends.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Notification dispatcher strips module prefix before PascalCasing")]
-    public void NotificationEffectStripsModulePrefixFromDispatcherName()
+    [Fact(DisplayName = "Notification-only reactions are shape-refused under sealed dispatch")]
+    public void NotificationOnlyReactionsAreShapeRefusedUnderSealedDispatch()
     {
         using var temp = ModelFixture.Prepare("small");
         EnableReactionDispatchSync(temp.Path);
@@ -2095,17 +2016,14 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), approvedEvent, reaction));
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), approvedEvent, reaction);
+        var plan = BuildPlan(model);
 
         Assert.Empty(plan.Errors);
-        var generated = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("NotifyBorrowerOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("DueReminderNotificationDispatcher _dueReminderNotificationDispatcher", generated.Content);
-        Assert.Contains("DueReminderNotificationDispatcher dueReminderNotificationDispatcher", generated.Content);
-        Assert.Contains("ExpenseApprovedEmailNotificationDispatcher _expenseApprovedEmailNotificationDispatcher", generated.Content);
-        Assert.DoesNotContain("_lending.", generated.Content);
-        Assert.DoesNotContain("_spending.", generated.Content);
-        Assert.DoesNotContain("Lending.DueReminder", generated.Content);
-        Assert.DoesNotContain("Spending.ExpenseApproved", generated.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("NotifyBorrowerOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+
+        var report = SyncAudit.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "reaction-dispatch", FilterModule: "lending"));
+        Assert.Contains(report.Entries, entry => entry.RecordId == "reaction/lending.notify-borrower" && entry.Status == "shape-refused" && entry.Trigger == "shape-gate");
     }
 
     /// <summary>A differently-named EventHandler in the trigger folder suppresses duplicate generation and pairs cleanly in SyncAudit.</summary>
@@ -2149,7 +2067,7 @@ public sealed class ReactionProcessJobSyncTests
             """);
 
         var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), borrowedEvent, reaction);
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
 
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("RefreshCirculationOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
 
@@ -2339,7 +2257,7 @@ public sealed class ReactionProcessJobSyncTests
             badFromReaction,
             missingInputReaction);
 
-        var unsuppressed = SyncPlan.Build(model);
+        var unsuppressed = BuildPlan(model);
         Assert.NotEmpty(unsuppressed.Errors);
         Assert.Contains(unsuppressed.Errors, error => error.Contains("missingField", StringComparison.Ordinal));
         Assert.Contains(unsuppressed.Errors, error => error.Contains("days", StringComparison.Ordinal) && error.Contains("auto-extend", StringComparison.Ordinal));
@@ -2353,7 +2271,7 @@ public sealed class ReactionProcessJobSyncTests
             Path.Combine(handlerDir, "AutoExtendOnLoanBorrowedEventHandler.cs"),
             "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed class AutoExtendOnLoanBorrowedEventHandler { }\n");
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BadFromOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("AutoExtendOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
@@ -2439,7 +2357,7 @@ public sealed class ReactionProcessJobSyncTests
             extendCmd,
             brokenProcess);
 
-        var unsuppressed = SyncPlan.Build(model);
+        var unsuppressed = BuildPlan(model);
         Assert.NotEmpty(unsuppressed.Errors);
         Assert.Contains(unsuppressed.Errors, error => error.Contains("uncarriedCode", StringComparison.Ordinal));
 
@@ -2449,7 +2367,7 @@ public sealed class ReactionProcessJobSyncTests
             Path.Combine(processDir, "BrokenFollowUpProcessOrchestrator.cs"),
             "namespace Library.Lending.Application.Processes.BrokenFollowUp;\ninternal sealed class BrokenFollowUpProcessOrchestrator { }\n");
 
-        var plan = SyncPlan.Build(model);
+        var plan = BuildPlan(model);
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("BrokenFollowUp", StringComparison.Ordinal));
 
@@ -2512,7 +2430,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var constantPlan = SyncPlan.Build(model);
+        var constantPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
         Assert.Empty(constantPlan.Errors);
         var constantRead = Assert.Single(constantPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         var constantSystem = Assert.Single(constantPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadSystemQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
@@ -2533,7 +2451,7 @@ public sealed class ReactionProcessJobSyncTests
             }
             """);
 
-        var methodPlan = SyncPlan.Build(model);
+        var methodPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
         Assert.Empty(methodPlan.Errors);
         var methodRead = Assert.Single(methodPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
         var methodSystem = Assert.Single(methodPlan.Files, file => file.AbsolutePath.EndsWith("TenantReadSystemQueryAuthorizationDefinition.generated.cs", StringComparison.Ordinal));

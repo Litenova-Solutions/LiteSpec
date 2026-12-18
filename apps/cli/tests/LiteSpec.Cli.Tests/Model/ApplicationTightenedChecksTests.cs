@@ -16,7 +16,7 @@ namespace LiteSpec.Cli.Tests.Model;
 /// <summary>Proves the tightened Application checks: writes judged apart from reads on mutating calls, duplicate logic across two handlers and near-duplicate handler bodies, handler size budgets, closed folder sets at the concept, Startup and Contexts levels, hold key templates against their records, and suppressed sync outputs.</summary>
 public sealed class ApplicationTightenedChecksTests
 {
-    /// <summary>Handler size and helper duplicate codes block at Tier S, sync-suppressed reviews at Tier R, and hold-key-drift blocks at Tier S, each in the Implementation layer.</summary>
+    /// <summary>Handler size, helper duplicate, sync-suppressed, generated-partial-unauthorized, and hold-key-drift codes all block at Tier S in the Implementation layer.</summary>
     [Fact]
     public void TightenedFindingCodesCarryTheirTiers()
     {
@@ -24,8 +24,12 @@ public sealed class ApplicationTightenedChecksTests
         Assert.Equal("S", FindingCodes.Of("helper-duplicate").Level);
 
         var suppressed = FindingCodes.Of("sync-suppressed");
-        Assert.Equal("R", suppressed.Level);
+        Assert.Equal("S", suppressed.Level);
         Assert.Equal(RecordLayer.Implementation, suppressed.Layer);
+
+        var unauthorizedPartial = FindingCodes.Of("generated-partial-unauthorized");
+        Assert.Equal("S", unauthorizedPartial.Level);
+        Assert.Equal(RecordLayer.Implementation, unauthorizedPartial.Layer);
 
         var holdKey = FindingCodes.Of("hold-key-drift");
         Assert.Equal("S", holdKey.Level);
@@ -946,7 +950,7 @@ public sealed class ApplicationTightenedChecksTests
         Assert.Equal(text, File.ReadAllText(suppressor));
     }
 
-    /// <summary>A partial hand-written handler beside its generated handler reports no sync-suppressed finding.</summary>
+    /// <summary>A partial hand-written reaction handler companion beside a sealed generated reaction handler reports generated-partial-unauthorized.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PartialCompanionReportsNoSyncSuppressed()
@@ -964,6 +968,7 @@ public sealed class ApplicationTightenedChecksTests
         SyncFileChecks.Run(model, findings);
 
         Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed");
+        Assert.Contains(findings, candidate => candidate.Code == "generated-partial-unauthorized");
     }
 
     /// <summary>When OnlyModule scopes the model, SyncFileChecks skips other modules.</summary>

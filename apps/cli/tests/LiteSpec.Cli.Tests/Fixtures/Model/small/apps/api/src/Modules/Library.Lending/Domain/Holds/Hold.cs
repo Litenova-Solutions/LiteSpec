@@ -3,7 +3,7 @@ using Library.Lending.Domain.Holds.Events;
 namespace Library.Lending.Domain.Holds;
 
 /// <implements>aggregate/lending.hold</implements>
-public sealed class Hold : AggregateRoot<Guid>
+public sealed partial class Hold : AggregateRoot<Guid>
 {
     public Guid Id { get; init; }
 

@@ -62,11 +62,12 @@ static class TelemetryWiringRenderer
                 continue;
             }
 
-            var folder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
-            var name = SyncNaming.ModulePascal(module);
+            var folder = Path.Combine(
+                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
+                "Generated");
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"{name}TelemetryWiring.generated.cs"),
+                Path.Combine(folder, "TelemetryWiring.generated.cs"),
                 RenderDotnet(module, entries, SyncNaming.ResolveModule(target.Namespace, module))));
         }
     }

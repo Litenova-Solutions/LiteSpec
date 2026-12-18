@@ -19,7 +19,7 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Application/UseCases/Module/{Stem}/</c>, checking required fields, choice
 ///     membership, file content types and byte-converted size limits, unique row fields,
 ///     and required nested row fields, returning <c>Validity.Valid</c> when empty and
-///     calling <c>partial void ValidateAdditional</c> for domain-adjacent custom checks.
+///     calling <c>partial void ValidateCrossFieldRules</c> for cross-field custom checks.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ValidatorsRenderer
@@ -96,7 +96,7 @@ static class ValidatorsRenderer
     /// <summary>
     ///     Collects one generated structural validator file per command or query use case
     ///     whose <c>inputs[]</c> carry structural checks (or whose hand-written partial
-    ///     companion implements <c>ValidateAdditional</c>), omitting any validator where a
+    ///     companion implements <c>ValidateCrossFieldRules</c>), omitting any validator where a
     ///     hand-written <c>{Message}Validator.cs</c> already defines <c>ValidateAsync</c>
     ///     or is non-partial.
     /// </summary>
@@ -143,7 +143,7 @@ static class ValidatorsRenderer
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
-            var (overridesAll, hasAdditionalHook, suppressorPath) = InspectHandWrittenValidator(useCaseFolder, $"{messageName}Validator", messageName);
+            var (overridesAll, hasCrossFieldRulesHook, suppressorPath) = InspectHandWrittenValidator(useCaseFolder, $"{messageName}Validator", messageName);
 
             if (overridesAll && !SyncPlan.CurrentOptions.BypassSuppression)
             {
@@ -172,7 +172,7 @@ static class ValidatorsRenderer
             var constraints = ReadInputConstraints(record);
             var hasRules = fields.Any(HasStructuralRule) || constraints.Count > 0;
 
-            if (!hasRules && !hasAdditionalHook)
+            if (!hasRules && !hasCrossFieldRulesHook)
             {
                 continue;
             }
@@ -248,7 +248,7 @@ static class ValidatorsRenderer
     ///     Renders one structural validator class as C#: an <c>internal sealed partial class</c>
     ///     implementing <c>ICommandValidator&lt;{Message}&gt;</c> or
     ///     <c>IQueryValidator&lt;{Message}&gt;</c>, evaluating every structural rule from
-    ///     <c>inputs[]</c>, invoking <c>ValidateAdditional</c>, and returning
+    ///     <c>inputs[]</c>, invoking <c>ValidateCrossFieldRules</c>, and returning
     ///     <c>Validity.Valid</c> when <c>failures</c> is empty.
     /// </summary>
     /// <param name="spec">The resolved validator specification.</param>
@@ -339,7 +339,7 @@ static class ValidatorsRenderer
         }
 
         lines.Add("");
-        lines.Add("        ValidateAdditional(message, failures);");
+        lines.Add("        ValidateCrossFieldRules(message, failures);");
         lines.Add("");
         lines.Add("        return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));");
         lines.Add("    }");
@@ -351,10 +351,10 @@ static class ValidatorsRenderer
         }
 
         lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to append domain-adjacent structural checks.</summary>");
+        lines.Add("    /// <summary>Allows a hand-written partial companion to append cross-field checks.</summary>");
         lines.Add("    /// <param name=\"message\">The message under validation.</param>");
         lines.Add("    /// <param name=\"failures\">The failure list to append to.</param>");
-        lines.Add($"    partial void ValidateAdditional({spec.MessageName} message, List<ValidationFailure> failures);");
+        lines.Add($"    partial void ValidateCrossFieldRules({spec.MessageName} message, List<ValidationFailure> failures);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -1701,12 +1701,12 @@ static class ValidatorsRenderer
         return resolved;
     }
 
-    /// <summary>Inspects non-generated C# files in a use-case folder to check whether a hand-written validator replaces generation or only contributes <c>ValidateAdditional</c>.</summary>
+    /// <summary>Inspects non-generated C# files in a use-case folder to check whether a hand-written validator replaces generation or only contributes <c>ValidateCrossFieldRules</c>.</summary>
     /// <param name="useCaseFolder">The resolved Application use-case folder.</param>
     /// <param name="validatorClassName">The expected validator class name.</param>
     /// <param name="messageName">The message type name validated by the validator.</param>
-    /// <returns>Flags indicating full override and presence of a <c>ValidateAdditional</c> hook.</returns>
-    private static (bool OverridesAll, bool HasAdditionalHook, string? SuppressorPath) InspectHandWrittenValidator(
+    /// <returns>Flags indicating full override and presence of a <c>ValidateCrossFieldRules</c> hook.</returns>
+    private static (bool OverridesAll, bool HasCrossFieldRulesHook, string? SuppressorPath) InspectHandWrittenValidator(
         string useCaseFolder,
         string validatorClassName,
         string messageName)
@@ -1717,7 +1717,7 @@ static class ValidatorsRenderer
         }
 
         var overridesAll = false;
-        var hasAdditional = false;
+        var hasCrossFieldRulesHook = false;
         string? suppressorPath = null;
 
         try
@@ -1784,9 +1784,9 @@ static class ValidatorsRenderer
                             overridesAll = true;
                             suppressorPath ??= file;
                         }
-                        else if (string.Equals(method.Identifier.ValueText, "ValidateAdditional", StringComparison.Ordinal))
+                        else if (string.Equals(method.Identifier.ValueText, "ValidateCrossFieldRules", StringComparison.Ordinal))
                         {
-                            hasAdditional = true;
+                            hasCrossFieldRulesHook = true;
                         }
                     }
                 }
@@ -1794,10 +1794,10 @@ static class ValidatorsRenderer
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return (overridesAll, hasAdditional, suppressorPath);
+            return (overridesAll, hasCrossFieldRulesHook, suppressorPath);
         }
 
-        return (overridesAll, hasAdditional, suppressorPath);
+        return (overridesAll, hasCrossFieldRulesHook, suppressorPath);
     }
 
     /// <summary>Whether <paramref name="type" /> names <c>ICommandValidator&lt;T&gt;</c> or <c>IQueryValidator&lt;T&gt;</c> for <paramref name="messageName" />.</summary>

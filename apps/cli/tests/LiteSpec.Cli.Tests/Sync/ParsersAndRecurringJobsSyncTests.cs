@@ -251,7 +251,11 @@ public sealed class ParsersAndRecurringJobsSyncTests
             """);
 
         var model = TestModel.Model(TestModel.Config(temp.Path), expenseAgg, submitExpense, plainPing);
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("PingService", StringComparison.Ordinal)
@@ -263,33 +267,15 @@ public sealed class ParsersAndRecurringJobsSyncTests
 
         Assert.Contains("Application/UseCases/Expenses/SubmitExpense/SubmitExpenseParsed.generated.cs", parsedFile.AbsolutePath.Replace('\\', '/'));
         Assert.Contains("Application/UseCases/Expenses/SubmitExpense/SubmitExpenseParser.generated.cs", parserFile.AbsolutePath.Replace('\\', '/'));
-        Assert.Contains("internal sealed partial record SubmitExpenseParsed(", parsedFile.Content);
+        Assert.Contains("internal sealed record SubmitExpenseParsed(", parsedFile.Content);
         Assert.Contains("DateOnly PeriodMonth", parsedFile.Content);
-        Assert.Contains("internal sealed partial class SubmitExpenseParser : ICommandParser<SubmitExpenseCommand, SubmitExpenseParsed>", parserFile.Content);
-        Assert.Contains("ParseAdditional(", parserFile.Content);
+        Assert.Contains("internal sealed class SubmitExpenseParser : ICommandParser<SubmitExpenseCommand, SubmitExpenseParsed>", parserFile.Content);
+        Assert.DoesNotContain("ParseAdditional", parserFile.Content);
+        Assert.DoesNotContain("partial", parserFile.Content);
+        Assert.DoesNotContain("partial", parsedFile.Content);
 
-        var partialHook = """
-            #nullable enable
-            using System.Collections.Generic;
-            using LiteBus.Messaging.Abstractions;
-            using Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
-
-            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense;
-
-            internal sealed partial class SubmitExpenseParser
-            {
-                partial void ParseAdditional(SubmitExpenseCommand message, ref SubmitExpenseParsed parsed, List<ValidationFailure> failures)
-                {
-                    if (message.Note == "reject-hook")
-                    {
-                        failures.Add(new ValidationFailure("Blocked by hook.", nameof(message.Note), "hook-rejected"));
-                    }
-                }
-            }
-            """;
-
-        var sources = new List<string> { SharedTestContracts, parsedFile.Content, parserFile.Content, partialHook };
-        sources.AddRange(plan.Files
+        var sources = new List<string> { SharedTestContracts, parsedFile.Content, parserFile.Content };
+        sources.AddRange(supportFiles
             .Where(file => file.AbsolutePath.EndsWith("ExpenseId.generated.cs", StringComparison.Ordinal)
                 || (file.AbsolutePath.Contains("SubmitExpense", StringComparison.Ordinal)
                     && (file.AbsolutePath.EndsWith("Command.generated.cs", StringComparison.Ordinal)
@@ -336,19 +322,6 @@ public sealed class ParsersAndRecurringJobsSyncTests
         Assert.Contains(invalidOutcome.Failures, failure => failure.PropertyName == "IncurredOn" && failure.ErrorCode == "required");
         Assert.Contains(invalidOutcome.Failures, failure => failure.PropertyName == "Amount" && failure.ErrorCode == "out-of-range");
         Assert.Contains(invalidOutcome.Failures, failure => failure.PropertyName == "PeriodMonth" && failure.ErrorCode == "invalid-month");
-
-        // Partial ParseAdditional hook runs on valid base inputs
-        var hookRejectedCmd = Activator.CreateInstance(
-            cmdType,
-            validId,
-            "meals",
-            new DateOnly(2026, 4, 15),
-            12.00m,
-            "2026-04",
-            "reject-hook")!;
-        var hookOutcome = await InvokeParseAsync(parser, hookRejectedCmd);
-        Assert.False(hookOutcome.IsValid);
-        Assert.Contains(hookOutcome.Failures, failure => failure.PropertyName == "Note" && failure.ErrorCode == "hook-rejected");
     }
 
     [Fact]
@@ -401,15 +374,19 @@ public sealed class ParsersAndRecurringJobsSyncTests
             "expenses");
 
         var model = TestModel.Model(TestModel.Config(temp.Path), expenseAgg, lookupQuery);
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
 
         Assert.Empty(plan.Errors);
         var parsedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LookupExpenseParsed.generated.cs", StringComparison.Ordinal));
         var parserFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LookupExpenseParser.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed partial class LookupExpenseParser : IQueryParser<LookupExpenseQuery, LookupExpenseParsed>", parserFile.Content);
+        Assert.Contains("internal sealed class LookupExpenseParser : IQueryParser<LookupExpenseQuery, LookupExpenseParsed>", parserFile.Content);
 
         var sources = new List<string> { SharedTestContracts, rawQuerySource, parsedFile.Content, parserFile.Content };
-        sources.AddRange(plan.Files
+        sources.AddRange(supportFiles
             .Where(file => file.AbsolutePath.EndsWith("ExpenseId.generated.cs", StringComparison.Ordinal))
             .Select(file => file.Content));
 
@@ -431,6 +408,41 @@ public sealed class ParsersAndRecurringJobsSyncTests
         Assert.Contains(invalid.Failures, failure => failure.PropertyName == "ExpenseId" && failure.ErrorCode == "invalid-id");
         Assert.Contains(invalid.Failures, failure => failure.PropertyName == "FromDate" && failure.ErrorCode == "invalid-date");
         Assert.Contains(invalid.Failures, failure => failure.PropertyName == "MinAmount" && failure.ErrorCode == "invalid-decimal");
+    }
+
+    /// <summary>The parsed record imports the Inputs namespace for every nested object and list-row DTO type its fields carry, and both generated types stay sealed and non-partial.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ParsedRecordImportsInputsNamespaceForNestedAndRowTypes()
+    {
+        var spec = new ParsersRenderer.ParserSpec(
+            "use-case/lending.borrow-copy",
+            "Borrow copy",
+            "command",
+            "BorrowCopyCommand",
+            "BorrowCopyParsed",
+            "BorrowCopyParser",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy",
+            "Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs",
+            [
+                new("lines", "Lines", "list", "IReadOnlyList<BorrowCopyCommandLineRow>", "IReadOnlyList<BorrowCopyCommandLineRow>", true, null, [], null, null, false),
+                new("address", "Address", "object", "BorrowCopyCommandAddress?", "BorrowCopyCommandAddress?", false, null, [], null, null, false),
+                new("note", "Note", "text", "string?", "string?", false, null, [], null, null, false),
+            ],
+            []);
+
+        var parsed = ParsersRenderer.RenderParsedDotnet(spec);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", parsed);
+        Assert.Contains("using System.Collections.Generic;", parsed);
+        Assert.Contains("internal sealed record BorrowCopyParsed(", parsed);
+        Assert.Contains("IReadOnlyList<BorrowCopyCommandLineRow> Lines", parsed);
+        Assert.Contains("BorrowCopyCommandAddress? Address", parsed);
+        Assert.DoesNotContain("partial", parsed);
+        Assert.Contains("using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", parser);
+        Assert.Contains("internal sealed class BorrowCopyParser : ICommandParser<BorrowCopyCommand, BorrowCopyParsed>", parser);
+        Assert.DoesNotContain("partial", parser);
     }
 
     [Fact]
@@ -500,7 +512,7 @@ public sealed class ParsersAndRecurringJobsSyncTests
 
         // 1. Suppressed by non-partial hand-written parser -> audit sink records suppressed entry.
         var audit = new List<SyncPlan.SyncAuditEntry>();
-        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers", AuditSink: audit));
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("SubmitExpenseParser.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("SubmitExpenseParsed.generated.cs", StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Kind == "parsers"
@@ -511,14 +523,14 @@ public sealed class ParsersAndRecurringJobsSyncTests
             && entry.SuppressorPath.EndsWith("SubmitExpenseParser.cs", StringComparison.Ordinal));
 
         // 2. BypassSuppression emits both files despite hand-written suppressor.
-        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers", BypassSuppression: true));
         Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("SubmitExpenseParser.generated.cs", StringComparison.Ordinal));
         Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("SubmitExpenseParsed.generated.cs", StringComparison.Ordinal));
 
         // 3. DeletedPaths causes normal build (BypassSuppression: false) to treat suppressor as removed.
         var deletedPlan = SyncPlan.Build(
             model,
-            new SyncPlan.SyncBuildOptions(DeletedPaths: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(suppressorPath) }));
+            new SyncPlan.SyncBuildOptions(FilterKind: "parsers", DeletedPaths: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(suppressorPath) }));
         Assert.Contains(deletedPlan.Files, file => file.AbsolutePath.EndsWith("SubmitExpenseParser.generated.cs", StringComparison.Ordinal));
         Assert.Contains(deletedPlan.Files, file => file.AbsolutePath.EndsWith("SubmitExpenseParsed.generated.cs", StringComparison.Ordinal));
     }
@@ -618,7 +630,11 @@ public sealed class ParsersAndRecurringJobsSyncTests
             singleJob,
             perTenantJob,
             scopeTenantCadenceJob);
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "recurring-jobs"));
+        var supportFiles = plan.Files
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages")).Files)
+            .Concat(SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "typed-ids")).Files)
+            .ToList();
 
         Assert.Empty(plan.Errors);
 
@@ -675,7 +691,7 @@ public sealed class ParsersAndRecurringJobsSyncTests
             ledgerReg.Content,
             ledgerBatch.Content,
         };
-        sources.AddRange(plan.Files
+        sources.AddRange(supportFiles
             .Where(file => file.AbsolutePath.EndsWith("TenantId.generated.cs", StringComparison.Ordinal)
                 || file.AbsolutePath.EndsWith("CloseStaleDraftsCommand.generated.cs", StringComparison.Ordinal)
                 || file.AbsolutePath.EndsWith("CloseStaleDraftsCommandResult.generated.cs", StringComparison.Ordinal)
@@ -789,7 +805,7 @@ public sealed class ParsersAndRecurringJobsSyncTests
 
         // 1. Suppressed by non-partial hand-written files -> audit sink records both suppressed entries.
         var audit = new List<SyncPlan.SyncAuditEntry>();
-        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        var suppressedPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "recurring-jobs", AuditSink: audit));
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("SendMonthlySummariesRecurringRegistration.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("SendMonthlySummariesBatchSource.generated.cs", StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Kind == "recurring-jobs"
@@ -802,14 +818,14 @@ public sealed class ParsersAndRecurringJobsSyncTests
             && entry.TargetPath.EndsWith("SendMonthlySummariesBatchSource.generated.cs", StringComparison.Ordinal));
 
         // 2. BypassSuppression emits both files.
-        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "recurring-jobs", BypassSuppression: true));
         Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("SendMonthlySummariesRecurringRegistration.generated.cs", StringComparison.Ordinal));
         Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("SendMonthlySummariesBatchSource.generated.cs", StringComparison.Ordinal));
 
         // 3. DeletedPaths causes normal build to emit both files.
         var deletedPlan = SyncPlan.Build(
             model,
-            new SyncPlan.SyncBuildOptions(DeletedPaths: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            new SyncPlan.SyncBuildOptions(FilterKind: "recurring-jobs", DeletedPaths: new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
                 Path.GetFullPath(regSuppressor),
                 Path.GetFullPath(batchSuppressor),
@@ -829,12 +845,10 @@ public sealed class ParsersAndRecurringJobsSyncTests
                 stack: dotnet
                 path: apps/api/src/Modules/Claimwick.{Module}
                 namespace: Claimwick.{Module}
-                placement: contracts
               - kind: parsers
                 stack: dotnet
                 path: apps/api/src/Modules/Claimwick.{Module}
                 namespace: Claimwick.{Module}
-                placement: contracts
             """);
 
         var useCase = UseCaseRecord(
@@ -854,7 +868,7 @@ public sealed class ParsersAndRecurringJobsSyncTests
             """);
 
         var model = TestModel.Model(TestModel.Config(temp.Path), useCase);
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
 
         Assert.Empty(plan.Errors);
         var parsed = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RecordExpenseParsed.generated.cs", StringComparison.Ordinal));
@@ -872,10 +886,10 @@ public sealed class ParsersAndRecurringJobsSyncTests
         Assert.DoesNotContain("VendorId.TryParse", parser.Content);
     }
 
-    /// <summary>When closed-sets enables fromCodeHierarchy, a setting input only emits Type.TryFromCode when the C# closed-set type actually exists in source or ClosedSets output.</summary>
+    /// <summary>A setting input only emits Type.TryFromCode when the C# closed-set type actually exists in source.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "ParsersRenderer verifies C# closed-set hierarchy exists before emitting TryFromCode for setting inputs")]
-    public void ParsersRendererVerifiesClosedSetHierarchyTypeExistsForSettingInputs()
+    [Fact(DisplayName = "ParsersRenderer verifies a C# closed-set type exists before emitting TryFromCode for setting inputs")]
+    public void ParsersRendererVerifiesClosedSetTypeExistsForSettingInputs()
     {
         using var temp = PrepareClaimwickFixture("""
             sync:
@@ -883,7 +897,6 @@ public sealed class ParsersAndRecurringJobsSyncTests
                 stack: dotnet
                 path: apps/api/src/Modules/Claimwick.{Module}
                 namespace: Claimwick.{Module}.Domain
-                fromCodeHierarchy: true
               - kind: use-case-messages
                 stack: dotnet
                 path: apps/api/src/Modules/Claimwick.{Module}
@@ -919,13 +932,13 @@ public sealed class ParsersAndRecurringJobsSyncTests
             """);
 
         // 1. Without C# ReportingPeriod type on disk, ParsersRenderer does NOT reference missing ReportingPeriod.TryFromCode.
-        var withoutTypePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), setting, useCase));
+        var withoutTypePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), setting, useCase), new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
         Assert.Empty(withoutTypePlan.Errors);
         var withoutTypeParser = Assert.Single(withoutTypePlan.Files, file => file.AbsolutePath.EndsWith("ConfigureReportingParser.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("ReportingPeriod.TryFromCode", withoutTypeParser.Content);
         Assert.Contains("message.ReportingPeriod", withoutTypeParser.Content);
 
-        // 2. Once ReportingPeriod hierarchy exists in Domain C# source, ParsersRenderer emits ReportingPeriod.TryFromCode cleanly.
+        // 2. Once a ReportingPeriod type exists in Domain C# source, ParsersRenderer emits ReportingPeriod.TryFromCode cleanly.
         var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Claimwick.Spending", "Domain");
         Directory.CreateDirectory(domainDir);
         File.WriteAllText(
@@ -939,7 +952,7 @@ public sealed class ParsersAndRecurringJobsSyncTests
             }
             """);
 
-        var withTypePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), setting, useCase));
+        var withTypePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), setting, useCase), new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
         Assert.Empty(withTypePlan.Errors);
         var withTypeParser = Assert.Single(withTypePlan.Files, file => file.AbsolutePath.EndsWith("ConfigureReportingParser.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Claimwick.Spending.Domain.Settings;", withTypeParser.Content);
@@ -949,7 +962,19 @@ public sealed class ParsersAndRecurringJobsSyncTests
     private static TempFolder PrepareClaimwickFixture(string syncYaml)
     {
         var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(Path.Combine(temp.Path, ".litespec", "project.yaml"), "\n" + syncYaml.TrimEnd() + "\n");
+        var projectFile = Path.Combine(temp.Path, ".litespec", "project.yaml");
+
+        // The derived targets take the product namespace from the declared kernel root first, then the
+        // modules root, so point both at Claimwick for the Claimwick namespaces and suppressor folders
+        // these tests hand-write (the fixture otherwise derives Library from its Library.Kernel folder).
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace(
+                "apps/api/src/Modules/Library.Lending",
+                "apps/api/src/Modules/Claimwick.Spending\n    kernel: apps/api/src/Claimwick.Kernel",
+                StringComparison.Ordinal));
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Claimwick.Kernel"));
+        File.AppendAllText(projectFile, "\n" + syncYaml.TrimEnd() + "\n");
         return temp;
     }
 

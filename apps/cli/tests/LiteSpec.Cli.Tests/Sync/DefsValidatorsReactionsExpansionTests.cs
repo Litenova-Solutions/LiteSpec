@@ -110,7 +110,9 @@ public sealed class DefsValidatorsReactionsExpansionTests
 
         var text = ReactionDispatchRenderer.RenderReactionDotnet(spec);
 
-        Assert.Contains("catch (LiteBusMessageDeniedException refusal)", text);
+        Assert.Contains("catch (LiteBusMessageDeniedException)", text);
+        Assert.Contains("internal sealed class BookRoomOnRoomBookedEventHandler", text);
+        Assert.DoesNotContain("partial", text);
         Assert.Contains("RoomBookedNotificationDispatcher", text);
     }
 

@@ -7,17 +7,17 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the EF Core entity configuration of every aggregate and read model the
-///     records declare: one internal sealed partial configuration per stored type.
-///     The relational dialect carries the typed identifier converter, the Money
-///     converter of every Money property, the state discriminator of an aggregate,
-///     the version concurrency token, the declared indexes, the tenant filter
-///     metadata of a tenant-scoped index, and one conflict refusal constant per
-///     unique index. The hybrid-sqlite dialect maps each aggregate through the
-///     platform hybrid aggregate mapping instead: a shadow payload beside indexed
-///     scalar columns, unmapped properties ignored, no CLR Version property mapping
-///     (because the hybrid mapping owns the shadow version concurrency token), and no
-///     inline identifier converters, because the platform typed identifier convention
-///     and its SQLite UTC ticks mapping own those conversions.
+///     records declare: one internal sealed non-partial configuration per stored type
+///     under the closed sqlite and EF Core binding. Each aggregate maps through the
+///     platform hybrid aggregate mapping: a shadow payload beside indexed scalar
+///     columns, unmapped properties ignored, no CLR Version property mapping (because
+///     the hybrid mapping owns the shadow version concurrency token), and no inline
+///     identifier converters, because the platform typed identifier convention and
+///     its SQLite UTC ticks mapping own those conversions. Each read model instead
+///     carries a table mapping with its typed identifier or composite key converter,
+///     the Money converter of every Money property, its declared indexes, the tenant
+///     filter metadata of a tenant-scoped index, and one conflict refusal constant
+///     per unique index.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class EfCoreConfigurationsRenderer
@@ -60,10 +60,9 @@ static class EfCoreConfigurationsRenderer
     /// <param name="IsStoredAggregate">Whether the entity is an aggregate root, so its version is the optimistic concurrency token.</param>
     /// <param name="Properties">The typed properties a read model declares, in record order; empty for an aggregate.</param>
     /// <param name="Indexes">The index entries the record declares, in declaration order.</param>
-    /// <param name="Dialect">The EF Core persistence dialect the target selects; relational by default.</param>
     /// <param name="KeyType">The composite key struct type of a tuple-keyed read model, such as LoanSummaryKey, or null when the entity carries no tuple key.</param>
     /// <param name="KeyFields">The key struct components of a tuple-keyed read model, in declaration order, or null when the entity carries no tuple key.</param>
-    /// <param name="HybridColumns">Optional typed column metadata for indexed aggregate parts and data fields in hybrid-sqlite.</param>
+    /// <param name="HybridColumns">Optional typed column metadata for indexed aggregate parts and data fields.</param>
     public sealed record EfCoreConfiguration(
         string RecordId,
         string EntityType,
@@ -75,22 +74,20 @@ static class EfCoreConfigurationsRenderer
         bool IsStoredAggregate,
         IReadOnlyList<DomainEventsRenderer.DomainEventField> Properties,
         IReadOnlyList<SyncPlan.IndexEntry> Indexes,
-        EfCoreDialect Dialect = EfCoreDialect.Relational,
         string? KeyType = null,
         IReadOnlyList<DomainEventsRenderer.DomainEventField>? KeyFields = null,
         IReadOnlyList<HybridIndexedColumn>? HybridColumns = null);
 
     /// <summary>
-    ///     Renders one entity configuration as C#: an internal sealed partial class
-    ///     implementing <c>IEntityTypeConfiguration</c> of the entity. Relational
-    ///     mapping names the table in snake_case, keys the entity with its typed
-    ///     identifier converter or, for a tuple-keyed read model, with its composite
-    ///     key struct converter, maps every declared property with its converter,
-    ///     and adds the state discriminator and version token of an aggregate.
-    ///     Hybrid-sqlite mapping of an aggregate instead calls the platform hybrid
-    ///     aggregate mapping, ignores unmapped properties, and denormalizes the key
-    ///     and indexed fields as scalar columns. Both dialects map every declared
-    ///     index by its database name.
+    ///     Renders one entity configuration as C#: an internal sealed non-partial class
+    ///     implementing <c>IEntityTypeConfiguration</c> of the entity. An aggregate
+    ///     calls the platform hybrid aggregate mapping, ignores unmapped properties,
+    ///     and denormalizes the key and indexed fields as scalar columns. A read
+    ///     model instead names its table in snake_case, keys the entity with its
+    ///     typed identifier converter or, for a tuple-keyed read model, with its
+    ///     composite key struct converter, and maps every declared property with its
+    ///     converter. Both mappings add the state discriminator of an aggregate and
+    ///     map every declared index by its database name.
     /// </summary>
     /// <param name="configuration">The entity, its converters and its declared indexes.</param>
     /// <param name="namespace">The C# namespace of the module the configuration belongs to.</param>
@@ -126,7 +123,7 @@ static class EfCoreConfigurationsRenderer
         lines.Add("");
         lines.Add($"/// <summary>The generated EF Core configuration of the {SyncNaming.EscapeXml(kebab)} ({SyncNaming.EscapeXml(configuration.RecordId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(configuration.RecordId, "persistence"));
-        lines.Add($"internal sealed partial class {configuration.EntityType}Configuration : IEntityTypeConfiguration<{entityTypeReference}>");
+        lines.Add($"internal sealed class {configuration.EntityType}Configuration : IEntityTypeConfiguration<{entityTypeReference}>");
         lines.Add("{");
 
         var hybrid = IsHybridAggregate(configuration);
@@ -204,20 +201,14 @@ static class EfCoreConfigurationsRenderer
             AddPropertiesOf(lines, configuration);
         }
 
-        AddStateAndVersionOf(lines, configuration, hybrid);
+        AddStateAndVersionOf(lines, configuration);
         AddIndexesOf(lines, configuration);
-        lines.Add("        ConfigureDetails(builder);");
         lines.Add("    }");
 
         if (!hybrid && IsTupleKeyed(configuration))
         {
             AddTupleKeyHelpers(lines, configuration);
         }
-
-        lines.Add("");
-        lines.Add("    /// <summary>Maps the remaining declared properties the records determine no converter for; a hand-written partial part implements it.</summary>");
-        lines.Add("    /// <param name=\"builder\">The entity type builder.</param>");
-        lines.Add($"    partial void ConfigureDetails(EntityTypeBuilder<{entityTypeReference}> builder);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -245,11 +236,11 @@ static class EfCoreConfigurationsRenderer
         return configuration.EntityType;
     }
 
-    /// <summary>Whether the hybrid-sqlite dialect maps the entity as a hybrid aggregate: the dialect selects it and the entity is a stored aggregate root.</summary>
+    /// <summary>Whether the entity maps as a hybrid aggregate: under the closed sqlite and EF Core binding every stored aggregate root does.</summary>
     /// <param name="configuration">The entity configuration being rendered.</param>
     /// <returns>True when the hybrid aggregate mapping applies.</returns>
     private static bool IsHybridAggregate(EfCoreConfiguration configuration) =>
-        configuration.Dialect == EfCoreDialect.HybridSqlite && configuration.IsStoredAggregate;
+        configuration.IsStoredAggregate;
 
     /// <summary>Whether the entity is a tuple-keyed read model: it carries a composite key struct type with at least one component.</summary>
     /// <param name="configuration">The entity configuration being rendered.</param>
@@ -577,11 +568,10 @@ static class EfCoreConfigurationsRenderer
         }
     }
 
-    /// <summary>Adds the state discriminator and, for relational entities, the version concurrency token of an aggregate: the closed-set code converter with its value comparer, and the version token when the hybrid mapping does not own the shadow version column.</summary>
+    /// <summary>Adds the state discriminator of an aggregate: the closed-set code converter with its value comparer. The version concurrency token needs no mapping, because the hybrid aggregate mapping owns the shadow version column.</summary>
     /// <param name="lines">The output lines to append the mappings to.</param>
     /// <param name="configuration">The entity configuration being rendered.</param>
-    /// <param name="hybrid">Whether the hybrid aggregate mapping applies.</param>
-    private static void AddStateAndVersionOf(List<string> lines, EfCoreConfiguration configuration, bool hybrid)
+    private static void AddStateAndVersionOf(List<string> lines, EfCoreConfiguration configuration)
     {
         if (configuration.StateType is not null)
         {
@@ -590,13 +580,6 @@ static class EfCoreConfigurationsRenderer
             lines.Add("                state => state.Code,");
             lines.Add($"                code => {configuration.StateType}.FromCode(code),");
             lines.Add("                StateComparer);");
-        }
-
-        if (configuration.IsStoredAggregate && !hybrid)
-        {
-            lines.Add("        builder.Property(entity => entity.Version)");
-            lines.Add("            .IsConcurrencyToken()");
-            lines.Add("            .ValueGeneratedNever();");
         }
     }
 
@@ -683,7 +666,7 @@ static class EfCoreConfigurationsRenderer
 
         if (configuration.StateType is not null
             || hybridClosedSets.Count > 0
-            || (!hybrid && (configuration.IdentifierType is not null
+            || (!IsHybridAggregate(configuration) && (configuration.IdentifierType is not null
                 || tupleKeyed
                 || configuration.Properties.Any(IsTypedIdentifier))))
         {
@@ -782,15 +765,9 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectEfCoreConfigurations(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        EfCoreDialect dialect;
-
-        try
+        if (string.Equals(target.PersistenceDialect, "marten", StringComparison.Ordinal))
         {
-            dialect = PersistenceDialects.ParseEfCore(target.PersistenceDialect);
-        }
-        catch (ArgumentException exception)
-        {
-            throw new InvalidOperationException(exception.Message, exception);
+            throw new InvalidOperationException("Sync target 'efcore-configurations' does not support persistence dialect 'marten'; use 'efcore'.");
         }
 
         foreach (var record in model.Records
@@ -825,7 +802,6 @@ static partial class SyncPlan
                 true,
                 [],
                 IndexesOf(record),
-                dialect,
                 HybridColumns: hybridColumns);
             var folder = Path.Combine(
                 ResolveDotnetFolder(model.Config.Root, target, module),
@@ -890,7 +866,14 @@ static partial class SyncPlan
                     var matched = readModelFields.FirstOrDefault(field =>
                         string.Equals(field.Name, partName, StringComparison.Ordinal)
                         || string.Equals(SyncNaming.SanitizeConstName(field.Name), SyncNaming.SanitizeConstName(partName), StringComparison.Ordinal));
-                    keyFields.Add(matched ?? new DomainEventsRenderer.DomainEventField(partName, "Guid"));
+
+                    if (matched is null)
+                    {
+                        throw new InvalidOperationException(
+                            $"Read model '{record.Id}' is keyed by '{partName}', which the read model does not declare in fields.");
+                    }
+
+                    keyFields.Add(matched);
                 }
 
                 if (keyFields.Count >= 1)
@@ -911,7 +894,6 @@ static partial class SyncPlan
                 false,
                 readModelFields,
                 IndexesOf(record),
-                dialect,
                 keyType,
                 keyFields);
             var folder = Path.Combine(
@@ -924,11 +906,6 @@ static partial class SyncPlan
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}Configuration.generated.cs"),
                 EfCoreConfigurationsRenderer.RenderDotnet(configuration, moduleNamespace, model, target)));
-        }
-
-        if (target.DbContext is { Length: > 0 })
-        {
-            PersistenceRegistryRenderer.CollectDbContext(model, target, files);
         }
     }
 

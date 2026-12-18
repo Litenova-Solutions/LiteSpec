@@ -38,7 +38,7 @@ public sealed class NotificationsSyncTests
         "rule/lending.reader-consent",
         "loan-due-{loanId}-{dueDate}");
 
-    /// <summary>The notification record renders as a partial record in typed parameter order with a zero-reflection template values method.</summary>
+    /// <summary>The notification record renders as a sealed record in typed parameter order with a zero-reflection template values method.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void NotificationRendersZeroReflectionTemplateValues()
@@ -50,7 +50,7 @@ public sealed class NotificationsSyncTests
         Assert.Contains("namespace Library.Lending.Application.Notifications.LoanDueReminder;", text);
         Assert.Contains("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", text);
         Assert.Contains(
-            "internal sealed partial record LoanDueReminderNotification(\n"
+            "internal sealed record LoanDueReminderNotification(\n"
             + "    LoanId LoanId,\n"
             + "    DateOnly DueDate,\n"
             + "    Money Amount,\n"
@@ -87,7 +87,7 @@ public sealed class NotificationsSyncTests
             DirectSpec(),
             "Library.Lending.Application.Notifications.LoanDueReminder");
 
-        Assert.Contains("internal static partial class LoanDueReminderNotificationDeduplicationKey", text);
+        Assert.Contains("internal static class LoanDueReminderNotificationDeduplicationKey", text);
         Assert.Contains("public static string Of(LoanDueReminderNotification notification) =>", text);
         Assert.Contains(
             "$\"loan-due-{notification.LoanId.Value.ToString()}-{notification.DueDate.ToString(\"yyyy-MM-dd\", CultureInfo.InvariantCulture)}\";",
@@ -95,10 +95,10 @@ public sealed class NotificationsSyncTests
         Assert.DoesNotContain("Reflection", text);
     }
 
-    /// <summary>The dispatcher injects the messenger, suppresses through its hook, and sends the literal envelope.</summary>
+    /// <summary>The dispatcher injects the messenger and sends the literal envelope with no suppression hook.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void DispatcherRendersEnvelopeAndSuppressionHook()
+    public void DispatcherRendersEnvelopeWithoutSuppressionHook()
     {
         var text = NotificationsRenderer.RenderDispatcherDotnet(
             DirectSpec(),
@@ -107,11 +107,12 @@ public sealed class NotificationsSyncTests
             "IMessenger");
 
         Assert.Contains("using Library.Platform.Messaging;", text);
-        Assert.Contains("internal sealed partial class LoanDueReminderNotificationDispatcher", text);
+        Assert.Contains("internal sealed class LoanDueReminderNotificationDispatcher", text);
         Assert.Contains("private readonly IMessenger _messenger;", text);
         Assert.Contains("internal LoanDueReminderNotificationDispatcher(IMessenger messenger)", text);
-        Assert.Contains("IsSuppressed(notification, ref suppressed);", text);
-        Assert.Contains("partial void IsSuppressed(LoanDueReminderNotification notification, ref bool suppressed);", text);
+        Assert.DoesNotContain("IsSuppressed", text);
+        Assert.DoesNotContain("partial void", text);
+        Assert.DoesNotContain("partial class", text);
         Assert.Contains("TemplateKey: \"loan-due-reminder-reader\",", text);
         Assert.Contains("Channels: new[] { \"email\", \"sms\" },", text);
         Assert.Contains("ConsentRule: \"rule/lending.reader-consent\",", text);
@@ -132,7 +133,7 @@ public sealed class NotificationsSyncTests
             "Library.Lending.Application.Notifications",
             "Library");
 
-        Assert.Contains("internal static partial class NotificationJournalAssertions", text);
+        Assert.Contains("internal static class NotificationJournalAssertions", text);
         Assert.Contains("public static void AssertSentExactlyOnce(IReadOnlyList<NotificationEnvelope> sent, string templateKey, string deduplicationKey)", text);
         Assert.Contains("public static void AssertNotSent(IReadOnlyList<NotificationEnvelope> sent, string templateKey)", text);
         Assert.Contains("public static void AssertParameter(IReadOnlyList<NotificationEnvelope> sent, string templateKey, string deduplicationKey, string parameterKey, string expectedValue)", text);
@@ -154,9 +155,11 @@ public sealed class NotificationsSyncTests
             Path.Combine("Application", "Notifications", "LoanDueReminder", "LoanDueReminderNotification.generated.cs"),
             notification.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Application.Notifications.LoanDueReminder;", notification.Content);
-        Assert.Contains("internal sealed partial record LoanDueReminderNotification(", notification.Content);
+        Assert.Contains("internal sealed record LoanDueReminderNotification(", notification.Content);
         Assert.NotNull(FileOf(plan, "LoanDueReminderNotificationDeduplicationKey.generated.cs"));
         var dispatcher = FileOf(plan, "LoanDueReminderNotificationDispatcher.generated.cs");
+        Assert.Contains("internal sealed class LoanDueReminderNotificationDispatcher", dispatcher.Content);
+        Assert.DoesNotContain("partial class", dispatcher.Content);
         Assert.Contains("TemplateKey: \"loan-due-reminder-reader\",", dispatcher.Content);
 
         var registry = FileOf(plan, "NotificationRegistry.generated.cs");
@@ -171,14 +174,14 @@ public sealed class NotificationsSyncTests
         Assert.Contains("\"loan-due-reminder-reader\",", registry.Content);
 
         var journal = FileOf(plan, "NotificationJournalAssertions.generated.cs");
-        Assert.Contains("internal static partial class NotificationJournalAssertions", journal.Content);
+        Assert.Contains("internal static class NotificationJournalAssertions", journal.Content);
         Assert.Contains("public static void AssertParameter", journal.Content);
     }
 
-    /// <summary>Without a port stub path the sync plan omits the journal assertions and renders an empty sms registry when no channel is sms.</summary>
+    /// <summary>Journal assertions are always derived and emitted; the registry renders an empty sms list when no channel is sms.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanWithoutPortStubOmitsJournalAssertions()
+    public void SyncPlanAlwaysEmitsJournalAssertions()
     {
         using var temp = ModelFixture.Prepare("small");
         var plan = PlanFor(
@@ -189,7 +192,7 @@ public sealed class NotificationsSyncTests
             MailSystem(temp.Path));
 
         Assert.Empty(plan.Errors);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("NotificationJournalAssertions.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("NotificationJournalAssertions.generated.cs", StringComparison.Ordinal));
         var registry = FileOf(plan, "NotificationRegistry.generated.cs");
         Assert.Contains("SmsKindTemplateKeys { get; } = [];", registry.Content);
     }
@@ -344,10 +347,10 @@ public sealed class NotificationsSyncTests
         Assert.NotNull(FileOf(plan, "NotificationRegistry.generated.cs"));
     }
 
-    /// <summary>Partial companions defining the key builder and the send method omit only those generated methods.</summary>
+    /// <summary>Hand-written key builder and dispatcher types suppress their sealed generated files; the notification record still generates.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PartialCompanionsOmitOfAndSendAsync()
+    public void HandWrittenCompanionsSuppressKeyAndDispatcherFiles()
     {
         using var temp = ModelFixture.Prepare("small");
         var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Notifications", "LoanDueReminder");
@@ -362,17 +365,15 @@ public sealed class NotificationsSyncTests
         var plan = PlanFor(temp.Path, withMessenger: true, withPortStub: false, Notification(temp.Path, NotificationJson()), MailSystem(temp.Path));
 
         Assert.Empty(plan.Errors);
-        var key = FileOf(plan, "LoanDueReminderNotificationDeduplicationKey.generated.cs");
-        Assert.DoesNotContain("string Of(", key.Content);
-        var dispatcher = FileOf(plan, "LoanDueReminderNotificationDispatcher.generated.cs");
-        Assert.DoesNotContain("Task SendAsync", dispatcher.Content);
-        Assert.Contains("partial void IsSuppressed(LoanDueReminderNotification notification, ref bool suppressed);", dispatcher.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanDueReminderNotificationDeduplicationKey.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanDueReminderNotificationDispatcher.generated.cs", StringComparison.Ordinal));
+        Assert.NotNull(FileOf(plan, "LoanDueReminderNotification.generated.cs"));
     }
 
-    /// <summary>Partial companions defining the key builder and the send method in differently named sibling files omit only those generated methods.</summary>
+    /// <summary>Hand-written key builder and dispatcher types in differently named sibling files suppress their sealed generated files.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PartialCompanionsInSiblingFilesOmitOfAndSendAsync()
+    public void HandWrittenSiblingCompanionsSuppressKeyAndDispatcherFiles()
     {
         using var temp = ModelFixture.Prepare("small");
         var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Notifications", "LoanDueReminder");
@@ -387,11 +388,9 @@ public sealed class NotificationsSyncTests
         var plan = PlanFor(temp.Path, withMessenger: true, withPortStub: false, Notification(temp.Path, NotificationJson()), MailSystem(temp.Path));
 
         Assert.Empty(plan.Errors);
-        var key = FileOf(plan, "LoanDueReminderNotificationDeduplicationKey.generated.cs");
-        Assert.DoesNotContain("string Of(", key.Content);
-        var dispatcher = FileOf(plan, "LoanDueReminderNotificationDispatcher.generated.cs");
-        Assert.DoesNotContain("Task SendAsync", dispatcher.Content);
-        Assert.Contains("partial void IsSuppressed(LoanDueReminderNotification notification, ref bool suppressed);", dispatcher.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanDueReminderNotificationDeduplicationKey.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanDueReminderNotificationDispatcher.generated.cs", StringComparison.Ordinal));
+        Assert.NotNull(FileOf(plan, "LoanDueReminderNotification.generated.cs"));
     }
 
     /// <summary>A zero-parameter notification with empty parameters and typedParameters emits a record carrying only Audience and Locale.</summary>
@@ -410,7 +409,7 @@ public sealed class NotificationsSyncTests
         Assert.Empty(plan.Errors);
         var notification = FileOf(plan, "LoanDueReminderNotification.generated.cs");
         Assert.Contains(
-            "internal sealed partial record LoanDueReminderNotification(\n"
+            "internal sealed record LoanDueReminderNotification(\n"
             + "    IReadOnlyList<string> Audience,\n"
             + "    string Locale)\n",
             notification.Content);
@@ -502,10 +501,10 @@ public sealed class NotificationsSyncTests
         Assert.Contains("[\"optionalTags\"] = OptionalTags is null ? \"\" : string.Join(\",\", OptionalTags.Select(item => item))", notification.Content);
     }
 
-    /// <summary>A configured messengerInterface name replaces the default IMessenger in the generated dispatcher.</summary>
+    /// <summary>The generated dispatcher always injects the platform <c>IMessenger</c>; no target option renames it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanInjectsConfiguredMessengerInterface()
+    public void SyncPlanInjectsDefaultMessengerInterface()
     {
         using var temp = ModelFixture.Prepare("small");
         var plan = PlanFor(
@@ -519,9 +518,9 @@ public sealed class NotificationsSyncTests
         Assert.Empty(plan.Errors);
         var dispatcher = FileOf(plan, "LoanDueReminderNotificationDispatcher.generated.cs");
         Assert.Contains("using Library.Platform.Messaging;", dispatcher.Content);
-        Assert.Contains("private readonly IProductMessenger _messenger;", dispatcher.Content);
-        Assert.Contains("internal LoanDueReminderNotificationDispatcher(IProductMessenger messenger)", dispatcher.Content);
-        Assert.DoesNotContain("IMessenger", dispatcher.Content);
+        Assert.Contains("private readonly IMessenger _messenger;", dispatcher.Content);
+        Assert.Contains("internal LoanDueReminderNotificationDispatcher(IMessenger messenger)", dispatcher.Content);
+        Assert.DoesNotContain("IProductMessenger", dispatcher.Content);
     }
 
     /// <summary>A declared message template key wins over the kebab-case template key in the dispatcher and the registry.</summary>
@@ -759,21 +758,18 @@ public sealed class NotificationsSyncTests
     /// <summary>The sync plan of one notifications target over the given records, with an optional configured messenger interface.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     /// <param name="withMessenger">Whether the platform messenger interface stands in the fixture.</param>
-    /// <param name="withPortStub">Whether the target declares a port stub path.</param>
-    /// <param name="messengerInterface">Optional configured messenger interface name.</param>
+    /// <param name="withPortStub">Unused legacy parameter; journal assertions always generate.</param>
+    /// <param name="messengerInterface">Unused legacy parameter; the dispatcher always injects <c>IMessenger</c>.</param>
     /// <param name="records">The records the model holds.</param>
     /// <returns>The rendered sync plan.</returns>
     static SyncPlan.Plan PlanFor(string root, bool withMessenger, bool withPortStub, string? messengerInterface, params Record[] records)
     {
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            "sync:\n- kind: notifications\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n  namespace: Library.{Module}\n"
-            + (withPortStub ? "  portStubPath: apps/api/tests/Library.Stubs/{Module}\n" : "")
-            + (messengerInterface is { Length: > 0 } ? $"  messengerInterface: {messengerInterface}\n" : ""));
+        _ = withPortStub;
+        _ = messengerInterface;
 
         if (withMessenger)
         {
-            var interfaceName = messengerInterface is { Length: > 0 } configured ? configured : "IMessenger";
+            const string interfaceName = "IMessenger";
             var messaging = Path.Combine(root, "apps", "api", "src", "Library.Platform", "Messaging");
             Directory.CreateDirectory(messaging);
             File.WriteAllText(
@@ -781,7 +777,7 @@ public sealed class NotificationsSyncTests
                 $"using System.Collections.Generic;\nusing System.Threading;\nusing System.Threading.Tasks;\n\nnamespace Library.Platform.Messaging;\n\npublic sealed record NotificationEnvelope(string TemplateKey, IReadOnlyList<string> Channels, string? ConsentRule, string Locale, string DeduplicationKey, IReadOnlyList<string> Audience, IReadOnlyDictionary<string, string> Parameters);\n\npublic interface {interfaceName}\n{{\n    Task SendAsync(NotificationEnvelope envelope, CancellationToken cancellationToken = default);\n}}\n");
         }
 
-        return SyncPlan.Build(TestModel.Model(TestModel.Config(root), records));
+        return SyncPlan.Build(TestModel.Model(TestModel.Config(root), records), new SyncPlan.SyncBuildOptions(FilterKind: "notifications"));
     }
 
     /// <summary>The single planned file whose absolute path ends with one generated file name.</summary>

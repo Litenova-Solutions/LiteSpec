@@ -6,13 +6,13 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Tests for opt-in <c>ScreenShellsRenderer</c>: emitting only opted-in CRUD archetype shells with exact slots/props and strict sync errors on invalid screens.</summary>
+/// <summary>Tests for <c>ScreenShellsRenderer</c>: emitting generated CRUD archetype shells for screens with complete template facts, with exact slots/props and strict sync errors on invalid target paths.</summary>
 public sealed class ScreenShellsSyncTests
 {
-    /// <summary>Screens without shell: generated (absent or shell: custom) emit zero shell files and zero errors.</summary>
+    /// <summary>Screens without shell: generated (absent or shell: custom) still emit shells for their CRUD archetypes when template facts are complete.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Opt-in default omits all generated screen shells when shell is custom or absent")]
-    public void OptInDefaultOmitsAllShellsWhenCustomOrAbsent()
+    [Fact(DisplayName = "Shells emit by default when shell is custom or absent")]
+    public void ShellsEmitByDefaultWhenCustomOrAbsent()
     {
         using var temp = PrepareBaseProject();
         WriteReadLoanQuery(temp.Path);
@@ -21,16 +21,21 @@ public sealed class ScreenShellsSyncTests
         WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "custom");
         WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: null);
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
+        var shells = plan.Files.Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)).ToList();
 
         Assert.Empty(plan.Errors);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
+        Assert.Equal(4, shells.Count);
+        Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "ListScreenShell.generated.svelte");
+        Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "DetailScreenShell.generated.svelte");
+        Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "FormScreenShell.generated.svelte");
+        Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "SettingsScreenShell.generated.svelte");
     }
 
-    /// <summary>Only CRUD archetypes opted in via shell: generated emit their shell file; unused archetypes stay omitted.</summary>
+    /// <summary>Every CRUD archetype with complete template facts emits its shell file, whether the shell setting is generated, custom, or absent.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Only opted-in CRUD archetypes emit shells while unused shells stay omitted")]
-    public void EmitsOnlyOptedInCrudArchetypes()
+    [Fact(DisplayName = "All complete CRUD archetypes emit shells regardless of the shell setting")]
+    public void EmitsAllCompleteCrudArchetypesRegardlessOfShellSetting()
     {
         using var temp = PrepareBaseProject();
         WriteReadLoanQuery(temp.Path);
@@ -39,15 +44,15 @@ public sealed class ScreenShellsSyncTests
         WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
         WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: null);
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
         var shells = plan.Files.Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)).ToList();
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, shells.Count);
+        Assert.Equal(4, shells.Count);
         Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "ListScreenShell.generated.svelte");
+        Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "DetailScreenShell.generated.svelte");
         Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "FormScreenShell.generated.svelte");
-        Assert.DoesNotContain(shells, file => Path.GetFileName(file.AbsolutePath) == "DetailScreenShell.generated.svelte");
-        Assert.DoesNotContain(shells, file => Path.GetFileName(file.AbsolutePath) == "SettingsScreenShell.generated.svelte");
+        Assert.Contains(shells, file => Path.GetFileName(file.AbsolutePath) == "SettingsScreenShell.generated.svelte");
     }
 
     /// <summary>Opting into shell: generated across all four CRUD archetypes emits all four Svelte 5 shells with shared and archetype-specific props and snippets.</summary>
@@ -62,7 +67,7 @@ public sealed class ScreenShellsSyncTests
         WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
         WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: "generated");
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
         var shells = plan.Files
             .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
             .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
@@ -245,10 +250,10 @@ public sealed class ScreenShellsSyncTests
         }
     }
 
-    /// <summary>Declaring shell: generated on any non-CRUD archetype reports a clear sync error and emits no shell.</summary>
+    /// <summary>Non-CRUD archetypes emit no shell and no shell error, whatever the shell setting.</summary>
     /// <param name="archetype">The non-CRUD archetype under test.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Theory(DisplayName = "Non-CRUD archetypes with shell: generated fail with a sync error")]
+    [Theory(DisplayName = "Non-CRUD archetypes emit no shell and report no shell error")]
     [InlineData("workbench")]
     [InlineData("report")]
     [InlineData("wizard")]
@@ -257,30 +262,30 @@ public sealed class ScreenShellsSyncTests
     [InlineData("auth")]
     [InlineData("landing")]
     [InlineData("custom")]
-    public void RejectsNonCrudArchetypesWithSyncError(string archetype)
+    public void NonCrudArchetypesEmitNoShellAndNoShellError(string archetype)
     {
         using var temp = PrepareBaseProject();
         WriteCrudScreen(temp.Path, "unsupported-screen", "/unsupported", archetype, ["use-case/lending.list-loans"], shell: "generated");
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
 
-        Assert.Contains(plan.Errors, error =>
+        Assert.DoesNotContain(plan.Errors, error =>
             error.Contains("screen/library-app.unsupported-screen", StringComparison.Ordinal)
-            && error.Contains(archetype, StringComparison.Ordinal));
+            && error.Contains("shell", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
     }
 
-    /// <summary>Declaring shell: generated on a screen whose placement is not page reports a sync error and emits no shell.</summary>
+    /// <summary>Screens with a non-page placement emit no shell and no shell error, whatever the shell setting.</summary>
     /// <param name="placement">The non-page placement under test.</param>
     /// <param name="useHost">Whether the screen uses host instead of route, as modal and sheet records do.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Theory(DisplayName = "Non-page placements with shell: generated fail with a sync error")]
+    [Theory(DisplayName = "Non-page placements emit no shell and report no shell error")]
     [InlineData("modal", true)]
     [InlineData("sheet", true)]
     [InlineData("tab", false)]
     [InlineData("wizard", false)]
     [InlineData("wizard-step", false)]
-    public void RejectsNonPagePlacementsWithSyncError(string placement, bool useHost)
+    public void NonPagePlacementsEmitNoShellAndNoShellError(string placement, bool useHost)
     {
         using var temp = PrepareBaseProject();
         var folder = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", "modal-form");
@@ -303,56 +308,48 @@ public sealed class ScreenShellsSyncTests
             - use-case/lending.extend-loan
             """);
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
 
-        Assert.Contains(plan.Errors, error =>
+        Assert.DoesNotContain(plan.Errors, error =>
             error.Contains("screen/library-app.modal-form", StringComparison.Ordinal)
-            && error.Contains(placement, StringComparison.Ordinal)
-            && error.Contains("page", StringComparison.Ordinal));
+            && error.Contains("shell", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
     }
 
-    /// <summary>Declaring shell: generated on a CRUD archetype missing its required template facts reports a sync error and emits no shell.</summary>
+    /// <summary>CRUD archetype screens missing their required template facts emit no shell; shells generate only where facts are complete.</summary>
     /// <param name="archetype">The CRUD archetype missing required facts.</param>
     /// <param name="route">The screen route.</param>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Theory(DisplayName = "CRUD screens missing required template facts fail with a sync error when shell: generated")]
+    [Theory(DisplayName = "CRUD screens missing template facts emit no shell and report no shell error")]
     [InlineData("list", "/empty-list")]
     [InlineData("detail", "/empty-detail")]
     [InlineData("form", "/empty-form")]
     [InlineData("settings", "/empty-settings")]
-    public void RejectsMissingTemplateFactsWithSyncError(string archetype, string route)
+    public void MissingTemplateFactsEmitNoShellAndNoShellError(string archetype, string route)
     {
         using var temp = PrepareBaseProject();
         WriteCrudScreen(temp.Path, $"missing-{archetype}", route, archetype, [], shell: "generated");
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
 
-        Assert.Contains(plan.Errors, error =>
+        Assert.DoesNotContain(plan.Errors, error =>
             error.Contains($"screen/library-app.missing-{archetype}", StringComparison.Ordinal)
-            && error.Contains(archetype, StringComparison.Ordinal));
+            && error.Contains("shell", StringComparison.OrdinalIgnoreCase));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
     }
 
-    /// <summary>A screen-shells target resolving outside the frontend src/ tree reports an error in both SyncPlan and direct Collect calls.</summary>
+    /// <summary>A screen-shells target resolving outside the frontend src/ tree reports an error in a direct Collect call.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Target path outside frontend src/ tree fails with a clear sync error")]
     public void RejectsTargetPathOutsideFrontendSrcTree()
     {
-        using var temp = PrepareBaseProject(shellsPath: "apps/web/static/shells");
+        using var temp = PrepareBaseProject();
         WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
 
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
-        var plan = SyncPlan.Build(model);
-
-        Assert.Contains(plan.Errors, error =>
-            error.Contains("screen-shells", StringComparison.Ordinal)
-            && error.Contains("src/", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
-
         var directErrors = new List<string>();
         var directFiles = new List<SyncPlan.SyncedFile>();
-        var target = new SyncTarget("screen-shells", "svelte", "apps/web/static/shells", "");
+        var target = new SyncTarget("screen-shells", "svelte", "apps/web/static/shells", "", "");
         ScreenShellsRenderer.Collect(model, target, directFiles, directErrors);
 
         Assert.Contains(directErrors, error => error.Contains("src/", StringComparison.Ordinal));
@@ -379,7 +376,7 @@ public sealed class ScreenShellsSyncTests
         WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
         WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: "generated");
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
         var shells = plan.Files
             .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
             .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
@@ -479,7 +476,7 @@ public sealed class ScreenShellsSyncTests
         Directory.CreateDirectory(Path.Combine(webRoot, "src", "lib", "components", "ui", "button"));
         File.WriteAllText(Path.Combine(webRoot, "src", "lib", "utils.ts"), "export const cn = () => '';\n");
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
         var shells = plan.Files
             .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
             .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
@@ -508,12 +505,12 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains($"}} from '{expectedAlias}/components/blocks/SettingsPage.svelte';", shells["SettingsScreenShell.generated.svelte"]);
     }
 
-    /// <summary>An explicit FloorplanImport target option binds every shell floorplan to the consumer package module instead of local block adapters, and a blank value falls back to local imports.</summary>
+    /// <summary>Without a floorplan target option, shells resolve floorplan imports from local block adapters when they exist and from the ui.package exports otherwise.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "FloorplanImport binds the consumer floorplan package directly and blank values fall back to local blocks")]
-    public void FloorplanImportBindsConsumerPackageDirectly()
+    [Fact(DisplayName = "Shells resolve floorplan imports from local blocks or the ui.package without a target option")]
+    public void ShellImportsResolveFromLocalBlocksOrUiPackage()
     {
-        using var temp = PrepareBaseProject(floorplanImport: "@claimwick/ui/floorplans");
+        using var temp = PrepareBaseProject();
         WriteReadLoanQuery(temp.Path);
         WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
         WriteCrudScreen(temp.Path, "loan-detail", "/loans/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "generated");
@@ -525,7 +522,7 @@ public sealed class ScreenShellsSyncTests
         Directory.CreateDirectory(blocksDir);
         File.WriteAllText(Path.Combine(blocksDir, "ListPage.svelte"), "// local adapter\n");
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
         var shells = plan.Files
             .Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal))
             .ToDictionary(file => Path.GetFileName(file.AbsolutePath), file => file.Content, StringComparer.Ordinal);
@@ -535,24 +532,15 @@ public sealed class ScreenShellsSyncTests
 
         foreach (var (_, content) in shells)
         {
-            Assert.Contains("from '@claimwick/ui/floorplans';", content);
-            Assert.DoesNotContain("components/blocks/ListPage.svelte", content, StringComparison.Ordinal);
-            Assert.DoesNotContain("components/blocks/DetailPage.svelte", content, StringComparison.Ordinal);
-            Assert.DoesNotContain("components/blocks/FormPage.svelte", content, StringComparison.Ordinal);
-            Assert.DoesNotContain("components/blocks/SettingsPage.svelte", content, StringComparison.Ordinal);
+            Assert.DoesNotContain("@claimwick/ui", content, StringComparison.Ordinal);
         }
 
-        Assert.Contains("ListPage,", shells["ListScreenShell.generated.svelte"]);
-        Assert.Contains("EntityPage as DetailPage,", shells["DetailScreenShell.generated.svelte"]);
-        Assert.Contains("import { FormPage, type FormContract, type FormPageLabels } from '@claimwick/ui/floorplans';", shells["FormScreenShell.generated.svelte"]);
+        Assert.Contains("components/blocks/ListPage.svelte", shells["ListScreenShell.generated.svelte"]);
+        Assert.Contains("components/blocks/DetailPage.svelte", shells["DetailScreenShell.generated.svelte"]);
 
-        var direct = ScreenShellsRenderer.RenderShell("list", floorplanImport: "@claimwick/ui/floorplans");
-        Assert.Contains("from '@claimwick/ui/floorplans';", direct);
-        Assert.DoesNotContain("components/blocks/ListPage.svelte", direct, StringComparison.Ordinal);
-
-        var blank = ScreenShellsRenderer.RenderShell("list", floorplanImport: "  ");
-        Assert.Contains("from '#lib/components/blocks/ListPage.svelte';", blank);
-        Assert.DoesNotContain("@claimwick/ui/floorplans", blank, StringComparison.Ordinal);
+        var direct = ScreenShellsRenderer.RenderShell("list");
+        Assert.Contains("from '#lib/components/blocks/ListPage.svelte';", direct);
+        Assert.DoesNotContain("@claimwick/ui/floorplans", direct, StringComparison.Ordinal);
     }
 
     /// <summary>Column priorities declared on a list screen record with priority detail map to the optional table tier in the shell default, priority secondary stays secondary, and undeclared columns default to primary.</summary>
@@ -585,7 +573,7 @@ public sealed class ScreenShellsSyncTests
               priority: detail
             """);
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
         var list = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "ListScreenShell.generated.svelte");
 
         Assert.Empty(plan.Errors);
@@ -603,10 +591,10 @@ public sealed class ScreenShellsSyncTests
         Assert.DoesNotContain("\"dueDate\": \"optional\"", none, StringComparison.Ordinal);
     }
 
-    /// <summary>One screen identifier declaring shell: generated for two route paths records a sync error and emits no shell, so no route file is overwritten.</summary>
+    /// <summary>One screen identifier with two route paths contributes no shell and records no error; the multi-route screen is skipped instead of overwriting route files.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "A screen id with more than one route path is refused instead of overwriting route files")]
-    public void MultiRouteScreenWithGeneratedShellIsRefused()
+    [Fact(DisplayName = "A screen id with more than one route path contributes no shell")]
+    public void MultiRouteScreenContributesNoShell()
     {
         using var temp = PrepareBaseProject();
         WriteReadLoanQuery(temp.Path);
@@ -630,24 +618,26 @@ public sealed class ScreenShellsSyncTests
                 """);
         }
 
-        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)));
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
 
-        Assert.Contains(plan.Errors, error =>
+        Assert.DoesNotContain(plan.Errors, error =>
             error.Contains("screen/library-app.loan-list", StringComparison.Ordinal)
-            && error.Contains("more than one route path", StringComparison.Ordinal)
-            && error.Contains("will not overwrite", StringComparison.Ordinal));
+            && error.Contains("more than one route path", StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
     }
 
-    /// <summary>Prepares the small library fixture configured with a browser entry point, web frontend, formats, and screen-shells sync target.</summary>
-    /// <param name="shellsPath">The configured <c>screen-shells</c> target path.</param>
+    /// <summary>Prepares the small library fixture configured with a browser entry point, web frontend, formats, and the derived screen-shells sync target.</summary>
     /// <param name="uiPackageYaml">Optional top-level <c>ui.package</c> YAML block to append.</param>
-    /// <param name="floorplanImport">Optional explicit floorplan module specifier for the <c>screen-shells</c> target.</param>
     /// <returns>The prepared temporary project folder.</returns>
-    private static TempFolder PrepareBaseProject(string shellsPath = "apps/web/src/lib/components/blocks", string? uiPackageYaml = null, string? floorplanImport = null)
+    private static TempFolder PrepareBaseProject(string? uiPackageYaml = null)
     {
         var temp = ModelFixture.Prepare("small");
         SyncCommandTests.ReplaceFrontends(temp.Path);
+
+        var projectFile = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace("stacks:\n- dotnet", "stacks:\n- dotnet\n- svelte", StringComparison.Ordinal));
 
         if (uiPackageYaml is { Length: > 0 })
         {
@@ -675,16 +665,6 @@ public sealed class ScreenShellsSyncTests
               - actor/librarian
             """);
 
-        var floorplanLine = floorplanImport is null ? "" : $"\n  floorplanImport: \"{floorplanImport}\"";
-        SyncCommandTests.AppendGenerate(
-            temp.Path,
-            $"""
-            sync:
-            - kind: screen-shells
-              stack: svelte
-              path: {shellsPath}{floorplanLine}
-            """);
-
         return temp;
     }
 
@@ -694,7 +674,7 @@ public sealed class ScreenShellsSyncTests
     /// <param name="route">The screen route.</param>
     /// <param name="archetype">The screen archetype.</param>
     /// <param name="offers">The offered use-case identifiers.</param>
-    /// <param name="shell">The optional shell setting (<c>generated</c>, <c>custom</c>, or null).</param>
+    /// <param name="shell">The optional legacy shell setting written to the record; the renderer ignores it.</param>
     private static void WriteCrudScreen(
         string root,
         string name,

@@ -11,6 +11,7 @@ using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Model.Screens;
 using LiteSpec.Cli.Ui;
 using LiteSpec.Model;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -137,6 +138,165 @@ static partial class SyncPlan
             || string.Equals(recordId, filter, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Derives all applicable convention-driven sync targets from the project model.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The derived sync targets in canonical order.</returns>
+    public static IReadOnlyList<SyncTarget> DeriveTargets(ProjectModel model) => DeriveTargets(model.Config);
+
+    /// <summary>Derives all applicable convention-driven sync targets from the consumer configuration.</summary>
+    /// <param name="config">The loaded consumer configuration.</param>
+    /// <returns>The derived sync targets in canonical order.</returns>
+    internal static IReadOnlyList<SyncTarget> DeriveTargets(ConsumerConfig config)
+    {
+        if (string.Equals(config.Shape, "records-only", StringComparison.Ordinal))
+        {
+            return [];
+        }
+
+        var targets = new List<SyncTarget>();
+        var product = DeriveProductNamespace(config);
+        var dialect = string.Equals(config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase)
+                ? "efcore"
+                : "marten";
+
+        if (config.Stacks.Contains("dotnet", StringComparer.OrdinalIgnoreCase))
+        {
+            var modulePath = $"apps/api/src/Modules/{product}.{{Module}}";
+            var moduleNamespace = $"{product}.{{Module}}";
+
+            void AddModule(string kind) => targets.Add(new SyncTarget(kind, "dotnet", modulePath, moduleNamespace, dialect));
+
+            AddModule("refusal-codes");
+            AddModule("permissions");
+            AddModule("event-decisions");
+            AddModule("closed-sets");
+            AddModule("module-wiring");
+            AddModule("outbox-wiring");
+            AddModule("telemetry-wiring");
+            AddModule("persistence-registry");
+            AddModule("aggregate-transitions");
+            AddModule("typed-ids");
+            AddModule("aggregate-states");
+            AddModule("aggregate-transition-guards");
+            AddModule("domain-events");
+            AddModule("domain-exceptions");
+            AddModule("contract-events");
+            AddModule("rule-tables");
+            AddModule("use-case-messages");
+            AddModule("validators");
+            AddModule("pipeline-definitions");
+            AddModule("parsers");
+            AddModule("context-loaders");
+            AddModule("command-handlers");
+            AddModule("query-handlers");
+            AddModule("reaction-dispatch");
+            AddModule("process-dispatch");
+            AddModule("recurring-jobs");
+            AddModule("notifications");
+            AddModule("settings-accessors");
+
+            if (dialect == "efcore")
+            {
+                AddModule("efcore-repositories");
+                AddModule("efcore-configurations");
+            }
+            else
+            {
+                AddModule("marten-repositories");
+                AddModule("marten-configurations");
+            }
+
+            AddModule("read-models");
+            AddModule("read-model-projectors");
+            AddModule("cross-module-readers");
+            AddModule("stored-contracts");
+            AddModule("webapi-transport");
+            AddModule("external-systems");
+
+            if (config.Extensions.Contains("ai-mcp", StringComparer.OrdinalIgnoreCase))
+            {
+                AddModule("mcp-tools");
+            }
+
+            targets.Add(new SyncTarget("cast", "dotnet", $"apps/api/src/{product}.Platform/Http", $"{product}.Platform.Http", dialect));
+            targets.Add(new SyncTarget("calculation-examples", "dotnet", $"apps/api/tests/{product}.{{Module}}.UnitTests/Generated", $"{product}.{{Module}}.UnitTests.Generated", dialect));
+            targets.Add(new SyncTarget("scenario-harness", "dotnet", $"apps/api/tests/{product}.IntegrationTests/Support", $"{product}.IntegrationTests.Support", dialect));
+            targets.Add(new SyncTarget("scenario-tests", "dotnet", $"apps/api/tests/{product}.IntegrationTests/{{Module}}/Generated", $"{product}.IntegrationTests.{{Module}}.Generated", dialect));
+            targets.Add(new SyncTarget("withheld-tests", "dotnet", $".litespec/proof/withheld/{product}.WithheldTests", $"{product}.WithheldTests", dialect));
+        }
+
+        if (config.Stacks.Contains("svelte", StringComparer.OrdinalIgnoreCase))
+        {
+            var svelteFrontends = config.Frontends.Where(frontend => frontend.Platform == "svelte").ToList();
+            if (svelteFrontends.Count == 0)
+            {
+                targets.Add(new SyncTarget("svelte-use-case-hooks", "svelte", "apps/web/src/lib/hooks", "", ""));
+                targets.Add(new SyncTarget("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
+                targets.Add(new SyncTarget("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
+                targets.Add(new SyncTarget("screen-shells", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
+                targets.Add(new SyncTarget("browser-scenario-harness", "svelte", "apps/web/tests/generated", "", ""));
+                targets.Add(new SyncTarget("cast", "svelte", "apps/web/src/lib/app/dev", "", ""));
+            }
+            else
+            {
+                foreach (var frontend in svelteFrontends)
+                {
+                    var rel = PathText.Relative(config.Root, frontend.Path).Replace('\\', '/').TrimEnd('/');
+                    targets.Add(new SyncTarget("svelte-use-case-hooks", "svelte", $"{rel}/src/lib/hooks", "", ""));
+                    targets.Add(new SyncTarget("screen-data-slices", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
+                    targets.Add(new SyncTarget("screen-forms", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
+                    targets.Add(new SyncTarget("screen-shells", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
+                    targets.Add(new SyncTarget("browser-scenario-harness", "svelte", $"{rel}/tests/generated", "", ""));
+                    targets.Add(new SyncTarget("cast", "svelte", $"{rel}/src/lib/app/dev", "", ""));
+                }
+            }
+        }
+
+        return targets;
+    }
+
+    /// <summary>Derives the PascalCase product root namespace from <c>project.name</c>, kernel root, or module folders.</summary>
+    /// <param name="config">The loaded consumer configuration.</param>
+    /// <returns>The PascalCase product namespace stem.</returns>
+    private static string DeriveProductNamespace(ConsumerConfig config)
+    {
+        if (!string.IsNullOrWhiteSpace(config.KernelRoot))
+        {
+            var leaf = Path.GetFileName(config.KernelRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            if (leaf.EndsWith(".Kernel", StringComparison.Ordinal) && leaf.Length > ".Kernel".Length && !leaf.Contains('*', StringComparison.Ordinal))
+            {
+                return leaf[..^".Kernel".Length];
+            }
+        }
+
+        foreach (var moduleRoot in config.ModulesRoots)
+        {
+            var leaf = Path.GetFileName(moduleRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var dot = leaf.IndexOf('.');
+            if (dot > 0 && !leaf[..dot].Contains('*', StringComparison.Ordinal))
+            {
+                return leaf[..dot];
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(config.ProjectName))
+        {
+            var sanitized = string.Concat(
+                config.ProjectName
+                    .Split([' ', '\t', '-', '_', '.', '/'], StringSplitOptions.RemoveEmptyEntries)
+                    .Select(part => new string(part.Where(char.IsLetterOrDigit).ToArray()))
+                    .Where(part => part.Length > 0)
+                    .Select(SyncNaming.Pascal));
+            if (sanitized.Length > 0)
+            {
+                return sanitized;
+            }
+        }
+
+        return "App";
+    }
+
     /// <summary>Renders every configured target and every frontend client in memory from the built model.</summary>
     /// <param name="model">The built project model the files render from.</param>
     /// <returns>The rendered files with the target errors and non-blocking warnings.</returns>
@@ -156,7 +316,9 @@ static partial class SyncPlan
             var errors = new List<string>();
             var warnings = new List<string>();
 
-            foreach (var target in model.Config.Sync)
+            var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+
+            foreach (var target in targets)
             {
                 if (!string.IsNullOrWhiteSpace(options.FilterKind)
                     && !string.Equals(target.Kind, options.FilterKind, StringComparison.OrdinalIgnoreCase))
@@ -262,7 +424,7 @@ static partial class SyncPlan
 
         if (target.Kind is "efcore-repositories" or "use-case-messages" or "webapi-transport" or "scenario-harness"
             or "validators" or "parsers" or "settings-accessors" or "aggregate-transition-guards" or "mcp-tools"
-            or "scope-lookups" or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
+            or "read-model-projectors" or "cross-module-readers" or "outbox-wiring"
             or "reaction-dispatch" or "recurring-jobs" or "telemetry-wiring" or "scenario-tests"
             or "command-handlers" or "query-handlers" or "external-systems" or "notifications")
         {
@@ -478,6 +640,12 @@ static partial class SyncPlan
                 CollectParsers(model, target, files, errors);
                 return files;
             }
+            case "context-loaders":
+            {
+                var files = new List<SyncedFile>();
+                CollectContextLoaders(model, target, files, errors);
+                return files;
+            }
             case "settings-accessors":
             {
                 var files = new List<SyncedFile>();
@@ -494,12 +662,6 @@ static partial class SyncPlan
             {
                 var files = new List<SyncedFile>();
                 CollectMcpTools(model, target, files, errors);
-                return files;
-            }
-            case "scope-lookups":
-            {
-                var files = new List<SyncedFile>();
-                CollectScopeLookups(model, target, files, errors);
                 return files;
             }
             case "read-model-projectors":
@@ -524,6 +686,12 @@ static partial class SyncPlan
             {
                 var files = new List<SyncedFile>();
                 CollectReactionDispatch(model, target, files, errors);
+                return files;
+            }
+            case "process-dispatch":
+            {
+                var files = new List<SyncedFile>();
+                CollectProcessDispatch(model, target, files, errors);
                 return files;
             }
             case "recurring-jobs":
@@ -760,6 +928,20 @@ static partial class SyncPlan
     /// <param name="errors">The target error list.</param>
     static partial void CollectParsers(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
+    /// <summary>Collects generated per-slice LiteBus 8.3.0 <c>IMessageContext</c> and <c>IMessageContextLoader</c> files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectContextLoaders(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
+    /// <summary>Collects generated process dispatch orchestrator files when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The target error list.</param>
+    static partial void CollectProcessDispatch(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+
     /// <summary>Collects generated typed settings accessor files when linked.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
@@ -780,13 +962,6 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The target error list.</param>
     static partial void CollectMcpTools(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
-
-    /// <summary>Collects generated projection-only scope lookup files when linked.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="target">The validated sync target.</param>
-    /// <param name="files">The output list to append generated files to.</param>
-    /// <param name="errors">The target error list.</param>
-    static partial void CollectScopeLookups(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
 
     /// <summary>Collects generated read-model projector files when linked.</summary>
     /// <param name="model">The built project model.</param>
@@ -937,7 +1112,7 @@ static partial class SyncPlan
             if (!split && capabilities.Count > 0)
             {
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, "capabilities.ts"),
+                    Path.Combine(folder, "capabilities.generated.ts"),
                     CapabilitiesRenderer.RenderTypeScript(capabilities)));
             }
         }
@@ -953,9 +1128,7 @@ static partial class SyncPlan
     {
         var files = new List<SyncedFile>();
         var split = UsesWorkspaceApiClientSplit(model);
-        var moneyWireAmount = model.Config.Sync
-            .FirstOrDefault(target => target.MoneyWireAmount is { Length: > 0 })
-            ?.MoneyWireAmount;
+        const string moneyWireAmount = "string";
 
         foreach (var frontend in model.Config.Frontends)
         {
@@ -985,7 +1158,7 @@ static partial class SyncPlan
                 {
                     var permissionsImport = PermissionsImportFor(model, frontend);
                     files.Add(new SyncedFile(
-                        Path.Combine(frontend.FrameRoot, "capabilities.ts"),
+                        Path.Combine(frontend.FrameRoot, "capabilities.generated.ts"),
                         CapabilitiesRenderer.RenderTypeScript(scopedCapabilities, permissionsImport)));
                 }
             }
@@ -2343,11 +2516,10 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = DotnetFolder(model.Config.Root, target, module);
-            var name = SyncNaming.ModulePascal(module);
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{name}RefusalCodes.cs"),
+                Path.Combine(folder, "RefusalCodes.generated.cs"),
                 RefusalCodesRenderer.RenderDotnet(module, [.. entries], SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
@@ -2372,11 +2544,10 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = DotnetFolder(model.Config.Root, target, module);
-            var name = SyncNaming.ModulePascal(module);
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{name}Permissions.cs"),
+                Path.Combine(folder, "Permissions.generated.cs"),
                 PermissionsRenderer.RenderDotnet(module, entries, SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
@@ -2423,11 +2594,10 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = DotnetFolder(model.Config.Root, target, module);
-            var name = SyncNaming.ModulePascal(module);
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{name}EventDecisions.cs"),
+                Path.Combine(folder, "EventDecisions.generated.cs"),
                 EventDecisionsRenderer.RenderDotnet(module, decisions, SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
@@ -2467,15 +2637,20 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = DotnetFolder(model.Config.Root, target, module);
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
             var name = SyncNaming.ModulePascal(module);
+            var resolvedNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var services = servicesByModule.TryGetValue(module, out var generated)
                 ? generated
                 : new ModuleWiringRenderer.GeneratedServices([], [], [], []);
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{name}ModuleWiring.cs"),
-                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], SyncNaming.ResolveModule(target.Namespace, module), services)));
+                Path.Combine(folder, $"{name}ModuleWiring.generated.cs"),
+                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], resolvedNamespace, services)));
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, $"{name}Module.generated.cs"),
+                ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, [])));
         }
 
         return files;
@@ -2933,12 +3108,11 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = DotnetFolder(model.Config.Root, target, home);
-            var pascal = SyncNaming.ModulePascal(home);
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, home), "Generated");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}ClosedSets.cs"),
-                ClosedSetsRenderer.RenderDotnet(home, sets, SyncNaming.ResolveModule(target.Namespace, home), target.FromCodeHierarchy)));
+                Path.Combine(folder, "ClosedSets.generated.cs"),
+                ClosedSetsRenderer.RenderDotnet(home, sets, SyncNaming.ResolveModule(target.Namespace, home))));
         }
 
         return files;
@@ -2961,10 +3135,10 @@ static partial class SyncPlan
 
         if (target.Stack == "svelte")
         {
-            return [new SyncedFile(Path.Combine(folder, "cast.ts"), CastRenderer.RenderTypeScript(cast, model))];
+            return [new SyncedFile(Path.Combine(folder, "cast.generated.ts"), CastRenderer.RenderTypeScript(cast, model))];
         }
 
-        return [new SyncedFile(Path.Combine(folder, "CastData.cs"), CastRenderer.RenderDotnet(cast, model, target.Namespace))];
+        return [new SyncedFile(Path.Combine(folder, "CastData.generated.cs"), CastRenderer.RenderDotnet(cast, model, target.Namespace))];
     }
 
     /// <summary>Groups entries by module in module order, skipping empty groups.</summary>

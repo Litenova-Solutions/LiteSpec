@@ -8,8 +8,9 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the project cast record as pure data for development and test seeding:
-///     for .NET, a <c>CastData.cs</c> file wrapped in <c>#if DEBUG</c> with a
-///     <c>&lt;development-shortcut&gt;</c> tag; for Svelte, a typed <c>cast.ts</c> module.
+///     for .NET, a sealed generated <c>CastData.generated.cs</c> file wrapped in
+///     <c>#if DEBUG</c> with a <c>&lt;development-shortcut&gt;</c> tag; for Svelte, a
+///     typed <c>cast.generated.ts</c> module.
 ///     Generated files carry no seeds marks so hand-written seeds remain responsible for
 ///     citing the cast entries they exercise.
 /// </summary>

@@ -62,13 +62,15 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.Contains("public async Task WithheldCaseHoldsAsync(LateFeeCasesWithheldRow row)", text);
         Assert.Contains("await ExecuteWithheldCaseAsync(row).ConfigureAwait(false);", text);
         Assert.Contains("public async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)", text);
+        Assert.Contains("public async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)\n    {\n        ArgumentNullException.ThrowIfNull(row);\n        using var scope = new AssertionScope();", text);
         Assert.Contains("partial void ArrangeWithheldCase(LateFeeCasesWithheldRow row, ref Task? invocation);", text);
         Assert.DoesNotContain("partial Task", text);
 
         Assert.Contains("WaiverCasesWithheldRow(string RuleId, string Reason, bool Waived, DateOnly DecidedOn)", text);
         Assert.Contains("DecidedOn: new DateOnly(2026, 1, 15)", text);
 
-        Assert.Contains("public sealed partial class WithheldProofCompletenessTests", text);
+        Assert.Contains("public sealed class ExpectedRulesWithheldTests", text);
+        Assert.DoesNotContain("public sealed partial class ExpectedRulesWithheldTests", text);
         Assert.Contains("public void EveryExpectedRuleIsCited()", text);
         Assert.Contains("cited.SetEquals(WithheldProofData.ExpectedRuleIds)", text);
         Assert.Contains("foreach (var row in LateFeeCasesWithheldData.Cases)", text);
@@ -111,7 +113,8 @@ public sealed class WithheldAndStoredContractsSyncTests
         var text = WithheldTestsRenderer.RenderDotnet("Library.Withheld.Tests.Generated", []);
 
         Assert.Contains("public static readonly string[] ExpectedRuleIds = [];", text);
-        Assert.Contains("public sealed partial class WithheldProofCompletenessTests", text);
+        Assert.Contains("public sealed class ExpectedRulesWithheldTests", text);
+        Assert.DoesNotContain("public sealed partial class ExpectedRulesWithheldTests", text);
         Assert.DoesNotContain('\r', text);
 
         var parseErrors = CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken)
@@ -122,13 +125,12 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.True(parseErrors.Count == 0, string.Join("; ", parseErrors.Select(error => error.ToString())));
     }
 
-    /// <summary>Sync collects one withheld tests file from the withheld YAML cases at the declared folder, with no plan error.</summary>
+    /// <summary>Sync collects one withheld tests file from the withheld YAML cases at the convention-derived folder, with no plan error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsWithheldTestsFromYamlCases()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendWithheldTarget(temp.Path);
         var config = TestModel.Config(temp.Path);
         WriteWithheldFile(config, "late-fee-cases.yaml", "cases:\n- cites: rule/loan.late-fee-totals\n  days: 3\n  fee: 1.5\n");
         var model = TestModel.Model(config);
@@ -141,9 +143,9 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.Empty(plan.Errors);
         Assert.Single(files);
         Assert.EndsWith(
-            Path.Combine("apps", "api", "tests", "Library.Withheld.Tests", "Generated", "WithheldTests.generated.cs"),
+            Path.Combine(".litespec", "proof", "withheld", "Library.WithheldTests", "WithheldTests.generated.cs"),
             files[0].AbsolutePath);
-        Assert.Contains("namespace Library.Withheld.Tests.Generated;", files[0].Content);
+        Assert.Contains("namespace Library.WithheldTests;", files[0].Content);
         Assert.Contains("\"rule/loan.late-fee-totals\",", files[0].Content);
         Assert.Contains("public sealed record LateFeeCasesWithheldRow(string RuleId, int Days, decimal Fee);", files[0].Content);
         Assert.DoesNotContain("partial Task", files[0].Content);
@@ -155,7 +157,6 @@ public sealed class WithheldAndStoredContractsSyncTests
     public void SyncPlanReportsInvalidWithheldYamlAndRendersNothing()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendWithheldTarget(temp.Path);
         var config = TestModel.Config(temp.Path);
         WriteWithheldFile(config, "late-fee-cases.yaml", "cases:\n- cites: [unclosed\n");
         var model = TestModel.Model(config);
@@ -172,7 +173,6 @@ public sealed class WithheldAndStoredContractsSyncTests
     public void SyncPlanRendersNoWithheldTestsWithoutCases()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendWithheldTarget(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -241,13 +241,12 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.True(parseErrors.Count == 0, string.Join("; ", parseErrors.Select(error => error.ToString())));
     }
 
-    /// <summary>Sync collects one stored contract catalog from the aggregate records at the declared folder, with no plan error.</summary>
+    /// <summary>Sync collects one stored contract catalog from the aggregate records at the convention-derived folder, with no plan error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsStoredContractCatalogFromAggregates()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendStoredContractsTarget(temp.Path, "dotnet");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             AggregateRecord("aggregate/lending.copy", "lending", """{"states": [{"name": "OnShelf", "meaning": "The copy stands on the shelf."}]}"""),
@@ -260,37 +259,24 @@ public sealed class WithheldAndStoredContractsSyncTests
 
         Assert.Empty(plan.Errors);
         Assert.Single(files);
-        Assert.EndsWith(
-            Path.Combine("apps", "api", "tools", "Library.StoredContractHarness", "Generated", "StoredContractCatalog.generated.cs"),
-            files[0].AbsolutePath);
-        Assert.Contains("namespace Library.StoredContractHarness.Generated;", files[0].Content);
-        Assert.Contains("typeof(Library.Lending.Domain.Copies.Copy)", files[0].Content);
-        Assert.Contains("typeof(Library.Lending.Domain.Loans.Loan)", files[0].Content);
+        Assert.Contains(Path.Combine("apps", "api", "src", "Modules"), files[0].AbsolutePath);
+        Assert.EndsWith("StoredContractCatalog.generated.cs", files[0].AbsolutePath);
+        Assert.Contains(".Domain.Copies.Copy)", files[0].Content);
+        Assert.Contains(".Domain.Loans.Loan)", files[0].Content);
     }
 
-    /// <summary>Sync renders no stored contract catalog when the model holds no aggregate, and none on a non-dotnet stack.</summary>
+    /// <summary>Sync renders no stored contract catalog when the model holds no aggregate.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanRendersNoStoredContractCatalogWithoutAggregatesOrOnSvelte()
+    public void SyncPlanRendersNoStoredContractCatalogWithoutAggregates()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendStoredContractsTarget(temp.Path, "dotnet");
         var emptyModel = TestModel.Model(TestModel.Config(temp.Path));
 
         var emptyPlan = SyncPlan.Build(emptyModel);
 
         Assert.Empty(emptyPlan.Errors);
         Assert.DoesNotContain(emptyPlan.Files, file => file.AbsolutePath.EndsWith("StoredContractCatalog.generated.cs", StringComparison.Ordinal));
-
-        using var svelteTemp = ModelFixture.Prepare("small");
-        AppendStoredContractsTarget(svelteTemp.Path, "svelte");
-        var svelteModel = TestModel.Model(
-            TestModel.Config(svelteTemp.Path),
-            AggregateRecord("aggregate/lending.copy", "lending", """{"states": [{"name": "OnShelf", "meaning": "The copy stands on the shelf."}]}"""));
-
-        var sveltePlan = SyncPlan.Build(svelteModel);
-
-        Assert.DoesNotContain(sveltePlan.Files, file => file.AbsolutePath.EndsWith("StoredContractCatalog.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>Withheld YAML files grouped under <c>rules[].cases[]</c> flatten into typed rows citing each group rule.</summary>
@@ -333,31 +319,6 @@ public sealed class WithheldAndStoredContractsSyncTests
         Module = module,
         Raw = JsonElement.Parse(json),
     };
-
-    /// <summary>Appends the withheld-tests sync target of the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    static void AppendWithheldTarget(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: withheld-tests
-              stack: dotnet
-              path: apps/api/tests/Library.Withheld.Tests/Generated
-              namespace: Library.Withheld.Tests.Generated
-            """);
-
-    /// <summary>Appends the stored-contracts sync target of the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    /// <param name="stack">The stack the target declares.</param>
-    static void AppendStoredContractsTarget(string root, string stack) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            "sync:\n"
-            + "- kind: stored-contracts\n"
-            + $"  stack: {stack}\n"
-            + "  path: apps/api/tools/Library.StoredContractHarness/Generated\n"
-            + "  namespace: Library.StoredContractHarness.Generated\n");
 
     /// <summary>Writes one withheld YAML file under the model record root withheld folder.</summary>
     /// <param name="config">The loaded consumer config naming the record roots.</param>

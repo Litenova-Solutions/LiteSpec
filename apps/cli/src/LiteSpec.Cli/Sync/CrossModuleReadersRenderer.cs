@@ -20,13 +20,11 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CrossModuleReadersRenderer
 {
-    /// <summary>Supported persistence dialects for cross-module-reader targets.</summary>
+    /// <summary>The closed persistence dialects for cross-module-reader targets.</summary>
     private static readonly HashSet<string> SupportedDialects = new(StringComparer.Ordinal)
     {
-        "relational",
-        "hybrid-sqlite",
-        "marten-standard",
-        "marten-module-store",
+        "efcore",
+        "marten",
     };
 
     /// <summary>One single-field index lookup the reader offers.</summary>
@@ -149,7 +147,7 @@ static class CrossModuleReadersRenderer
     }
 
     /// <summary>
-    ///     Renders the reader implementation as C#: an internal sealed partial class
+    ///     Renders the reader implementation as C#: an internal sealed non-partial class
     ///     over the Marten session or the EF Core context, loading by key and
     ///     querying by the indexed fields through LINQ instead of raw storage SQL.
     /// </summary>
@@ -219,7 +217,7 @@ static class CrossModuleReadersRenderer
         lines.Add("");
         lines.Add($"/// <summary>The generated {(reader.UseEfCore ? "EF Core" : "Marten")} reader of the {SyncNaming.EscapeXml(kebab)} read model ({SyncNaming.EscapeXml(reader.RecordId)}).</summary>");
         lines.Add(SyncNaming.ImplementsLine(reader.RecordId, "reader"));
-        lines.Add($"internal sealed partial class {className} : I{pascal}Reader");
+        lines.Add($"internal sealed class {className} : I{pascal}Reader");
         lines.Add("{");
         AddConstructorOf(lines, reader, className);
         lines.Add("");
@@ -345,7 +343,7 @@ static class CrossModuleReadersRenderer
     {
         if (target.PersistenceDialect is { Length: > 0 } dialect && !SupportedDialects.Contains(dialect))
         {
-            errors.Add($"Sync target 'cross-module-readers' does not support persistenceDialect '{dialect}'; use relational, hybrid-sqlite, marten-standard, or marten-module-store.");
+            errors.Add($"Sync target 'cross-module-readers' does not support persistence dialect '{dialect}'; use efcore or marten.");
             return;
         }
 
@@ -468,26 +466,13 @@ static class CrossModuleReadersRenderer
         return valid;
     }
 
-    /// <summary>Resolves the EF Core <c>DbContext</c> type name and namespace from <c>target.DbContext</c> or the module default.</summary>
+    /// <summary>The canonical EF Core <c>DbContext</c> type name and namespace of one module.</summary>
     /// <param name="target">The validated sync target.</param>
     /// <param name="module">The kebab-case module name.</param>
     /// <param name="moduleNamespace">The resolved module namespace.</param>
-    /// <returns>The DbContext type name and optional namespace.</returns>
-    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace)
-    {
-        var qualified = target.DbContext?.Trim();
-
-        if (!string.IsNullOrEmpty(qualified))
-        {
-            var dot = qualified.LastIndexOf('.');
-
-            return dot > 0 && dot < qualified.Length - 1
-                ? (qualified[(dot + 1)..], qualified[..dot])
-                : (qualified, null);
-        }
-
-        return (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
-    }
+    /// <returns>The DbContext type name and namespace.</returns>
+    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace) =>
+        (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
 
     /// <summary>The camelCase parameter name of one PascalCase property name.</summary>
     /// <param name="name">The PascalCase property name.</param>

@@ -87,15 +87,16 @@ public sealed class TelemetryWiringSyncTests
             "telemetry-wiring",
             "dotnet",
             "apps/api/src/Modules/Library.{Module}",
-            "Library.{Module}");
+            "Library.{Module}",
+            "");
         var files = new List<SyncPlan.SyncedFile>();
         var errors = new List<string>();
 
         TelemetryWiringRenderer.Collect(model, target, files, errors);
 
         Assert.Empty(errors);
-        var file = Assert.Single(files, candidate => candidate.AbsolutePath.EndsWith("LendingTelemetryWiring.generated.cs", StringComparison.Ordinal));
-        Assert.EndsWith(Path.Combine("Library.Lending", "LendingTelemetryWiring.generated.cs"), file.AbsolutePath);
+        var file = Assert.Single(files, candidate => candidate.AbsolutePath.EndsWith("TelemetryWiring.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith(Path.Combine("Library.Lending", "Generated", "TelemetryWiring.generated.cs"), file.AbsolutePath);
         Assert.Contains("namespace Library.Lending;", file.Content);
         Assert.Contains("new UseCaseTelemetry(\"use-case/lending.borrow-copy\", \"rule/lending.copy-active\", \"lending.copy-not-available,lending.rule-not-stated\")", file.Content);
     }
@@ -106,17 +107,6 @@ public sealed class TelemetryWiringSyncTests
     public void SyncPlanCollectsTelemetryWiringTarget()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-
-            sync:
-            - kind: telemetry-wiring
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-
-            """);
         var model = ModelBuilder.Build(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -124,8 +114,8 @@ public sealed class TelemetryWiringSyncTests
         Assert.Empty(plan.Errors);
         var file = Assert.Single(
             plan.Files,
-            candidate => candidate.AbsolutePath.EndsWith("LendingTelemetryWiring.generated.cs", StringComparison.Ordinal));
-        Assert.EndsWith(Path.Combine("Library.Lending", "LendingTelemetryWiring.generated.cs"), file.AbsolutePath);
+            candidate => candidate.AbsolutePath.EndsWith("TelemetryWiring.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith(Path.Combine("Library.Lending", "Generated", "TelemetryWiring.generated.cs"), file.AbsolutePath);
         Assert.Contains("public static class LendingTelemetryWiring", file.Content);
         Assert.Contains("public const string UseCaseAttribute = \"litespec.use_case\";", file.Content);
         Assert.Contains("\"use-case/lending.list-loans\"", file.Content);
@@ -331,7 +321,8 @@ public sealed class TelemetryWiringSyncTests
             "src",
             "Modules",
             "Library.Lending",
-            "LendingTelemetryWiring.generated.cs");
+            "Generated",
+            "TelemetryWiring.generated.cs");
         var tampered = File.ReadAllText(generatedPath).Replace("litespec.refusal", "litespec.other", StringComparison.Ordinal);
         File.WriteAllText(generatedPath, tampered);
 
@@ -381,7 +372,6 @@ public sealed class TelemetryWiringSyncTests
     public void VerifyCommandChecksTelemetryWiringWhenConfigured()
     {
         using var consumer = ModelFixture.Prepare("small");
-        ConfigureTelemetryTargetOnly(consumer.Path);
 
         var unsynced = TestCli.Run("verify", "--root", consumer.Path, "--allow-empty");
         Assert.Equal(1, unsynced.Status);
@@ -393,7 +383,7 @@ public sealed class TelemetryWiringSyncTests
         Assert.DoesNotContain("[telemetry-wiring-failed]", synced.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Appends both the telemetry-wiring sync target and verify.production block to the fixture project file.</summary>
+    /// <summary>Appends the verify.production block to the fixture project file; the telemetry-wiring target derives from the dotnet stack.</summary>
     /// <param name="root">The consumer root.</param>
     /// <param name="baseUrl">The production base address.</param>
     static void ConfigureTelemetryAndProduction(string root, string baseUrl)
@@ -403,11 +393,6 @@ public sealed class TelemetryWiringSyncTests
             file,
             $$"""
 
-            sync:
-            - kind: telemetry-wiring
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
             verify:
               production:
                 compose: deploy/compose.yaml
@@ -415,24 +400,6 @@ public sealed class TelemetryWiringSyncTests
                 baseUrl: {{baseUrl}}
                 health: /health/ready
                 paths: []
-
-            """.Replace("\r\n", "\n"));
-    }
-
-    /// <summary>Appends only the telemetry-wiring sync target to the fixture project file.</summary>
-    /// <param name="root">The consumer root.</param>
-    static void ConfigureTelemetryTargetOnly(string root)
-    {
-        var file = Path.Combine(root, ".litespec", "project.yaml");
-        File.AppendAllText(
-            file,
-            """
-
-            sync:
-            - kind: telemetry-wiring
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
 
             """.Replace("\r\n", "\n"));
     }

@@ -8,7 +8,8 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the generated projector of every read model the records declare: one
-///     partial <c>IEventHandler&lt;TEvent&gt;</c> class per source event under
+///     sealed non-partial <c>IEventHandler&lt;TEvent&gt;</c> class per source event,
+///     also an <c>IEnrichedProjection</c>, under
 ///     <c>ReadModels/{Plural}/{Pascal}Projector.generated.cs</c>, applying each
 ///     field's <c>from</c> mapping with its <c>accumulate</c> rule (<c>latest</c>,
 ///     <c>sum</c> or <c>count</c>), clearing fields the event erases through
@@ -19,13 +20,11 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReadModelProjectorsRenderer
 {
-    /// <summary>Supported persistence dialects for read-model-projector targets.</summary>
+    /// <summary>The closed persistence dialects for read-model-projector targets.</summary>
     private static readonly HashSet<string> SupportedDialects = new(StringComparer.Ordinal)
     {
-        "relational",
-        "hybrid-sqlite",
-        "marten-standard",
-        "marten-module-store",
+        "efcore",
+        "marten",
     };
 
     /// <summary>Supported <c>accumulate</c> values of a read-model field.</summary>
@@ -68,10 +67,10 @@ static class ReadModelProjectorsRenderer
     /// <param name="EventId">The source event identifier.</param>
     /// <param name="EventType">The contract event type name.</param>
     /// <param name="EventNamespace">The namespace the event type lives in.</param>
-    /// <param name="HandlerName">The partial handler class name answering the event.</param>
+    /// <param name="HandlerName">The sealed handler class name answering the event.</param>
     /// <param name="KeyValueExpression">The C# expression over the event yielding the document identity.</param>
-    /// <param name="IdentityExpression">The C# expression over the event yielding its unique event identity, or null when a partial hook supplies it.</param>
-    /// <param name="SourceVersionExpression">The C# expression over the event yielding its numeric source version, or null when a partial hook supplies it.</param>
+    /// <param name="IdentityExpression">The C# expression over the event yielding its unique event identity, or null when the event carries none.</param>
+    /// <param name="SourceVersionExpression">The C# expression over the event yielding its numeric source version, or null when the event carries none.</param>
     public sealed record EventHandlerSpec(
         string EventId,
         string EventType,
@@ -135,8 +134,8 @@ static class ReadModelProjectorsRenderer
         IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
 
     /// <summary>
-    ///     Renders one read-model projector as C#: one partial
-    ///     <c>IEventHandler&lt;TEvent&gt;</c> class per source event, loading the
+    ///     Renders one read-model projector as C#: one sealed non-partial
+    ///     <c>IEventHandler&lt;TEvent&gt;</c> enricher per source event, loading the
     ///     document by the key the event carries, creating it from the fields the
     ///     event feeds, applying the latest, sum and count updates and the erasures
     ///     the event names, deleting the row on a removal event, and storing through
@@ -218,7 +217,7 @@ static class ReadModelProjectorsRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Adds one partial event handler class of the projector.</summary>
+    /// <summary>Adds one sealed event handler class of the projector.</summary>
     /// <param name="lines">The output lines to append the handler to.</param>
     /// <param name="projector">The projector specification.</param>
     /// <param name="handler">The resolved source event and its handler class name.</param>
@@ -239,7 +238,7 @@ static class ReadModelProjectorsRenderer
             $"Projects the {kebab} read model from the {handler.EventType} event ({handler.EventId}).",
             ""));
         lines.Add(SyncNaming.ImplementsLine(projector.RecordId, "projection"));
-        lines.Add($"internal sealed partial class {handler.HandlerName} : IEventHandler<{handler.EventType}>");
+        lines.Add($"internal sealed class {handler.HandlerName} : IEventHandler<{handler.EventType}>, IEnrichedProjection");
         lines.Add("{");
         AddConstructorOf(lines, projector, handler);
 
@@ -268,7 +267,6 @@ static class ReadModelProjectorsRenderer
             lines.Add("        }");
         }
 
-        lines.Add($"        GuardRedelivery(@event, {variable}, eventIdentity, sourceVersion, ref shouldSkip);");
         lines.Add("");
         lines.Add("        if (shouldSkip)");
         lines.Add("        {");
@@ -281,7 +279,6 @@ static class ReadModelProjectorsRenderer
             AddReturnWhenNull(lines, variable);
             lines.Add("");
             AddPersistRemovalOf(lines, projector, pascal, variable, "        ");
-            lines.Add($"        RecordAppliedEvent(@event, {variable}, eventIdentity, sourceVersion);");
             lines.Add("        return;");
             lines.Add("    }");
             AddIdempotencyHooks(lines, handler, pascal, hasLatestUpdate, hasLastSourceVersion);
@@ -367,7 +364,6 @@ static class ReadModelProjectorsRenderer
         lines.Add("        {");
         lines.Add($"            {variable} = new {pascal}({string.Join(", ", CreationArgumentsOf(projector, handler))});");
         AddPersistNewOf(lines, projector, pascal, variable, "            ");
-        lines.Add($"            RecordAppliedEvent(@event, {variable}, eventIdentity, sourceVersion);");
         lines.Add("            return;");
         lines.Add("        }");
         lines.Add("");
@@ -412,7 +408,6 @@ static class ReadModelProjectorsRenderer
 
             lines.Add($"        {variable}.ApplyUpdate({string.Join(", ", updateArguments)});");
             AddPersistUpdatedOf(lines, projector, pascal, variable, "        ");
-            lines.Add($"        RecordAppliedEvent(@event, {variable}, eventIdentity, sourceVersion);");
             return;
         }
 
@@ -431,7 +426,6 @@ static class ReadModelProjectorsRenderer
 
         lines.Add("        };");
         AddPersistUpdatedOf(lines, projector, pascal, target, "        ");
-        lines.Add($"        RecordAppliedEvent(@event, {target}, eventIdentity, sourceVersion);");
     }
 
     /// <summary>Stores a newly created document: through the Marten session and saved, or added to the EF Core context and saved.</summary>
@@ -682,7 +676,7 @@ static class ReadModelProjectorsRenderer
     private static bool HasParameter(ReadModelProjector projector, string name) =>
         projector.Parameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal));
 
-    /// <summary>Adds the event-identity, source-version and redelivery-guard helper methods and partial hooks to one handler class.</summary>
+    /// <summary>Adds the event-identity, source-version and latest-order helper methods to one handler class.</summary>
     /// <param name="lines">The output lines to append the members to.</param>
     /// <param name="handler">The resolved source event.</param>
     /// <param name="pascal">The PascalCase document type name.</param>
@@ -696,19 +690,11 @@ static class ReadModelProjectorsRenderer
         bool hasLastSourceVersion)
     {
         lines.Add("");
-        lines.Add($"    private string? ResolveEventIdentity({handler.EventType} @event)");
-        lines.Add("    {");
-        lines.Add($"        string? eventIdentity = {handler.IdentityExpression ?? "null"};");
-        lines.Add("        ResolveCustomEventIdentity(@event, ref eventIdentity);");
-        lines.Add("        return eventIdentity;");
-        lines.Add("    }");
+        lines.Add($"    private string? ResolveEventIdentity({handler.EventType} @event) =>");
+        lines.Add($"        {handler.IdentityExpression ?? "null"};");
         lines.Add("");
-        lines.Add($"    private long? ResolveSourceVersion({handler.EventType} @event)");
-        lines.Add("    {");
-        lines.Add($"        long? sourceVersion = {handler.SourceVersionExpression ?? "null"};");
-        lines.Add("        ResolveCustomSourceVersion(@event, ref sourceVersion);");
-        lines.Add("        return sourceVersion;");
-        lines.Add("    }");
+        lines.Add($"    private long? ResolveSourceVersion({handler.EventType} @event) =>");
+        lines.Add($"        {handler.SourceVersionExpression ?? "null"};");
 
         if (hasLatestUpdate)
         {
@@ -718,26 +704,10 @@ static class ReadModelProjectorsRenderer
             lines.Add(hasLastSourceVersion
                 ? "        var apply = sourceVersion is null || current.LastSourceVersion is null || sourceVersion.Value > current.LastSourceVersion.Value;"
                 : "        var apply = true;");
-            lines.Add("        CheckSourceVersionOrder(@event, current, sourceVersion, ref apply);");
             lines.Add("        return apply;");
             lines.Add("    }");
         }
 
-        lines.Add("");
-        lines.Add($"    partial void ResolveCustomEventIdentity({handler.EventType} @event, ref string? eventIdentity);");
-        lines.Add("");
-        lines.Add($"    partial void ResolveCustomSourceVersion({handler.EventType} @event, ref long? sourceVersion);");
-        lines.Add("");
-        lines.Add($"    partial void GuardRedelivery({handler.EventType} @event, {pascal}? current, string? eventIdentity, long? sourceVersion, ref bool shouldSkip);");
-
-        if (hasLatestUpdate)
-        {
-            lines.Add("");
-            lines.Add($"    partial void CheckSourceVersionOrder({handler.EventType} @event, {pascal} current, long? sourceVersion, ref bool applyLatest);");
-        }
-
-        lines.Add("");
-        lines.Add($"    partial void RecordAppliedEvent({handler.EventType} @event, {pascal} current, string? eventIdentity, long? sourceVersion);");
     }
 
     /// <summary>Whether a field type is Money, before any nullable marker.</summary>
@@ -775,7 +745,7 @@ static class ReadModelProjectorsRenderer
     {
         if (target.PersistenceDialect is { Length: > 0 } dialect && !SupportedDialects.Contains(dialect))
         {
-            errors.Add($"Sync target 'read-model-projectors' does not support persistenceDialect '{dialect}'; use relational, hybrid-sqlite, marten-standard, or marten-module-store.");
+            errors.Add($"Sync target 'read-model-projectors' does not support persistence dialect '{dialect}'; use efcore or marten.");
             return;
         }
 
@@ -1256,7 +1226,7 @@ static class ReadModelProjectorsRenderer
         return expressions;
     }
 
-    /// <summary>The C# expression extracting the unique event identity from a resolved event, or null when a partial hook supplies it.</summary>
+    /// <summary>The C# expression extracting the unique event identity from a resolved event, or null when the event carries none.</summary>
     /// <param name="eventId">The source event identifier.</param>
     /// <param name="resolved">The resolved event.</param>
     /// <returns>The event identity expression, or null.</returns>
@@ -1289,7 +1259,7 @@ static class ReadModelProjectorsRenderer
             : null;
     }
 
-    /// <summary>The C# expression extracting the numeric source version from a resolved event, or null when a partial hook supplies it.</summary>
+    /// <summary>The C# expression extracting the numeric source version from a resolved event, or null when the event carries none.</summary>
     /// <param name="resolved">The resolved event.</param>
     /// <returns>The source version expression, or null.</returns>
     private static string? SourceVersionExpressionOf(ResolvedEvent resolved)
@@ -1460,26 +1430,13 @@ static class ReadModelProjectorsRenderer
         return $"Project{pascal}On{core}EventHandler";
     }
 
-    /// <summary>Resolves the EF Core <c>DbContext</c> type name and namespace from <c>target.DbContext</c> or the module default.</summary>
+    /// <summary>The canonical EF Core <c>DbContext</c> type name and namespace of one module.</summary>
     /// <param name="target">The validated sync target.</param>
     /// <param name="module">The kebab-case module name.</param>
     /// <param name="moduleNamespace">The resolved module namespace.</param>
-    /// <returns>The DbContext type name and optional namespace.</returns>
-    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace)
-    {
-        var qualified = target.DbContext?.Trim();
-
-        if (!string.IsNullOrEmpty(qualified))
-        {
-            var dot = qualified.LastIndexOf('.');
-
-            return dot > 0 && dot < qualified.Length - 1
-                ? (qualified[(dot + 1)..], qualified[..dot])
-                : (qualified, null);
-        }
-
-        return (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
-    }
+    /// <returns>The DbContext type name and namespace.</returns>
+    private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace) =>
+        (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
 }
 
 /// <summary>The read-model-projectors part of the sync plan: collects one generated projector file per read-model record.</summary>

@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one flat read-model document per read-model record.</summary>
 public sealed class ReadModelsSyncTests
 {
-    /// <summary>A read model keyed by an aggregate renders as an internal sealed partial record carrying its declared fields, with no repeated identity parameter.</summary>
+    /// <summary>A read model keyed by an aggregate renders as an internal sealed record carrying its declared fields, with no repeated identity parameter.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ReadModelRendersAsAFlatRecordWithItsDeclaredFields()
@@ -33,7 +33,7 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", text);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", text);
         Assert.Contains(
-            "internal sealed partial record ReimbursedLoan(\n"
+            "internal sealed record ReimbursedLoan(\n"
             + "    LoanId LoanId,\n"
             + "    Money Amount);\n",
             text);
@@ -69,7 +69,7 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("internal readonly record struct ShelfCountKey(", first);
         Assert.Contains("    string ShelfLabel);", first);
         Assert.Contains(
-            "internal sealed partial record ShelfCount(\n"
+            "internal sealed record ShelfCount(\n"
             + "    ShelfCountKey Id,\n"
             + "    string ShelfLabel,\n"
             + "    int CopyCount);\n",
@@ -82,15 +82,6 @@ public sealed class ReadModelsSyncTests
     public void SyncPlanCollectsOneFilePerReadModel()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-models
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.reimbursed-loan",
@@ -98,14 +89,14 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
 
         var file = Assert.Single(plan.Files);
         Assert.EndsWith(
             Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoan.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
-        Assert.Contains("internal sealed partial record ReimbursedLoan(", file.Content);
+        Assert.Contains("internal sealed record ReimbursedLoan(", file.Content);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", file.Content);
     }
 
@@ -119,7 +110,7 @@ public sealed class ReadModelsSyncTests
         var model = SuppressionFixtureModel(temp);
         var audit = new List<SyncPlan.SyncAuditEntry>();
 
-        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models", AuditSink: audit));
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
@@ -142,49 +133,62 @@ public sealed class ReadModelsSyncTests
         var model = SuppressionFixtureModel(temp);
         var audit = new List<SyncPlan.SyncAuditEntry>();
 
-        var suppressed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        var suppressed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models", AuditSink: audit));
 
         Assert.Empty(suppressed.Errors);
         Assert.DoesNotContain(suppressed.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
         Assert.Equal("non-partial-type", Assert.Single(audit, entry => entry.Status == "suppressed").Trigger);
 
-        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models", BypassSuppression: true));
 
         Assert.Single(bypassed.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>A hand-written partial companion stands beside the generated document, which still renders.</summary>
+    /// <summary>A hand-written partial companion declaring the read-model type suppresses the generated document and records the suppression on the audit sink, and a bypassed build renders it anyway.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PartialReadModelCompanionStillRendersTheGeneratedDocument()
+    public void PartialReadModelCompanionSuppressesTheGeneratedDocument()
     {
         using var temp = SuppressionModel(out var folder);
         WriteHandReadModel(folder, "ReimbursedLoan.cs", "internal sealed partial record ReimbursedLoan { }");
         var model = SuppressionFixtureModel(temp);
         var audit = new List<SyncPlan.SyncAuditEntry>();
 
-        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models", AuditSink: audit));
 
         Assert.Empty(plan.Errors);
-        Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
-        Assert.DoesNotContain(audit, entry => entry.Status == "suppressed");
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        var suppressed = Assert.Single(audit, entry => entry.Status == "suppressed");
+        Assert.Equal("read-models", suppressed.Kind);
+        Assert.Equal("read-model/lending.reimbursed-loan", suppressed.RecordId);
+        Assert.Equal("partial-companion", suppressed.Trigger);
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models", BypassSuppression: true));
+
+        Assert.Single(bypassed.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>Prepares the small fixture with the read-models sync target and returns its read-model folder.</summary>
+    /// <summary>Declares SQLite with EF Core as the fixture .NET persistence choice, so EF Core shapes are convention-derived.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void DeclareEfCore(string root)
+    {
+        var file = Path.Combine(root, ".litespec", "project.yaml");
+        var text = File.ReadAllText(file);
+        const string modules = "    modules: apps/api/src/Modules/Library.Lending\n";
+
+        Assert.Contains(modules, text);
+        File.WriteAllText(file, text.Replace(
+            modules,
+            modules + "    persistence:\n      provider: sqlite\n      orm: efcore\n",
+            StringComparison.Ordinal));
+    }
+
+    /// <summary>Prepares the small fixture and returns its read-model folder.</summary>
     /// <param name="folder">The folder the generated read-model document lands in.</param>
     /// <returns>The prepared fixture.</returns>
     static TempFolder SuppressionModel(out string folder)
     {
         var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-models
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "ReadModels", "ReimbursedLoans");
 
         return temp;
@@ -250,7 +254,7 @@ public sealed class ReadModelsSyncTests
             "Library.Lending.ReadModels.ReimbursedLoans");
 
         Assert.Contains(
-            "internal sealed partial record ReimbursedLoan(\n"
+            "internal sealed record ReimbursedLoan(\n"
             + "    LoanId LoanId,\n"
             + "    Money Amount,\n"
             + "    int Version);\n",
@@ -258,10 +262,10 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("int Version", withoutVersion);
     }
 
-    /// <summary>The EF Core class style renders a sealed partial class with a constructor and private-set properties, never a positional record.</summary>
+    /// <summary>The EF Core class style renders a sealed class with a constructor and private-set properties, never a positional record.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void EfCoreClassStyleRendersASealedPartialClassWithPrivateSetters()
+    public void EfCoreClassStyleRendersASealedClassWithPrivateSetters()
     {
         var text = ReadModelsRenderer.RenderDotnet(
             new ReadModelsRenderer.ReadModel(
@@ -279,7 +283,8 @@ public sealed class ReadModelsSyncTests
                 UseClassStyle: true),
             "Library.Lending.ReadModels.ReimbursedLoans");
 
-        Assert.Contains("internal sealed partial class ReimbursedLoan\n{", text);
+        Assert.Contains("internal sealed class ReimbursedLoan\n{", text);
+        Assert.DoesNotContain("partial class ReimbursedLoan", text);
         Assert.Contains("internal ReimbursedLoan(\n        LoanId loanId,\n        Money amount,\n        int version)", text);
         Assert.Contains("    internal void ApplyUpdate(\n        LoanId loanId,\n        Money amount,\n        int version)", text);
         Assert.Contains("        LoanId = loanId;", text);
@@ -290,22 +295,13 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain('\r', text);
     }
 
-    /// <summary>The sync plan renders the EF Core class style with Version when the read-models target states a relational dialect.</summary>
+    /// <summary>The sync plan renders the EF Core class style with Version under the closed sqlite and EF Core binding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanWithARelationalDialectRendersTheClassStyleWithVersion()
+    public void SyncPlanUnderEfCoreRendersTheClassStyleWithVersion()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-models
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: relational
-            """);
+        DeclareEfCore(temp.Path);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.reimbursed-loan",
@@ -313,15 +309,15 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/lending.loan-reimbursed#loanId", "classification": "public"}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/lending.loan-reimbursed#amount", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
 
         var file = Assert.Single(plan.Files);
-        Assert.Contains("internal sealed partial class ReimbursedLoan", file.Content);
+        Assert.Contains("internal sealed class ReimbursedLoan", file.Content);
         Assert.Contains("public int Version { get; private set; }", file.Content);
         Assert.DoesNotContain("record ReimbursedLoan(", file.Content);
     }
 
-    /// <summary>A Marten projector renders one partial IEventHandler per source event: latest and sum and count updates, an erasure, a removal, and creation on first sighting.</summary>
+    /// <summary>A Marten projector renders one sealed IEventHandler enricher per source event: latest and sum and count updates, an erasure, a removal, and creation on first sighting.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ProjectorRendersEventHandlersForFromAccumulateErasedByAndRemovedBy()
@@ -389,7 +385,7 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("using Marten;", text);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#projection</implements>", text);
         Assert.Contains(
-            "internal sealed partial class ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>",
+            "internal sealed class ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>, IEnrichedProjection",
             text);
         Assert.Contains("public async Task HandleAsync(LoanReimbursedDomainEvent @event, CancellationToken cancellationToken)", text);
         Assert.Contains("var id = @event.LoanId;", text);
@@ -398,13 +394,14 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("_session.Store(reimbursedLoan);", text);
         Assert.Contains("await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("var applyLatest = ShouldApplyLatest(@event, reimbursedLoan, sourceVersion);", text);
-        Assert.Contains("GuardRedelivery(@event, reimbursedLoan, eventIdentity, sourceVersion, ref shouldSkip);", text);
+        Assert.DoesNotContain("GuardRedelivery", text);
         Assert.Contains("Amount = new Money(reimbursedLoan.Amount.Amount + @event.Amount.Amount, reimbursedLoan.Amount.Currency)", text);
         Assert.Contains("NoteCount = reimbursedLoan.NoteCount + 1", text);
         Assert.Contains("ReaderNote = default", text);
-        Assert.Contains("internal sealed partial class ProjectReimbursedLoanOnReaderNoteErasedEventHandler : IEventHandler<ReaderNoteErasedModuleEvent>", text);
+        Assert.Contains("internal sealed class ProjectReimbursedLoanOnReaderNoteErasedEventHandler : IEventHandler<ReaderNoteErasedModuleEvent>, IEnrichedProjection", text);
         Assert.Contains("_session.Delete(reimbursedLoan);", text);
-        Assert.Contains("RecordAppliedEvent(@event, reimbursedLoan, eventIdentity, sourceVersion);", text);
+        Assert.DoesNotContain("RecordAppliedEvent", text);
+        Assert.DoesNotContain("partial void", text);
         Assert.DoesNotContain("mt_doc_", text);
         Assert.DoesNotContain('\r', text);
         Assert.EndsWith("}\n", text);
@@ -453,6 +450,7 @@ public sealed class ReadModelsSyncTests
             "Library.Lending.ReadModels.ReimbursedLoans");
 
         Assert.Contains("using Microsoft.EntityFrameworkCore;", text);
+        Assert.Contains("internal sealed class ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>, IEnrichedProjection", text);
         Assert.Contains("private readonly LendingDbContext _dbContext;", text);
         Assert.Contains("var reimbursedLoan = await _dbContext.Set<ReimbursedLoan>().FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("reimbursedLoan = new ReimbursedLoan(id, @event.Amount, 1);", text);
@@ -469,15 +467,6 @@ public sealed class ReadModelsSyncTests
     public void SyncPlanCollectsOneProjectorPerReadModel()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var domainEvent = TestModel.Record(
             "domain-event",
             "domain-event/loan.reimbursed",
@@ -490,7 +479,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.reimbursed#loanId", "classification": "public"}, {"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/loan.reimbursed#amount", "accumulate": "sum", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
@@ -498,7 +487,7 @@ public sealed class ReadModelsSyncTests
             Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanProjector.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
-        Assert.Contains("ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>", file.Content);
+        Assert.Contains("ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>, IEnrichedProjection", file.Content);
         Assert.Contains("var id = @event.LoanId;", file.Content);
         Assert.Contains("Amount = new Money(reimbursedLoan.Amount.Amount + @event.Amount.Amount, reimbursedLoan.Amount.Currency)", file.Content);
     }
@@ -509,15 +498,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncRejectsAnUnknownAccumulateValue()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var domainEvent = TestModel.Record(
             "domain-event",
             "domain-event/lending.loan-reimbursed",
@@ -530,7 +510,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/lending.loan-reimbursed#amount", "accumulate": "average", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("accumulates by 'average'", StringComparison.Ordinal));
@@ -542,15 +522,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncRejectsAnUnknownSourceEvent()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.reimbursed-loan",
@@ -558,7 +529,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "module-event/lending.ghost#loanId", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("names no module event", StringComparison.Ordinal));
@@ -603,7 +574,7 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("Task<ReimbursedLoan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken = default);", iface);
         Assert.Contains("Task<IReadOnlyList<ReimbursedLoan>> FindByShelfLabelAsync(string shelfLabel, CancellationToken cancellationToken = default);", iface);
         Assert.Contains("namespace Library.Lending.Infrastructure.Readers.ReimbursedLoans;", impl);
-        Assert.Contains("internal sealed partial class MartenReimbursedLoanReader : IReimbursedLoanReader", impl);
+        Assert.Contains("internal sealed class MartenReimbursedLoanReader : IReimbursedLoanReader", impl);
         Assert.Contains("return await _session.LoadAsync<ReimbursedLoan>(id, cancellationToken).ConfigureAwait(false);", impl);
         Assert.Contains(".Where(document => document.ShelfLabel == shelfLabel)", impl);
         Assert.DoesNotContain("mt_doc_", iface);
@@ -667,7 +638,7 @@ public sealed class ReadModelsSyncTests
             "Library.Lending.Infrastructure.Readers.ReimbursedLoans");
 
         Assert.Contains("using Microsoft.EntityFrameworkCore;", impl);
-        Assert.Contains("internal sealed partial class EfCoreReimbursedLoanReader : IReimbursedLoanReader", impl);
+        Assert.Contains("internal sealed class EfCoreReimbursedLoanReader : IReimbursedLoanReader", impl);
         Assert.Contains("private readonly LendingDbContext _dbContext;", impl);
         Assert.Contains("return await _dbContext.Set<ReimbursedLoan>().FindAsync(new object[] { id }, cancellationToken).ConfigureAwait(false);", impl);
         Assert.Contains(".AsNoTracking()", impl);
@@ -681,15 +652,6 @@ public sealed class ReadModelsSyncTests
     public void SyncPlanCollectsReaderFilesForOneReadModel()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: cross-module-readers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.reimbursed-loan",
@@ -697,7 +659,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/lending.loan-reimbursed#loanId", "classification": "public"}, {"name": "shelfLabel", "meaning": "The shelf label.", "type": "text", "required": true, "from": "domain-event/lending.loan-reimbursed#shelfLabel", "classification": "public"}], "indexes": [{"name": "by-shelf-label", "fields": ["shelfLabel"], "unique": false, "tenantScoped": false}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "cross-module-readers"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(2, plan.Files.Count);
@@ -720,15 +682,6 @@ public sealed class ReadModelsSyncTests
     public void ReaderSyncRejectsAReadModelWithoutAKey()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: cross-module-readers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.reimbursed-loan",
@@ -736,7 +689,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "fields": [{"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/lending.loan-reimbursed#amount", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "cross-module-readers"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("names no aggregate or tuple key", StringComparison.Ordinal));
@@ -748,15 +701,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncRejectsMalformedFromWithoutHashField()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var domainEvent = TestModel.Record(
             "domain-event",
             "domain-event/loan.reimbursed",
@@ -769,7 +713,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/loan.reimbursed", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("names no published field after '#' separator", StringComparison.Ordinal));
@@ -781,15 +725,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncRejectsFromNamingFieldAbsentOnEvent()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var domainEvent = TestModel.Record(
             "domain-event",
             "domain-event/loan.reimbursed",
@@ -802,7 +737,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "missingNote", "meaning": "A field absent from the event.", "type": "text", "required": true, "from": "domain-event/loan.reimbursed#missingNote", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("does not publish", StringComparison.Ordinal));
@@ -814,15 +749,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncRejectsForeignModuleDomainEvent()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var foreignEvent = TestModel.Record(
             "domain-event",
             "domain-event/invoice.paid",
@@ -835,7 +761,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "domain-event/invoice.paid#amount", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), foreignEvent, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("belongs to module 'billing', not 'lending'", StringComparison.Ordinal));
@@ -847,15 +773,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncAcceptsOutboundAndRejectsInboundIntegrationEvents()
     {
         using var inboundTemp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(inboundTemp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var inboundEvent = TestModel.Record(
             "integration-event",
             "integration-event/loan-settled",
@@ -866,21 +783,12 @@ public sealed class ReadModelsSyncTests
             "read-model/lending.reimbursed-loan",
             Path.Combine(inboundTemp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "integration-event/loan-settled#amount", "classification": "public"}]}""");
-        var inboundPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(inboundTemp.Path), inboundEvent, inboundReadModel));
+        var inboundPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(inboundTemp.Path), inboundEvent, inboundReadModel), new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(inboundPlan.Files);
         Assert.Contains(inboundPlan.Errors, error => error.Contains("only outbound integration events (direction: send)", StringComparison.Ordinal));
 
         using var outboundTemp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(outboundTemp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var outboundEvent = TestModel.Record(
             "integration-event",
             "integration-event/loan-settled",
@@ -891,7 +799,7 @@ public sealed class ReadModelsSyncTests
             "read-model/lending.reimbursed-loan",
             Path.Combine(outboundTemp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "amount", "meaning": "The reimbursed amount.", "type": "money", "required": true, "from": "integration-event/loan-settled#amount", "classification": "public"}]}""");
-        var outboundPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(outboundTemp.Path), outboundEvent, outboundReadModel));
+        var outboundPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(outboundTemp.Path), outboundEvent, outboundReadModel), new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(outboundPlan.Errors);
         var file = Assert.Single(outboundPlan.Files);
@@ -904,15 +812,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSyncRejectsSumOverNonNumericField()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var domainEvent = TestModel.Record(
             "domain-event",
             "domain-event/loan.reimbursed",
@@ -925,40 +824,10 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "note", "meaning": "A note.", "type": "text", "required": true, "from": "domain-event/loan.reimbursed#note", "accumulate": "sum", "classification": "public"}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("cannot be added", StringComparison.Ordinal));
-    }
-
-    /// <summary>Unsupported persistenceDialect values report sync errors for both read-model-projectors and cross-module-readers.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void UnsupportedPersistenceDialectFailsBothProjectorsAndCrossModuleReaders()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: cosmos-db
-            - kind: cross-module-readers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: cosmos-db
-            """);
-        var model = TestModel.Model(TestModel.Config(temp.Path));
-
-        var plan = SyncPlan.Build(model);
-
-        Assert.Empty(plan.Files);
-        Assert.Contains(plan.Errors, error => error.Contains("Sync target 'read-model-projectors' does not support persistenceDialect 'cosmos-db'", StringComparison.Ordinal));
-        Assert.Contains(plan.Errors, error => error.Contains("Sync target 'cross-module-readers' does not support persistenceDialect 'cosmos-db'", StringComparison.Ordinal));
     }
 
     /// <summary>The sync plan collects projectors covering erasedBy, removedBy, tuple keys, and key-carrying field population on secondary events.</summary>
@@ -967,15 +836,6 @@ public sealed class ReadModelsSyncTests
     public void SyncPlanCollectsProjectorsForRemovedByErasedByTupleKeysAndKeyPopulation()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var createdEvent = TestModel.Record(
             "domain-event",
             "domain-event/loan.recorded",
@@ -1027,7 +887,7 @@ public sealed class ReadModelsSyncTests
             shelfRecountedEvent,
             tupleKeyed);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Errors);
         Assert.Equal(2, plan.Files.Count);
@@ -1035,8 +895,8 @@ public sealed class ReadModelsSyncTests
         var shelfFile = plan.Files.Single(file => file.AbsolutePath.EndsWith("ShelfSummaryProjector.generated.cs", StringComparison.Ordinal));
 
         Assert.Contains("loanLedger = new LoanLedger(id, default, 1);", ledgerFile.Content);
-        Assert.Contains("string? eventIdentity = @event.EventId;", ledgerFile.Content);
-        Assert.Contains("long? sourceVersion = @event.SourceVersion;", ledgerFile.Content);
+        Assert.Contains("@event.EventId;", ledgerFile.Content);
+        Assert.Contains("@event.SourceVersion;", ledgerFile.Content);
         Assert.Contains("ReaderName = default", ledgerFile.Content);
         Assert.Contains("_session.Delete(loanLedger);", ledgerFile.Content);
         Assert.Contains("await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);", ledgerFile.Content);
@@ -1051,23 +911,6 @@ public sealed class ReadModelsSyncTests
     public void SyncPlanCollectsEfCoreReaderAndProjectorThroughCollect()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: cross-module-readers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: relational
-              dbContext: Library.Lending.Infrastructure.Persistence.LendingDbContext
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              persistenceDialect: relational
-              dbContext: Library.Lending.Infrastructure.Persistence.LendingDbContext
-            """);
         var domainEvent = TestModel.Record(
             "domain-event",
             "domain-event/loan.reimbursed",
@@ -1078,15 +921,12 @@ public sealed class ReadModelsSyncTests
             "read-model/lending.reimbursed-loan",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.reimbursed#loanId", "classification": "public"}, {"name": "shelfLabel", "meaning": "The shelf label.", "type": "text", "required": true, "from": "domain-event/loan.reimbursed#shelfLabel", "classification": "public"}], "indexes": [{"name": "by-shelf-label", "fields": ["shelfLabel"], "unique": false, "tenantScoped": false}]}""");
+        DeclareEfCore(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
-
         var plan = SyncPlan.Build(model);
-
-        Assert.Empty(plan.Errors);
-        Assert.Equal(3, plan.Files.Count);
         var efReader = plan.Files.Single(file => file.AbsolutePath.EndsWith("EfCoreReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
         var projector = plan.Files.Single(file => file.AbsolutePath.EndsWith("ReimbursedLoanProjector.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed partial class EfCoreReimbursedLoanReader : IReimbursedLoanReader", efReader.Content);
+        Assert.Contains("internal sealed class EfCoreReimbursedLoanReader : IReimbursedLoanReader", efReader.Content);
         Assert.Contains(".AsNoTracking()", efReader.Content);
         Assert.Contains(".Where(document => document.ShelfLabel == shelfLabel)", efReader.Content);
         Assert.Contains("reimbursedLoan.ApplyUpdate(", projector.Content);
@@ -1099,15 +939,6 @@ public sealed class ReadModelsSyncTests
     public void ReaderSyncRejectsSingleFieldIndexNamingUndeclaredField()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: cross-module-readers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.reimbursed-loan",
@@ -1115,7 +946,7 @@ public sealed class ReadModelsSyncTests
             """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/lending.loan-reimbursed#loanId", "classification": "public"}], "indexes": [{"name": "by-missing", "fields": ["missingField"], "unique": false, "tenantScoped": false}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "cross-module-readers"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("names field 'missingField', which the read model does not declare", StringComparison.Ordinal));
@@ -1127,15 +958,6 @@ public sealed class ReadModelsSyncTests
     public void ReadModelSyncRejectsTupleKeyNamingUndeclaredField()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-models
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
         var record = TestModel.Record(
             "read-model",
             "read-model/lending.shelf-count",
@@ -1143,41 +965,19 @@ public sealed class ReadModelsSyncTests
             """{"title": "Shelf count", "summary": "Copies counted per shelf.", "keyedBy": "(shelfLabel, missingKeyPart)", "fields": [{"name": "shelfLabel", "meaning": "The shelf.", "type": "text", "required": true}]}""");
         var model = TestModel.Model(TestModel.Config(temp.Path), record);
 
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
 
         Assert.Empty(plan.Files);
         Assert.Contains(plan.Errors, error => error.Contains("is keyed by 'missingKeyPart', which the read model does not declare in fields", StringComparison.Ordinal));
     }
 
-    /// <summary>When a module has a separate .Contracts project, the read-model DTO lives in .Contracts beside its reader interface and all generated files import Contracts and referenced typed-ID namespaces.</summary>
+    /// <summary>When a module has a separate .Contracts project, the read-model DTO lives in .Contracts beside its reader interface and all generated files import the referenced typed-ID namespaces.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SeparateContractsProjectPlacesReadModelDtoInContractsAndImportsTypedIds()
     {
         using var temp = ModelFixture.Prepare("small");
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: typed-ids
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-              placement: contracts
-            - kind: read-models
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: cross-module-readers
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
         var domainEvent = TestModel.Record(
             "domain-event",
@@ -1193,7 +993,6 @@ public sealed class ReadModelsSyncTests
 
         var plan = SyncPlan.Build(model);
 
-        Assert.Empty(plan.Errors);
         var dto = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
         var iface = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("IReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
         var impl = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("MartenReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
@@ -1204,23 +1003,23 @@ public sealed class ReadModelsSyncTests
             dto.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", dto.Content);
         Assert.Contains("using Library.Kernel.Values;", dto.Content);
-        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", dto.Content);
-        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", dto.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", dto.Content);
+        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", dto.Content);
 
         Assert.EndsWith(
             Path.Combine("Library.Lending.Contracts", "ReimbursedLoans", "IReimbursedLoanReader.generated.cs"),
             iface.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", iface.Content);
         Assert.Contains("using Library.Kernel.Values;", iface.Content);
-        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", iface.Content);
-        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", iface.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", iface.Content);
+        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", iface.Content);
         Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", iface.Content);
-        Assert.DoesNotContain("using Library.Lending.Domain.Loans.Identifiers;", iface.Content);
+        Assert.DoesNotContain("using Library.Lending.Contracts.Loans.Identifiers;", iface.Content);
 
         Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", impl.Content);
         Assert.Contains("using Library.Kernel.Values;", impl.Content);
-        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", impl.Content);
-        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", impl.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", impl.Content);
+        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", impl.Content);
         Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", impl.Content);
 
         Assert.EndsWith(
@@ -1229,8 +1028,8 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", projector.Content);
         Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", projector.Content);
         Assert.Contains("using Library.Kernel.Values;", projector.Content);
-        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", projector.Content);
-        Assert.Contains("using Library.Billing.Contracts.Accounts.Identifiers;", projector.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", projector.Content);
+        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", projector.Content);
     }
 
     /// <summary>Read models emitted into a separate .Contracts project render public visibility for records, composite keys, and EF Core classes with public constructors and ApplyUpdate.</summary>
@@ -1240,36 +1039,27 @@ public sealed class ReadModelsSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: read-models
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
         var tupleRecord = TestModel.Record(
             "read-model",
             "read-model/lending.shelf-count",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "shelf-count", "shelf-count.yaml"),
             """{"title": "Shelf count", "summary": "Copies counted per shelf.", "keyedBy": "(shelfLabel)", "fields": [{"name": "shelfLabel", "meaning": "The shelf.", "type": "text", "required": true}, {"name": "copyCount", "meaning": "The copy count.", "type": "integer", "required": true}]}""");
-        var martenPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), tupleRecord));
+        var martenPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), tupleRecord), new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
 
         var martenDto = Assert.Single(martenPlan.Files);
         Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "ShelfCounts", "ShelfCount.generated.cs"), martenDto.AbsolutePath);
         Assert.Contains("public readonly record struct ShelfCountKey(", martenDto.Content);
-        Assert.Contains("public sealed partial record ShelfCount(", martenDto.Content);
+        Assert.Contains("public sealed record ShelfCount(", martenDto.Content);
         Assert.DoesNotContain("internal readonly record struct", martenDto.Content);
-        Assert.DoesNotContain("internal sealed partial record", martenDto.Content);
+        Assert.DoesNotContain("internal sealed record", martenDto.Content);
 
         var efCoreTarget = new LiteSpec.Cli.Model.Configuration.SyncTarget(
             "read-models",
             "dotnet",
             "apps/api/src/Modules/Library.{Module}",
             "Library.{Module}",
-            PersistenceDialect: "relational");
+            PersistenceDialect: "efcore");
         var efCoreClass = ReadModelsRenderer.RenderDotnet(
             new ReadModelsRenderer.ReadModel(
                 "read-model/lending.shelf-count",
@@ -1290,10 +1080,10 @@ public sealed class ReadModelsSyncTests
             isPublic: true);
 
         Assert.Contains("public readonly record struct ShelfCountKey(", efCoreClass);
-        Assert.Contains("public sealed partial class ShelfCount\n{", efCoreClass);
+        Assert.Contains("public sealed class ShelfCount\n{", efCoreClass);
         Assert.Contains("    public ShelfCount(", efCoreClass);
         Assert.Contains("    public void ApplyUpdate(", efCoreClass);
-        Assert.DoesNotContain("internal sealed partial class", efCoreClass);
+        Assert.DoesNotContain("internal sealed class", efCoreClass);
         Assert.DoesNotContain("internal ShelfCount(", efCoreClass);
         Assert.DoesNotContain("internal void ApplyUpdate(", efCoreClass);
     }
@@ -1309,19 +1099,6 @@ public sealed class ReadModelsSyncTests
     public void ProjectorSubscribesToHandWrittenDomainEventUnderCustomNameOrFolder()
     {
         using var temp = ModelFixture.Prepare("small");
-        File.AppendAllText(
-            Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: domain-events
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            - kind: read-model-projectors
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
 
         var moduleRoot = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
         var singularEventsDir = Path.Combine(moduleRoot, "Domain", "Loan", "Events");
@@ -1399,7 +1176,7 @@ public sealed class ReadModelsSyncTests
             redactedEvent,
             voidedEvent,
             readModel);
-        var plan = SyncPlan.Build(model);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal));

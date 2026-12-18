@@ -22,7 +22,8 @@ namespace LiteSpec.Cli.Sync;
 ///     options and the use-case hook contracts directly in single import blocks, so no
 ///     intermediate wrapper layer is needed, and when more than one screen maps to one
 ///     route loader path sync records an error and emits no loader there instead of
-///     overwriting it. A screen with <c>slices: custom</c> is left out. A
+///     overwriting it. Every screen contract is included; the <c>slices</c> setting no longer
+///     opts a screen out. A
 ///     <c>server-session</c> or offline-capable screen keeps only the typed route parameter helpers
 ///     and the permission tuple, so its BFF cookie-session routes and offline queue stay hand-owned.
 ///     A static-audience frontend emits no query builders and no loader, and a screen of such a
@@ -130,9 +131,7 @@ static class ScreenDataSlicesRenderer
             var contracts = SyncPlan.ScreenContracts(model, frontend, contractErrors);
             errors.AddRange(contractErrors.Where(error => !errors.Contains(error, StringComparer.Ordinal)));
 
-            var included = contracts
-                .Where(contract => !string.Equals(SlicesOf(model, contract.Id), "custom", StringComparison.Ordinal))
-                .ToList();
+            var included = contracts;
 
             if (!ready || included.Count == 0)
             {
@@ -1906,13 +1905,6 @@ static class ScreenDataSlicesRenderer
             "static" => "static",
             _ => "session",
         };
-
-    /// <summary>The slices setting of one screen record, or null when it declares none or names no record.</summary>
-    /// <param name="model">The built project model holding the screen records.</param>
-    /// <param name="screenId">The screen record identifier.</param>
-    /// <returns>The slices setting text.</returns>
-    private static string? SlicesOf(ProjectModel model, string screenId) =>
-        model.ById.TryGetValue(screenId, out var screen) ? screen.Field("slices") : null;
 
     /// <summary>The distinct route parameter names of one screen route, in route order.</summary>
     /// <param name="route">The screen route.</param>

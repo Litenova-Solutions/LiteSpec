@@ -18,6 +18,9 @@ namespace LiteSpec.Cli.Sync;
 ///     Each generated test calls a generated runner in the same class, and the
 ///     hand-written companion supplies only a thin <c>partial void</c> arrange
 ///     hook; no declaration-only <c>partial Task</c> method is ever emitted.
+///     Every generated assertion uses AwesomeAssertions inside an
+///     <c>AssertionScope</c>, and the sync plan writes this file into the
+///     <c>.litespec/proof/withheld/{Product}.WithheldTests</c> project.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -108,6 +111,8 @@ static class WithheldTestsRenderer
             "using System.Collections.Generic;",
             "using System.Linq;",
             "using System.Threading.Tasks;",
+            "using AwesomeAssertions;",
+            "using AwesomeAssertions.Execution;",
             "using Xunit;",
             "",
             $"namespace {@namespace};",
@@ -263,6 +268,7 @@ static class WithheldTestsRenderer
         lines.Add($"    public async Task ExecuteWithheldCaseAsync({plan.RowName} row)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(row);");
+        lines.Add("        using var scope = new AssertionScope();");
         lines.Add("");
         lines.Add("        Task? invocation = null;");
         lines.Add("        ArrangeWithheldCase(row, ref invocation);");
@@ -292,12 +298,13 @@ static class WithheldTestsRenderer
         var lines = new List<string>
         {
             "/// <summary>Completeness guard of the withheld proof cases: the generated data cites exactly the expected rule identifiers.</summary>",
-            "public sealed partial class WithheldProofCompletenessTests",
+            "public sealed class ExpectedRulesWithheldTests",
             "{",
             "    /// <summary>Asserts every expected rule identifier is cited by at least one withheld case, and no withheld case cites an unexpected or empty rule.</summary>",
             "    [Fact]",
             "    public void EveryExpectedRuleIsCited()",
             "    {",
+            "        using var scope = new AssertionScope();",
             "        var cited = new HashSet<string>(StringComparer.Ordinal);",
         };
 
@@ -311,9 +318,8 @@ static class WithheldTestsRenderer
         }
 
         lines.Add("");
-        lines.Add("        Assert.False(cited.Contains(\"\"), \"No withheld case cites an empty rule identifier.\");");
-        lines.Add("        Assert.True(");
-        lines.Add("            cited.SetEquals(WithheldProofData.ExpectedRuleIds),");
+        lines.Add("        cited.Contains(\"\").Should().BeFalse(\"No withheld case cites an empty rule identifier.\");");
+        lines.Add("        cited.SetEquals(WithheldProofData.ExpectedRuleIds).Should().BeTrue(");
         lines.Add("            \"Every expected rule identifier is cited by a withheld case, and no withheld case cites an unexpected rule.\");");
         lines.Add("    }");
         lines.Add("}");

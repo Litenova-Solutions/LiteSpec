@@ -9,11 +9,11 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves the screen data slices renderer writes queries, commands, prefetch and the route loader from the screen contracts for every audience and opt-out.</summary>
+/// <summary>Proves the screen data slices renderer writes queries, commands, prefetch and the route loader from the screen contracts for every audience.</summary>
 public sealed class ScreenDataSlicesSyncTests
 {
     /// <summary>The screen-data-slices target the collect calls render for.</summary>
-    private static readonly SyncTarget Target = new("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", "");
+    private static readonly SyncTarget Target = new("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", "", "");
 
     /// <summary>A session-audience screen emits all four files: typed query builders calling the HeyAPI options directly, the permission tuple, a mutation builder with explicit invalidations and an exhaustive refusal switch, the prefetch, and a loader parsing search parameters.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
@@ -219,10 +219,10 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.DoesNotContain("sdk.gen", files[0].Content);
     }
 
-    /// <summary>A screen with slices custom is excluded while a generated screen beside it still emits every file.</summary>
+    /// <summary>A screen declaring slices: custom is included like every other screen and emits its slice files beside the generated screen.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void CustomSlicesScreenIsExcluded()
+    [Fact(DisplayName = "slices: custom no longer excludes a screen from data slices")]
+    public void CustomSlicesSettingNoLongerExcludesScreen()
     {
         using var temp = TestCli.Temp("sync");
         WriteProject(temp.Path, audience: "session");
@@ -236,18 +236,18 @@ public sealed class ScreenDataSlicesSyncTests
         var (files, errors) = Collect(Model(temp.Path, ListQuery(), ReadQuery(), RecordCommand(), ListScreen(), custom));
 
         Assert.Empty(errors);
-        Assert.Equal(4, files.Count);
-        Assert.DoesNotContain(files, file => file.AbsolutePath.Replace('\\', '/').Contains("/check-in-detail/", StringComparison.Ordinal));
+        Assert.Equal(7, files.Count);
+        Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("/screens/check-in-detail/queries.generated.ts", StringComparison.Ordinal));
         Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("/screens/check-ins/queries.generated.ts", StringComparison.Ordinal));
     }
 
-    /// <summary>Without a svelte-use-case-hooks target the collect reports a sync error naming the frontend and renders nothing.</summary>
+    /// <summary>Without a derived svelte-use-case-hooks target (a records-only project derives none) the collect reports a sync error naming the frontend and renders nothing.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void MissingHooksTargetReportsErrorNamingFrontend()
     {
         using var temp = TestCli.Temp("sync");
-        WriteProject(temp.Path, audience: "session", hooksEnabled: false);
+        WriteProject(temp.Path, audience: "session", hooksEnabled: false, shape: "records-only");
         WriteOpenApi(temp.Path);
         var (files, errors) = Collect(Model(temp.Path, ListQuery(), ListScreen()));
 
@@ -268,7 +268,7 @@ public sealed class ScreenDataSlicesSyncTests
         Assert.Contains(errors, error => error.Contains("'web'", StringComparison.Ordinal) && error.Contains("API client", StringComparison.Ordinal));
     }
 
-    /// <summary>Missing hooks target or API client still reports the precondition error when all screens opt out with slices custom or no screens exist.</summary>
+    /// <summary>Missing derived hooks target or API client still reports the precondition error when no screens are included.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void MissingPreconditionsReportErrorsEvenWhenNoScreensAreIncluded()
@@ -282,7 +282,7 @@ public sealed class ScreenDataSlicesSyncTests
 
         using (var temp = TestCli.Temp("sync"))
         {
-            WriteProject(temp.Path, audience: "session", hooksEnabled: false, withClient: true);
+            WriteProject(temp.Path, audience: "session", hooksEnabled: false, withClient: true, shape: "records-only");
             WriteOpenApi(temp.Path);
             var (files, errors) = Collect(Model(temp.Path, ReadQuery(), customScreen));
 
@@ -794,7 +794,8 @@ public sealed class ScreenDataSlicesSyncTests
     /// <param name="audience">The declared frontend audience.</param>
     /// <param name="hooksEnabled">Whether the svelte-use-case-hooks sync target is declared.</param>
     /// <param name="withClient">Whether the frontend declares a client contract.</param>
-    private static void WriteProject(string root, string audience, bool hooksEnabled = true, bool withClient = true)
+    /// <param name="shape">The declared project shape; records-only derives no sync targets.</param>
+    private static void WriteProject(string root, string audience, bool hooksEnabled = true, bool withClient = true, string shape = "server")
     {
         var lines = new List<string>
         {
@@ -802,7 +803,7 @@ public sealed class ScreenDataSlicesSyncTests
             "project:",
             "  name: Slice Fixture",
             "size: small",
-            "shape: server",
+            $"shape: {shape}",
             "stacks:",
             "- svelte",
             "paths:",

@@ -166,7 +166,7 @@ A helper module carries `whenToUse` and `whenNotToUse` beside its provenance, be
 `litespec ui registry add <name>` copies the named item and every UI Registry item it depends on into the consumer tree, and `litespec ui registry upgrade [<name>]` updates copied files to the copies this release carries: with no name it upgrades every item the lock file records. Both commands record each file they write in `.litespec/ui-registry.lock.yaml` with the SHA-256 hash (`sha256:` followed by the lowercase hex digest) of this release's copy, so the lock file holds the base each copied file started from:
 
 ```yaml
-schemaVersion: 1
+schemaVersion: 2
 litespecVersion: 7.0.0
 items:
   litespec-list-page:

@@ -151,8 +151,8 @@ static partial class SyncPlan
             return;
         }
 
-        var folder = Combine(model.Config.Root, SyncNaming.ResolveModule(target.Path, ""));
-        var catalogNamespace = SyncNaming.ResolveModule(target.Namespace, "");
+        var folder = Combine(model.Config.Root, SyncNaming.ResolveModule(target.Path, "").TrimEnd('.', '/'));
+        var catalogNamespace = SyncNaming.ResolveModule(target.Namespace, "").TrimEnd('.');
 
         files.Add(new SyncedFile(
             Path.Combine(folder, "StoredContractCatalog.generated.cs"),

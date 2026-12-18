@@ -17,8 +17,9 @@ namespace LiteSpec.Cli.Sync;
 ///     converter per closed set and one discriminated hierarchy converter per States
 ///     hierarchy. The file carries no implements mark of its own because it lists many
 ///     records at once; the GeneratedCode attribute marks it as generated instead. This
-///     renderer also renders the partial product DbContext wiring: one set per stored
-///     entity and the registration of every generated entity configuration.
+///     renderer also renders the sealed product DbContext wiring under the EF Core
+///     binding: one set per stored entity and the registration of every generated
+///     entity configuration.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class PersistenceRegistryRenderer
@@ -222,9 +223,10 @@ static class PersistenceRegistryRenderer
     }
 
     /// <summary>
-    ///     Renders the partial product DbContext wiring as C#: one set property per stored
-    ///     entity, an <c>OnModelCreating</c> override registering every generated entity
-    ///     configuration, and the details hook a hand-written partial part implements.
+    ///     Renders the sealed product DbContext wiring as C#: one set property per stored
+    ///     entity and an <c>OnModelCreating</c> override registering every generated entity
+    ///     configuration. The context is a sealed generated class with its options
+    ///     constructor; no hand-written partial part sits beside it.
     /// </summary>
     /// <param name="wiring">The context type and its stored entities.</param>
     /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
@@ -269,8 +271,15 @@ static class PersistenceRegistryRenderer
         lines.Add("");
         lines.Add($"/// <summary>The generated EF Core wiring of the {SyncNaming.EscapeXml(wiring.DbContextType)} context: one set per stored type and the registration of every generated configuration.</summary>");
         lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
-        lines.Add($"public partial class {wiring.DbContextType}");
+        lines.Add($"public sealed class {wiring.DbContextType} : DbContext");
         lines.Add("{");
+        lines.Add($"    /// <summary>Creates the {SyncNaming.EscapeXml(wiring.DbContextType)} context over its options.</summary>");
+        lines.Add($"    /// <param name=\"options\">The context options, holding the provider and connection string.</param>");
+        lines.Add($"    public {wiring.DbContextType}(DbContextOptions<{wiring.DbContextType}> options)");
+        lines.Add("        : base(options)");
+        lines.Add("    {");
+        lines.Add("    }");
+        lines.Add("");
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var duplicatedEntities = wiring.Entities
             .GroupBy(entity => entity.EntityType, StringComparer.Ordinal)
@@ -307,20 +316,15 @@ static class PersistenceRegistryRenderer
             lines.Add($"        modelBuilder.ApplyConfiguration(new {configurationType}());");
         }
 
-        lines.Add("        OnModelCreatingDetails(modelBuilder);");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Maps the remaining model details the records determine no configuration for; a hand-written partial part implements it.</summary>");
-        lines.Add("    /// <param name=\"modelBuilder\">The model builder.</param>");
-        lines.Add("    partial void OnModelCreatingDetails(ModelBuilder modelBuilder);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Collects the generated product DbContext wiring file when the target names a DbContext: one set and one configuration registration per stored aggregate and read model, written once beside the first module Persistence folder.</summary>
+    /// <summary>Collects the generated product DbContext wiring file under the EF Core binding: one set and one configuration registration per stored aggregate and read model, written once beside the first module Persistence folder.</summary>
     /// <param name="model">The built project model holding the aggregate and read-model records.</param>
-    /// <param name="target">The validated sync target holding the optional DbContext name.</param>
+    /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
     /// <param name="files">The output list to append the generated file to.</param>
     public static void CollectDbContext(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
@@ -338,22 +342,16 @@ static class PersistenceRegistryRenderer
         files.Add(new SyncPlan.SyncedFile(path, RenderDbContext(wiring, version)));
     }
 
-    /// <summary>Resolves the output path and wiring of a target's configured DbContext, or null when no DbContext or stored entity exists.</summary>
+    /// <summary>Resolves the output path and wiring of the canonical sealed product DbContext, or null outside the EF Core binding or without stored entities.</summary>
     /// <param name="model">The built project model holding the aggregate and read-model records.</param>
-    /// <param name="target">The validated sync target holding the optional DbContext name.</param>
+    /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
     /// <returns>The absolute file path and DbContext wiring, or null.</returns>
     private static (string AbsolutePath, DbContextWiring Wiring)? DbContextSpecOf(ProjectModel model, SyncTarget target)
     {
-        if (target.DbContext is not { Length: > 0 } configured
-            || string.Equals(model.Config.Size, "large", StringComparison.Ordinal))
+        if (!string.Equals(target.PersistenceDialect, "efcore", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
-
-        var qualified = configured.Trim();
-        var dot = qualified.LastIndexOf('.');
-        var typeName = dot > 0 && dot < qualified.Length - 1 ? qualified[(dot + 1)..] : qualified;
-        var namespaceName = dot > 0 && dot < qualified.Length - 1 ? qualified[..dot] : null;
         var entities = new List<DbContextEntity>();
 
         foreach (var record in model.Records
@@ -409,13 +407,14 @@ static class PersistenceRegistryRenderer
             .ThenBy(entity => entity.EntityType, StringComparer.Ordinal)
             .ThenBy(entity => entity.EntityNamespace, StringComparer.Ordinal)
             .ToList();
-        var root = (namespaceName ?? ordered[0].EntityNamespace).Split('.')[0];
+        var root = ordered[0].EntityNamespace.Split('.')[0];
         var folder = Path.Combine(
             SyncPlan.ResolveDotnetFolder(model.Config.Root, target, ordered[0].Module),
             "Infrastructure",
             "Persistence");
+        var typeName = root + "DbContext";
         var path = Path.Combine(folder, $"{typeName}.generated.cs");
-        var wiring = new DbContextWiring(typeName, namespaceName ?? root + ".Platform.Persistence", ordered);
+        var wiring = new DbContextWiring(typeName, root + ".Platform.Persistence", ordered);
 
         return (path, wiring);
     }
@@ -524,56 +523,22 @@ static class PersistenceRegistryRenderer
                 continue;
             }
 
-            var folder = Path.Combine(
+            var persistenceFolder = Path.Combine(
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
                 "Persistence");
+            var folder = Path.Combine(
+                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
+                "Generated");
 
-            var emitStoreJson = !File.Exists(Path.Combine(folder, $"{registry.ModulePascal}StoreConfiguration.cs"));
+            var emitStoreJson = !File.Exists(Path.Combine(persistenceFolder, $"{registry.ModulePascal}StoreConfiguration.cs"));
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"{registry.ModulePascal}PersistenceRegistry.generated.cs"),
+                Path.Combine(folder, "PersistenceRegistry.generated.cs"),
                 RenderDotnet(registry, moduleNamespace + ".Infrastructure.Persistence", version, emitStoreJson)));
         }
 
-        if (DbContextSpecOf(model, target) is { } spec && !HasEfCoreConfigurationsDbContext(model, spec.AbsolutePath))
-        {
-            CollectDbContext(model, target, files);
-        }
-    }
-
-    /// <summary>Whether an <c>efcore-configurations</c> target in the project already emits a DbContext at the given path.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="dbContextPath">The absolute DbContext path the registry target would write.</param>
-    /// <returns>True when a valid <c>efcore-configurations</c> target owns that DbContext path.</returns>
-    private static bool HasEfCoreConfigurationsDbContext(ProjectModel model, string dbContextPath)
-    {
-        foreach (var candidate in model.Config.Sync)
-        {
-            if (candidate.Kind != "efcore-configurations"
-                || candidate.Stack != "dotnet"
-                || candidate.DbContext is not { Length: > 0 })
-            {
-                continue;
-            }
-
-            try
-            {
-                PersistenceDialects.ParseEfCore(candidate.PersistenceDialect);
-            }
-            catch (ArgumentException)
-            {
-                continue;
-            }
-
-            if (DbContextSpecOf(model, candidate) is { } efSpec
-                && string.Equals(efSpec.AbsolutePath, dbContextPath, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        CollectDbContext(model, target, files);
     }
 
     /// <summary>The registry of one module: each aggregate typed identifier, each value part, closed-set part and states part, and each aggregate States hierarchy, in record order.</summary>

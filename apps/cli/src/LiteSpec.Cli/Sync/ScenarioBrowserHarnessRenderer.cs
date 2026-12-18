@@ -478,7 +478,7 @@ static partial class SyncPlan
         }
 
         files.Add(new SyncedFile(
-            Path.Combine(BrowserFolderOf(model.Config.Root, target.Path), "scenarios.gen.ts"),
+            Path.Combine(BrowserFolderOf(model.Config.Root, target.Path), "scenarios.generated.ts"),
             ScenarioBrowserHarnessRenderer.RenderTypeScript(operations)));
     }
 

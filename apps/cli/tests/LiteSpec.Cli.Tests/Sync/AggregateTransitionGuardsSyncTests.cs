@@ -286,7 +286,6 @@ public sealed class AggregateTransitionGuardsSyncTests
         RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
         RemoveHandWrittenRoot(temp.Path, "Copies", "Copy.cs");
         RemoveHandWrittenRoot(temp.Path, "Holds", "Hold.cs");
-        AppendSyncTarget(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -342,7 +341,6 @@ public sealed class AggregateTransitionGuardsSyncTests
             aggregate,
             "\ndata:\n- name: borrowerId\n  meaning: The reader holding the copy.\n  classification: internal\n  type: id\n  identifies: actor/reader\n  required: true\n- name: shelfMark\n  meaning: The shelf mark of the copy.\n  classification: internal\n");
         RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
-        AppendSyncTarget(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -357,7 +355,7 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
-    ///     Sync emits nested sealed partial records inside the aggregate root for
+    ///     Sync emits nested sealed records inside the aggregate root for
     ///     object-typed and row-list data entries, brings the nested field usings, and
     ///     produces a partial aggregate that compiles and runs cleanly.
     /// </summary>
@@ -406,7 +404,6 @@ public sealed class AggregateTransitionGuardsSyncTests
               fields: []
             """);
         RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
-        AppendSyncTarget(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -422,19 +419,19 @@ public sealed class AggregateTransitionGuardsSyncTests
         Assert.Contains("public Loan.MetadataData? Metadata { get; private set; }", text);
         Assert.Contains(
             "    /// <summary>The pickup notice for the loan.</summary>\n"
-            + "    internal sealed partial record PickupNoticeData(\n"
+            + "    internal sealed record PickupNoticeData(\n"
             + "        CopyId CopyId,\n"
             + "        string? Note);",
             text);
         Assert.Contains(
             "    /// <summary>The recorded hold events for the loan.</summary>\n"
-            + "    internal sealed partial record HoldHistoryRow(\n"
+            + "    internal sealed record HoldHistoryRow(\n"
             + "        DateTimeOffset RecordedAt,\n"
             + "        string? Reason);",
             text);
         Assert.Contains(
             "    /// <summary>Extra loan metadata.</summary>\n"
-            + "    internal sealed partial record MetadataData;",
+            + "    internal sealed record MetadataData;",
             text);
 
         var handWritten = """
@@ -492,33 +489,38 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
-    ///     Sync writes no companion beside a non-partial hand-written root, because a
-    ///     partial declaration beside it would not compile.
+    ///     Sync reports an error and writes no companion beside a non-partial hand-written
+    ///     root, because a partial declaration beside it would not compile.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncWritesNoCompanionBesideANonPartialHandWrittenRoot()
+    public void SyncReportsNonPartialHandWrittenRootAndSkipsTheCompanion()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
+        foreach (var rootFile in new[] { ("Loans", "Loan.cs"), ("Copies", "Copy.cs"), ("Holds", "Hold.cs") })
+        {
+            var path = Path.Combine(folder, rootFile.Item1, rootFile.Item2);
+            File.WriteAllText(path, File.ReadAllText(path).Replace("public sealed partial class ", "public sealed class ", StringComparison.Ordinal));
+        }
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
-        Assert.Equal(0, result.Status);
+        Assert.Equal(1, result.Status);
+        Assert.Contains("is not partial", result.Stderr, StringComparison.Ordinal);
 
-        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
         Assert.False(File.Exists(Path.Combine(folder, "Loans", "Loan.generated.cs")), "no loan companion beside the non-partial root");
         Assert.False(File.Exists(Path.Combine(folder, "Copies", "Copy.generated.cs")), "no copy companion beside the non-partial root");
         Assert.False(File.Exists(Path.Combine(folder, "Holds", "Hold.generated.cs")), "no hold companion beside the non-partial root");
     }
 
     /// <summary>
-    ///     Sync suppresses an act a hand-written partial root already defines, and still
-    ///     emits the other acts and the suppressed act body declaration beside it.
+    ///     Sync emits every guard even when a hand-written partial root already defines
+    ///     an act method: the hand-written part owns only the body hooks.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncSuppressesActsTheHandWrittenPartialAlreadyDefines()
+    public void SyncEmitsGuardsEvenWhenHandWrittenPartialDefinesAnAct()
     {
         using var temp = ModelFixture.Prepare("small");
         var folder = Path.Combine(
@@ -526,15 +528,24 @@ public sealed class AggregateTransitionGuardsSyncTests
         Directory.CreateDirectory(folder);
         File.WriteAllText(
             Path.Combine(folder, "Loan.cs"),
-            "namespace Library.Lending.Domain.Loans;\n\ninternal sealed partial class Loan\n{\n    /// <summary>Returns the copy by hand.</summary>\n    public void ReturnCopy()\n    {\n    }\n}\n");
-        AppendSyncTarget(temp.Path);
+            """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed partial class Loan
+            {
+                /// <summary>Returns the copy by hand.</summary>
+                public void ReturnCopy()
+                {
+                }
+            }
+            """);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
 
         var text = File.ReadAllText(Path.Combine(folder, "Loan.generated.cs"));
-        Assert.DoesNotContain("public void ReturnCopy(", text);
+        Assert.Contains("public void ReturnCopy(", text);
         Assert.Contains("public static Loan BorrowCopy(CopyId copyId, ReaderId? readerId)", text);
         Assert.Contains("private partial void ReturnCopyBody();", text);
     }
@@ -554,7 +565,6 @@ public sealed class AggregateTransitionGuardsSyncTests
             returnCopy,
             "\n- id: result/return-copy.copy-unavailable\n  title: Copy unavailable\n  outcome: refusal\n  meaning: The copy is not available.\n  refusal: refusal/lending.copy-not-available\n");
         RemoveHandWrittenRoot(temp.Path, "Copies", "Copy.cs");
-        AppendSyncTarget(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -787,19 +797,6 @@ public sealed class AggregateTransitionGuardsSyncTests
         {
             File.Delete(file);
         }
-    }
-
-    /// <summary>Appends the aggregate-transition-guards sync target to the fixture project file.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    static void AppendSyncTarget(string root)
-    {
-        File.AppendAllText(Path.Combine(root, ".litespec", "project.yaml"), "\n" + """
-            sync:
-            - kind: aggregate-transition-guards
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """ + "\n");
     }
 
     /// <summary>

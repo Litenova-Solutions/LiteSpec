@@ -13,7 +13,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 public sealed class ScreenFormsSyncTests
 {
     /// <summary>The default <c>screen-forms</c> sync target.</summary>
-    private static readonly SyncTarget Target = new("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", "");
+    private static readonly SyncTarget Target = new("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", "", "");
 
     /// <summary>A form screen renders a headless Svelte 5 runes controller importing z{Pascal}Body, extendSchema, applyFieldProblems, refusalCopy, and leadsToHref.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
@@ -309,10 +309,10 @@ public sealed class ScreenFormsSyncTests
         Assert.DoesNotContain("from \"$app/state\"", text);
     }
 
-    /// <summary>Custom zodExportPattern and API package ./zod export resolve to @scope/api/zod and custom schema name.</summary>
+    /// <summary>The closed Zod body export pattern and the API package ./zod export resolve cleanly.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Custom zodExportPattern and package ./zod export resolve cleanly")]
-    public void CustomZodExportPatternAndPackageExportResolveCleanly()
+    [Fact(DisplayName = "Closed Zod body pattern and package ./zod export resolve cleanly")]
+    public void ClosedZodBodyPatternAndPackageExportResolveCleanly()
     {
         using var temp = TestCli.Temp("screen-forms");
         WriteProject(temp.Path, withClient: true);
@@ -344,15 +344,14 @@ public sealed class ScreenFormsSyncTests
                 }
                 """));
 
-        var customTarget = Target with { ZodExportPattern = "z{Pascal}Request" };
         var errors = new List<string>();
-        var files = CollectFiles(model, customTarget, errors);
+        var files = CollectFiles(model, Target, errors);
 
         Assert.Empty(errors);
         var file = Assert.Single(files);
-        Assert.Contains("  zSubmitExpenseRequest,", file.Content);
+        Assert.Contains("  zSubmitExpenseBody,", file.Content);
         Assert.Contains("} from \"@claimwick/api/zod\";", file.Content);
-        Assert.Contains("options?.extendSchema ? options.extendSchema(zSubmitExpenseRequest) : zSubmitExpenseRequest", file.Content);
+        Assert.Contains("options?.extendSchema ? options.extendSchema(zSubmitExpenseBody) : zSubmitExpenseBody", file.Content);
     }
 
     /// <summary>When the serving frontend's package.json lacks @tanstack/svelte-form, sync emits one clear error and no broken imports.</summary>
@@ -410,10 +409,10 @@ public sealed class ScreenFormsSyncTests
         Assert.Contains("@tanstack/svelte-form", error, StringComparison.Ordinal);
     }
 
-    /// <summary>Screens with forms: custom or slices: custom (with unset forms) are skipped, while explicit forms: generated overrides slices: custom.</summary>
+    /// <summary>Screens declaring forms: custom or slices: custom still emit generated form controllers; neither setting opts a screen out.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "forms: custom and slices: custom exclude screens unless forms: generated overrides")]
-    public void FormsAndSlicesOptOutRulesAreHonored()
+    [Fact(DisplayName = "forms: custom and slices: custom no longer exclude screens")]
+    public void CustomOptOutSettingsNoLongerExcludeScreens()
     {
         using var temp = TestCli.Temp("screen-forms");
         WriteProject(temp.Path, withClient: true);
@@ -439,8 +438,10 @@ public sealed class ScreenFormsSyncTests
         var files = CollectFiles(model, Target, errors);
 
         Assert.Empty(errors);
-        var file = Assert.Single(files);
-        Assert.EndsWith("apps/web/src/lib/screens/explicit-forms/forms.generated.svelte.ts", file.AbsolutePath.Replace('\\', '/'));
+        Assert.Equal(3, files.Count);
+        Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("apps/web/src/lib/screens/custom-form/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("apps/web/src/lib/screens/custom-slices/forms.generated.svelte.ts", StringComparison.Ordinal));
+        Assert.Contains(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith("apps/web/src/lib/screens/explicit-forms/forms.generated.svelte.ts", StringComparison.Ordinal));
     }
 
     /// <summary>Workbench, server-session, offlineCapable, list, detail, and commandless form screens are excluded.</summary>

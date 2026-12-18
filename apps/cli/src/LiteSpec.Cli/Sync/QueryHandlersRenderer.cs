@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the query handlers the records determine: one deterministic
-///     <c>internal sealed partial class {Message}Handler</c> implementing
+///     <c>internal sealed class {Message}Handler</c> implementing
 ///     <c>IQueryHandler&lt;{Message}, {Result}&gt;</c> per supported query use case under
 ///     <c>Application/UseCases/{Aggregates|Module}/{Stem}/</c>. Two shapes render: ReadById
 ///     (<c>paging.mode == "none"</c>, one identifying input, scalar output fields mapped to the
@@ -29,13 +29,13 @@ namespace LiteSpec.Cli.Sync;
 ///     against a closed-set member converts through its <c>FromCode</c> factory. The not-found
 ///     exception of a read-by-id query is the query-handlers target
 ///     <c>notFoundException</c> when the declaration names one, else the exception of the
-///     source aggregate refusal set. All four persistence dialects render: relational
-///     and hybrid-sqlite through <c>IReadDbContext</c>, marten-standard through
-///     <c>IQuerySession</c>, and marten-module-store through <c>I{Module}QuerySession</c>. Marten
+///     source aggregate refusal set. The two closed persistence dialects render: <c>efcore</c>
+///     through <c>IReadDbContext</c> and <c>marten</c> through <c>IQuerySession</c>. Marten
 ///     closed-set state filters emit <c>MatchesSql(DocumentSql.StateIs*)</c> and short-circuit
-///     empty <c>in</c>-lists; hybrid-sqlite splits indexed SQL predicates from post-load payload
-///     predicates. Optional async hooks are detected by Roslyn companion inspection so no
-///     declaration-only <c>partial Task</c> method is ever emitted. A hand-written handler in the
+///     empty <c>in</c>-lists. A simple declarative handler is sealed and non-partial; only a use
+///     case whose record sets <c>customHandler: true</c> generates a partial handler declaring
+///     <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>, implemented in the hand-written companion.
+///     A hand-written handler in the
 ///     use-case subtree suppresses generation unless the build bypasses suppression; every
 ///     outcome records an audit entry when an audit sink is attached. Unsupported shapes
 ///     refuse with a sync error and write no file for that query.
@@ -43,14 +43,15 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class QueryHandlersRenderer
 {
-    /// <summary>Supported persistence dialects for query-handler targets.</summary>
+    /// <summary>Supported persistence dialects for query-handler targets: the closed <c>efcore</c> and <c>marten</c> pair.</summary>
     private static readonly HashSet<string> SupportedDialects = new(StringComparer.Ordinal)
     {
-        "relational",
-        "hybrid-sqlite",
-        "marten-standard",
-        "marten-module-store",
+        "efcore",
+        "marten",
     };
+
+    /// <summary>The top-level record field opting one use case into the hand-written handler hook: <c>customHandler: true</c>.</summary>
+    private const string CustomHandlerField = "customHandler";
 
     /// <summary>One member of the aggregate or read-model source a query maps its fields and filters to.</summary>
     /// <param name="Name">The member name as the source record writes it, in kebab-case.</param>
@@ -126,13 +127,13 @@ static class QueryHandlersRenderer
     /// <param name="ContextNamespace">The namespace declaring the message context type.</param>
     /// <param name="ResultExpression">The expression producing the query result.</param>
     /// <param name="ResultIsAsync">Whether <paramref name="ResultExpression" /> returns a task to await.</param>
-    /// <param name="HasBeforeQueryHook">Whether a partial companion defines <c>BeforeQueryAsync</c>.</param>
     /// <param name="ParsedType">The optional parsed message type injected as <c>IParsedMessage&lt;T&gt;</c>.</param>
     /// <param name="ParsedNamespace">The namespace declaring <paramref name="ParsedType" />.</param>
     /// <param name="MappingsNamespace">The namespace declaring the mappings companion, when external to <paramref name="AppNamespace" />.</param>
     /// <param name="ClockType">The optional injected clock type name.</param>
     /// <param name="ClockField">The optional injected clock field name.</param>
     /// <param name="ClockUsing">The optional namespace for <paramref name="ClockType" />.</param>
+    /// <param name="CustomHandler">Whether the use-case record sets <c>customHandler: true</c>, so the generated handler is partial and declares only the <c>ExecuteAsync</c> hook.</param>
     public sealed record ContextQueryHandlerSpec(
         string RecordId,
         string Summary,
@@ -146,13 +147,13 @@ static class QueryHandlersRenderer
         string ContextNamespace,
         string ResultExpression,
         bool ResultIsAsync,
-        bool HasBeforeQueryHook,
         string? ParsedType = null,
         string? ParsedNamespace = null,
         string? MappingsNamespace = null,
         string? ClockType = null,
         string? ClockField = null,
-        string? ClockUsing = null);
+        string? ClockUsing = null,
+        bool CustomHandler = false);
 
     /// <summary>The resolved query handler specification for one query use case.</summary>
     /// <param name="RecordId">The use-case identifier the handler implements.</param>
@@ -165,7 +166,7 @@ static class QueryHandlersRenderer
     /// <param name="InputsNamespace">The namespace holding the query message type.</param>
     /// <param name="OutputsNamespace">The namespace holding the query result type.</param>
     /// <param name="Shape">The supported shape: <c>read-by-id</c> or <c>list-paged</c>.</param>
-    /// <param name="Dialect">The persistence dialect: relational, hybrid-sqlite, marten-standard, or marten-module-store.</param>
+    /// <param name="Dialect">The persistence dialect: <c>efcore</c> or <c>marten</c>.</param>
     /// <param name="SourceType">The aggregate or read-model document type the handler reads.</param>
     /// <param name="SourceNamespace">The namespace holding the source type.</param>
     /// <param name="NotFoundException">The not-found domain exception of the source aggregate or its keyed-by aggregate, for ReadById.</param>
@@ -175,7 +176,7 @@ static class QueryHandlersRenderer
     /// <param name="Outputs">The mapped output fields, in record order; the row fields for ListPaged.</param>
     /// <param name="RowTypeName">The row record type name for ListPaged, or null for ReadById.</param>
     /// <param name="Filters">The mapped equality and in-list filters, in input declaration order.</param>
-    /// <param name="IndexedProperties">The PascalCase source members an efcore-configurations index covers, for hybrid-sqlite.</param>
+    /// <param name="IndexedProperties">The PascalCase source members an efcore-configurations index covers.</param>
     /// <param name="OrderMember">The order member resolved from the paging order text, for ListPaged.</param>
     /// <param name="OrderDescending">Whether the paging order reads latest first.</param>
     /// <param name="DefaultLimit">The paging default limit, for ListPaged.</param>
@@ -186,8 +187,7 @@ static class QueryHandlersRenderer
     /// <param name="OffsetInputProperty">The PascalCase offset input property, or null when the query declares none.</param>
     /// <param name="OffsetInputRequired">Whether the record marks the offset input required.</param>
     /// <param name="PagingStyle">The paging style: offset or opaque-cursor.</param>
-    /// <param name="HasBeforeQueryHook">Whether a hand-written partial companion defines BeforeQueryAsync.</param>
-    /// <param name="ModulePascal">The PascalCase module name, naming the module query session for marten-module-store.</param>
+    /// <param name="ModulePascal">The PascalCase module name.</param>
     /// <param name="ExtraUsings">Additional namespaces the mapped member types need.</param>
     /// <param name="RecordStyle">The declared <c>use-case-messages</c> record style (<c>positional</c> or <c>init-properties</c>), or null for the automatic threshold.</param>
     /// <param name="ListFieldProperty">The PascalCase result property name holding the row list for list queries, or null for ReadById.</param>
@@ -197,6 +197,7 @@ static class QueryHandlersRenderer
     /// <param name="ReadContextNamespace">The resolved namespace of <c>IReadDbContext</c>, or null for the default persistence namespace.</param>
     /// <param name="ReadHelperUsings">Additional namespaces declaring <c>LoadFirstOrDefaultAsync</c> or <c>LoadListAsync</c>.</param>
     /// <param name="FlattenCollectionProperty">The child-collection member a list projection flattens with <c>SelectMany</c>, or null for one row per parent.</param>
+    /// <param name="CustomHandler">Whether the use-case record sets <c>customHandler: true</c>, so the generated handler is partial and declares only the <c>ExecuteAsync</c> hook.</param>
     public sealed record QueryHandlerSpec(
         string RecordId,
         string Summary,
@@ -229,7 +230,6 @@ static class QueryHandlersRenderer
         string? OffsetInputProperty,
         bool OffsetInputRequired,
         string PagingStyle,
-        bool HasBeforeQueryHook,
         string ModulePascal,
         IReadOnlyList<string> ExtraUsings,
         string? RecordStyle = null,
@@ -239,7 +239,8 @@ static class QueryHandlersRenderer
         bool UseLoadList = false,
         string? ReadContextNamespace = null,
         IReadOnlyList<string>? ReadHelperUsings = null,
-        string? FlattenCollectionProperty = null);
+        string? FlattenCollectionProperty = null,
+        bool CustomHandler = false);
 
     /// <summary>
     ///     Collects one generated handler file per supported query use case under
@@ -265,7 +266,7 @@ static class QueryHandlersRenderer
 
         if (dialect is null)
         {
-            errors.Add($"Sync target 'query-handlers' does not support persistenceDialect '{target.PersistenceDialect}'; use relational, hybrid-sqlite, marten-standard, or marten-module-store.");
+            errors.Add($"Sync target 'query-handlers' does not support persistenceDialect '{target.PersistenceDialect}'; use efcore or marten.");
             return;
         }
 
@@ -307,7 +308,11 @@ static class QueryHandlersRenderer
             var targetPath = Path.Combine(useCaseFolder, handlerName + ".generated.cs");
             var targetRelative = RelativePathOf(model.Config.Root, targetPath);
 
-            if (inspection.Suppressed && !SyncPlan.CurrentOptions.BypassSuppression)
+            var customHandler = record.Flag(CustomHandlerField);
+
+            if (inspection.Suppressed
+                && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor)
+                && !SyncPlan.CurrentOptions.BypassSuppression)
             {
                 SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
                     "query-handlers",
@@ -333,7 +338,8 @@ static class QueryHandlersRenderer
                 outputsNamespace = declaredResult.Namespace;
             }
 
-            if (inspection.PreservationReason is { Length: > 0 } preserveReason)
+            if (inspection.PreservationReason is { Length: > 0 } preserveReason
+                && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor))
             {
                 SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
                     "query-handlers",
@@ -405,7 +411,7 @@ static class QueryHandlersRenderer
                     inputsNamespace,
                     outputsNamespace,
                     dialect,
-                    inspection.HasBeforeQueryHook,
+                    customHandler,
                     out var spec,
                     out var error,
                     out var isWarning))
@@ -445,8 +451,9 @@ static class QueryHandlersRenderer
         }
 
         return string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
-            ? "relational"
-            : "marten-standard";
+            || string.Equals(model.Config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase)
+            ? "efcore"
+            : "marten";
     }
 
     /// <summary>The consumer-relative path of one absolute path with forward slashes, for audit entries.</summary>
@@ -456,10 +463,10 @@ static class QueryHandlersRenderer
     private static string RelativePathOf(string root, string absolutePath) =>
         Path.GetRelativePath(root, absolutePath).Replace('\\', '/');
 
-    /// <summary>Whether the dialect reads through EF Core: relational or hybrid-sqlite.</summary>
+    /// <summary>Whether the dialect reads through EF Core.</summary>
     /// <param name="dialect">The resolved persistence dialect.</param>
-    /// <returns>True for an EF Core dialect; otherwise false.</returns>
-    private static bool IsEfCore(string dialect) => dialect is "relational" or "hybrid-sqlite";
+    /// <returns>True for the <c>efcore</c> dialect; otherwise false.</returns>
+    private static bool IsEfCore(string dialect) => dialect == "efcore";
 
     /// <summary>Whether a C# type name is a primitive scalar used for value-object unwrapping.</summary>
     /// <param name="type">The C# type name.</param>
@@ -472,10 +479,10 @@ static class QueryHandlersRenderer
             or "Guid" or "DateTime" or "DateOnly" or "TimeOnly" or "DateTimeOffset" or "TimeSpan";
     }
 
-    /// <summary>Whether the dialect reads through Marten: marten-standard or marten-module-store.</summary>
+    /// <summary>Whether the dialect reads through Marten.</summary>
     /// <param name="dialect">The resolved persistence dialect.</param>
-    /// <returns>True for a Marten dialect; otherwise false.</returns>
-    private static bool IsMarten(string dialect) => dialect is "marten-standard" or "marten-module-store";
+    /// <returns>True for the <c>marten</c> dialect; otherwise false.</returns>
+    private static bool IsMarten(string dialect) => dialect == "marten";
 
     /// <summary>
     ///     Resolves the handler specification of one query record: its shape from the paging
@@ -496,7 +503,7 @@ static class QueryHandlersRenderer
     /// <param name="inputsNamespace">The namespace holding the query message type.</param>
     /// <param name="outputsNamespace">The namespace holding the query result type.</param>
     /// <param name="dialect">The resolved persistence dialect.</param>
-    /// <param name="hasBeforeQueryHook">Whether a partial companion defines BeforeQueryAsync.</param>
+    /// <param name="customHandler">Whether the use-case record sets <c>customHandler: true</c>.</param>
     /// <param name="spec">The resolved specification when resolution succeeds.</param>
     /// <param name="error">The refusal message when resolution fails.</param>
     /// <param name="isWarning">True when the refusal is a non-blocking shape-gate skip rather than a blocking sync error.</param>
@@ -514,7 +521,7 @@ static class QueryHandlersRenderer
         string inputsNamespace,
         string outputsNamespace,
         string dialect,
-        bool hasBeforeQueryHook,
+        bool customHandler,
         out QueryHandlerSpec? spec,
         out string? error,
         out bool isWarning)
@@ -527,6 +534,7 @@ static class QueryHandlersRenderer
 
         if (mode is not ("none" or "pages"))
         {
+            isWarning = mode.Length == 0;
             error = $"Query '{record.Id}' declares paging mode '{(mode.Length > 0 ? mode : "none declared")}'; query-handlers supports paging mode 'none' (ReadById or unpaged list) or 'pages' (ListPaged).";
             return false;
         }
@@ -535,6 +543,7 @@ static class QueryHandlersRenderer
 
         if (groups.Count < 1)
         {
+            isWarning = true;
             error = $"Query '{record.Id}' declares {groups.Count} include groups; query-handlers supports at least one include group from a single aggregate or read-model source.";
             return false;
         }
@@ -680,7 +689,6 @@ static class QueryHandlersRenderer
         var pagingInputs = new HashSet<InputInfo>(
             new[] { limitInput, cursorInput, offsetInput }.Where(input => input is not null).Select(input => input!));
 
-        var ambientTenantMode = string.Equals(target.TenantFilterMode, "ambient-context", StringComparison.Ordinal);
         var hasTenantScopedParentIdentifyingInput = inputs.Any(input =>
             input.Type == "id"
             && input.Identifies is { Length: > 0 } identifies
@@ -694,7 +702,7 @@ static class QueryHandlersRenderer
         if (IsEfCore(dialect)
             && accessTenant is "own" or "cross"
             && tenantInput is null
-            && !(ambientTenantMode || hasTenantScopedParentIdentifyingInput))
+            && !hasTenantScopedParentIdentifyingInput)
         {
             error = $"Query '{record.Id}' declares access tenant '{accessTenant}' on an EF Core dialect but names no tenant filter input; query-handlers refuses to guess a tenant column.";
             return false;
@@ -782,11 +790,6 @@ static class QueryHandlersRenderer
 
             var inputOrigin = SyncPlan.EntryText(input.Node, RecordFields.Origin);
             var inputRole = SyncPlan.EntryText(input.Node, RecordFields.Role);
-
-            if (isTenant && ambientTenantMode && MemberNamed(members, input.Name) is null)
-            {
-                continue;
-            }
 
             if (inputOrigin is "claim" or "verified-claim"
                 && inputRole is "actor" or "scope"
@@ -931,13 +934,7 @@ static class QueryHandlersRenderer
                 return false;
             }
 
-            pagingStyle = ResolvePagingStyle(target, pagingNode);
-
-            if (pagingStyle is not ("offset" or "opaque-cursor"))
-            {
-                error = $"Query '{record.Id}' query-handlers target states pagingStyle '{target.PagingStyle}'; use offset or opaque-cursor.";
-                return false;
-            }
+            pagingStyle = ResolvePagingStyle(pagingNode);
         }
 
         string? notFoundException = null;
@@ -949,25 +946,8 @@ static class QueryHandlersRenderer
             var aggregateModule = keyedAggregate.Module ?? module;
             var fallbackNamespace = SyncNaming.ResolveModule(target.Namespace, aggregateModule)
                 + ".Domain." + Naming.PluralPascal(aggregateName) + ".Exceptions";
-            var configuredNotFound = target.NotFoundException?.Trim() ?? "";
-
-            if (configuredNotFound.Length > 0)
-            {
-                if (!IsQualifiedTypeName(configuredNotFound))
-                {
-                    error = $"Query '{record.Id}' query-handlers target notFoundException '{configuredNotFound}' is not a type name; name one exception type, optionally qualified by its namespace.";
-                    return false;
-                }
-
-                var lastDot = configuredNotFound.LastIndexOf('.');
-                notFoundException = lastDot > 0 ? configuredNotFound[(lastDot + 1)..] : configuredNotFound;
-                notFoundNamespace = lastDot > 0 ? configuredNotFound[..lastDot] : fallbackNamespace;
-            }
-            else
-            {
-                notFoundException = NotFoundExceptionOf(model, keyedAggregate, aggregateName);
-                notFoundNamespace = fallbackNamespace;
-            }
+            notFoundException = NotFoundExceptionOf(model, keyedAggregate, aggregateName);
+            notFoundNamespace = fallbackNamespace;
         }
 
         var indexedProperties = new HashSet<string>(
@@ -1056,8 +1036,7 @@ static class QueryHandlersRenderer
             }
         }
 
-        var messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet");
-        var recordStyle = messagesTarget?.RecordStyle ?? target.RecordStyle;
+        string? recordStyle = null;
         var useReadQuery = false;
         var useLoadFirstOrDefault = false;
         var useLoadList = false;
@@ -1109,7 +1088,6 @@ static class QueryHandlersRenderer
             offsetInput?.Property,
             offsetInput?.Required ?? false,
             pagingStyle,
-            hasBeforeQueryHook,
             SyncNaming.ModulePascal(module),
             extraUsings,
             recordStyle,
@@ -1119,7 +1097,8 @@ static class QueryHandlersRenderer
             useLoadList,
             readContextNamespace,
             readHelperUsings,
-            flattenCollectionProperty);
+            flattenCollectionProperty,
+            CustomHandler: customHandler);
         return true;
     }
 
@@ -1193,9 +1172,10 @@ static class QueryHandlersRenderer
         string? Identifies,
         bool Required);
 
-    /// <summary>The folder inspection outcome: generation suppressed, a BeforeQueryAsync companion present, or a parser present.</summary>
+    /// <summary>The folder inspection outcome: generation suppressed, a custom handler companion present, or a parser present.</summary>
     /// <param name="Suppressed">Whether a hand-written handler already stands in the use-case subtree.</param>
-    /// <param name="HasBeforeQueryHook">Whether a partial companion defines BeforeQueryAsync.</param>
+    /// <param name="HasCustomExecute">Whether a partial companion defines <c>ExecuteAsync</c> with a body.</param>
+    /// <param name="HasHardSuppressor">Whether a hand-written handler suppresses generation even when <c>customHandler: true</c> is set.</param>
     /// <param name="HasParser">Whether any hand-written type implements IParsedMessage.</param>
     /// <param name="SuppressorPath">The absolute path of the first hand-written file suppressing generation, or null when none does.</param>
     /// <param name="SuppressorTrigger">The suppression trigger of that file, or null when none suppresses.</param>
@@ -1205,7 +1185,8 @@ static class QueryHandlersRenderer
     /// <param name="PreservesNonContextReason">The reason a non-context query handler must be preserved during adoption, or null.</param>
     private sealed record Inspection(
         bool Suppressed,
-        bool HasBeforeQueryHook,
+        bool HasCustomExecute,
+        bool HasHardSuppressor,
         bool HasParser,
         string? SuppressorPath = null,
         string? SuppressorTrigger = null,
@@ -1979,14 +1960,11 @@ static class QueryHandlersRenderer
     private static bool IsOrderableType(string csharpType) =>
         csharpType.TrimEnd('?') is "string" or "int" or "decimal" or "bool" or "DateOnly" or "DateTimeOffset" or "Guid";
 
-    /// <summary>The paging style of one query: the target style when stated, else opaque-cursor when the paging object states a cursor, else offset.</summary>
-    /// <param name="target">The validated sync target.</param>
+    /// <summary>The paging style of one query: opaque-cursor when the paging object states a cursor, else offset.</summary>
     /// <param name="pagingNode">The paging object of the query.</param>
-    /// <returns>The paging style name as configured or inferred.</returns>
-    private static string ResolvePagingStyle(SyncTarget target, JsonElement pagingNode) =>
-        target.PagingStyle is { Length: > 0 } stated
-            ? stated
-            : pagingNode.TryGetProperty(RecordFields.Cursor, out _) ? "opaque-cursor" : "offset";
+    /// <returns>The paging style name as inferred.</returns>
+    private static string ResolvePagingStyle(JsonElement pagingNode) =>
+        pagingNode.TryGetProperty(RecordFields.Cursor, out _) ? "opaque-cursor" : "offset";
 
     /// <summary>
     ///     The exception class name of the aggregate's declared not-found refusal: the refusal
@@ -2050,8 +2028,8 @@ static class QueryHandlersRenderer
     ///     Inspects the non-generated C# files of the use-case subtree with Roslyn: a non-partial
     ///     handler type, a partial handler defining <c>HandleAsync</c>, or any type implementing
     ///     <c>IQueryHandler</c> for this message suppresses generation; a partial companion
-    ///     defining <c>BeforeQueryAsync</c> marks the optional hook present; any type
-    ///     implementing <c>IParsedMessage</c> marks the query parser-backed.
+    ///     defining <c>ExecuteAsync</c> with a body marks the custom handler companion present;
+    ///     any type implementing <c>IParsedMessage</c> marks the query parser-backed.
     /// </summary>
     /// <param name="useCaseFolder">The Application use-case folder of the query.</param>
     /// <param name="handlerName">The handler class name.</param>
@@ -2061,7 +2039,8 @@ static class QueryHandlersRenderer
     private static Inspection InspectUseCaseFolder(string useCaseFolder, string handlerName, string messageName, string modulePascal = "")
     {
         var suppressed = false;
-        var hasBeforeQuery = false;
+        var hasCustomExecute = false;
+        var hasHardSuppressor = false;
         var hasParser = false;
         string? suppressorPath = null;
         string? suppressorTrigger = null;
@@ -2072,7 +2051,7 @@ static class QueryHandlersRenderer
 
         if (!Directory.Exists(useCaseFolder))
         {
-            return new Inspection(false, false, false);
+            return new Inspection(false, false, false, false);
         }
 
         var allowedDeps = new HashSet<string>(StringComparer.Ordinal)
@@ -2130,6 +2109,7 @@ static class QueryHandlersRenderer
                     if (!isPartial && isThisHandler)
                     {
                         suppressed = true;
+                        hasHardSuppressor = true;
                         suppressorPath ??= file;
                         suppressorTrigger ??= "non-partial-type";
                     }
@@ -2141,13 +2121,19 @@ static class QueryHandlersRenderer
                         if (HasMethod(handlerType, "HandleAsync"))
                         {
                             suppressed = true;
+                            hasHardSuppressor = true;
                             suppressorPath ??= file;
                             suppressorTrigger ??= "method-decl";
                         }
 
-                        if (HasMethod(handlerType, "BeforeQueryAsync"))
+                        if (handlerType.Members.OfType<MethodDeclarationSyntax>().Any(method =>
+                                method.Identifier.ValueText == "ExecuteAsync"
+                                && (method.Body is not null || method.ExpressionBody is not null)))
                         {
-                            hasBeforeQuery = true;
+                            hasCustomExecute = true;
+                            suppressed = true;
+                            suppressorPath ??= file;
+                            suppressorTrigger ??= "custom-execute";
                         }
                     }
 
@@ -2183,9 +2169,28 @@ static class QueryHandlersRenderer
                                 && (string.Equals(argument, messageName, StringComparison.OrdinalIgnoreCase)
                                     || argument.EndsWith("." + messageName, StringComparison.OrdinalIgnoreCase)))
                             {
-                                suppressed = true;
-                                suppressorPath ??= file;
-                                suppressorTrigger ??= "interface-impl";
+                                var isCustomCompanion = isThisHandler
+                                    && isPartial
+                                    && declaration is TypeDeclarationSyntax companionType
+                                    && companionType.Members.OfType<MethodDeclarationSyntax>().Any(method =>
+                                        method.Identifier.ValueText == "ExecuteAsync"
+                                        && (method.Body is not null || method.ExpressionBody is not null));
+
+                                if (isCustomCompanion)
+                                {
+                                    hasCustomExecute = true;
+                                    suppressed = true;
+                                    suppressorPath ??= file;
+                                    suppressorTrigger ??= "custom-execute";
+                                }
+                                else
+                                {
+                                    suppressed = true;
+                                    hasHardSuppressor = true;
+                                    suppressorPath ??= file;
+                                    suppressorTrigger ??= "interface-impl";
+                                }
+
                                 isThisHandler = true;
                             }
                         }
@@ -2205,7 +2210,8 @@ static class QueryHandlersRenderer
 
         return new Inspection(
             suppressed,
-            hasBeforeQuery,
+            hasCustomExecute,
+            hasHardSuppressor,
             hasParser,
             suppressorPath,
             suppressorTrigger,
@@ -2267,7 +2273,7 @@ static class QueryHandlersRenderer
         }
 
         var bodyText = ((SyntaxNode?)handleMethod.Body ?? handleMethod.ExpressionBody!).ToString();
-        if (bodyText.Contains("NotImplementedException", StringComparison.Ordinal))
+        if (IsSoleThrowBody(handleMethod))
         {
             return;
         }
@@ -2318,6 +2324,21 @@ static class QueryHandlersRenderer
         {
             preservesNonContextReason ??= "Hand-written query handler queries multiple persistence sets.";
         }
+    }
+
+    /// <summary>Whether one method body consists of a single throw and nothing else, so it carries no custom behavior to preserve.</summary>
+    /// <param name="method">The method declaration to inspect.</param>
+    /// <returns>True when the body is one throw statement or one throw expression.</returns>
+    private static bool IsSoleThrowBody(MethodDeclarationSyntax method)
+    {
+        if (method.ExpressionBody is not null)
+        {
+            return method.ExpressionBody.Expression is ThrowExpressionSyntax;
+        }
+
+        return method.Body is not null
+            && method.Body.Statements.Count == 1
+            && method.Body.Statements[0] is ThrowStatementSyntax;
     }
 
     /// <summary>Builds a context-backed query handler plan when the use case or module declares an <c>IQueryContextLoader</c> and a compatible result projection.</summary>
@@ -2426,13 +2447,13 @@ static class QueryHandlersRenderer
                     context.NamespaceName,
                     $"{mappings.TypeName}.{mappings.MethodName}({string.Join(", ", args)})",
                     mappings.IsAsync,
-                    inspection.HasBeforeQueryHook,
                     needsParsed ? inspection.ParserParsedType : null,
                     needsParsed ? inspection.ParserNamespace : null,
                     mappings.NamespaceName.Length > 0 ? mappings.NamespaceName : null,
                     needsClock ? clockType : null,
                     needsClock ? clockField : null,
-                    needsClock ? clockUsing : null);
+                    needsClock ? clockUsing : null,
+                    CustomHandler: record.Flag(CustomHandlerField));
                 return true;
             }
         }
@@ -2452,7 +2473,7 @@ static class QueryHandlersRenderer
                 context.NamespaceName,
                 "_context.Value",
                 ResultIsAsync: false,
-                inspection.HasBeforeQueryHook);
+                CustomHandler: record.Flag(CustomHandlerField));
             return true;
         }
 
@@ -2472,7 +2493,7 @@ static class QueryHandlersRenderer
                 context.NamespaceName,
                 $"_context.Value.{resultProp}",
                 ResultIsAsync: false,
-                inspection.HasBeforeQueryHook);
+                CustomHandler: record.Flag(CustomHandlerField));
             return true;
         }
 
@@ -2513,19 +2534,13 @@ static class QueryHandlersRenderer
         SyncTarget target,
         string moduleNamespace)
     {
-        var (typeName, fieldName, expression) = SyncPlan.ClockAbstractionOf(target.ClockAbstraction);
-        var root = moduleNamespace.Split('.')[0];
-        var usingName = target.ClockAbstraction switch
-        {
-            "execution-context" => "LiteBus.Messaging.Abstractions",
-            "handled-clock" => PlatformTypeLocator.ResolveNamespace(model, "IHandledClock", $"{root}.Platform.Messaging"),
-            _ => null,
-        };
+        var (typeName, fieldName, expression) = SyncPlan.ClockAbstractionOf();
+        string? usingName = null;
 
         return (typeName, fieldName, expression, usingName);
     }
 
-    /// <summary>Finds the context type loaded by an <c>IQueryContextLoader</c> or <c>IMessageContextLoader</c> for this query or one of its implemented interfaces.</summary>
+    /// <summary>Finds the context type loaded by the per-slice context loader in the use-case folder, the generated <c>{Stem}ContextLoader.generated.cs</c> or a hand-written loader, for this query or one of its implemented interfaces.</summary>
     /// <param name="moduleFolder">The module root folder.</param>
     /// <param name="useCaseFolder">The query Application use-case folder.</param>
     /// <param name="contractsFolder">The resolved contracts folder.</param>
@@ -2543,19 +2558,15 @@ static class QueryHandlersRenderer
     {
         var queryInterfaces = QueryInterfacesOf(moduleFolder, useCaseFolder, contractsFolder, layerSegment, stem, messageName);
         var entries = new List<(string FilePath, SyntaxNode Root)>();
-        entries.AddRange(QueryCSharpEntriesOf(useCaseFolder, includeGenerated: false));
-        var contextsFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "Contexts");
-        if (Directory.Exists(contextsFolder))
-        {
-            entries.AddRange(QueryCSharpEntriesOf(contextsFolder, includeGenerated: false));
-        }
+        entries.AddRange(QueryCSharpEntriesOf(useCaseFolder, includeGenerated: true));
 
         string? matchedContextType = null;
         string? fallbackNamespace = null;
 
         foreach (var entry in entries)
         {
-            if (!Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.cs", StringComparison.OrdinalIgnoreCase))
+            if (!Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.cs", StringComparison.OrdinalIgnoreCase)
+                    && !Path.GetFileName(entry.FilePath).EndsWith("ContextLoader.generated.cs", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
@@ -2916,7 +2927,9 @@ static class QueryHandlersRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
-        lines.Add($"internal sealed partial class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>");
+        lines.Add(spec.CustomHandler
+            ? $"internal sealed partial class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>"
+            : $"internal sealed class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>");
         lines.Add("{");
         lines.Add("    /// <summary>The pre-loaded query context.</summary>");
         lines.Add($"    private readonly IMessageContext<{spec.ContextType}> _context;");
@@ -2960,20 +2973,23 @@ static class QueryHandlersRenderer
         lines.Add("    }");
         lines.Add("");
         lines.Add("    /// <inheritdoc />");
-        var needsAsync = spec.HasBeforeQueryHook || spec.ResultIsAsync;
-        if (needsAsync)
+        if (spec.CustomHandler)
+        {
+            lines.Add($"    public Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default) =>");
+            lines.Add("        ExecuteAsync(query, cancellationToken);");
+            lines.Add("");
+            lines.Add("    /// <summary>Executes the query; implemented by the hand-written handler companion because the record sets <c>customHandler: true</c>.</summary>");
+            lines.Add("    /// <param name=\"query\">The query to handle.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add("    /// <returns>The query result.</returns>");
+            lines.Add($"    private partial Task<{spec.ResultName}> ExecuteAsync({spec.MessageName} query, CancellationToken cancellationToken);");
+        }
+        else if (spec.ResultIsAsync)
         {
             lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default)");
             lines.Add("    {");
             lines.Add("        ArgumentNullException.ThrowIfNull(query);");
-            if (spec.HasBeforeQueryHook)
-            {
-                lines.Add("        await BeforeQueryAsync(query, cancellationToken).ConfigureAwait(false);");
-            }
-
-            lines.Add(spec.ResultIsAsync
-                ? $"        return await {spec.ResultExpression}.ConfigureAwait(false);"
-                : $"        return {spec.ResultExpression};");
+            lines.Add($"        return await {spec.ResultExpression}.ConfigureAwait(false);");
             lines.Add("    }");
         }
         else
@@ -3017,12 +3033,11 @@ static class QueryHandlersRenderer
 
     /// <summary>
     ///     Renders one query handler as C#: the header, the dialect usings, and one
-    ///     <c>internal sealed partial class</c> implementing <c>IQueryHandler</c> over an
-    ///     explicit constructor-injected read context or query session. The body applies the
-    ///     identity predicate or the mapped filters, invokes the dialect hook, slices the page
-    ///     for ListPaged, and projects each row to the result. Sync hooks declare as
-    ///     <c>partial void</c>; the optional <c>BeforeQueryAsync</c> call emits only when a
-    ///     companion defines it, so the file compiles with or without a companion.
+    ///     <c>internal sealed class</c> implementing <c>IQueryHandler</c> over an explicit
+    ///     constructor-injected read context or query session. The body applies the identity
+    ///     predicate or the mapped filters, slices the page for ListPaged, and projects each
+    ///     row to the result. A <c>customHandler: true</c> specification renders a partial class
+    ///     whose <c>HandleAsync</c> delegates to the declared <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c> hook.
     /// </summary>
     /// <param name="spec">The resolved handler specification.</param>
     /// <returns>The file text with LF line endings.</returns>
@@ -3105,19 +3120,34 @@ static class QueryHandlersRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.RecordId));
-        lines.Add($"internal sealed partial class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>");
+        lines.Add(spec.CustomHandler
+            ? $"internal sealed partial class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>"
+            : $"internal sealed class {spec.HandlerName} : IQueryHandler<{spec.MessageName}, {spec.ResultName}>");
         lines.Add("{");
         AddConstructor(lines, spec, efCore);
         lines.Add("");
         lines.Add("    /// <inheritdoc />");
-        lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default)");
-        lines.Add("    {");
-        AddHandleBody(lines, spec);
-        lines.Add("    }");
-        lines.Add("");
-        AddHookDeclaration(lines, spec);
 
-        if (cursorHelpers)
+        if (spec.CustomHandler)
+        {
+            lines.Add($"    public Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default) =>");
+            lines.Add("        ExecuteAsync(query, cancellationToken);");
+            lines.Add("");
+            lines.Add("    /// <summary>Executes the query; implemented by the hand-written handler companion because the record sets <c>customHandler: true</c>.</summary>");
+            lines.Add("    /// <param name=\"query\">The query to handle.</param>");
+            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
+            lines.Add("    /// <returns>The query result.</returns>");
+            lines.Add($"    private partial Task<{spec.ResultName}> ExecuteAsync({spec.MessageName} query, CancellationToken cancellationToken);");
+        }
+        else
+        {
+            lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} query, CancellationToken cancellationToken = default)");
+            lines.Add("    {");
+            AddHandleBody(lines, spec);
+            lines.Add("    }");
+        }
+
+        if (!spec.CustomHandler && cursorHelpers)
         {
             lines.Add("");
             AddCursorHelpers(lines, spec);
@@ -3145,13 +3175,6 @@ static class QueryHandlersRenderer
             parameterName = "readContext";
             role = "read database context";
         }
-        else if (spec.Dialect == "marten-module-store")
-        {
-            contextType = "I" + spec.ModulePascal + "QuerySession";
-            fieldName = "_queries";
-            parameterName = "queries";
-            role = "module query session";
-        }
         else
         {
             contextType = "IQuerySession";
@@ -3171,42 +3194,14 @@ static class QueryHandlersRenderer
         lines.Add("    }");
     }
 
-    /// <summary>Adds the dialect sync hook declaration: <c>ApplyCustomFilter</c> over the EF Core or Marten queryable, or <c>ApplyPostLoadFilter</c> over loaded rows for hybrid-sqlite.</summary>
-    /// <param name="lines">The output lines to append the declaration to.</param>
-    /// <param name="spec">The resolved handler specification.</param>
-    private static void AddHookDeclaration(List<string> lines, QueryHandlerSpec spec)
-    {
-        if (spec.Dialect == "hybrid-sqlite")
-        {
-            lines.Add($"    /// <summary>Applies caller-defined filters to the loaded {spec.SourceType} rows before ordering and slicing.</summary>");
-            lines.Add($"    partial void ApplyPostLoadFilter({spec.MessageName} query, ref IEnumerable<{spec.SourceType}> rows);");
-        }
-        else if (IsMarten(spec.Dialect))
-        {
-            lines.Add($"    /// <summary>Applies caller-defined filters to the {spec.SourceType} query before it runs.</summary>");
-            lines.Add($"    partial void ApplyCustomFilter({spec.MessageName} query, ref IMartenQueryable<{spec.SourceType}> source);");
-        }
-        else
-        {
-            lines.Add($"    /// <summary>Applies caller-defined filters to the {spec.SourceType} query before it runs.</summary>");
-            lines.Add($"    partial void ApplyCustomFilter({spec.MessageName} query, ref IQueryable<{spec.SourceType}> source);");
-        }
-    }
-
-    /// <summary>Adds the <c>HandleAsync</c> body for every dialect and shape: the null guard and companion hook, the identity predicate or mapped filters, the dialect hook, hybrid-sqlite payload filtering in memory, ordering with the identity tie-breaker, offset or opaque-cursor slicing, and the result projection.</summary>
+    /// <summary>Adds the <c>HandleAsync</c> body for every dialect and shape: the null guard, the identity predicate or mapped filters, ordering with the identity tie-breaker, offset or opaque-cursor slicing, and the result projection.</summary>
     /// <param name="lines">The output lines to append the body to.</param>
     /// <param name="spec">The resolved handler specification.</param>
     private static void AddHandleBody(List<string> lines, QueryHandlerSpec spec)
     {
         var rowVariable = SyncNaming.Camel(spec.SourceType);
-        var hybrid = spec.Dialect == "hybrid-sqlite";
 
         lines.Add("        ArgumentNullException.ThrowIfNull(query);");
-
-        if (spec.HasBeforeQueryHook)
-        {
-            lines.Add("        await BeforeQueryAsync(query, cancellationToken).ConfigureAwait(false);");
-        }
 
         if (spec.Shape == "list-paged")
         {
@@ -3235,34 +3230,12 @@ static class QueryHandlersRenderer
             lines.Add($"        source = source.Where(candidate => candidate.{spec.IdentityMember.Property} == query.{spec.IdentifyingInputProperty});");
         }
 
-        var payloadFilters = hybrid
-            ? spec.Filters.Where(filter => !spec.IndexedProperties.Contains(filter.MemberProperty)).ToList()
-            : new List<FilterMap>();
-        var sqlFilters = hybrid
-            ? spec.Filters.Where(filter => spec.IndexedProperties.Contains(filter.MemberProperty)).ToList()
-            : spec.Filters;
-        AddQueryableFilters(lines, spec, sqlFilters);
-
-        if (spec.Dialect is "relational" or "marten-standard" or "marten-module-store")
-        {
-            lines.Add("        ApplyCustomFilter(query, ref source);");
-        }
+        AddQueryableFilters(lines, spec, spec.Filters);
 
         if (spec.Shape == "read-by-id")
         {
             var loadFirstMethod = spec.UseLoadFirstOrDefault ? "LoadFirstOrDefaultAsync" : "FirstOrDefaultAsync";
             lines.Add($"        var {rowVariable} = await source.{loadFirstMethod}(cancellationToken).ConfigureAwait(false);");
-
-            if (hybrid)
-            {
-                AddPayloadChecks(lines, spec, payloadFilters, rowVariable);
-                lines.Add($"        if ({rowVariable} is not null)");
-                lines.Add("        {");
-                lines.Add($"            IEnumerable<{spec.SourceType}> loaded = [{rowVariable}];");
-                lines.Add("            ApplyPostLoadFilter(query, ref loaded);");
-                lines.Add($"            {rowVariable} = loaded.FirstOrDefault();");
-                lines.Add("        }");
-            }
 
             lines.Add($"        if ({rowVariable} is null)");
             lines.Add("        {");
@@ -3274,46 +3247,6 @@ static class QueryHandlersRenderer
         }
 
         var loadListMethod = spec.UseLoadList ? "LoadListAsync" : "ToListAsync";
-
-        if (hybrid)
-        {
-            lines.Add($"        var rows = await source.{loadListMethod}(cancellationToken).ConfigureAwait(false);");
-            AddPayloadFilters(lines, spec, payloadFilters);
-            lines.Add($"        IEnumerable<{spec.SourceType}> loaded = rows;");
-            lines.Add("        ApplyPostLoadFilter(query, ref loaded);");
-
-            if (spec.Shape == "list-unpaged")
-            {
-                lines.Add("        var page = loaded.ToList();");
-            }
-            else
-            {
-                if (spec.PagingStyle == "opaque-cursor" && spec.CursorInputProperty is not null)
-                {
-                    AddCursorLines(lines, spec, "loaded");
-                }
-
-                var orderCall = spec.OrderDescending ? "OrderByDescending" : "OrderBy";
-                lines.Add($"        var ordered = loaded.{orderCall}(candidate => candidate.{spec.OrderMember!.Property}).ThenBy(candidate => candidate.{spec.IdentityMember.Property});");
-
-                if (spec.PagingStyle == "opaque-cursor")
-                {
-                    lines.Add("        var page = ordered.Take(limit + 1).ToList();");
-                    lines.Add("        if (page.Count > limit)");
-                    lines.Add("        {");
-                    lines.Add("            page.RemoveAt(page.Count - 1);");
-                    lines.Add("        }");
-                }
-                else
-                {
-                    lines.Add($"        var page = ordered{SkipTakeOf(spec)}.ToList();");
-                }
-            }
-
-            lines.Add("");
-            AddReturnLines(lines, spec, "page", isRow: true);
-            return;
-        }
 
         if (spec.Shape == "list-unpaged")
         {
@@ -3467,63 +3400,6 @@ static class QueryHandlersRenderer
         return filter.IsList
             ? $"query.{filter.InputProperty}.Contains(candidate.{filter.MemberProperty})"
             : $"candidate.{filter.MemberProperty} == query.{filter.InputProperty}";
-    }
-
-    /// <summary>Adds the in-memory payload filter assignments of a hybrid-sqlite ListPaged handler over the loaded rows.</summary>
-    /// <param name="lines">The output lines to append the assignments to.</param>
-    /// <param name="spec">The resolved handler specification.</param>
-    /// <param name="filters">The payload filters to apply after materialization.</param>
-    private static void AddPayloadFilters(List<string> lines, QueryHandlerSpec spec, IReadOnlyList<FilterMap> filters)
-    {
-        foreach (var filter in filters)
-        {
-            var expr = PredicateExpr(spec, filter);
-
-            if (filter.Required)
-            {
-                lines.Add($"        rows = rows.Where(candidate => {expr}).ToList();");
-                continue;
-            }
-
-            var guard = filter.IsList
-                ? $"query.{filter.InputProperty} is {{ Count: > 0 }}"
-                : $"query.{filter.InputProperty} is not null";
-            lines.Add($"        if ({guard})");
-            lines.Add("        {");
-            lines.Add($"            rows = rows.Where(candidate => {expr}).ToList();");
-            lines.Add("        }");
-        }
-    }
-
-    /// <summary>Adds the payload mismatch checks of a hybrid-sqlite ReadById handler: a loaded row failing a payload filter reads as absent.</summary>
-    /// <param name="lines">The output lines to append the checks to.</param>
-    /// <param name="spec">The resolved handler specification.</param>
-    /// <param name="filters">The payload filters to test the loaded row against.</param>
-    /// <param name="rowVariable">The loaded row variable name.</param>
-    private static void AddPayloadChecks(
-        List<string> lines,
-        QueryHandlerSpec spec,
-        IReadOnlyList<FilterMap> filters,
-        string rowVariable)
-    {
-        foreach (var filter in filters)
-        {
-            var expr = PredicateExpr(spec, filter).Replace("candidate", rowVariable, StringComparison.Ordinal);
-            var guardParts = new List<string> { $"{rowVariable} is not null" };
-
-            if (!filter.Required)
-            {
-                guardParts.Add(filter.IsList
-                    ? $"query.{filter.InputProperty} is {{ Count: > 0 }}"
-                    : $"query.{filter.InputProperty} is not null");
-            }
-
-            guardParts.Add($"!({expr})");
-            lines.Add($"        if ({string.Join(" && ", guardParts)})");
-            lines.Add("        {");
-            lines.Add($"            {rowVariable} = null;");
-            lines.Add("        }");
-        }
     }
 
     /// <summary>Adds the opaque-cursor keyset predicate over one ordered query or loaded row sequence: rows strictly past the decoded cursor order value in paging direction, or tied with an ascending identity.</summary>

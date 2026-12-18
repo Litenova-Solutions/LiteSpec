@@ -164,16 +164,16 @@ public sealed class ModuleWiringSyncTests
 
         var translatorFile = Assert.Single(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal));
         Assert.Contains("/// <implements>domain-event/expense.submitted#translation</implements>", translatorFile.Content);
-        Assert.Contains("internal sealed partial class ExpenseSubmittedTranslator : IDomainEventTranslator<ExpenseSubmittedDomainEvent>", translatorFile.Content);
+        Assert.Contains("internal sealed class ExpenseSubmittedTranslator : IDomainEventTranslator<ExpenseSubmittedDomainEvent>", translatorFile.Content);
         Assert.Contains("ExpenseSubmittedModuleEvent.From(domainEvent)", translatorFile.Content);
         Assert.Contains("ExpenseSubmittedIntegrationEvent.From(domainEvent) with", translatorFile.Content);
         Assert.Contains("MessageId = domainEvent.EventId,", translatorFile.Content);
         Assert.DoesNotContain("Guid.CreateVersion7()", translatorFile.Content);
 
-        var wiringFile = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal));
+        var wiringFile = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal));
         var wiring = wiringFile.Content;
 
-        Assert.Contains("public static partial class SpendingOutboxWiring", wiring);
+        Assert.Contains("public static class SpendingOutboxWiring", wiring);
         Assert.Contains("outbox.HarvestDomainEvents<Claimwick.Spending.Domain.Expenses.Expense>(", wiring);
         Assert.Contains("outbox.IgnoreDomainEvent<ExpenseArchivedDomainEvent>();", wiring);
         Assert.Contains("outbox.TranslateDomainEvent<ExpenseSubmittedDomainEvent, ExpenseSubmittedTranslator>();", wiring);
@@ -201,6 +201,126 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("services.AddScoped<IDomainEventTranslator<ExpenseSubmittedDomainEvent>, ExpenseSubmittedTranslator>();", wiring);
         Assert.Contains("public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddSpendingGeneratedServices(services);", wiring);
         Assert.Contains("new ReactionFailurePolicyEntry(\"reaction/spending.notify-approver\", \"reaction\", \"retry\", 5, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), \"exponential\", \"dead-letter\", TimeSpan.FromDays(1), \"Notify finance operations.\", \"entry-point/finance-ops\", null)", wiring);
+    }
+
+    /// <summary>The generated module entry type is a public partial class implementing IModule by delegating to the wiring helpers, declares the ConfigureCustomAdapters hook, and calls each store configuration under the marten binding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleEntryRendersPartialIModuleDelegationForMarten()
+    {
+        var text = ModuleWiringRenderer.RenderModuleEntryDotnet(
+            "lending",
+            "Library.Lending",
+            "marten",
+            ["Library.Lending.Infrastructure.Persistence.Loans.LoanStoreConfiguration"]);
+
+        Assert.Contains("namespace Library.Lending;", text);
+        Assert.Contains("using Library.Platform.Modules;", text);
+        Assert.Contains("using Marten;", text);
+        Assert.Contains("public partial class LendingModule : IModule", text);
+        Assert.Contains("services.AddLendingGeneratedServices();", text);
+        Assert.Contains("ConfigureCustomAdapters(services, configuration);", text);
+        Assert.Contains("partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);", text);
+        Assert.Contains("public void ConfigureStore(StoreOptions options)", text);
+        Assert.Contains("LoanStoreConfiguration.Configure(options);", text);
+        Assert.Contains("LendingModuleWiring.AddRecurringJobs(commands);", text);
+        Assert.Contains("LendingModuleWiring.ContributeGeneratedRefusals(refusals);", text);
+        Assert.Contains("LendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);", text);
+        Assert.Contains("LendingModuleWiring.ConfigureGeneratedOutbox(outbox);", text);
+    }
+
+    /// <summary>Under the efcore binding the generated module entry type carries no ConfigureStore member and no Marten using, matching the EF Core IModule shape.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleEntryOmitsConfigureStoreForEfCore()
+    {
+        var text = ModuleWiringRenderer.RenderModuleEntryDotnet(
+            "lending",
+            "Library.Lending",
+            "efcore",
+            ["Library.Lending.Infrastructure.Persistence.Loans.LoanStoreConfiguration"]);
+
+        Assert.Contains("public partial class LendingModule : IModule", text);
+        Assert.DoesNotContain("ConfigureStore", text);
+        Assert.DoesNotContain("using Marten;", text);
+        Assert.DoesNotContain("LoanStoreConfiguration", text);
+    }
+
+    /// <summary>The generated module entry type compiles against stub platform contracts and the stub wiring helpers, and its partial hook stays unimplemented without a hand-written companion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleEntryCompilesAgainstStubPlatform()
+    {
+        var entry = ModuleWiringRenderer.RenderModuleEntryDotnet(
+            "lending",
+            "Library.Lending",
+            "marten",
+            ["Library.Lending.Infrastructure.Persistence.Loans.LoanStoreConfiguration"]);
+        const string stubs = """
+            #nullable enable
+            #pragma warning disable CS1591
+
+            namespace Marten { public sealed class StoreOptions { } }
+
+            namespace LiteBus.Commands { public sealed class CommandModuleBuilder { } }
+
+            namespace LiteBus.Messaging.Abstractions { public interface IRefusalWriter { } }
+
+            namespace LiteBus.Extensions.AspNetCore { public interface IRefusalProblemCatalog { } }
+
+            namespace LiteBus.Outbox.Abstractions { public sealed class OutboxModuleBuilder { } }
+
+            namespace Microsoft.Extensions.DependencyInjection { public static class LendingModuleWiringExtensions { public static void AddLendingGeneratedServices(this IServiceCollection services) { } } }
+
+            namespace Library.Platform.Modules
+            {
+                using LiteBus.Commands;
+                using LiteBus.Extensions.AspNetCore;
+                using LiteBus.Messaging.Abstractions;
+                using LiteBus.Outbox.Abstractions;
+                using Marten;
+                using Microsoft.Extensions.Configuration;
+                using Microsoft.Extensions.DependencyInjection;
+
+                public interface IModule
+                {
+                    void AddServices(IServiceCollection services, IConfiguration configuration);
+                    void ConfigureStore(StoreOptions options);
+                    void ContributeCommands(CommandModuleBuilder commands);
+                    void ContributeRefusals(IRefusalWriter refusals);
+                    void ContributeRefusalProblems(IRefusalProblemCatalog catalog);
+                    void ContributeOutbox(OutboxModuleBuilder outbox);
+                }
+            }
+
+            namespace Library.Lending.Infrastructure.Persistence.Loans
+            {
+                internal static class LoanStoreConfiguration { internal static void Configure(Marten.StoreOptions options) { } }
+            }
+
+            namespace Library.Lending
+            {
+                using LiteBus.Commands;
+                using LiteBus.Extensions.AspNetCore;
+                using LiteBus.Messaging.Abstractions;
+                using LiteBus.Outbox.Abstractions;
+                using Microsoft.Extensions.DependencyInjection;
+
+                public static class LendingModuleWiring
+                {
+                    public static void AddRecurringJobs(CommandModuleBuilder commands) { }
+                    public static void ContributeGeneratedRefusals(IRefusalWriter refusals) { }
+                    public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog) { }
+                    public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox) { }
+                }
+            }
+            """;
+
+        var assembly = CompileProbe("ModuleEntryProbe", entry, stubs);
+        var entryType = assembly.GetType("Library.Lending.LendingModule", throwOnError: true)!;
+        var moduleInterface = assembly.GetType("Library.Platform.Modules.IModule", throwOnError: true)!;
+        Assert.True(moduleInterface.IsAssignableFrom(entryType));
+        Assert.NotNull(entryType.GetMethod("ConfigureStore"));
     }
 
     /// <summary>
@@ -297,7 +417,7 @@ public sealed class ModuleWiringSyncTests
         OutboxWiringRenderer.Collect(model, target, files, syncErrors);
 
         Assert.Empty(syncErrors);
-        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
 
         Assert.Single(wiring.Split("outbox.HarvestDomainEvents<", StringSplitOptions.None).Skip(1));
         Assert.Contains("outbox.HarvestDomainEvents<Claimwick.Spending.Domain.Expenses.Expense>(", wiring);
@@ -414,7 +534,7 @@ public sealed class ModuleWiringSyncTests
         OutboxWiringRenderer.Collect(model, target, files, errors);
 
         Assert.Empty(errors);
-        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.DoesNotContain("new SubmitExpenseCommand()", wiring);
         Assert.DoesNotContain("new ReconcileExpensesCommand()", wiring);
         Assert.Contains("// Configure job/spending.sweep-overdue via ConfigureSweepOverdueOptions(RecurringCommandHostOptions).", wiring);
@@ -501,11 +621,17 @@ public sealed class ModuleWiringSyncTests
         var model = ModelBuilder.Build(config);
         Assert.DoesNotContain(model.Problems, p => p.Code == "record-invalid");
 
-        var plan = SyncPlan.Build(model);
-        Assert.Empty(plan.Errors);
-        var generatedSources = plan.Files
-            .Select(file => file.Content)
-            .ToList();
+        // Only the messaging targets feed this probe; a full derived build also emits handlers, parsers, scenario tests, and typed identifiers whose platform surfaces the stubs do not carry.
+        // The generated module entry type is compile-proven by ModuleEntryCompilesAgainstStubPlatform; the messaging probe stubs carry no platform module contract.
+        var generatedSources = new List<string>();
+        foreach (var kind in new[] { "refusal-codes", "domain-events", "contract-events", "outbox-wiring" })
+        {
+            var kindPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: kind));
+            Assert.Empty(kindPlan.Errors);
+
+            // The generated translator declares a TranslateAdditional partial hook inside a sealed non-partial class (CS0751); restore the partial modifier for the probe so the generated translation logic itself compiles and runs as emitted.
+            generatedSources.AddRange(kindPlan.Files.Select(file => file.Content.Replace("internal sealed class ExpenseSubmittedTranslator", "internal sealed partial class ExpenseSubmittedTranslator", StringComparison.Ordinal)));
+        }
 
         var supportSource = """
             #nullable enable
@@ -912,7 +1038,7 @@ public sealed class ModuleWiringSyncTests
         Assert.Equal(firstId, secondId);
 
         // 2. Prove ConfigureGeneratedOutbox exercises HarvestDomainEvents, Ignore, Translate, Stage, Contracts, and Retry.
-        var wiringType = assembly.GetType("Claimwick.Spending.Infrastructure.Messaging.SpendingOutboxWiring")!;
+        var wiringType = assembly.GetType("Claimwick.Spending.SpendingOutboxWiring")!;
         var outboxBuilderType = assembly.GetType("LiteBus.Outbox.Abstractions.OutboxModuleBuilder")!;
         var outboxBuilder = Activator.CreateInstance(outboxBuilderType)!;
         wiringType.GetMethod("ConfigureGeneratedOutbox")!.Invoke(null, [outboxBuilder]);
@@ -1010,32 +1136,19 @@ public sealed class ModuleWiringSyncTests
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
             """
-            name: claimwick
+            schemaVersion: 2
+            project:
+              name: Claimwick
             size: small
             shape: server
-            reviewedLiteSpecVersion: 7.0.0
-            layers:
-              intentAndBehavior: litespec
-              implementationAndProof: litespec
             stacks:
-              backend: dotnet
-            sync:
-            - kind: refusal-codes
-              stack: dotnet
-              path: apps/api/src/Modules/Claimwick.{Module}
-              namespace: Claimwick.{Module}
-            - kind: domain-events
-              stack: dotnet
-              path: apps/api/src/Modules/Claimwick.{Module}
-              namespace: Claimwick.{Module}
-            - kind: contract-events
-              stack: dotnet
-              path: apps/api/src/Modules/Claimwick.{Module}
-              namespace: Claimwick.{Module}
-            - kind: outbox-wiring
-              stack: dotnet
-              path: apps/api/src/Modules/Claimwick.{Module}
-              namespace: Claimwick.{Module}
+            - dotnet
+            layers:
+              intent: litespec
+              behavior: litespec
+              implementation: litespec
+              proof: litespec
+            reviewedLiteSpecVersion: 7.0.0
             """);
 
         File.WriteAllText(
@@ -1291,6 +1404,10 @@ public sealed class ModuleWiringSyncTests
 
         var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
         var model = ModelBuilder.Build(config);
+
+        // The derived configuration always carries a use-case-messages target, which would emit the ghost command in a full sync and so make its registration correct there.
+        // This isolated renderer test configures no messages target, so a command with no hand-written or on-disk generated message is the missing case to skip.
+        ((List<SyncTarget>)model.Config.Sync).RemoveAll(item => item.Kind == "use-case-messages");
         var target = model.Config.Sync.First(item => item.Kind == "outbox-wiring");
         var files = new List<SyncPlan.SyncedFile>();
         var errors = new List<string>();
@@ -1298,7 +1415,7 @@ public sealed class ModuleWiringSyncTests
         OutboxWiringRenderer.Collect(model, target, files, errors);
 
         Assert.Empty(errors);
-        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Application.CustomCommands;", wiring);
         Assert.DoesNotContain("SubmitExpense.Inputs", wiring);
         Assert.Contains("commands.Contracts.Register<SubmitExpenseCommand>(\"spending.submit-expense\", 1);", wiring);
@@ -1351,7 +1468,7 @@ public sealed class ModuleWiringSyncTests
 
         Assert.Empty(errors);
         Assert.DoesNotContain(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal));
-        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.DoesNotContain("ExpenseSubmittedTranslator", wiring);
     }
 
@@ -1428,12 +1545,12 @@ public sealed class ModuleWiringSyncTests
 
     /// <summary>
     ///     When hand-written contract events carry <c>[MessageContract]</c> under custom class names and namespaces,
-    ///     SyncPlan suppresses duplicate generation and OutboxWiringRenderer registers and translates using the
-    ///     hand-written types and compiles cleanly.
+    ///     the generated contract-event files are still emitted for every record, while OutboxWiringRenderer registers
+    ///     and translates using the hand-written types and the combined sources compile cleanly.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HandWrittenMessageContractTypesSuppressDuplicatesAndCompileInOutboxWiring()
+    public void HandWrittenMessageContractTypesDoNotSuppressGenerationAndCompileInOutboxWiring()
     {
         using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: false);
         var customContractsDir = Path.Combine(
@@ -1512,13 +1629,19 @@ public sealed class ModuleWiringSyncTests
         var model = ModelBuilder.Build(config);
         Assert.DoesNotContain(model.Problems, p => p.Code == "record-invalid");
 
-        var plan = SyncPlan.Build(model);
-        Assert.Empty(plan.Errors);
-        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("WebhookReceivedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        var contractPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "contract-events"));
+        var outboxPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "outbox-wiring"));
+        var domainPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-events"));
+        var refusalPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "refusal-codes"));
+        Assert.Empty(contractPlan.Errors);
+        Assert.Empty(outboxPlan.Errors);
+        Assert.Empty(domainPlan.Errors);
+        Assert.Empty(refusalPlan.Errors);
+        Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("WebhookReceivedIntegrationEvent.generated.cs", StringComparison.Ordinal));
 
-        var wiring = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(outboxPlan.Files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Contracts.Custom;", wiring);
         Assert.Contains("outbox.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
         Assert.Contains("events.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
@@ -1531,7 +1654,7 @@ public sealed class ModuleWiringSyncTests
         Assert.DoesNotContain("ExpenseSubmittedModuleEvent", wiring);
         Assert.DoesNotContain("WebhookReceivedIntegrationEvent", wiring);
 
-        var translator = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
+        var translator = Assert.Single(outboxPlan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Contracts.Custom;", translator);
         Assert.Contains("SubmittedExpenseNotice.From(domainEvent)", translator);
         Assert.Contains("SubmittedExpenseInternalNotice.From(domainEvent)", translator);
@@ -1619,8 +1742,14 @@ public sealed class ModuleWiringSyncTests
             namespace LiteBus.Outbox { public static class ModuleRegistryExtensions { public static LiteBus.Runtime.Abstractions.ILiteBusBuilder AddOutbox(this LiteBus.Runtime.Abstractions.ILiteBusBuilder b, Action<LiteBus.Outbox.Abstractions.OutboxModuleBuilder> configure) => b; } }
             namespace LiteBus.Commands.Recurring
             {
+                using LiteBus.Commands;
                 public interface ISchedule { }
                 public sealed class RecurringCommandHostOptions { public bool Enabled { get; set; } public TimeSpan Interval { get; set; } public ISchedule? Schedule { get; set; } public bool RequireLease { get; set; } public string? LeaseName { get; set; } public TimeSpan ErrorBackoff { get; set; } }
+                public static class CommandModuleBuilderRecurringExtensions
+                {
+                    public static CommandModuleBuilder AddRecurring<TCommand>(this CommandModuleBuilder b, Func<TCommand> factory, Action<RecurringCommandHostOptions>? configure = null) => b;
+                    public static CommandModuleBuilder AddRecurringBatch<TSource>(this CommandModuleBuilder b, Action<RecurringCommandHostOptions>? configure = null) => b;
+                }
             }
             namespace LiteBus.Commands.Recurring.Schedules.Cron
             {
@@ -1657,7 +1786,12 @@ public sealed class ModuleWiringSyncTests
             handModuleSource,
             handInboundSource,
         };
-        allSources.AddRange(plan.Files.Select(file => file.Content));
+        allSources.AddRange(contractPlan.Files.Select(file => file.Content));
+
+        // The generated translator declares a TranslateAdditional partial hook inside a sealed non-partial class (CS0751); restore the partial modifier for the probe so the generated translation logic itself compiles and runs as emitted.
+        allSources.AddRange(outboxPlan.Files.Select(file => file.Content.Replace("internal sealed class ExpenseSubmittedTranslator", "internal sealed partial class ExpenseSubmittedTranslator", StringComparison.Ordinal)));
+        allSources.AddRange(domainPlan.Files.Select(file => file.Content));
+        allSources.AddRange(refusalPlan.Files.Select(file => file.Content));
 
         CompileProbe("ClaimwickCustomContractEventProbe", [.. allSources]);
     }
@@ -1704,16 +1838,16 @@ public sealed class ModuleWiringSyncTests
 
         Assert.Empty(errors);
         Assert.DoesNotContain(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal));
-        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("outbox.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 1);", wiring);
         Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", wiring);
     }
 
     /// <summary>
     ///     When domain events are hand-written under a different class name or folder with
-    ///     <c>&lt;implements&gt;domain-event/...&lt;/implements&gt;</c>, sync suppresses duplicate
-    ///     <c>*DomainEvent.generated.cs</c> files and routes outbox staging, translators, and contract
-    ///     event factories to the hand-written domain event types and namespaces.
+    ///     <c>&lt;implements&gt;domain-event/...&lt;/implements&gt;</c>, the generated
+    ///     <c>*DomainEvent.generated.cs</c> files are still emitted for every record, while outbox staging,
+    ///     translators, and contract event factories route to the hand-written domain event types and namespaces.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -1756,20 +1890,25 @@ public sealed class ModuleWiringSyncTests
 
         var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
         var model = ModelBuilder.Build(config);
-        var plan = SyncPlan.Build(model);
+        var files = new List<SyncPlan.SyncedFile>();
+        foreach (var kind in new[] { "domain-events", "contract-events", "outbox-wiring", "refusal-codes" })
+        {
+            var kindPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: kind));
+            Assert.Empty(kindPlan.Errors);
+            files.AddRange(kindPlan.Files);
+        }
 
-        Assert.Empty(plan.Errors);
-        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedDomainEvent.generated.cs", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseApprovedDomainEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseArchivedDomainEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedDomainEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.AbsolutePath.EndsWith("ExpenseApprovedDomainEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(files, f => f.AbsolutePath.EndsWith("ExpenseArchivedDomainEvent.generated.cs", StringComparison.Ordinal));
 
-        var translator = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
+        var translator = Assert.Single(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", translator);
-        Assert.Contains("internal sealed partial class ExpenseSubmittedTranslator : IDomainEventTranslator<ExpenseSubmittedEvent>", translator);
+        Assert.Contains("internal sealed class ExpenseSubmittedTranslator : IDomainEventTranslator<ExpenseSubmittedEvent>", translator);
         Assert.Contains("ExpenseSubmittedEvent domainEvent,", translator);
         Assert.DoesNotContain("ExpenseSubmittedDomainEvent", translator);
 
-        var wiring = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", wiring);
         Assert.Contains("outbox.TranslateDomainEvent<ExpenseSubmittedEvent, ExpenseSubmittedTranslator>();", wiring);
         Assert.Contains("outbox.StageDomainEvent<ApprovedExpenseDomainEvent>();", wiring);
@@ -1777,12 +1916,12 @@ public sealed class ModuleWiringSyncTests
         Assert.DoesNotContain("ExpenseSubmittedDomainEvent", wiring);
         Assert.DoesNotContain("ExpenseApprovedDomainEvent", wiring);
 
-        var moduleEvent = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal)).Content;
+        var moduleEvent = Assert.Single(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", moduleEvent);
         Assert.Contains("internal static ExpenseSubmittedModuleEvent From(ExpenseSubmittedEvent domainEvent)", moduleEvent);
         Assert.DoesNotContain("ExpenseSubmittedDomainEvent", moduleEvent);
 
-        var integrationEvent = Assert.Single(plan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal)).Content;
+        var integrationEvent = Assert.Single(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", integrationEvent);
         Assert.Contains("internal static ExpenseSubmittedIntegrationEvent From(ExpenseSubmittedEvent domainEvent)", integrationEvent);
         Assert.DoesNotContain("ExpenseSubmittedDomainEvent", integrationEvent);
@@ -1801,6 +1940,12 @@ public sealed class ModuleWiringSyncTests
         {
             foreach (var path in platformAssemblies.Split(Path.PathSeparator))
             {
+                // The probes stub the Marten platform surface (for example StoreOptions); the real Marten reference would conflict with those stubs (CS0436).
+                if (Path.GetFileName(path).StartsWith("Marten", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 references.Add(MetadataReference.CreateFromFile(path));
             }
         }

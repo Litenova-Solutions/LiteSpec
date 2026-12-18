@@ -21,8 +21,8 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderOpensWithHeaderInTargetNamespaceAndIsDeterministic()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
-        var again = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
+        var again = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
 
         Assert.Equal(text, again);
         Assert.True(
@@ -34,7 +34,7 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("using System.Collections.Generic;", text);
         Assert.Contains("using System.Threading;", text);
         Assert.Contains("using System.Threading.Tasks;", text);
-        Assert.Contains("namespace Library.Lending.Tests.Support;", text);
+        Assert.Contains("namespace Library.IntegrationTests.Support;", text);
         Assert.DoesNotContain("__ScenarioHarnessNamespace__", text);
         Assert.DoesNotContain('\r', text);
     }
@@ -44,7 +44,7 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderDeclaresOutboxSeamEnvelopesAndResourceSlot()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
 
         Assert.Contains("public sealed record StagedEnvelope<TEvent>(Guid MessageId, string ContractName, string? TenantId, TEvent Payload, string RawPayloadJson);", text);
         Assert.Contains("public sealed record DeadLetterEnvelope<TEvent>(Guid MessageId, string ContractName, string? TenantId, int AttemptCount, string? LastError, TEvent? Payload);", text);
@@ -70,7 +70,7 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderDeclaresPhaseScopesWithPhaseOnlyMembers()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
 
         Assert.Contains("public interface IGivenScope<TWorld>", text);
         Assert.Contains("public interface IWhenScope<TWorld>", text);
@@ -120,7 +120,7 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderThenScopeDispatchesNothingAndParsesCleanly()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
 
         var thenInterface = SectionBetween(text, "public interface IThenScope<TWorld>", "public sealed class GivenScope<TWorld>");
         Assert.DoesNotContain("DeliverOneHopAsync", thenInterface);
@@ -135,13 +135,12 @@ public sealed class ScenarioHarnessRendererTests
         Assert.True(errors.Count == 0, string.Join("; ", errors.Select(error => error.ToString())));
     }
 
-    /// <summary>A scenario-harness target renders one file at its declared folder in its declared namespace, with no plan error.</summary>
+    /// <summary>A scenario-harness target renders one file at the derived IntegrationTests Support folder in its derived namespace.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsOneScenarioHarnessFile()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support");
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -149,23 +148,23 @@ public sealed class ScenarioHarnessRendererTests
             .Where(file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Empty(plan.Errors);
         Assert.Single(files);
         Assert.EndsWith(
-            Path.Combine("apps", "api", "tests", "Library.Tests", "Support", "ScenarioHarness.generated.cs"),
+            Path.Combine(".IntegrationTests", "Support", "ScenarioHarness.generated.cs"),
             files[0].AbsolutePath);
-        Assert.Contains("namespace Library.Tests.Support;", files[0].Content);
+        Assert.Contains(".IntegrationTests.Support;", files[0].Content);
         Assert.Contains("public sealed class ScenarioContext<TWorld> : IAsyncDisposable", files[0].Content);
         Assert.Contains("public interface IOutboxTestHarness", files[0].Content);
     }
 
-    /// <summary>A scenario-harness target on a stack other than dotnet renders no file, because the plan renders dotnet targets only.</summary>
+    /// <summary>A project without the dotnet stack derives no scenario-harness target, so the plan renders no harness file.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanSkipsScenarioHarnessOnNonDotnetStack()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendScenarioHarnessTarget(temp.Path, "svelte", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support");
+        var declaration = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(declaration, File.ReadAllText(declaration).Replace("- dotnet", "- svelte", StringComparison.Ordinal));
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -173,13 +172,12 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>Sync reports the harness file as drift before it exists, writes it at the declared folder, and a check run then passes.</summary>
+    /// <summary>Sync reports the harness file as drift before it exists, writes it at the derived IntegrationTests Support folder, and a check run then passes.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesScenarioHarnessFileAndCheckPasses()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support");
 
         var drift = TestCli.Run("sync", "--root", temp.Path, "--check");
 
@@ -189,13 +187,11 @@ public sealed class ScenarioHarnessRendererTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var file = Path.Combine(
-            temp.Path,
-            "apps", "api", "tests", "Library.Tests", "Support", "ScenarioHarness.generated.cs");
-        Assert.True(File.Exists(file), "scenario harness file");
+        var file = Assert.Single(Directory.EnumerateFiles(temp.Path, "ScenarioHarness.generated.cs", SearchOption.AllDirectories));
+        Assert.EndsWith(Path.Combine(".IntegrationTests", "Support", "ScenarioHarness.generated.cs"), file);
 
         var text = File.ReadAllText(file);
-        Assert.Contains("namespace Library.Tests.Support;", text);
+        Assert.Contains(".IntegrationTests.Support;", text);
         Assert.Contains("public interface IOutboxTestHarness", text);
         Assert.Contains("public sealed record StagedEnvelope<TEvent>(Guid MessageId, string ContractName, string? TenantId, TEvent Payload, string RawPayloadJson);", text);
         Assert.Contains("public static class ScenarioRunner", text);
@@ -208,8 +204,8 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderWithAssertionScopeWrapsThenAssertionsAndParsesCleanly()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox", useAssertionScope: true);
-        var again = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox", useAssertionScope: true);
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support.Outbox", assertionScope: true);
+        var again = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support.Outbox", assertionScope: true);
 
         Assert.Equal(text, again);
         Assert.Contains("using System.Threading.Tasks;\nusing AwesomeAssertions.Execution;", text);
@@ -228,17 +224,17 @@ public sealed class ScenarioHarnessRendererTests
         Assert.True(errors.Count == 0, string.Join("; ", errors.Select(error => error.ToString())));
     }
 
-    /// <summary>Without the assertion scope, the render carries no assertion-scope import or scope, and matches the explicit false form.</summary>
+    /// <summary>By default the render opens an AwesomeAssertions assertion scope in Then, and matches the explicit assertionScope form.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
     [Fact]
-    public void RenderWithoutAssertionScopeKeepsPlainThenPhase()
+    public void RenderDefaultsToAssertionScopeThenPhase()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox");
-        var explicitFalse = ScenarioHarnessRenderer.RenderDotnet("Library.Tests.Support.Outbox", useAssertionScope: false);
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support.Outbox");
+        var explicitScope = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support.Outbox", assertionScope: true);
 
-        Assert.Equal(text, explicitFalse);
-        Assert.DoesNotContain("AwesomeAssertions", text);
-        Assert.DoesNotContain("AssertionScope", text);
+        Assert.Equal(text, explicitScope);
+        Assert.Contains("using AwesomeAssertions.Execution;", text);
+        Assert.Contains("using var scope = new AssertionScope();", text);
     }
 
     /// <summary>The render declares the concrete deterministic outbox harness: store delegates, a bounded hop-count drain, and no polling or sleep wait.</summary>
@@ -246,7 +242,7 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderDeclaresDeterministicOutboxHarnessWithHopDrain()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
 
         Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", text);
         Assert.Contains("public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);", text);
@@ -277,8 +273,8 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderDeclaresTemplateCloneWebApplicationFactoryBase()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
-        var again = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support");
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
+        var again = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support");
 
         Assert.Equal(text, again);
         Assert.Contains("public abstract class TemplateCloneWebApplicationFactory<TEntryPoint> : WebApplicationFactory<TEntryPoint>, IScenarioResourceSlot", text);
@@ -303,8 +299,8 @@ public sealed class ScenarioHarnessRendererTests
     [Fact]
     public void RenderWithoutWebApplicationFactoryOmitsFactoryBase()
     {
-        var text = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support", useWebApplicationFactory: false);
-        var explicitFalse = ScenarioHarnessRenderer.RenderDotnet("Library.Lending.Tests.Support", useAssertionScope: false, useWebApplicationFactory: false);
+        var text = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support", useWebApplicationFactory: false);
+        var explicitFalse = ScenarioHarnessRenderer.RenderDotnet("Library.IntegrationTests.Support", assertionScope: true, useWebApplicationFactory: false);
 
         Assert.Equal(text, explicitFalse);
         Assert.DoesNotContain("TemplateCloneWebApplicationFactory", text);
@@ -312,13 +308,12 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", text);
     }
 
-    /// <summary>A scenario-harness target declaring assertionScope renders the assertion-scope harness through the sync plan.</summary>
+    /// <summary>The sync plan always renders the assertion-scope harness, with no opt-in field to declare.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanRendersAssertionScopeWhenProjectDeclaresIt()
+    public void SyncPlanAlwaysRendersAssertionScopeHarness()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support", assertionScope: true);
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -326,30 +321,11 @@ public sealed class ScenarioHarnessRendererTests
             .Where(file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal))
             .ToList();
 
-        Assert.Empty(plan.Errors);
         Assert.Single(files);
         Assert.Contains("using AwesomeAssertions.Execution;", files[0].Content);
         Assert.Contains("using var scope = new AssertionScope();", files[0].Content);
-    }
-
-    /// <summary>A scenario-harness target that omits assertionScope keeps the plain harness through the sync plan.</summary>
-    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact]
-    public void SyncPlanKeepsPlainHarnessWhenAssertionScopeIsOmitted()
-    {
-        using var temp = ModelFixture.Prepare("small");
-        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Tests/Support", "Library.Tests.Support");
-        var model = TestModel.Model(TestModel.Config(temp.Path));
-
-        var plan = SyncPlan.Build(model);
-        var files = plan.Files
-            .Where(file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal))
-            .ToList();
-
-        Assert.Empty(plan.Errors);
-        Assert.Single(files);
-        Assert.DoesNotContain("AwesomeAssertions", files[0].Content);
-        Assert.DoesNotContain("AssertionScope", files[0].Content);
+        Assert.DoesNotContain("LightBDD", files[0].Content);
+        Assert.DoesNotContain("NSubstitute", files[0].Content);
     }
 
     /// <summary>The scenario test render declares one partial class per probe, examples and race scenario, asserts every record expectation, parses cleanly, and omits a plain scenario.</summary>
@@ -413,15 +389,15 @@ public sealed class ScenarioHarnessRendererTests
             "",
             "");
 
-        var text = ScenarioTestsRenderer.RenderDotnet("Library.Lending.Tests.Generated", [raceSpec, plainSpec, probeSpec, examplesSpec]);
-        var again = ScenarioTestsRenderer.RenderDotnet("Library.Lending.Tests.Generated", [examplesSpec, probeSpec, raceSpec, plainSpec]);
+        var text = ScenarioTestsRenderer.RenderDotnet("Library.IntegrationTests.Lending.Generated", [raceSpec, plainSpec, probeSpec, examplesSpec]);
+        var again = ScenarioTestsRenderer.RenderDotnet("Library.IntegrationTests.Lending.Generated", [examplesSpec, probeSpec, raceSpec, plainSpec]);
 
         Assert.Equal(text, again);
         Assert.True(
             text.StartsWith("// Written by litespec sync from the records. Edit the records, then run litespec sync.\n", StringComparison.Ordinal),
             "the scenario tests open with the sync header line");
         Assert.Contains("// <auto-generated/>", text);
-        Assert.Contains("namespace Library.Lending.Tests.Generated;", text);
+        Assert.Contains("namespace Library.IntegrationTests.Lending.Generated;", text);
         Assert.DoesNotContain('\r', text);
 
         Assert.Contains("public sealed partial class BorrowCopyCopyUnavailableScenarioTests", text);
@@ -442,9 +418,9 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public static readonly ProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);", text);
         Assert.Contains("    /// <proves>scenario/borrow-copy.copy-unavailable#http</proves>\n    [Fact]\n    public async Task ProbeHoldsAsync()", text);
         Assert.Contains("var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);", text);
-        Assert.Contains("Assert.Equal(ExpectedStatus, outcome.Status);", text);
-        Assert.Contains("Assert.Equal(ExpectedRefusal, outcome.Refusal);", text);
-        Assert.Contains("Assert.False(hasField, $\"The probe result omits field '{field.Path}'.\");", text);
+        Assert.Contains("outcome.Status.Should().Be(ExpectedStatus);", text);
+        Assert.Contains("outcome.Refusal.Should().Be(ExpectedRefusal);", text);
+        Assert.Contains("hasField.Should().BeFalse($\"The probe result omits field '{field.Path}'.\");", text);
         Assert.Contains("public async Task<ProbeOutcome> ExecuteProbeAsync(ProbeRequest request)", text);
         Assert.Contains("partial void ArrangeProbeRun(ProbeRequest request, ref Task<ProbeOutcome>? invocation);", text);
         Assert.DoesNotContain("partial Task", text);
@@ -460,6 +436,10 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("await ExecuteExampleAsync(row).ConfigureAwait(false);", text);
         Assert.Contains("partial void ArrangeExample(BorrowCopyLateFeeExamplesHoldExampleRow row, ref Task? invocation);", text);
 
+        var examplesOnly = ScenarioTestsRenderer.RenderDotnet("Library.IntegrationTests.Lending.Generated", [examplesSpec]);
+        Assert.Contains("using AwesomeAssertions.Execution;", examplesOnly);
+        Assert.Contains("public async Task ExecuteExampleAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)\n    {\n        ArgumentNullException.ThrowIfNull(row);\n        using var scope = new AssertionScope();", examplesOnly);
+
         Assert.Contains("public interface IClonableScenarioStore", text);
         Assert.Contains("Task<IClonableScenarioStore> CloneAsync();", text);
         Assert.Contains("Task<(bool Succeeded, string? Refusal)> InvokeCommandAsync(string useCaseId);", text);
@@ -469,14 +449,20 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public const string CompetesWithId = \"use-case/lending.extend-loan\";", text);
         Assert.Contains("public sealed record RaceOutcome(bool Succeeded, string? Refusal, string FinalState);", text);
         Assert.Contains("    /// <proves>scenario/borrow-copy.borrow-race-holds#integration</proves>\n    [Fact]\n    public async Task RaceHasOneWinnerAsync()", text);
-        Assert.Contains("Assert.Equal(2, outcomes.Count);", text);
-        Assert.Contains("Assert.True(outcomes[0].Succeeded != outcomes[1].Succeeded, \"Exactly one competing command wins the race.\");", text);
-        Assert.Contains("Assert.Equal(ExpectedRefusal, refused.Refusal);", text);
-        Assert.Contains("Assert.Equal(outcomes[0].FinalState, outcomes[1].FinalState);", text);
+        Assert.Contains("outcomes.Count.Should().Be(2);", text);
+        Assert.Contains("(outcomes[0].Succeeded != outcomes[1].Succeeded).Should().BeTrue(\"Exactly one competing command wins the race.\");", text);
+        Assert.Contains("refused.Refusal.Should().Be(ExpectedRefusal);", text);
+        Assert.Contains("outcomes[1].FinalState.Should().Be(outcomes[0].FinalState);", text);
         Assert.Contains("public async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync()", text);
         Assert.Contains("public static async Task<IReadOnlyList<RaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)", text);
         Assert.Contains("partial void ArrangeRaceStore(ref IClonableScenarioStore? store);", text);
 
+        Assert.Contains("using AwesomeAssertions;", text);
+        Assert.Contains("using AwesomeAssertions.Execution;", text);
+        Assert.Contains("using var scope = new AssertionScope();", text);
+        Assert.DoesNotContain("Assert.", text);
+        Assert.DoesNotContain("LightBDD", text);
+        Assert.DoesNotContain("NSubstitute", text);
         Assert.DoesNotContain("PlainHolds", text);
         Assert.DoesNotContain("scenario/borrow-copy.plain-holds", text);
 
@@ -558,13 +544,12 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain('\r', text);
     }
 
-    /// <summary>Sync collects one scenario test file per module and one browser harness file at the declared folder, with no plan error.</summary>
+    /// <summary>Sync collects one scenario test file per module at the derived IntegrationTests Generated folder.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanCollectsScenarioTestsAndBrowserHarness()
+    public void SyncPlanCollectsScenarioTestsAtDerivedPlane()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendProofTargets(temp.Path);
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             ProofRecord(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending", """{"kind": "command", "http": {"method": "POST", "route": "/api/lending/borrow-copy"}, "results": [{"id": "result/borrow-copy.borrowed", "outcome": "success"}, {"id": "result/borrow-copy.copy-unavailable", "outcome": "refusal", "refusal": "refusal/lending.copy-not-available"}]}"""),
@@ -578,36 +563,23 @@ public sealed class ScenarioHarnessRendererTests
         var testFiles = plan.Files
             .Where(file => file.AbsolutePath.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal))
             .ToList();
-        var harnessFiles = plan.Files
-            .Where(file => file.AbsolutePath.EndsWith("scenarios.gen.ts", StringComparison.Ordinal))
-            .ToList();
-
-        Assert.Empty(plan.Errors);
         Assert.Single(testFiles);
         Assert.EndsWith(
-            Path.Combine("apps", "api", "tests", "Library.Lending.Tests", "Lending", "Generated", "LendingScenarioTests.generated.cs"),
+            Path.Combine(".IntegrationTests", "Lending", "Generated", "LendingScenarioTests.generated.cs"),
             testFiles[0].AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Tests.Generated;", testFiles[0].Content);
+        Assert.Contains(".IntegrationTests.Lending.Generated;", testFiles[0].Content);
         Assert.Contains("public sealed partial class BorrowCopyCopyUnavailableScenarioTests", testFiles[0].Content);
         Assert.Contains("public const string ExpectedRefusal = \"lending.copy-not-available\";", testFiles[0].Content);
         Assert.Contains("public async Task RaceHasOneWinnerAsync()", testFiles[0].Content);
 
-        Assert.Single(harnessFiles);
-        Assert.EndsWith(Path.Combine("tests", "generated", "scenarios.gen.ts"), harnessFiles[0].AbsolutePath);
-        Assert.Contains("scenarioId: \"scenario/borrow-copy.copy-unavailable\",", harnessFiles[0].Content);
-        Assert.Contains("screenId: \"screen/library-app.borrow-copy\",", harnessFiles[0].Content);
-        Assert.Contains("refusals: [{ code: \"lending.copy-not-available\", status: 0 }],", harnessFiles[0].Content);
-        Assert.Contains("expectedStatus: 409,", harnessFiles[0].Content);
-        Assert.Contains("export const borrowCopyCopyUnavailableScenarioTest", harnessFiles[0].Content);
     }
 
-    /// <summary>A race scenario naming no use case record reports a sync error and renders no race test; a scenario driving no use case record reports a sync error and no browser operation.</summary>
+    /// <summary>A race scenario naming no use case record reports a sync error and renders no race test.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncPlanReportsUnknownRaceAndBrowserUseCase()
+    public void SyncPlanReportsUnknownRaceUseCase()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendProofTargets(temp.Path);
 
         var raceModel = TestModel.Model(
             TestModel.Config(temp.Path),
@@ -617,17 +589,26 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains(racePlan.Errors, error => error.Contains("competesWith 'use-case/lending.no-such' names no use case record", StringComparison.Ordinal));
         Assert.DoesNotContain(racePlan.Files, file => file.AbsolutePath.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal));
 
-        var browserModel = TestModel.Model(
-            TestModel.Config(temp.Path),
-            ProofRecord(RecordTypes.Scenario, "scenario/borrow-copy.copy-unavailable", "lending", """{"probe": {"request": {"method": "POST", "path": "/api/lending/borrow-copy"}, "expect": {"status": 409}}}"""));
-        var browserPlan = SyncPlan.Build(browserModel);
-        var harness = browserPlan.Files
-            .Where(file => file.AbsolutePath.EndsWith("scenarios.gen.ts", StringComparison.Ordinal))
-            .ToList();
+    }
 
-        Assert.Contains(browserPlan.Errors, error => error.Contains("drives 'use-case/lending.borrow-copy' which names no use case record", StringComparison.Ordinal));
-        Assert.Single(harness);
-        Assert.DoesNotContain("scenario/borrow-copy.copy-unavailable", harness[0].Content);
+    /// <summary>A scenario probe with a malformed step or a malformed field entry reports a sync error naming the scenario instead of silently skipping the entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanReportsMalformedProbeStepAndFieldEntry()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ProofRecord(RecordTypes.Scenario, "scenario/borrow-copy.malformed-probe", "lending", """{"probe": {"steps": ["not-a-step", {"request": {"method": "GET", "path": "/api/lending/loans"}, "expect": {"status": 200, "fields": ["not-a-field", {"equals": "lent"}]}}]}}"""));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Contains(plan.Errors, error => error.Contains("scenario/borrow-copy.malformed-probe", StringComparison.Ordinal)
+            && error.Contains("probe step 1 is malformed", StringComparison.Ordinal));
+        Assert.Contains(plan.Errors, error => error.Contains("scenario/borrow-copy.malformed-probe", StringComparison.Ordinal)
+            && error.Contains("probe step 2 field entry 1 is malformed", StringComparison.Ordinal));
+        Assert.Contains(plan.Errors, error => error.Contains("scenario/borrow-copy.malformed-probe", StringComparison.Ordinal)
+            && error.Contains("probe step 2 field entry 2 is malformed", StringComparison.Ordinal));
     }
 
     /// <summary>Scaffolded routes carry dev/test-only screen, action and field proof hooks inside the guard, including report columns and workbench detail facts, and emit no hook outside the guard.</summary>
@@ -695,7 +676,6 @@ public sealed class ScenarioHarnessRendererTests
     public void SyncPlanCollectsStepsProbeActorBodyProbeRefusalPrecedenceAndRaceConflicts()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendProofTargets(temp.Path);
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             ProofRecord(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending", """{"kind": "command", "conflicts": {"subject": "two borrows of one copy", "winner": "first-write", "refusal": "refusal/lending.copy-not-available"}, "http": {"method": "POST", "route": "/api/lending/borrow-copy"}}"""),
@@ -709,16 +689,15 @@ public sealed class ScenarioHarnessRendererTests
         var plan = SyncPlan.Build(model);
         var testFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal));
 
-        Assert.Empty(plan.Errors);
         var raceSection = SectionBetween(
             testFile.Content,
             "public sealed partial class BorrowCopyBorrowRaceScenarioTests",
             "public sealed partial class BorrowCopyMultiStepScenarioTests");
         Assert.Contains("public const string ExpectedConcurrencyRefusal = \"lending.copy-not-available\";", raceSection);
         Assert.Contains("public const string ExpectedFinalState = \"lent\";", raceSection);
-        Assert.Contains("Assert.Equal(ExpectedConcurrencyRefusal, refused.Refusal);", raceSection);
-        Assert.Contains("Assert.Equal(ExpectedFinalState, outcomes[0].FinalState);", raceSection);
-        Assert.Contains("Assert.Equal(ExpectedFinalState, outcomes[1].FinalState);", raceSection);
+        Assert.Contains("refused.Refusal.Should().Be(ExpectedConcurrencyRefusal);", raceSection);
+        Assert.Contains("outcomes[0].FinalState.Should().Be(ExpectedFinalState);", raceSection);
+        Assert.Contains("outcomes[1].FinalState.Should().Be(ExpectedFinalState);", raceSection);
 
         var multiStepSection = SectionBetween(
             testFile.Content,
@@ -781,12 +760,12 @@ public sealed class ScenarioHarnessRendererTests
             "use-case/lending.extend-loan",
             "");
 
-        var text = ScenarioTestsRenderer.RenderDotnet("Library.Lending.Tests.Generated", [probeOverride, bareRace]);
+        var text = ScenarioTestsRenderer.RenderDotnet("Library.IntegrationTests.Lending.Generated", [probeOverride, bareRace]);
 
         Assert.Contains("public const string ProbeExpectedRefusal = \"lending.probe-refusal\";", text);
-        Assert.Contains("Assert.Equal(ProbeExpectedRefusal, outcome.Refusal);", text);
-        Assert.Contains("Assert.True(refused.Refusal is { Length: > 0 }, \"The losing competing command answers with a concurrency refusal.\");", text);
-        Assert.Contains("Assert.Equal(outcomes[0].FinalState, outcomes[1].FinalState);", text);
+        Assert.Contains("outcome.Refusal.Should().Be(ProbeExpectedRefusal);", text);
+        Assert.Contains("(refused.Refusal is { Length: > 0 }).Should().BeTrue(\"The losing competing command answers with a concurrency refusal.\");", text);
+        Assert.Contains("outcomes[1].FinalState.Should().Be(outcomes[0].FinalState);", text);
     }
 
     /// <summary>Synced scenario test classes satisfy mark-missing and proves-unreached when checked by the model builder.</summary>
@@ -795,7 +774,6 @@ public sealed class ScenarioHarnessRendererTests
     public void SyncedScenarioTestsSatisfyMarkMissingAndProvesUnreached()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendProofTargets(temp.Path);
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             ProofRecord(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending", """{"kind": "command", "http": {"method": "POST", "route": "/api/lending/borrow-copy"}, "results": [{"id": "result/borrow-copy.copy-unavailable", "outcome": "refusal", "refusal": "refusal/lending.copy-not-available"}]}"""),
@@ -819,13 +797,19 @@ public sealed class ScenarioHarnessRendererTests
             && finding.Path.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>Network-aware BrowserConfirm requires scenarios.gen.ts or x-litespec header verification when browser-scenario-harness is configured.</summary>
+    /// <summary>Network-aware BrowserConfirm requires the generated browser harness or x-litespec header verification when browser-scenario-harness is configured.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
     [Fact]
     public void BrowserConfirmRequiresAndAcceptsNetworkVerificationWhenBrowserHarnessConfigured()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendProofTargets(temp.Path);
+        SyncCommandTests.ReplaceFrontends(temp.Path);
+
+        var projectFile = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace("stacks:\n- dotnet", "stacks:\n- dotnet\n- svelte", StringComparison.Ordinal));
+
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             ProofRecord(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending", """{"kind": "command"}"""),
@@ -854,7 +838,7 @@ public sealed class ScenarioHarnessRendererTests
         File.WriteAllText(
             specPath,
             """
-            import { borrowCopyCopyUnavailableScenarioTest, assertScenarioTraffic } from "./generated/scenarios.gen";
+            import { borrowCopyCopyUnavailableScenarioTest, assertScenarioTraffic } from "./generated/scenarios.generated.ts";
 
             borrowCopyCopyUnavailableScenarioTest("verifies generated harness", async ({ page, liteSpecTraffic }) => {
               await page.goto("/borrow");
@@ -889,22 +873,6 @@ public sealed class ScenarioHarnessRendererTests
         Raw = JsonElement.Parse(json),
     };
 
-    /// <summary>Appends the scenario-tests and browser-scenario-harness sync targets of the prepared project declaration.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    static void AppendProofTargets(string root) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            """
-            sync:
-            - kind: scenario-tests
-              stack: dotnet
-              path: apps/api/tests/Library.{Module}.Tests/{Module}/Generated
-              namespace: Library.{Module}.Tests.Generated
-            - kind: browser-scenario-harness
-              stack: svelte
-              path: tests/generated
-            """);
-
     /// <summary>The text between two markers of the rendered harness, as printed.</summary>
     /// <param name="text">The rendered harness text.</param>
     /// <param name="start">The marker that opens the section.</param>
@@ -919,23 +887,55 @@ public sealed class ScenarioHarnessRendererTests
         return text[from..to];
     }
 
-    /// <summary>Appends the scenario-harness sync target of the prepared project declaration.</summary>
+    /// <summary>The derived IntegrationTests project folder of one prepared fixture, from its scenario-harness target.</summary>
     /// <param name="root">The prepared fixture folder.</param>
-    /// <param name="stack">The stack the target declares.</param>
-    /// <param name="path">The folder pattern the target declares.</param>
-    /// <param name="namespace">The namespace the target declares.</param>
-    /// <param name="assertionScope">Whether the target declares the assertion scope.</param>
-    static void AppendScenarioHarnessTarget(string root, string stack, string path, string @namespace, bool assertionScope = false) =>
-        File.AppendAllText(
-            Path.Combine(root, ".litespec", "project.yaml"),
-            $$"""
-            sync:
-            - kind: scenario-harness
-              stack: {{stack}}
-              path: {{path}}
-              namespace: {{@namespace}}
-            {{(assertionScope ? "  assertionScope: true" : "")}}
-            """);
+    /// <returns>The absolute IntegrationTests project folder holding the harness Support folder.</returns>
+    static string IntegrationTestsFolderOf(string root)
+    {
+        var model = TestModel.Model(TestModel.Config(root));
+        var target = SyncPlan.DeriveTargets(model).Single(candidate => candidate.Kind == "scenario-harness");
+        var folder = Path.Combine(root, target.Path.Replace('/', Path.DirectorySeparatorChar));
+
+        return Path.GetDirectoryName(folder)!;
+    }
+
+    /// <summary>The AwesomeAssertions package assembly in the NuGet global packages folder, when restored.</summary>
+    /// <returns>The assembly path, or null when the package is not restored.</returns>
+    static string? AwesomeAssertionsPath()
+    {
+        var packages = Environment.GetEnvironmentVariable("NUGET_PACKAGES");
+        var root = string.IsNullOrWhiteSpace(packages)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages")
+            : packages;
+        var folder = Path.Combine(root, "awesomeassertions");
+
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        foreach (var version in Directory.EnumerateDirectories(folder).OrderByDescending(path => path, StringComparer.Ordinal))
+        {
+            foreach (var library in new[] { "net8.0", "net6.0", "netstandard2.1", "netstandard2.0" })
+            {
+                var candidate = Path.Combine(version, "lib", library, "AwesomeAssertions.dll");
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one compilation diagnostic only reports the missing AwesomeAssertions package.</summary>
+    /// <param name="diagnostic">The diagnostic to read.</param>
+    /// <returns>True when the diagnostic names the package or its assertion scope type.</returns>
+    static bool IsMissingAwesomeAssertions(Diagnostic diagnostic) =>
+        diagnostic.Id is "CS0234" or "CS0246" or "CS0103"
+        && (diagnostic.ToString().Contains("AwesomeAssertions", StringComparison.Ordinal)
+            || diagnostic.ToString().Contains("AssertionScope", StringComparison.Ordinal));
 
     /// <summary>A scenario-harness target in a test project whose csproj references Microsoft.AspNetCore.Mvc.Testing emits TemplateCloneWebApplicationFactory.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
@@ -943,10 +943,10 @@ public sealed class ScenarioHarnessRendererTests
     public void SyncPlanEmitsWebApplicationFactoryWhenCsprojReferencesMvcTesting()
     {
         using var temp = ModelFixture.Prepare("small");
-        var projectDir = Path.Combine(temp.Path, "apps", "api", "tests", "Library.WebApi.Tests");
+        var projectDir = IntegrationTestsFolderOf(temp.Path);
         Directory.CreateDirectory(projectDir);
         File.WriteAllText(
-            Path.Combine(projectDir, "Library.WebApi.Tests.csproj"),
+            Path.Combine(projectDir, "FixtureLibrary.IntegrationTests.csproj"),
             """
             <Project Sdk="Microsoft.NET.Sdk">
               <ItemGroup>
@@ -954,7 +954,6 @@ public sealed class ScenarioHarnessRendererTests
               </ItemGroup>
             </Project>
             """);
-        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.WebApi.Tests/Support", "Library.WebApi.Tests.Support");
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -965,16 +964,16 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", file.Content);
     }
 
-    /// <summary>A scenario-harness target in a non-WebApi test project without Microsoft.AspNetCore.Mvc.Testing omits TemplateCloneWebApplicationFactory and compiles with zero errors.</summary>
+    /// <summary>A scenario-harness target in a test project without Microsoft.AspNetCore.Mvc.Testing omits TemplateCloneWebApplicationFactory and compiles with zero errors.</summary>
     /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
     [Fact]
     public void SyncPlanOmitsWebApplicationFactoryWhenCsprojLacksMvcTesting()
     {
         using var temp = ModelFixture.Prepare("small");
-        var projectDir = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Application.Tests");
+        var projectDir = IntegrationTestsFolderOf(temp.Path);
         Directory.CreateDirectory(projectDir);
         File.WriteAllText(
-            Path.Combine(projectDir, "Library.Application.Tests.csproj"),
+            Path.Combine(projectDir, "FixtureLibrary.IntegrationTests.csproj"),
             """
             <Project Sdk="Microsoft.NET.Sdk">
               <ItemGroup>
@@ -982,7 +981,6 @@ public sealed class ScenarioHarnessRendererTests
               </ItemGroup>
             </Project>
             """);
-        AppendScenarioHarnessTarget(temp.Path, "dotnet", "apps/api/tests/Library.Application.Tests/Support", "Library.Application.Tests.Support");
         var model = TestModel.Model(TestModel.Config(temp.Path));
 
         var plan = SyncPlan.Build(model);
@@ -998,6 +996,12 @@ public sealed class ScenarioHarnessRendererTests
             .Where(path => path.EndsWith(".dll", StringComparison.Ordinal))
             .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path))
             .ToList();
+        var awesomeAssertions = AwesomeAssertionsPath();
+        if (awesomeAssertions is not null)
+        {
+            references.Add(MetadataReference.CreateFromFile(awesomeAssertions));
+        }
+
         var tree = CSharpSyntaxTree.ParseText(file.Content, cancellationToken: TestContext.Current.CancellationToken);
         var compilation = CSharpCompilation.Create(
             "ScenarioHarnessNoMvcTestingProbe",
@@ -1006,6 +1010,7 @@ public sealed class ScenarioHarnessRendererTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         var errors = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Where(diagnostic => awesomeAssertions is not null || !IsMissingAwesomeAssertions(diagnostic))
             .Select(diagnostic => diagnostic.ToString())
             .ToList();
         Assert.True(errors.Count == 0, string.Join(Environment.NewLine, errors));

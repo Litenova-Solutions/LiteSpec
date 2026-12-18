@@ -19,6 +19,9 @@ sealed class ConsumerConfig
     /// <summary>Gets the consumer root.</summary>
     public string Root { get; }
 
+    /// <summary>Gets the declared project name from <c>project.name</c>, or empty when omitted.</summary>
+    public string ProjectName { get; private set; } = "";
+
     /// <summary>Gets configuration problems found while loading, such as a declared stack root with no folder.</summary>
     public IReadOnlyList<Finding> Problems { get; private set; } = [];
 
@@ -209,8 +212,12 @@ sealed class ConsumerConfig
         }
 
         var document = RecordText.Parse(text, RecordText.IsYaml(file)) as JsonObject ?? new JsonObject();
-        config.Marks = projectPaths.Settings.Marks;
+        config.Marks = MarkStyle.Xml;
         config.Layers = projectPaths.Settings.Layers;
+        if (ObjectAt(document, "project") is { } projectObj && StringAt(projectObj, "name") is { Length: > 0 } projectName)
+        {
+            config.ProjectName = projectName;
+        }
 
         var paths = ObjectAt(document, "paths");
         var dotnet = ObjectAt(ObjectAt(document, "stackConfig"), "dotnet");
@@ -384,7 +391,6 @@ sealed class ConsumerConfig
         config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
         config.SeedRoots = ReadRoots(config.Root, paths, "seeds", []);
         config.Frontends = ReadFrontends(config.Root, document);
-        config.Sync = ReadSyncTargets(document);
         config.StructureExtensions = ReadStructureExtensions(document, file, problems);
         config.Verify = VerifyConfig.Read(ObjectAt(document, "verify"));
         config.DeclaredApiClientRoot = StringAt(paths, "apiClient") is { } declaredApiClient
@@ -514,6 +520,31 @@ sealed class ConsumerConfig
         }
 
         config.IsContinuousIntegration = CliHost.Variable("CI") is { Length: > 0 };
+
+        if (string.Equals(config.Shape, "records-only", StringComparison.Ordinal))
+        {
+            var appsDir = Path.Combine(config.Root, "apps");
+            if (Directory.Exists(appsDir))
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    "A records-only project must not contain an 'apps/' source directory.",
+                    appsDir,
+                    1,
+                    null));
+            }
+        }
+        else if (config.Layers.Implementation == LayerPractice.Own || config.Layers.Proof == LayerPractice.Own)
+        {
+            problems.Add(new Finding(
+                "record-invalid",
+                "Factory projects (server or client-only) require all four layers (intent, behavior, implementation, proof) to use 'litespec'; 'own' is not permitted.",
+                file,
+                1,
+                null));
+        }
+
+        config.Sync = LiteSpec.Cli.Sync.SyncPlan.DeriveTargets(config);
         config.Problems = problems;
 
         return config;
@@ -680,82 +711,6 @@ sealed class ConsumerConfig
         return found;
     }
 
-    /// <summary>Reads the file sets <c>litespec sync</c> writes, the top-level sync array.</summary>
-    /// <param name="document">The project file object.</param>
-    /// <returns>The declared targets in declaration order, or an empty list when none are declared.</returns>
-    private static List<SyncTarget> ReadSyncTargets(JsonObject document)
-    {
-        if (document["sync"] is not JsonArray targets)
-        {
-            return [];
-        }
-
-        var found = new List<SyncTarget>();
-
-        foreach (var target in targets.OfType<JsonObject>())
-        {
-            if (JsonValues.PropString(target, "kind") is { Length: > 0 } kind
-                && JsonValues.PropString(target, "stack") is { Length: > 0 } stack
-                && JsonValues.PropString(target, "path") is { Length: > 0 } path)
-            {
-                static bool? OptionalBool(JsonObject container, string field) =>
-                    container[field] is JsonValue val && val.TryGetValue<bool>(out var parsed) ? parsed : null;
-
-                var dbContext = StringAt(target, "dbContext");
-                var assertionScope = OptionalBool(target, "assertionScope") ?? false;
-                found.Add(new SyncTarget(
-                    kind, stack, path,
-                    JsonValues.PropString(target, "namespace") ?? "",
-                    dbContext,
-                    assertionScope,
-                    StringAt(target, "placement"),
-                    StringAt(target, "visibility"),
-                    OptionalBool(target, "allowNewInContracts"),
-                    StringAt(target, "accessPoliciesNamespace"),
-                    StringAt(target, "persistenceDialect"),
-                    OptionalBool(target, "schemaPerModule"),
-                    StringAt(target, "martenTenancy"),
-                    StringAt(target, "indexStrategy"),
-                    StringAt(target, "endpointStyle"),
-                    StringAt(target, "sessionBinder"),
-                    StringAt(target, "recordStyle"),
-                    StringAt(target, "exceptionConstructor"),
-                    StringAt(target, "moneyWireAmount"),
-                    StringAt(target, "clockAbstraction"),
-                    StringAt(target, "pagingStyle"),
-                    StringAt(target, "portStubPath"),
-                    StringAt(target, "messengerInterface"),
-                    StringAt(target, "zodExportPattern"),
-                    StringAt(target, "notFoundException"),
-                    StringAt(target, "actingAccountInterface"),
-                    StringAt(target, "actingAccountClaimInput"),
-                    StringAt(target, "actingAccountGuidMember"),
-                    StringAt(target, "requestSuffix"),
-                    StringAt(target, "responseSuffix"),
-                    StringAt(target, "sessionIdConversion"),
-                    OptionalBool(target, "nullableSession") ?? false,
-                    StringAt(target, "returnStyle"),
-                    StringAt(target, "baseClass"),
-                    StringAt(target, "collectorInterface"),
-                    target["classPrefix"] is JsonValue prefixVal && prefixVal.TryGetValue<string>(out var prefixStr) ? prefixStr : null,
-                    OptionalBool(target, "emitBaseTypes"),
-                    StringAt(target, "loadRequiredStyle"),
-                    OptionalBool(target, "emitStoreAll") ?? false,
-                    StringAt(target, "tenantParamStyle"),
-                    StringAt(target, "eraseReturnType"),
-                    OptionalBool(target, "subscriberNameAttribute") ?? false,
-                    StringAt(target, "systemIdentityExpression"),
-                    OptionalBool(target, "fromCodeHierarchy") ?? false,
-                    StringAt(target, "floorplanImport"),
-                    StringAt(target, "mcpCallType"),
-                    StringAt(target, "mcpResultStyle"),
-                    OptionalBool(target, "connectionContextFields") ?? false,
-                    StringAt(target, "tenantFilterMode")));            }
-        }
-
-        return found;
-    }
-
     /// <summary>Reads the additive folder extensions under <c>structure.extensions</c>, validating path, reason, files and subfolders.</summary>
     /// <param name="document">The project file object.</param>
     /// <param name="projectFile">The absolute path of the project file, for findings.</param>
@@ -788,6 +743,15 @@ sealed class ConsumerConfig
                 problems.Add(new Finding(
                     "code-placement-drift",
                     "A structure.extensions entry must declare a non-empty relative 'path'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (IsForbiddenExtensionTarget(path))
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Structure extension '{path}' cannot target 'src/Modules/' or 'src/Hosts/'; those roots are closed whitelists.",
                     projectFile, 1, null));
                 continue;
             }
@@ -832,13 +796,16 @@ sealed class ConsumerConfig
 
             var invalidGlob = files.FirstOrDefault(glob =>
                 glob == "*"
-                || (glob == "*.cs" && !candidate.IsStandaloneProjectRoot));
+                || glob == "*.cs"
+                || glob.EndsWith("/*.cs", StringComparison.OrdinalIgnoreCase)
+                || !glob.StartsWith('*')
+                || glob.Length <= 4);
 
             if (invalidGlob is not null)
             {
                 problems.Add(new Finding(
                     "code-placement-drift",
-                    $"Structure extension '{path}' uses wildcard file pattern '{invalidGlob}'; declare explicit file suffixes such as '*Upgrade.cs'.",
+                    $"Structure extension '{path}' uses wildcard file pattern '{invalidGlob}'; declare explicit non-wildcard role suffixes such as '*Upgrade.cs'.",
                     projectFile, 1, null));
                 continue;
             }
@@ -847,6 +814,22 @@ sealed class ConsumerConfig
         }
 
         return found;
+    }
+
+    /// <summary>Whether an extension path targets the closed <c>src/Modules/</c> or <c>src/Hosts/</c> roots.</summary>
+    /// <param name="normalizedPath">The normalized forward-slash relative path.</param>
+    /// <returns>True when the path targets a closed Modules or Hosts root; otherwise false.</returns>
+    private static bool IsForbiddenExtensionTarget(string normalizedPath)
+    {
+        var trimmed = normalizedPath.Trim('/');
+        return trimmed.Equals("src/Modules", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("src/Modules/", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("apps/api/src/Modules", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("apps/api/src/Modules/", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("src/Hosts", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("src/Hosts/", StringComparison.OrdinalIgnoreCase)
+            || trimmed.Equals("apps/api/src/Hosts", StringComparison.OrdinalIgnoreCase)
+            || trimmed.StartsWith("apps/api/src/Hosts/", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Combines a root with a forward-slash relative path into an absolute path.</summary>

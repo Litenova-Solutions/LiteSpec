@@ -15,7 +15,7 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the command, query and result messages of every use case the records
-///     declare: one sealed partial record per message under a
+///     declare: one sealed record per message under a
 ///     <c>[MessageContract]</c> attribute naming its stable contract, and one per
 ///     result, each carrying the implements mark of its use case record. A use case
 ///     another module reaches is public and writes to
@@ -77,7 +77,7 @@ static class UseCaseMessagesRenderer
         stem + (kind == "command" ? "CommandResult" : "QueryResult");
 
     /// <summary>
-    ///     Renders one command or query message as C#: a sealed partial record under
+    ///     Renders one command or query message as C#: a sealed record under
     ///     its message contract attribute, implementing <c>ICommand</c> or
     ///     <c>IQuery</c> of its result, with one positional parameter per declared
     ///     input in record order, or one required or optional init property per input
@@ -178,11 +178,11 @@ static class UseCaseMessagesRenderer
         }
         else if (fields.Count == 0 && keyTemplate is null && guidMemberLine is null)
         {
-            lines.Add($"{visibility} sealed partial record {messageName} : {contract};");
+            lines.Add($"{visibility} sealed record {messageName} : {contract};");
         }
         else if (fields.Count == 0)
         {
-            lines.Add($"{visibility} sealed partial record {messageName} : {contract}");
+            lines.Add($"{visibility} sealed record {messageName} : {contract}");
             lines.Add("{");
             if (keyTemplate is not null)
             {
@@ -723,7 +723,7 @@ static class UseCaseMessagesRenderer
     }
 
     /// <summary>
-    ///     Renders one command or query result as C#: a sealed partial record with
+    ///     Renders one command or query result as C#: a sealed record with
     ///     one positional parameter per declared output in record order, or one
     ///     required or optional init property per output in the init-properties
     ///     style. An object output or a list of rows renders as a top-level part
@@ -789,7 +789,7 @@ static class UseCaseMessagesRenderer
 
         if (fields.Count == 0 && !initProperties)
         {
-            lines.Add($"{visibility} sealed partial record {resultName};");
+            lines.Add($"{visibility} sealed record {resultName};");
         }
         else if (initProperties)
         {
@@ -872,7 +872,7 @@ static class UseCaseMessagesRenderer
         ProjectModel? model = null) =>
         RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment, model);
 
-    /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one sealed partial record with one positional parameter or init property per field.</summary>
+    /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one sealed record with one positional parameter or init property per field.</summary>
     /// <param name="useCaseId">The use case identifier the part implements.</param>
     /// <param name="partTypeName">The part type name.</param>
     /// <param name="meaning">The meaning the record states for the carrying field.</param>
@@ -936,7 +936,7 @@ static class UseCaseMessagesRenderer
 
         if (fields.Count == 0 && !initProperties)
         {
-            lines.Add($"{visibility} sealed partial record {partTypeName};");
+            lines.Add($"{visibility} sealed record {partTypeName};");
         }
         else if (initProperties)
         {
@@ -1030,8 +1030,7 @@ static class UseCaseMessagesRenderer
     ///     resolves. A hand-written file of the message or result name in the same
     ///     folder suppresses that generated file; the other file still renders. A
     ///     generated file from an earlier sync never suppresses a render. A command
-    ///     or query that declares the target acting-account claim input implements
-    ///     the configured acting-account marker interface, a command that declares
+    ///     that declares
     ///     <c>outputs: none</c> renders an empty result with no aggregate identity
     ///     fallback, and each rendered or suppressed message and result records one
     ///     audit entry when the active build carries an audit sink; suppression
@@ -1071,7 +1070,7 @@ static class UseCaseMessagesRenderer
             var messageName = MessageNameOf(stem, kind);
             var resultName = ResultNameOf(stem, kind);
             var (segment, aggregateName) = AggregateFolderOf(model, record);
-            var isPublic = IsPublic(target, record);
+            var isPublic = IsPublic(record);
             var visibility = isPublic ? "public" : "internal";
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var homeNamespace = isPublic
@@ -1099,17 +1098,6 @@ static class UseCaseMessagesRenderer
 
             var inputFields = InputFieldsOf(record, messageName);
             var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
-            var actingAccountMarker = ActingAccountMarkerOf(target, kind, inputFields);
-            var inSeparateContractsProject = isPublic
-                && !string.Equals(Path.GetFullPath(contractsRoot), Path.GetFullPath(moduleContractsRoot), StringComparison.OrdinalIgnoreCase);
-
-            if (inSeparateContractsProject
-                && actingAccountMarker is { Length: > 0 }
-                && IsPlatformQualifiedType(actingAccountMarker)
-                && TryKernelInterfaceOfGuidMember(target.ActingAccountGuidMember, out var kernelMarker))
-            {
-                actingAccountMarker = kernelMarker;
-            }
             var messagePath = Path.Combine(inputsFolder, messageName + ".generated.cs");
             var existingHandFile = HandWrittenTypeFileOf(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
             var idempotencyKeyTemplate = IdempotencyKeyTemplateOf(record);
@@ -1148,16 +1136,13 @@ static class UseCaseMessagesRenderer
                             outputsNamespace,
                             target.Namespace,
                             visibility,
-                            target.RecordStyle,
+                            null,
                             idempotencyKeyTemplate,
                             typedIdSegment,
-                            actingAccountMarker,
-                            target.ActingAccountClaimInput,
-                            target.ActingAccountGuidMember,
-                            model)));
+                            model: model)));
                     RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
 
-                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression, model);
+                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, null, typedIdSegment, files, bypassSuppression, model);
 
                     if (kind == "command"
                         && isPublic
@@ -1172,7 +1157,7 @@ static class UseCaseMessagesRenderer
                                 inputFields,
                                 inputsNamespace,
                                 target.Namespace,
-                                target.RecordStyle,
+                                null,
                                 IsKeyedIdempotency(record),
                                 typedIdSegment,
                                 tenantIdType,
@@ -1206,7 +1191,7 @@ static class UseCaseMessagesRenderer
             var resultPath = Path.Combine(outputsFolder, resultName + ".generated.cs");
             var existingResultFile = HandWrittenTypeFileOf(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
             var resultRefusalReason = existingResultFile is not null
-                ? ResultShapeRefusalReason(existingResultFile, resultName, resultFields, target.RecordStyle)
+                ? ResultShapeRefusalReason(existingResultFile, resultName, resultFields, null)
                 : null;
 
             if (resultRefusalReason is not null)
@@ -1237,12 +1222,12 @@ static class UseCaseMessagesRenderer
                             outputsNamespace,
                             target.Namespace,
                             visibility,
-                            target.RecordStyle,
+                            null,
                             typedIdSegment,
                             model)));
                     RecordAudit(model, module, record.Id, resultPath, "generated", null, "file-name");
 
-                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, target.RecordStyle, typedIdSegment, files, bypassSuppression, model);
+                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, null, typedIdSegment, files, bypassSuppression, model);
                 }
                 else
                 {
@@ -1279,7 +1264,7 @@ static class UseCaseMessagesRenderer
 
         var stem = Naming.Pascal(useCaseName);
         var (segment, _) = AggregateFolderOf(model, useCase);
-        var isPublic = IsPublic(messagesTarget, useCase);
+        var isPublic = IsPublic(useCase);
         var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, module);
         var contractsRoot = SyncPlan.ResolveContractsFolder(moduleFolder);
         var homeFolder = isPublic
@@ -1296,82 +1281,10 @@ static class UseCaseMessagesRenderer
         return !HasHandWrittenTypeFile(inputsFolder, messageName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
     }
 
-    /// <summary>Whether one use case renders public in Contracts: false when the target declares internal visibility or domain placement, otherwise true when the target declares public visibility or contracts placement, or when its via names a consuming module.</summary>
-    /// <param name="target">The validated use-case-messages sync target.</param>
+    /// <summary>Whether one use case renders public in Contracts: true when its via names a consuming module (<c>module/...</c>), otherwise false for a module-private use case.</summary>
     /// <param name="record">The use case record.</param>
     /// <returns>True when the use case is public.</returns>
-    private static bool IsPublic(SyncTarget target, Record record)
-    {
-        if (target.Visibility == "internal" || target.Placement == "domain")
-        {
-            return false;
-        }
-
-        return target.Visibility == "public"
-            || target.Placement == "contracts"
-            || IsCrossModule(record);
-    }
-
-    /// <summary>
-    ///     The acting-account marker interface one message implements, or null when it
-    ///     carries no acting account: the target must configure both the marker
-    ///     interface name and the claim input name, and the use case must declare an
-    ///     input with the claim input name. The claim input itself keeps its declared
-    ///     property on the message, so the marker and the property together state the
-    ///     acting account instead of dropping it silently.
-    /// </summary>
-    /// <param name="target">The validated use-case-messages sync target.</param>
-    /// <param name="kind">The use case kind: command or query.</param>
-    /// <param name="inputFields">The typed inputs the use case record declares.</param>
-    /// <returns>The marker interface name as written for the kind, or null.</returns>
-    internal static string? ActingAccountMarkerOf(SyncTarget target, string kind, IReadOnlyList<MessageField> inputFields)
-    {
-        if (string.IsNullOrWhiteSpace(target.ActingAccountInterface)
-            || string.IsNullOrWhiteSpace(target.ActingAccountClaimInput)
-            || !inputFields.Any(field => string.Equals(field.Name, target.ActingAccountClaimInput.Trim(), StringComparison.Ordinal)))
-        {
-            return null;
-        }
-
-        return ActingAccountInterfaceNameOf(target.ActingAccountInterface, kind);
-    }
-
-    /// <summary>Whether a qualified type name sits in a <c>Platform</c> namespace.</summary>
-    /// <param name="qualified">The qualified type name.</param>
-    /// <returns>True when the type name belongs to a Platform namespace.</returns>
-    private static bool IsPlatformQualifiedType(string qualified) =>
-        qualified.Contains(".Platform.", StringComparison.Ordinal)
-        || qualified.StartsWith("Platform.", StringComparison.Ordinal);
-
-    /// <summary>Extracts the qualified interface name from an explicit acting-account Guid member when that interface sits in a <c>Kernel</c> namespace.</summary>
-    /// <param name="actingAccountGuidMember">The configured explicit interface member, such as <c>Claimwick.Kernel.Domain.IActingAccountMessage.ActingAccountGuid</c>.</param>
-    /// <param name="kernelInterface">The extracted Kernel interface name.</param>
-    /// <returns>True when the member names an interface in a Kernel namespace; otherwise false.</returns>
-    private static bool TryKernelInterfaceOfGuidMember(string? actingAccountGuidMember, out string kernelInterface)
-    {
-        kernelInterface = "";
-        if (string.IsNullOrWhiteSpace(actingAccountGuidMember))
-        {
-            return false;
-        }
-
-        var trimmed = actingAccountGuidMember.Trim();
-        var lastDot = trimmed.LastIndexOf('.');
-        if (lastDot <= 0 || lastDot == trimmed.Length - 1)
-        {
-            return false;
-        }
-
-        var iface = trimmed[..lastDot];
-        if (!iface.Contains(".Kernel.", StringComparison.Ordinal)
-            && !iface.StartsWith("Kernel.", StringComparison.Ordinal))
-        {
-            return false;
-        }
-
-        kernelInterface = iface;
-        return true;
-    }
+    private static bool IsPublic(Record record) => IsCrossModule(record);
 
     /// <summary>The marker interface name for one kind from the configured name: a name already ending in Command or Query names its own kind and swaps the suffix for the other kind, and any other name reads as a prefix that takes the kind suffix.</summary>
     /// <param name="configured">The configured acting account interface name or prefix.</param>
@@ -1701,7 +1614,7 @@ static class UseCaseMessagesRenderer
     /// <param name="handFile">The existing hand-written result file.</param>
     /// <param name="resultName">The expected result type name.</param>
     /// <param name="resultFields">The generated result fields.</param>
-    /// <param name="recordStyle">The configured target record style, or null.</param>
+    /// <param name="recordStyle">The record style, or null for the automatic threshold.</param>
     /// <returns>The shape-refusal reason, or null.</returns>
     private static string? ResultShapeRefusalReason(
         string handFile,
@@ -1755,7 +1668,7 @@ static class UseCaseMessagesRenderer
 
         if (expectedInitProperties && hasPositionalCtor)
         {
-            return $"Hand-written '{resultName}' uses a positional constructor while target recordStyle is init-properties.";
+            return $"Hand-written '{resultName}' uses a positional constructor while the generated result uses init properties.";
         }
 
         if (!expectedInitProperties && !hasPositionalCtor && hasInitProps)
@@ -1938,7 +1851,7 @@ static class UseCaseMessagesRenderer
         string? extraBodyMember = null)
     {
         var hasBody = idempotencyKeyTemplate is not null || extraBodyMember is not null;
-        lines.Add($"{indent}{visibility} sealed partial record {typeName}(");
+        lines.Add($"{indent}{visibility} sealed record {typeName}(");
 
         for (var index = 0; index < fields.Count; index++)
         {
@@ -1996,7 +1909,7 @@ static class UseCaseMessagesRenderer
         string? idempotencyKeyTemplate,
         string? extraBodyMember = null)
     {
-        lines.Add($"{visibility} sealed partial record {typeName}{contract}");
+        lines.Add($"{visibility} sealed record {typeName}{contract}");
         lines.Add("{");
 
         for (var index = 0; index < fields.Count; index++)

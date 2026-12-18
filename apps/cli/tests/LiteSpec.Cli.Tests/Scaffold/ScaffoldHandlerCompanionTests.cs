@@ -219,7 +219,7 @@ public sealed class ScaffoldHandlerCompanionTests
     /// <param name="persistenceDialect">The optional persistence dialect the target declares.</param>
     /// <returns>The sync target.</returns>
     private static SyncTarget HandlerTarget(string kind, string? persistenceDialect = null) =>
-        new(kind, "dotnet", "Modules/{module}/Application", "Library.{module}.Application", PersistenceDialect: persistenceDialect);
+        new(kind, "dotnet", "Modules/{module}/Application", "Library.{module}.Application", PersistenceDialect: persistenceDialect ?? "");
 
     /// <summary>Asserts the companion is a non-suppressing partial: it declares no handler interface and no HandleAsync method that a renderer would treat as a hand-written full handler.</summary>
     /// <param name="handler">The rendered handler source.</param>

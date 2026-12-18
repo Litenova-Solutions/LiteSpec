@@ -10,8 +10,8 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders continuous dispatch code for process orchestrators from the records: one
-///     <c>internal sealed partial record {Stem}ProcessState</c> and one
-///     <c>internal sealed partial class {Stem}ProcessOrchestrator</c> under
+///     <c>internal sealed record {Stem}ProcessState</c> and one
+///     <c>internal sealed class {Stem}ProcessOrchestrator</c> under
 ///     <c>Application/Processes/{Stem}/</c> carrying <c>Steps</c>, <c>after</c> waits,
 ///     <c>onHeld.retryAfter</c>, tenant-bearing <c>CorrelationKey</c>, and
 ///     <c>completesWith</c>.
@@ -83,7 +83,7 @@ static class ProcessDispatchRenderer
         ReactionDispatchRenderer.MappedDispatch CompletesWith);
 
     /// <summary>
-    ///     Collects generated partial process state and orchestrator files for every
+    ///     Collects generated sealed process state and orchestrator files for every
     ///     declared process record in the model.
     /// </summary>
     /// <param name="model">The built project model.</param>
@@ -144,7 +144,7 @@ static class ProcessDispatchRenderer
         }
     }
 
-    /// <summary>Renders the generated partial process state record.</summary>
+    /// <summary>Renders the generated sealed process state record.</summary>
     /// <param name="spec">The resolved process specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderStateDotnet(ProcessSpec spec)
@@ -190,11 +190,11 @@ static class ProcessDispatchRenderer
 
         if (spec.StateFields.Count == 0)
         {
-            lines.Add($"internal sealed partial record {spec.Stem}ProcessState;");
+            lines.Add($"internal sealed record {spec.Stem}ProcessState;");
         }
         else
         {
-            lines.Add($"internal sealed partial record {spec.Stem}ProcessState(");
+            lines.Add($"internal sealed record {spec.Stem}ProcessState(");
 
             for (var index = 0; index < spec.StateFields.Count; index++)
             {
@@ -207,7 +207,7 @@ static class ProcessDispatchRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the generated partial process orchestrator class.</summary>
+    /// <summary>Renders the generated sealed process orchestrator class.</summary>
     /// <param name="spec">The resolved process specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
     public static string RenderOrchestratorDotnet(ProcessSpec spec)
@@ -257,7 +257,7 @@ static class ProcessDispatchRenderer
             : $"Orchestrates {spec.ProcessId}.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.ProcessId));
-        lines.Add($"internal sealed partial class {orchestratorName} : ISagaOrchestrator<{stateName}, {spec.Trigger.EventType}>");
+        lines.Add($"internal sealed class {orchestratorName} : ISagaOrchestrator<{stateName}, {spec.Trigger.EventType}>");
         lines.Add("{");
         lines.Add("    /// <summary>The saga definition identifier: the process record this orchestrator drives.</summary>");
         lines.Add($"    public string SagaDefinitionId => \"{SyncNaming.EscapeLiteral(spec.ProcessId)}\";");
@@ -278,15 +278,6 @@ static class ProcessDispatchRenderer
         {
             var triggerTenant = spec.StateFields.First(field => field.PropertyName == spec.TenantStateProperty).TriggerPropertyName;
             lines.Add($"    public string CorrelationKey({spec.Trigger.EventType} trigger) => $\"{{trigger.{triggerTenant}}}:{{trigger.{spec.CorrelationProperty}}}\";");
-        }
-        else if (spec.CorrelationIncludesTenant)
-        {
-            lines.Add($"    public string CorrelationKey({spec.Trigger.EventType} trigger)");
-            lines.Add("    {");
-            lines.Add("        string? tenantId = null;");
-            lines.Add("        ResolveCorrelationTenant(trigger, ref tenantId);");
-            lines.Add($"        return string.IsNullOrWhiteSpace(tenantId) ? $\"{{trigger.{spec.CorrelationProperty}}}\" : $\"{{tenantId}}:{{trigger.{spec.CorrelationProperty}}}\";");
-            lines.Add("    }");
         }
         else
         {
@@ -331,7 +322,6 @@ static class ProcessDispatchRenderer
         lines.Add("        ArgumentNullException.ThrowIfNull(commands);");
         lines.Add($"        var command = {ReactionDispatchRenderer.BuildCommandConstruction(spec.CompletesWith.Command, spec.CompletesWith.ArgumentExpressions)};");
         ReactionDispatchRenderer.EmitSettingsBlock(lines, "settings", spec.CompletesWith.IdempotencyKeyExpression, spec.CompletesWith.TenantIdExpression, "        ");
-        lines.Add("        ConfigureCompleteSettings(state, ref settings);");
         lines.Add("        await commands.SendAsync(command, settings, cancellationToken).ConfigureAwait(false);");
         lines.Add("    }");
 
@@ -348,7 +338,6 @@ static class ProcessDispatchRenderer
             lines.Add("    {");
             lines.Add($"        var command = {ReactionDispatchRenderer.BuildCommandConstruction(step.Dispatch.Command, step.Dispatch.ArgumentExpressions)};");
             ReactionDispatchRenderer.EmitSettingsBlock(lines, "settings", step.Dispatch.IdempotencyKeyExpression, step.Dispatch.TenantIdExpression, "        ");
-            lines.Add($"        Configure{step.MethodName}Settings(state, ref settings);");
             lines.Add("");
             lines.Add("        try");
             lines.Add("        {");
@@ -368,29 +357,6 @@ static class ProcessDispatchRenderer
             lines.Add("    }");
         }
 
-        if (spec.CorrelationIncludesTenant && spec.TenantStateProperty is null)
-        {
-            lines.Add("");
-            lines.Add("    /// <summary>Resolves the tenant identifier included in the saga correlation key when the trigger carries no tenant field.</summary>");
-            lines.Add("    /// <param name=\"trigger\">The trigger event instance.</param>");
-            lines.Add("    /// <param name=\"tenantId\">The tenant identifier to prepend to the correlation key.</param>");
-            lines.Add($"    partial void ResolveCorrelationTenant({spec.Trigger.EventType} trigger, ref string? tenantId);");
-        }
-
-        foreach (var step in spec.Steps)
-        {
-            lines.Add("");
-            lines.Add($"    /// <summary>Adjusts command mediation settings for the '{SyncNaming.EscapeXml(step.Id)}' step.</summary>");
-            lines.Add("    /// <param name=\"state\">The saga state.</param>");
-            lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-            lines.Add($"    partial void Configure{step.MethodName}Settings({stateName} state, ref CommandMediationSettings settings);");
-        }
-
-        lines.Add("");
-        lines.Add("    /// <summary>Adjusts command mediation settings for the completion command.</summary>");
-        lines.Add("    /// <param name=\"state\">The saga state.</param>");
-        lines.Add("    /// <param name=\"settings\">The mediation settings to customize.</param>");
-        lines.Add($"    partial void ConfigureCompleteSettings({stateName} state, ref CommandMediationSettings settings);");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";

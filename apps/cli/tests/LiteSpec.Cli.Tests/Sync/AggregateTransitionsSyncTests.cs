@@ -174,20 +174,17 @@ public sealed class AggregateTransitionsSyncTests
     public void SyncWritesTransitionMatrixFilesAndReportsDrift()
     {
         using var temp = ModelFixture.Prepare("small");
-        AppendSyncTarget(temp.Path, """
-            sync:
-            - kind: aggregate-transitions
-              stack: dotnet
-              path: apps/api/src/Modules/Library.{Module}
-              namespace: Library.{Module}
-            """);
+        var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectPath,
+            File.ReadAllText(projectPath).Replace("name: Fixture Library", "name: Library", StringComparison.Ordinal));
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
 
         var file = Path.Combine(
-            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingAggregateTransitions.generated.cs");
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs");
         Assert.True(File.Exists(file), "lending transition matrix file");
         Assert.Single(Directory.GetFiles(temp.Path, "*AggregateTransitions.generated.cs", SearchOption.AllDirectories));
 
@@ -289,12 +286,6 @@ public sealed class AggregateTransitionsSyncTests
     /// <returns>True when the compiled class allows the movement.</returns>
     static bool IsAllowed(Type type, string fromState, string toState, string? movedBy) =>
         (bool)type.GetMethod("IsAllowed")!.Invoke(null, [fromState, toState, movedBy])!;
-
-    /// <summary>Appends one sync target block to the fixture project file.</summary>
-    /// <param name="root">The prepared fixture folder.</param>
-    /// <param name="yaml">The sync target block text.</param>
-    static void AppendSyncTarget(string root, string yaml) =>
-        File.AppendAllText(Path.Combine(root, ".litespec", "project.yaml"), "\n" + yaml + "\n");
 
     /// <summary>
     ///     The load context of one compiled matrix: assemblies the probe does not find

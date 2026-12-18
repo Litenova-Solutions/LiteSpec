@@ -120,16 +120,11 @@ static partial class SyncPlan
         return true;
     }
 
-    /// <summary>Returns the injected parameter type, field name, and timestamp expression for a configured <c>clockAbstraction</c>.</summary>
-    /// <param name="clockAbstraction">The configured <c>clockAbstraction</c> value, or null for <c>time-provider</c>.</param>
+    /// <summary>Returns the canonical injected parameter type, field name, and timestamp expression for <see cref="TimeProvider" />.</summary>
+    /// <param name="clockAbstraction">Unused legacy parameter; LiteSpec 7.0.0 always injects <see cref="TimeProvider" />.</param>
     /// <returns>The parameter type, private field name, and UTC timestamp expression.</returns>
-    internal static (string TypeName, string FieldName, string NowExpression) ClockAbstractionOf(string? clockAbstraction) =>
-        clockAbstraction switch
-        {
-            "execution-context" => ("IExecutionContext", "_executionContext", "_executionContext.HandledAt"),
-            "handled-clock" => ("IHandledClock", "_handledClock", "_handledClock.Now"),
-            _ => ("TimeProvider", "_timeProvider", "_timeProvider.GetUtcNow()"),
-        };
+    internal static (string TypeName, string FieldName, string NowExpression) ClockAbstractionOf(string? clockAbstraction = null) =>
+        ("TimeProvider", "_timeProvider", "_timeProvider.GetUtcNow()");
 
     /// <summary>Finds orphaned generated frontend slice files (<c>*.generated.ts</c>, <c>*.generated.svelte.ts</c> under <c>src/lib/screens/</c>) and orphaned <c>*ScreenShell.generated.svelte</c> files under declared <c>screen-shells</c> folders.</summary>
     /// <param name="model">The built project model holding frontends and sync targets.</param>

@@ -58,7 +58,6 @@ static class AggregateTransitionGuardsRenderer
     /// <param name="Moves">Every declared movement of the act, in declaration order.</param>
     /// <param name="RefusalException">The exact mapped domain exception class name a disallowed movement raises, or null when no record maps one.</param>
     /// <param name="IdExpression">The identity expression a creation factory passes to the root constructor: the identity argument, its fallback, or a minted identifier.</param>
-    /// <param name="Suppressed">Whether a hand-written partial already defines the act, so the guard method is left out and only its body declaration stands.</param>
     public sealed record Guard(
         string Act,
         bool Creation,
@@ -67,8 +66,7 @@ static class AggregateTransitionGuardsRenderer
         IReadOnlyList<string> AllowedFromStates,
         IReadOnlyList<StateMove> Moves,
         string? RefusalException,
-        string IdExpression,
-        bool Suppressed = false);
+        string IdExpression);
 
     /// <summary>The generated companion of one aggregate root: its identity, title, initial state, typed properties, and guards.</summary>
     /// <param name="AggregateId">The aggregate identifier, such as aggregate/lending.loan.</param>
@@ -178,7 +176,7 @@ static class AggregateTransitionGuardsRenderer
     /// <returns>The lines of the constructor, or an empty list.</returns>
     private static List<string> ConstructorLines(Root root, string pascal, string kebab)
     {
-        if (!root.Guards.Any(guard => guard.Creation && !guard.Suppressed))
+        if (!root.Guards.Any(guard => guard.Creation))
         {
             return [];
         }
@@ -287,11 +285,6 @@ static class AggregateTransitionGuardsRenderer
     /// <returns>The lines of the guard method, preceded by one blank line.</returns>
     private static List<string> GuardLines(Root root, string pascal, string kebab, Guard guard)
     {
-        if (guard.Suppressed)
-        {
-            return [];
-        }
-
         var lines = new List<string> { "" };
         var summary = guard.Creation && guard.Moves.Count > 0
             ? $"Creates a new {kebab} and enters the {Naming.Kebab(guard.Moves[0].ToState)} state."
@@ -434,12 +427,11 @@ static partial class SyncPlan
     /// <summary>
     ///     Collects generated aggregate transition guard files when linked: one partial
     ///     root companion per aggregate with states, typed data, or transitions, in the
-    ///     Domain folder of the aggregate. An act a hand-written partial already defines
-    ///     keeps only its body declaration in the companion, and a disallowed transition whose trigger maps
+    ///     Domain folder of the aggregate. A disallowed transition whose trigger maps
     ///     more than one refusal code reports an error and writes no companion for its
     ///     aggregate, so no guard ever throws a guessed exception. A non-partial hand-written
-    ///     root of the same name in the folder also writes no companion, because a partial
-    ///     declaration beside it would not compile.
+    ///     root of the same name in the folder reports an error and writes no companion,
+    ///     because a partial declaration beside it would not compile.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
@@ -505,11 +497,13 @@ static partial class SyncPlan
 
             if (CollidesWithHandWrittenRoot(folder, pascal))
             {
+                errors.Add(
+                    $"Aggregate '{record.Id}' hand-written root '{pascal}' is not partial; declare it partial so the generated companion can join it, then run sync again.");
                 continue;
             }
 
             var initialState = InitialStateOf(matrix);
-            var guards = GuardsOf(model, matrix, codesByTrigger, name, pascal, HandWrittenActsOf(folder, pascal));
+            var guards = GuardsOf(model, matrix, codesByTrigger, name, pascal);
             var root = new AggregateTransitionGuardsRenderer.Root(
                 record.Id, name, record.Title, initialState, dataProperties, guards);
             var usings = UsingsOf(model, target, module, name, moduleNamespace, plural, dataFields, guards, initialState);
@@ -719,24 +713,21 @@ static partial class SyncPlan
     /// <summary>
     ///     The guards of one aggregate: one per act its allowed transitions name, in
     ///     declaration order, a creation act kept over instance acts of the same name.
-    ///     An act a hand-written partial already defines is suppressed. The mapped
-    ///     exception of an act is the one refusal code its trigger maps, when exactly
-    ///     one code maps to it.
+    ///     The mapped exception of an act is the one refusal code its trigger maps, when
+    ///     exactly one code maps to it.
     /// </summary>
     /// <param name="model">The built project model holding the moving use case records.</param>
     /// <param name="matrix">The transition matrix of the aggregate.</param>
     /// <param name="codesByTrigger">Every distinct refusal code each trigger maps, by trigger identifier.</param>
     /// <param name="name">The aggregate name in kebab-case.</param>
     /// <param name="pascal">The root type name in PascalCase.</param>
-    /// <param name="suppressed">The act names a hand-written partial already defines.</param>
     /// <returns>The guards in declaration order.</returns>
     private static List<AggregateTransitionGuardsRenderer.Guard> GuardsOf(
         ProjectModel model,
         AggregateTransitionsRenderer.Matrix matrix,
         Dictionary<string, List<string>> codesByTrigger,
         string name,
-        string pascal,
-        HashSet<string> suppressed)
+        string pascal)
     {
         var order = new List<string>();
         var rowsByAct = new Dictionary<string, List<AggregateTransitionsRenderer.Row>>(StringComparer.Ordinal);
@@ -793,8 +784,7 @@ static partial class SyncPlan
                         .Distinct()
                         .ToList(),
                 exception,
-                creation ? IdExpressionOf(arguments, pascal) : "",
-                suppressed.Contains(act)));
+                creation ? IdExpressionOf(arguments, pascal) : ""));
         }
 
         return guards;
@@ -1018,61 +1008,6 @@ static partial class SyncPlan
         return false;
     }
 
-    /// <summary>The act names a hand-written partial root already defines in the aggregate folder, so the companion suppresses them.</summary>
-    /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
-    /// <param name="pascal">The root type name in PascalCase.</param>
-    /// <returns>The method names the hand-written part of the root declares.</returns>
-    private static HashSet<string> HandWrittenActsOf(string folder, string pascal)
-    {
-        var acts = new HashSet<string>(StringComparer.Ordinal);
-
-        if (!Directory.Exists(folder))
-        {
-            return acts;
-        }
-
-        try
-        {
-            foreach (var file in Directory.GetFiles(folder, "*.cs"))
-            {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
-                {
-                    if (type.Identifier.ValueText != pascal)
-                    {
-                        continue;
-                    }
-
-                    foreach (var method in type.DescendantNodes().OfType<MethodDeclarationSyntax>())
-                    {
-                        acts.Add(method.Identifier.ValueText);
-                    }
-                }
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return acts;
-        }
-
-        return acts;
-    }
-
     /// <summary>The using namespaces one root companion needs, in sorted order: the kernel domain contract, the identifier folder of the root, its states and exceptions folders when it uses them, and the namespaces its typed fields and act arguments need.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The active sync target.</param>
@@ -1106,7 +1041,7 @@ static partial class SyncPlan
             usings.Add(moduleNamespace + ".Domain." + plural + ".States");
         }
 
-        var active = guards.Where(guard => !guard.Suppressed).ToList();
+        var active = guards;
 
         if (active.Any(guard => guard.RefusalException is not null))
         {

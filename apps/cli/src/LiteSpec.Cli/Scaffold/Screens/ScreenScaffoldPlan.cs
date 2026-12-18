@@ -100,15 +100,15 @@ static class ScreenScaffoldPlan
             try
             {
                 var hooksModule = HooksModuleOf(model, frontend);
-                var usesDataSlices = HasFrontendSliceTarget(model, frontend, "screen-data-slices")
-                    && !string.Equals(record.Field("slices"), "custom", StringComparison.Ordinal);
+                var usesDataSlices = HasFrontendSliceTarget(model, frontend, "screen-data-slices");
                 var usesGeneratedForms = HasFrontendSliceTarget(model, frontend, "screen-forms")
-                    && !string.Equals(record.Field("forms") ?? record.Field("slices"), "custom", StringComparison.Ordinal)
                     && !string.Equals(contract.Transport, "server-session", StringComparison.Ordinal)
                     && !contract.OfflineCapable
                     && contract.Archetype is "form" or "wizard" or "settings"
                     && (contract.Form is not null || contract.Settings is { Sections.Count: > 0 });
-                var shellComponent = ScreenContractsRenderer.ShellComponentOf(contract.Archetype, record.Field("shell"));
+                var shellComponent = HasRequiredTemplateFacts(contract.Archetype, contract)
+                    ? ScreenContractsRenderer.ShellComponentOf(contract.Archetype, record.Field("shell"))
+                    : null;
                 var shellsImportBase = ShellsImportBaseOf(model, frontend);
                 var context = new RouteContext(
                     model,
@@ -239,6 +239,22 @@ static class ScreenScaffoldPlan
 
         return $"#lib/{relative}/use-case-hooks.generated.ts";
     }
+
+    /// <summary>Determines whether a CRUD screen supplies the required template facts for its generated shell, matching the sync shell renderer.</summary>
+    /// <param name="archetype">The CRUD archetype.</param>
+    /// <param name="contract">The built screen contract, or null when no route contract exists.</param>
+    /// <returns>True when every required fact is present; otherwise false.</returns>
+    private static bool HasRequiredTemplateFacts(
+        string archetype,
+        ScreenContractsRenderer.ScreenContract? contract) =>
+        archetype switch
+        {
+            "list" => contract is { Columns: { Count: > 0 }, List: not null },
+            "detail" => contract is { Detail: { Read.Length: > 0, Identity.Length: > 0 } },
+            "form" => contract is { Form.Command.Length: > 0 },
+            "settings" => contract is { Settings.Sections.Count: > 0 },
+            _ => false,
+        };
 
     /// <summary>Whether a <c>{screen}</c>-parameterized sync target of the given kind serves the frontend.</summary>
     /// <param name="model">The built project model holding sync targets.</param>

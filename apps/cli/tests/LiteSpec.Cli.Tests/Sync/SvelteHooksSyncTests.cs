@@ -14,7 +14,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 public sealed class SvelteHooksSyncTests
 {
     /// <summary>The svelte-use-case-hooks target the collect calls render for.</summary>
-    private static readonly SyncTarget Target = new("svelte-use-case-hooks", "svelte", "apps/web/src/lib/litespec", "");
+    private static readonly SyncTarget Target = new("svelte-use-case-hooks", "svelte", "apps/web/src/lib/litespec", "", "");
 
     /// <summary>A query a screen offers renders its key factory, a never refusal union and its contract descriptor.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
@@ -741,6 +741,12 @@ public sealed class SvelteHooksSyncTests
     {
         using var temp = TestCli.Temp("sync");
         WriteProject(temp.Path, audience: "session", hooksEnabled: false);
+
+        // A records-only project derives no sync targets, so the hooks target stays disabled.
+        var projectFile = Path.Combine(temp.Path, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace("shape: server", "shape: records-only", StringComparison.Ordinal));
 
         var findings = FrontendFindings(temp.Path);
         var finding = Assert.Single(findings, candidate => candidate.Code == "frontend-hooks-disabled");

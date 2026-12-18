@@ -14,17 +14,29 @@ required:
 allOf:
 - if:
     properties:
-      layers:
-        anyOf:
-        - required:
-          - implementation
-        - required:
-          - proof
+      shape:
+        const: records-only
     required:
-    - layers
+    - shape
   then:
+    properties:
+      layers:
+        not:
+          anyOf:
+          - required:
+            - implementation
+          - required:
+            - proof
+  else:
     required:
     - stacks
+    properties:
+      layers:
+        required:
+        - intent
+        - behavior
+        - implementation
+        - proof
 - if:
     properties:
       shape:
@@ -37,7 +49,7 @@ allOf:
 properties:
   schemaVersion:
     $comment: 'Each release pins one exact shape. A consumer adopting a later release absorbs every difference at that moment, so no minor-compatible range exists between two releases. See litespec/core/authoring#publish-each-release-as-a-complete-contract and litespec/core/authoring#exclude-cross-release-compatibility-work.'
-    const: 1
+    const: 2
   project:
     type: object
     additionalProperties: false
@@ -48,44 +60,37 @@ properties:
         type: string
         minLength: 1
   size:
-    description: The size of this project. Small requires the core record types with Architecture and Integration test projects; large adds problems, features, flows and scenarios with the Acceptance project.
+    description: The size of this project. Small requires the core record types with explicit-plane Unit, Integration, and Architecture tests; large adds problems, features, flows, and scenarios with Acceptance tests.
     type: string
     enum:
     - small
     - large
   layers:
-    description: The record layers this project claims, each with the practice it follows. intent and behavior take litespec. implementation and proof take litespec, the LiteSpec practice for the layer, or own, which keeps the project's own practice and checks only that code and tests mark the records they serve. A layer left out is not claimed, and no check reads it.
+    description: The record layers this project claims. Factory projects (server and client-only) claim all four layers (intent, behavior, implementation, proof) as litespec. Only shape records-only omits implementation and proof.
     type: object
     additionalProperties: false
     required:
     - intent
+    - behavior
     properties:
       intent:
         const: litespec
       behavior:
         const: litespec
       implementation:
-        enum:
-        - litespec
-        - own
+        const: litespec
       proof:
-        enum:
-        - litespec
-        - own
-    dependentRequired:
-      implementation:
-      - behavior
-      proof:
-      - behavior
+        const: litespec
   shape:
-    description: 'The shape of this project: server for a project with a backend, client-only for a project with frontends and no backend. Defaults to server.'
+    description: 'The shape of this project: server for a project with a backend, client-only for a project with frontends and no backend, or records-only for a specification repository with no apps/ source directory. Defaults to server.'
     type: string
     enum:
     - server
     - client-only
+    - records-only
     default: server
   stacks:
-    description: 'The stacks this project builds with: dotnet for the backend, and one per frontend from its platform (svelte). Required when the project claims implementation or proof; otherwise a stack is informational.'
+    description: 'The stacks this project builds with: dotnet for the backend, and svelte for controlled frontends.'
     type: array
     uniqueItems: true
     items:
@@ -94,57 +99,66 @@ properties:
       - dotnet
       - svelte
   stackConfig:
-    description: Per-stack configuration, keyed by stack id. Each stack documents its own keys beside this schema.
+    description: Per-stack configuration, keyed by stack id.
     type: object
     properties:
       dotnet:
-        description: Paths the model builder reads for the .NET backend. Each supports one segment wildcard; modules expands to every matching folder and the rest expand to the first matching folder.
+        description: Closed .NET backend configuration. Persistence is strictly postgresql+marten or sqlite+efcore, and marks are locked to XML documentation comments.
         type: object
         additionalProperties: false
         properties:
           modules:
-            description: 'The module projects the model builder reads: one project per module under Modules/, each with its Domain, Application, Infrastructure and WebApi layers. Defaults to apps/api/src/Modules/*. A single project holding every module stays allowed as apps/api/src/*.Modules.'
+            description: 'The module projects the model builder reads: one project per module under apps/api/src/Modules/*.'
             $ref: '#/$defs/projectPath'
           kernel:
-            description: 'The Kernel project the model builder reads: the business values every module speaks, where reasonless names are allowed. Defaults to apps/api/src/*.Kernel.'
+            description: 'The Kernel project the model builder reads: apps/api/src/{Product}.Kernel.'
             $ref: '#/$defs/projectPath'
           platform:
-            description: 'The Platform project the model builder reads: the technical capabilities with no business words. Defaults to apps/api/src/*.Platform.'
+            description: 'The Platform project the model builder reads: apps/api/src/{Product}.Platform.'
             $ref: '#/$defs/projectPath'
           webapi:
-            description: The web API host projects, one path each.
+            description: The web API host projects under apps/api/src/Hosts/.
             type: array
             minItems: 1
             uniqueItems: true
             items:
               $ref: '#/$defs/projectPath'
           worker:
-            description: The worker host projects, one path each.
+            description: The background worker host projects under apps/api/src/Hosts/.
             type: array
             minItems: 1
             uniqueItems: true
             items:
               $ref: '#/$defs/projectPath'
-          templateStore:
-            description: 'The one C# file holding the notification template store: its top-level dictionary keys are the template keys, and its texts write parameters as {{PascalCaseName}}. Defaults to none, which leaves the template checks silent.'
-            $ref: '#/$defs/projectPath'
           persistence:
-            description: 'The persistence provider and ORM selected by the .NET backend: postgresql or sqlite, paired with marten or efcore. Defaults to postgresql with marten.'
+            description: 'The closed .NET persistence binding: postgresql with marten, or sqlite with efcore. Defaults to postgresql with marten.'
             type: object
             additionalProperties: false
+            required:
+            - provider
+            - orm
             properties:
               provider:
                 type: string
                 enum:
                 - postgresql
                 - sqlite
-                default: postgresql
               orm:
                 type: string
                 enum:
                 - marten
                 - efcore
-                default: marten
+            oneOf:
+            - properties:
+                provider:
+                  const: postgresql
+                orm:
+                  const: marten
+            - properties:
+                provider:
+                  const: sqlite
+                orm:
+                  const: efcore
     propertyNames:
       enum:
       - dotnet
@@ -160,291 +174,6 @@ properties:
         description: Enables cached ts.createProgram semantic resolution when tsconfig.json is present.
         type: boolean
         default: true
-  sync:
-    description: 'The files `litespec sync` writes from the records: one target per kind and stack, each naming the folder the files go in. A file the records render that is missing or differs is a `sync-drift` finding.'
-    type: array
-    uniqueItems: true
-    items:
-      type: object
-      additionalProperties: false
-      required:
-      - kind
-      - stack
-      - path
-      properties:
-        kind:
-          description: 'The record facts the target writes: refusal codes, permission ids, domain event decisions, closed value sets, module wiring, cast values, typed ids, aggregate states, domain events, domain exceptions, marten repositories, efcore repositories, pipeline definitions, use-case messages, webapi transport, svelte use-case hooks, calculation examples, aggregate transitions, scenario harness, efcore configurations, marten configurations, read models, contract events, rule tables, persistence registry, validators, parsers, settings accessors, aggregate transition guards, mcp tools, scope lookups, read-model projectors, cross-module readers, outbox wiring, reaction dispatch, recurring jobs, telemetry wiring, scenario tests, or browser scenario harness.'
-          type: string
-          enum:
-          - refusal-codes
-          - permissions
-          - event-decisions
-          - closed-sets
-          - module-wiring
-          - cast
-          - typed-ids
-          - aggregate-states
-          - domain-events
-          - domain-exceptions
-          - marten-repositories
-          - efcore-repositories
-          - pipeline-definitions
-          - use-case-messages
-          - webapi-transport
-          - svelte-use-case-hooks
-          - calculation-examples
-          - aggregate-transitions
-          - scenario-harness
-          - efcore-configurations
-          - marten-configurations
-          - read-models
-          - contract-events
-          - rule-tables
-          - persistence-registry
-          - validators
-          - parsers
-          - settings-accessors
-          - aggregate-transition-guards
-          - mcp-tools
-          - scope-lookups
-          - read-model-projectors
-          - cross-module-readers
-          - outbox-wiring
-          - reaction-dispatch
-          - recurring-jobs
-          - telemetry-wiring
-          - scenario-tests
-          - browser-scenario-harness
-          - command-handlers
-          - query-handlers
-          - external-systems
-          - notifications
-          - screen-data-slices
-          - screen-forms
-          - screen-shells
-          - withheld-tests
-          - stored-contracts
-        stack:
-          description: 'The stack the target writes for: dotnet writes C#, svelte writes TypeScript. Cast targets support dotnet and svelte; svelte-use-case-hooks, browser-scenario-harness, screen-data-slices, screen-forms, and screen-shells support svelte; event decisions, closed sets, and .NET code generators need a .NET stack.'
-          type: string
-          enum:
-          - dotnet
-          - svelte
-        path:
-          description: 'The folder the target writes into, relative to the consumer root. For a .NET stack the path may hold {module} for the record module name or {Module} for the same name in PascalCase, and each module writes its file into its own resolved folder; without a placeholder each module writes into <path>/<Module>/. For screen-data-slices and screen-forms targets the path holds {screen} for each kebab-case screen slice folder name.'
-          $ref: '#/$defs/projectPath'
-        namespace:
-          description: 'The C# namespace of the generated files, with {module} or {Module} for the module name. Required for a .NET stack; unused for a TypeScript stack.'
-          type: string
-          minLength: 1
-        placement:
-          description: 'Where typed-ids or use-case-messages are placed: contracts or domain. Defaults to contracts for shared identifiers and public messages.'
-          type: string
-          enum:
-          - contracts
-          - domain
-        visibility:
-          description: 'Type accessibility for typed-ids or use-case-messages: public or internal.'
-          type: string
-          enum:
-          - public
-          - internal
-        allowNewInContracts:
-          description: 'Whether typed-ids placed in Contracts emit a public New() factory method. Defaults to true.'
-          type: boolean
-        accessPoliciesNamespace:
-          description: 'Optional C# namespace holding AccessPolicies helpers for pipeline-definitions targets; defaults to <Root>.Platform.Access.'
-          type: string
-          minLength: 1
-        dbContext:
-          description: 'Optional qualified EF Core DbContext type name for efcore-repositories and efcore-configurations targets, such as Claimwick.Platform.Persistence.Context.ClaimwickDbContext.'
-          type: string
-          minLength: 1
-        persistenceDialect:
-          description: 'Optional persistence dialect for EF Core or Marten targets: relational, hybrid-sqlite, marten-standard, or marten-module-store.'
-          type: string
-          enum:
-          - relational
-          - hybrid-sqlite
-          - marten-standard
-          - marten-module-store
-        schemaPerModule:
-          description: 'Whether marten-configurations emits a separate database schema per module. Defaults to true.'
-          type: boolean
-        martenTenancy:
-          description: 'Optional Marten tenancy mode for marten-configurations targets: row-level or session. Defaults to row-level.'
-          type: string
-          enum:
-          - row-level
-          - session
-        indexStrategy:
-          description: 'Optional Marten index strategy for marten-configurations targets: index or duplicate-field. Defaults to index.'
-          type: string
-          enum:
-          - index
-          - duplicate-field
-        endpointStyle:
-          description: 'Optional endpoint mapping method style for webapi-transport targets: map or map-endpoint. Defaults to map.'
-          type: string
-          enum:
-          - map
-          - map-endpoint
-        sessionBinder:
-          description: 'Optional session binder parameter type for webapi-transport targets; defaults to VerifiedSession.'
-          type: string
-          minLength: 1
-        recordStyle:
-          description: 'Optional C# record style for use-case-messages targets: positional or init-properties.'
-          type: string
-          enum:
-          - positional
-          - init-properties
-        exceptionConstructor:
-          description: 'Optional constructor shape for domain-exceptions targets: parameterless, message, message-and-id, or parameterized.'
-          type: string
-          enum:
-          - parameterless
-          - message
-          - message-and-id
-          - parameterized
-        moneyWireAmount:
-          description: 'Optional JSON wire representation of Money amounts for webapi-transport and screen-contracts targets: string or number. Defaults to string.'
-          type: string
-          enum:
-          - string
-          - number
-        assertionScope:
-          description: 'Optional boolean for scenario-harness targets. When true, Then wraps assertions in AwesomeAssertions.Execution.AssertionScope so every failed assertion in one Then block reports together.'
-          type: boolean
-        clockAbstraction:
-          description: 'Optional clock abstraction for command-handlers and query-handlers targets: time-provider, execution-context, or handled-clock. Defaults to time-provider.'
-          type: string
-          enum:
-          - time-provider
-          - execution-context
-          - handled-clock
-        pagingStyle:
-          description: 'Optional list paging style for query-handlers targets: offset or opaque-cursor. Defaults to offset.'
-          type: string
-          enum:
-          - offset
-          - opaque-cursor
-        portStubPath:
-          description: 'Optional output folder for generated external-system test port stubs (supports {module} and {Module} placeholders).'
-          $ref: '#/$defs/projectPath'
-        messengerInterface:
-          description: 'Optional messenger interface type name for notifications targets. Defaults to IMessenger.'
-          $ref: '#/$defs/nonEmptyString'
-        zodExportPattern:
-          description: 'Optional HeyAPI Zod body schema export pattern for screen-forms targets. Defaults to z{Pascal}Body.'
-          $ref: '#/$defs/nonEmptyString'
-        notFoundException:
-          description: 'Optional domain exception type name thrown by generated command-handlers and query-handlers when a target aggregate is not found.'
-          $ref: '#/$defs/nonEmptyString'
-        actingAccountInterface:
-          description: 'Optional marker interface name or prefix (optionally namespace-qualified) emitted on use-case-messages carrying an acting account claim input.'
-          $ref: '#/$defs/nonEmptyString'
-        actingAccountClaimInput:
-          description: 'Optional input field name that triggers actingAccountInterface emission on use-case-messages.'
-          $ref: '#/$defs/nonEmptyString'
-        actingAccountGuidMember:
-          description: 'Optional explicit interface member (optionally namespace-qualified, e.g. MyApp.Kernel.IActingAccountMessage.ActingAccountGuid) forwarding the acting account claim input as a Guid.'
-          $ref: '#/$defs/nonEmptyString'
-        requestSuffix:
-          description: 'Optional request model suffix for webapi-transport targets. Defaults to Request.'
-          $ref: '#/$defs/nonEmptyString'
-        responseSuffix:
-          description: 'Optional response model suffix for webapi-transport targets. Defaults to Response.'
-          $ref: '#/$defs/nonEmptyString'
-        sessionIdConversion:
-          description: 'Optional session identifier conversion style for webapi-transport targets: direct or from-method.'
-          type: string
-          enum:
-          - direct
-          - from-method
-        nullableSession:
-          description: 'When true, webapi-transport emits a nullable session parameter with a 401 Unauthorized guard.'
-          type: boolean
-        returnStyle:
-          description: 'Optional endpoint return style for webapi-transport targets: results-problem or ok-only.'
-          type: string
-          enum:
-          - results-problem
-          - ok-only
-        baseClass:
-          description: 'Optional qualified repository base class for marten-repositories targets.'
-          $ref: '#/$defs/nonEmptyString'
-        collectorInterface:
-          description: 'Optional qualified changed-aggregate collector interface for marten-repositories targets.'
-          $ref: '#/$defs/nonEmptyString'
-        classPrefix:
-          description: 'Optional repository class prefix for marten-repositories or efcore-repositories targets; empty string emits {Aggregate}Repository.'
-          type: string
-        emitBaseTypes:
-          description: 'Whether marten-repositories emits module-local base repository and collector types. Defaults to true.'
-          type: boolean
-        loadRequiredStyle:
-          description: 'Optional required-load style for marten-repositories targets: generic or factory-with-id.'
-          type: string
-          enum:
-          - generic
-          - factory-with-id
-        emitStoreAll:
-          description: 'When true, marten-repositories emits a StoreAll batch staging method.'
-          type: boolean
-        tenantParamStyle:
-          description: 'Optional tenant parameter style for efcore-repositories targets: guid or typed-id.'
-          type: string
-          enum:
-          - guid
-          - typed-id
-        eraseReturnType:
-          description: 'Optional EraseWorkspaceAsync return shape for efcore-repositories targets: int or tuple.'
-          type: string
-          enum:
-          - int
-          - tuple
-        subscriberNameAttribute:
-          description: 'When true, reaction-dispatch emits a [SubscriberName] attribute on generated reaction handlers.'
-          type: boolean
-        systemIdentityExpression:
-          description: 'Optional C# expression supplying system mediation identity in reaction-dispatch targets.'
-          $ref: '#/$defs/nonEmptyString'
-        fromCodeHierarchy:
-          description: 'When true, closed-sets emits abstract record hierarchies with FromCode, TryFromCode, and All.'
-          type: boolean
-        floorplanImport:
-          description: 'Optional UI package import path for screen-shells targets instead of local block wrappers.'
-          $ref: '#/$defs/nonEmptyString'
-        mcpCallType:
-          description: 'Optional MCP call parameter type name for mcp-tools targets. Defaults to McpToolCall.'
-          $ref: '#/$defs/nonEmptyString'
-        mcpResultStyle:
-          description: 'Optional MCP result factory style for mcp-tools targets: ok or json-error.'
-          type: string
-          enum:
-          - ok
-          - json-error
-        connectionContextFields:
-          description: 'When true, mcp-tools binds workspace and business identifiers from connection context when declared.'
-          type: boolean
-        tenantFilterMode:
-          description: 'Optional tenant filter mode for query-handlers targets: explicit-input (default) or ambient-context.'
-          type: string
-          enum:
-          - explicit-input
-          - ambient-context
-      allOf:
-      - if:
-          properties:
-            stack:
-              enum:
-              - dotnet
-          required:
-          - stack
-        then:
-          required:
-          - namespace
   frontends:
     type: array
     items:
@@ -461,7 +190,7 @@ properties:
         path:
           $ref: '#/$defs/projectPath'
         platform:
-          description: The frontend stack. Required on every entry, so a frontend outside the controlled UI contract declares that position instead of omitting the field.
+          description: The frontend stack.
           type: string
           enum:
           - svelte
@@ -480,7 +209,7 @@ properties:
               description: The generated client folder holding contract.sha256.
               $ref: '#/$defs/projectPath'
         entryPoint:
-          description: The browser entry point this frontend serves. Screens it drafts and use cases it reaches are read through this entry point.
+          description: The browser entry point this frontend serves.
           type: string
           pattern: '^entry-point/[a-z0-9][a-z0-9-]*$'
         audience:
@@ -524,19 +253,13 @@ properties:
     additionalProperties: false
     properties:
       package:
-        description: 'The workspace''s one shared UI package: the registry configuration and the copied primitive source. A workspace with no controlled web frontend omits it.'
+        description: 'The workspace''s one shared UI package.'
         $ref: '#/$defs/uiPackage'
       limits:
-        description: 'The screen composition limits the checks read: sections is the most stacked sections a page holds (default 3), formFields is the most fields a form holds ungrouped (default 6), and offers is the most use cases a screen offers outside a hub frame (default 4).'
+        description: 'The screen composition limit the checks read: offers is the most use cases a screen offers (default 4).'
         type: object
         additionalProperties: false
         properties:
-          sections:
-            type: integer
-            minimum: 1
-          formFields:
-            type: integer
-            minimum: 1
           offers:
             type: integer
             minimum: 1
@@ -546,7 +269,6 @@ properties:
         additionalProperties: false
         properties:
           mode:
-            description: 'Where the breadcrumb trail starts: at the entry-point start, at the section start, as a back link only, or hidden.'
             enum:
             - rooted-at-home
             - section-only
@@ -554,32 +276,28 @@ properties:
             - off
             default: rooted-at-home
           includeActiveTab:
-            description: 'Whether the trail names the active tab. Defaults to true.'
             type: boolean
             default: true
       actions:
-        description: 'The destructive vocabulary the checks read: the verbs the project states merged with the built-in base verbs, and the selector that marks a destructive control.'
+        description: The destructive vocabulary the checks read.
         type: object
         additionalProperties: false
         properties:
           destructiveVerbs:
-            description: 'The destructive verbs the project states, merged with the built-in base verbs.'
             type: array
             uniqueItems: true
             items:
               type: string
               minLength: 1
           destructiveSelector:
-            description: 'The selector that marks a destructive control, such as [data-variant=danger].'
             type: string
             minLength: 1
       copy:
-        description: 'Capitalization rules for interface labels across every screen, with optional overrides per label role or locale and the acronyms and proper nouns the casing check keeps.'
+        description: Capitalization rules for interface labels across every screen, with per-locale overrides and preserved acronyms and proper nouns.
         type: object
         additionalProperties: false
         properties:
           casing:
-            description: 'Casing style for titles, headings, tabs, navigation items and buttons: sentence-case, title-case, or none to check nothing.'
             type: string
             enum:
             - title-case
@@ -587,56 +305,48 @@ properties:
             - none
             default: sentence-case
           buttons:
-            description: 'Casing style for buttons, or the base casing when omitted.'
             type: string
             enum:
             - title-case
             - sentence-case
             - none
           headings:
-            description: 'Casing style for headings, or the base casing when omitted.'
             type: string
             enum:
             - title-case
             - sentence-case
             - none
           tabs:
-            description: 'Casing style for tabs, or the base casing when omitted.'
             type: string
             enum:
             - title-case
             - sentence-case
             - none
           breadcrumbs:
-            description: 'Casing style for breadcrumb items, or the base casing when omitted.'
             type: string
             enum:
             - title-case
             - sentence-case
             - none
           acronyms:
-            description: 'The acronyms the casing check keeps as stated, such as PDF and API.'
             type: array
             uniqueItems: true
             items:
               type: string
               minLength: 1
           properNouns:
-            description: 'Proper nouns and product names the casing check keeps as stated in sentence-case and title-case labels.'
             type: array
             uniqueItems: true
             items:
               type: string
               minLength: 1
           locales:
-            description: 'Per-locale casing overrides keyed by BCP 47 language tag.'
             type: object
             additionalProperties:
               type: object
               additionalProperties: false
               properties:
                 casing:
-                  description: 'Casing style for this locale: sentence-case, title-case, or none.'
                   type: string
                   enum:
                   - title-case
@@ -648,75 +358,60 @@ properties:
     additionalProperties: false
     properties:
       jobTriggerSteps:
-        description: Steps classes whose when steps run a job, such as one that moves a simulated clock.
         type: array
         uniqueItems: true
         items:
           type: string
           pattern: '^[A-Z][A-Za-z0-9]*$'
       outcomeOnlySteps:
-        description: Steps classes whose then steps state only that a request succeeded or was refused.
         type: array
         uniqueItems: true
         items:
           type: string
           pattern: '^[A-Z][A-Za-z0-9]*$'
-  marks:
-    description: 'The mark style every code element and test uses to name its record: xml for documentation tags, attribute for generated attributes. Defaults to xml.'
-    enum:
-    - xml
-    - attribute
-    default: xml
   dependencies:
-    description: 'The dependency gate: the licenses every shipped package may carry without an admitting decision.'
+    description: 'The dependency gate: the SPDX licenses every shipped package may carry without an admitting decision.'
     type: object
     additionalProperties: false
     properties:
       licenses:
-        description: SPDX license identifiers the project accepts, such as MIT and Apache-2.0.
         type: array
         uniqueItems: true
         items:
           type: string
           minLength: 1
   screenshots:
-    description: 'The screenshot galleries the model builder reads for screen captures: one or more repository-relative gallery folders and the file-name pattern with {route}, {theme} and {width} placeholders. Defaults to no galleries and the pattern {route}--{theme}--{width}.png.'
+    description: The screenshot galleries the model builder reads for screen captures.
     type: object
     additionalProperties: false
     properties:
       galleries:
-        description: The gallery folders holding screenshot captures, one per frontend that photographs its routes.
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       pattern:
-        description: 'The capture file-name pattern, with {route} for the route slug, {theme} for the theme and {width} for the width in pixels.'
         type: string
         minLength: 1
         default: '{route}--{theme}--{width}.png'
   refusals:
-    description: The refusal codes the derived generic results carry, with the HTTP status and client vocabulary each declared code answers in.
+    description: The refusal codes the derived generic results carry, with HTTP statuses, aliases, and composed templates.
     type: object
     additionalProperties: false
     properties:
       forbidden:
-        description: The code the derived forbidden result carries. Defaults to authorization.forbidden.
         type: string
         minLength: 1
         default: authorization.forbidden
       invalidInput:
-        description: The code the derived invalid-input result carries. Defaults to request.validation-failed.
         type: string
         minLength: 1
         default: request.validation-failed
       notFound:
-        description: The code the derived not-found result carries. Defaults to request.not-found.
         type: string
         minLength: 1
         default: request.not-found
       statuses:
-        description: The HTTP status each declared refusal code answers with, by refusal code. A test asserting the status confirms the refusal.
         type: object
         propertyNames:
           minLength: 1
@@ -725,7 +420,6 @@ properties:
           minimum: 100
           maximum: 599
       aliases:
-        description: The client refusal vocabulary translated to declared codes, by client code. A test asserting the client code confirms the declared refusal.
         type: object
         propertyNames:
           minLength: 1
@@ -733,18 +427,17 @@ properties:
           type: string
           minLength: 1
       composed:
-        description: 'Refusal codes the project builds at run time from a key, each a template with one {key} placeholder after a prefix and a dot, such as uniqueness.{key}-taken for a lost uniqueness key. A code matching a template is raised where its key is a literal in the code.'
         type: array
         uniqueItems: true
         items:
           type: string
           pattern: '^[a-z][a-z0-9-]*\.[a-z0-9-]*\{key\}[a-z0-9-]*$'
   problemTypeBase:
-    description: The URI prefix of every problem type; a refusal code's problem type is this prefix followed by the code's part after its module, as RFC 9457 types.
+    description: The URI prefix of every RFC 9457 problem type.
     type: string
     pattern: '^https?://.+/$'
   reviewedLiteSpecVersion:
-    description: The LiteSpec release whose complete contract this project last reviewed. A release candidate names its prerelease suffix, such as 7.0.0-rc.1; a dev-feed build names its timestamp suffix, such as 7.0.0-dev.20261125215523.
+    description: The LiteSpec release whose complete contract this project last reviewed.
     type: string
     pattern: '^\d+\.\d+\.\d+(-(rc|dev)\.\d+)?$'
   paths:
@@ -754,58 +447,42 @@ properties:
     - behaviorDocs
     properties:
       docs:
-        description: Root of the specification tree. Every document under it carries a metadata block.
         $ref: '#/$defs/projectPath'
       glossary:
-        description: The project glossary, validated against schemas/glossary.schema.yaml. Defaults to .litespec/glossary.yaml.
         default: .litespec/glossary.yaml
         $ref: '#/$defs/projectPath'
       behaviorDocs:
         $ref: '#/$defs/projectPath'
       testRoots:
-        description: Directories holding automated test source. A scenario is proved from one of these, as a test whose steps call the use case and assert the result.
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       testResults:
-        description: Where the latest test run results live, so passing and failing proof is read from them. Defaults to the test result files under the test roots.
         $ref: '#/$defs/projectPath'
       alerts:
-        description: 'The alert rule files or folders: YAML in the shape Prometheus rule files and Grafana alert provisioning share, groups[].rules[] with labels.'
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       operations:
-        description: 'The deployment, proxy, host and CI workflow files or folders that carry follows marks in their # comments.'
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       checkResults:
-        description: Where drill and harness check results live as JSON files. Defaults to .litespec/proof/checks.
         $ref: '#/$defs/projectPath'
       sbom:
-        description: 'The bill of materials files or folders: SPDX or CycloneDX JSON the CI generates.'
         type: array
         uniqueItems: true
         items:
           $ref: '#/$defs/projectPath'
       contract:
-        description: The committed OpenAPI document, so the model check compares each operation's x-litespec-use-case with its endpoint's mark.
         $ref: '#/$defs/projectPath'
       apiClient:
-        description: The generated API client the frontends import, so route calls resolve to the use cases they reach.
         $ref: '#/$defs/projectPath'
-      seeds:
-        description: Additional source folders outside the application layers that hold development seeds or fixtures carrying seeds marks.
-        type: array
-        uniqueItems: true
-        items:
-          $ref: '#/$defs/projectPath'
   tenancy:
-    description: 'How the product keeps customers apart when one deployment serves many: the reason it does, and the glossary term naming one tenant. Commands and queries carry that tenant identity without declaring it as an input. A product serving one customer omits the block.'
+    description: How the product keeps customers apart when one deployment serves many.
     type: object
     additionalProperties: false
     required:
@@ -813,45 +490,36 @@ properties:
     - tenant
     properties:
       criterion:
-        description: Why one deployment serves many separate customers.
         type: string
         minLength: 1
       tenant:
-        description: The glossary term naming one tenant, such as term/workspace.
         type: string
         pattern: '^term/[a-z0-9][a-z0-9.-]*$'
   verify:
-    description: How the verify commands reach the running product. A project without black-box verification omits the block.
+    description: How the verify command reaches the running product.
     type: object
     additionalProperties: false
     properties:
       baseUrl:
-        description: The address the API host listens on; the --base-url option overrides it.
         type: string
         pattern: '^https?://'
       uiBaseUrl:
-        description: The address the web UI host listens on for full verification; the --ui-url option overrides it.
         type: string
         pattern: '^https?://'
       filmstrip:
-        description: Optional shell command run from the consumer root to render the cast-seeded visual filmstrip during full verification.
         type: string
         minLength: 1
       tests:
-        description: Optional shell command run from the consumer root to run backend and unit tests with result output before model and proof checks during full verification.
         type: string
         minLength: 1
       withheld:
-        description: Optional shell command run from the consumer root to execute withheld proof tests under .litespec/proof/withheld/ during full verification.
         type: string
         minLength: 1
       ui:
-        description: How full verification renders the web UI. A project without UI verification omits the block.
         type: object
         additionalProperties: false
         properties:
           states:
-            description: The viewer states the UI sweep renders, such as anonymous or authenticated.
             type: array
             uniqueItems: true
             items:
@@ -861,16 +529,13 @@ properties:
               - authenticated
               - no-workspace
           storageState:
-            description: The Playwright storage state file holding one signed-in session, where the sweep needs one.
             type: string
             minLength: 1
           widths:
-            description: The viewport widths in CSS pixels the UI sweep renders.
             type: array
             items:
               type: integer
           schemes:
-            description: The color schemes the UI sweep renders.
             type: array
             uniqueItems: true
             items:
@@ -879,35 +544,28 @@ properties:
               - light
               - dark
           routes:
-            description: The routes file the UI sweep visits, one route path per line.
             type: string
             minLength: 1
       signIn:
-        description: The requests that sign one cast person in, run in order with one cookie jar per person. {person} is the cast person id without its person/ prefix.
         type: array
         minItems: 1
         items:
           $ref: '#/$defs/verifyRequest'
       values:
-        description: Fixed values a probe path or body names as {name}, such as the identity of a seeded record.
         type: object
         additionalProperties:
           type: [string, number, boolean]
       headers:
-        description: The headers sent on every sign-in and probe request, such as the marker header a cookie-authenticated write needs.
         type: object
         additionalProperties:
           type: string
       valuesFrom:
-        description: A command run from the consumer root whose output is one JSON object of values, such as the identities a fresh seed created. Its values overlay the fixed values. The command reads the base address the probes run against in LITESPEC_BASE_URL.
         type: string
         minLength: 1
       cleanup:
-        description: Optional shell command run after all scenario probes complete (whether they pass or fail), with LITESPEC_BASE_URL set in the environment, to remove or reset probe-created state.
         type: string
         minLength: 1
       persistence:
-        description: The consumer harness the persistence check runs; LiteSpec appends record or check and the snapshot folder.
         type: object
         additionalProperties: false
         required:
@@ -917,7 +575,6 @@ properties:
             type: string
             minLength: 1
       production:
-        description: How the production smoke boots the production containers and what it requests.
         type: object
         additionalProperties: false
         required:
@@ -936,7 +593,6 @@ properties:
             type: string
             pattern: '^https?://'
           migrate:
-            description: The command that migrates the empty database before the health wait.
             type: string
             minLength: 1
           health:
@@ -948,7 +604,7 @@ properties:
               type: string
               pattern: '^/'
   selectedExtensions:
-    description: Extensions active for this project. Each entry records the criterion that was met.
+    description: Extensions active for this project from the four shipped extensions (delivery, ai-mcp, realtime, public-surfaces).
     type: array
     uniqueItems: true
     items:
@@ -960,17 +616,20 @@ properties:
       properties:
         id:
           type: string
-          pattern: '^[a-z][a-z0-9-]*$'
+          enum:
+          - delivery
+          - ai-mcp
+          - realtime
+          - public-surfaces
         criterion:
           type: string
           minLength: 1
   structure:
-    description: Additive project-specific folder extensions beyond the built-in closed folder sets. Extensions never weaken built-in folder or suffix rules.
+    description: Additive project-specific folder extensions outside src/Modules/ and src/Hosts/ with explicit non-wildcard file suffixes.
     type: object
     additionalProperties: false
     properties:
       extensions:
-        description: Explicit extra folders this project declares, each with a path pattern, a literal reason, explicit file suffix patterns, and whether concept subfolders are allowed.
         type: array
         items:
           type: object
@@ -981,22 +640,23 @@ properties:
           - files
           properties:
             path:
-              description: Relative folder pattern from the repository root, using forward slashes and optional single-segment wildcards.
-              $ref: '#/$defs/projectPath'
+              description: Relative folder pattern outside src/Modules/ and src/Hosts/.
+              allOf:
+              - $ref: '#/$defs/projectPath'
+              - not:
+                  pattern: '^(?:apps/api/)?src/(?:Modules|Hosts)(?:/|$)'
             reason:
-              description: Literal explanation for why this extra folder exists.
               type: string
               minLength: 1
             files:
-              description: Explicit file suffix globs allowed under this extension, such as *Upgrade.cs.
+              description: Explicit non-wildcard role suffix globs such as *Upgrade.cs (never * or *.cs).
               type: array
               minItems: 1
               uniqueItems: true
               items:
                 type: string
-                minLength: 1
+                pattern: '^\*[A-Z][A-Za-z0-9]*\.[a-z0-9]+$'
             subfolders:
-              description: Whether subfolders are allowed beneath the extension folder.
               type: string
               enum:
               - none
@@ -1042,7 +702,6 @@ $defs:
       path:
         $ref: '#/$defs/projectPath'
       publicExports:
-        description: The entry points applications may import.
         type: array
         minItems: 1
         uniqueItems: true
@@ -1056,12 +715,10 @@ $defs:
     - profile
     properties:
       profile:
-        description: The density profile this frontend composes the shared package at.
         type: string
         enum:
         - public-light
         - application-balanced
         - admin-dense
       globalCss:
-        description: The one stylesheet this frontend declares, which holds its theme.
         $ref: '#/$defs/projectPath'

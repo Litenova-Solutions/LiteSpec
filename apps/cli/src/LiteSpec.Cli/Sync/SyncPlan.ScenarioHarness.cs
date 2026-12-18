@@ -22,7 +22,7 @@ static partial class SyncPlan
 
         files.Add(new SyncedFile(
             Path.Combine(folder, "ScenarioHarness.generated.cs"),
-            ScenarioHarnessRenderer.RenderDotnet(harnessNamespace, target.AssertionScope, useWebApplicationFactory)));
+            ScenarioHarnessRenderer.RenderDotnet(harnessNamespace, assertionScope: true, useWebApplicationFactory)));
     }
 }
 #pragma warning restore SA1649
