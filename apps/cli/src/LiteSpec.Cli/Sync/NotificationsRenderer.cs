@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
@@ -1109,18 +1110,7 @@ static class NotificationsRenderer
 
         if (model.Config.Root.Length > 0 && Directory.Exists(model.Config.Root))
         {
-            IEnumerable<string> files;
-
-            try
-            {
-                files = Directory.EnumerateFiles(model.Config.Root, "*.cs", SearchOption.AllDirectories);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                files = [];
-            }
-
-            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            foreach (var file in SourceTree.Files(model.Config.Root, ".cs"))
             {
                 var full = Path.GetFullPath(file);
 
@@ -1506,36 +1496,29 @@ static class NotificationsRenderer
             return false;
         }
 
-        try
+        foreach (var file in SourceTree.Files(root, ".cs"))
         {
-            foreach (var file in Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories))
+            if (!IsPlatformPath(file))
             {
-                if (!IsPlatformPath(file))
-                {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (text.Contains(typeName, StringComparison.Ordinal)
-                    && DeclaresInterface(CSharpSyntaxTree.ParseText(text), typeName))
-                {
-                    return true;
-                }
+                continue;
             }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (text.Contains(typeName, StringComparison.Ordinal)
+                && DeclaresInterface(CSharpSyntaxTree.ParseText(text), typeName))
+            {
+                return true;
+            }
         }
 
         return false;

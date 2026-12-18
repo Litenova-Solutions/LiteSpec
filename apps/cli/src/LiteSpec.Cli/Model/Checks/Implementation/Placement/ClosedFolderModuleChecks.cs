@@ -32,6 +32,11 @@ internal static partial class ClosedFolderChecks
 
             if (modules.Count > 0 && !modules.Any(declared => SameName(name, declared)))
             {
+                if (IsCoveredByStructureExtension(config, module))
+                {
+                    return;
+                }
+
                 moduleFindings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, module)}' names no declared module.", module, 1, null));
                 return;
             }
@@ -96,6 +101,11 @@ internal static partial class ClosedFolderChecks
 
         if (modules.Count > 0 && !modules.Any(declared => SameName(name, declared)))
         {
+            if (IsCoveredByStructureExtension(config, modulesRoot))
+            {
+                return;
+            }
+
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, modulesRoot)}' names no declared module.", modulesRoot, 1, null));
             return;
         }
@@ -120,6 +130,11 @@ internal static partial class ClosedFolderChecks
 
         if (modules.Count > 0 && !modules.Any(declared => SameName(owner, declared)))
         {
+            if (IsCoveredByStructureExtension(config, contracts))
+            {
+                return;
+            }
+
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, contracts)}' names no declared module.", contracts, 1, null));
             return;
         }
@@ -220,5 +235,21 @@ internal static partial class ClosedFolderChecks
         }
 
         CheckModuleRootFiles(config, module, moduleName, findings);
+    }
+
+    /// <summary>Whether a folder under a modules root is covered by a declared <c>structure.extensions</c> entry.</summary>
+    /// <param name="config">The project configuration holding the declared structure extensions.</param>
+    /// <param name="folder">The absolute folder path.</param>
+    /// <returns>True when at least one declared extension covers the folder; otherwise false.</returns>
+    private static bool IsCoveredByStructureExtension(ConsumerConfig config, string folder)
+    {
+        if (config.StructureExtensions.Count == 0)
+        {
+            return false;
+        }
+
+        var relative = PathText.Relative(config.Root, folder);
+
+        return config.StructureExtensions.Any(extension => extension.CoversFolder(relative));
     }
 }

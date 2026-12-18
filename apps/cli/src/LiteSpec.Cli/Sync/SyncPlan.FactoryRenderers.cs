@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Xml.Linq;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
@@ -1096,18 +1097,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            IEnumerable<string> files;
-
-            try
-            {
-                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            foreach (var file in SourceTree.Files(root, ".cs"))
             {
                 var full = Path.GetFullPath(file);
 

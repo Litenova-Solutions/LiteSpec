@@ -631,6 +631,71 @@ public sealed class NotificationsSyncTests
         Assert.DoesNotContain("SponsorId", sponsorNotification.Content);
     }
 
+    /// <summary>Type and messenger lookups find real C# declarations while pruning skipped folders such as <c>node_modules</c> and <c>.agents</c>.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SkipsNodeModulesAndAgentsWhenResolvingNotificationTypesAndMessenger()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var kernelValues = Path.Combine(temp.Path, "apps", "api", "src", "Library.Kernel", "Values");
+        Directory.CreateDirectory(kernelValues);
+        File.WriteAllText(
+            Path.Combine(kernelValues, "ReaderId.cs"),
+            "using System;\n\nnamespace Library.Kernel.Values;\n\npublic readonly record struct ReaderId(Guid Value);\n");
+
+        var nodeModulesPkg = Path.Combine(temp.Path, "apps", "web", "node_modules", "fixture-pkg", "Platform", "Messaging");
+        Directory.CreateDirectory(nodeModulesPkg);
+        File.WriteAllText(
+            Path.Combine(nodeModulesPkg, "OrganizerId.cs"),
+            "using System;\n\nnamespace Library.Kernel.Values;\n\npublic readonly record struct OrganizerId(Guid Value);\n");
+        File.WriteAllText(
+            Path.Combine(nodeModulesPkg, "IMessenger.cs"),
+            "namespace Library.Platform.Messaging;\n\npublic interface IMessenger {}\n");
+
+        var agentsScratch = Path.Combine(temp.Path, ".agents", "scratch");
+        Directory.CreateDirectory(agentsScratch);
+        File.WriteAllText(
+            Path.Combine(agentsScratch, "SponsorId.cs"),
+            "using System;\n\nnamespace Library.Kernel.Values;\n\npublic readonly record struct SponsorId(Guid Value);\n");
+
+        static Record NamedNotification(string root, string name, string actor) => TestModel.Record(
+            "notification",
+            $"notification/lending.{name}",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "notifications", name, $"{name}.yaml"),
+            NotificationJson(
+                typedParameters: "[]",
+                parameters: "[]",
+                deduplicationKey: $"{name}-key",
+                template: $"\"template\":\"{name}\",",
+                audience: $"[\"actor/{actor}\"]"));
+
+        Assert.False(NotificationsRenderer.MessengerPresent(TestModel.Model(TestModel.Config(temp.Path)), "IMessenger"));
+
+        var plan = PlanFor(
+            temp.Path,
+            withMessenger: true,
+            withPortStub: false,
+            NamedNotification(temp.Path, "reader-alert", "reader"),
+            NamedNotification(temp.Path, "organizer-alert", "organizer"),
+            NamedNotification(temp.Path, "sponsor-alert", "sponsor"),
+            MailSystem(temp.Path));
+
+        Assert.Empty(plan.Errors);
+
+        var readerNotification = FileOf(plan, "ReaderAlertNotification.generated.cs");
+        Assert.Contains("using Library.Kernel.Values;", readerNotification.Content);
+        Assert.Contains("IReadOnlyList<ReaderId> Audience", readerNotification.Content);
+
+        var organizerNotification = FileOf(plan, "OrganizerAlertNotification.generated.cs");
+        Assert.Contains("IReadOnlyList<string> Audience", organizerNotification.Content);
+        Assert.DoesNotContain("OrganizerId", organizerNotification.Content);
+
+        var sponsorNotification = FileOf(plan, "SponsorAlertNotification.generated.cs");
+        Assert.Contains("IReadOnlyList<string> Audience", sponsorNotification.Content);
+        Assert.DoesNotContain("SponsorId", sponsorNotification.Content);
+    }
+
     /// <summary>The JSON body of the loan due reminder notification record, with the fragments a test varies.</summary>
     /// <param name="typedParameters">The typed parameters array JSON, or empty to omit the field.</param>
     /// <param name="parameters">The parameters array JSON.</param>

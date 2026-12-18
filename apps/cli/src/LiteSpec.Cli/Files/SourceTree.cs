@@ -36,7 +36,7 @@ static class SourceTree
     public static readonly IReadOnlySet<string> SkippedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "bin", "obj", "out", "build", "dist", ".output", "coverage", "TestResults", "test-results",
-        "playwright-report", "node_modules", ".git", ".svelte-kit", ".next", ".tanstack",
+        "playwright-report", "node_modules", ".git", ".svelte-kit", ".next", ".tanstack", ".agents",
     };
 
     /// <summary>

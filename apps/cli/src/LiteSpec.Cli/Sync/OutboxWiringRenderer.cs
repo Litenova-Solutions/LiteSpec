@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.CompletionStages;
@@ -1219,18 +1220,7 @@ static class OutboxWiringRenderer
 
         foreach (var root in searchRoots.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            IEnumerable<string> files;
-
-            try
-            {
-                files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+            foreach (var file in SourceTree.Files(root, ".cs"))
             {
                 var full = Path.GetFullPath(file);
 
