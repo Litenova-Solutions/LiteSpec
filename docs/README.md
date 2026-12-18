@@ -107,9 +107,11 @@ The Reference group holds the `analyzers`, `reference`, `tools`, and `maintain` 
 - [Scaffold Record](tools/new.md): creates a record file and reserves its identifier, allocates the next decision number, or appends a result, scenario, or list entry to its owning file.
 - [Rename Record](tools/rename.md): renames a record identifier and rewrites every link.
 - [Model Builder](tools/model.md): checks the project model, formats record files, renders generated regions, answers record queries, and reports module edges.
+- [Design Check](tools/design.md): runs the pre-code design gate over the consumer's records: specification-smell checks, split candidates, and projected sync readiness.
 - [Scaffold](tools/scaffold.md): writes the normal per-use-case code files for one use case record, and never overwrites an existing file.
-- [Sync](tools/sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration.
-- [Serve](tools/serve.md): keeps the project model warm and answers the five MCP tools an agent calls, including `litespec_plan_waves` for parallel slices.
+- [Sync](tools/sync.md): writes, audits, diffs, or adopts the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration.
+- [Fix](tools/fix.md): applies deterministic Roslyn cutover codemods to consumer C# files.
+- [Serve](tools/serve.md): keeps the project model warm and answers the eight MCP tools an agent calls, including `litespec_plan_waves` and `litespec_design_review`.
 - [Agent Sync](tools/agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
 - [Hook](tools/hook.md): runs the agent harness hooks for one edit or the stop.
 - [Plan Waves](tools/plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.

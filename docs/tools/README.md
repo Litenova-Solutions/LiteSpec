@@ -24,9 +24,11 @@ Every command accepts `--help`. `model check` also accepts `--format json`, whic
 - [Scaffold Record](new.md): creates a record file and reserves its identifier, allocates the next decision number, or appends a result, scenario, or list entry to its owning file.
 - [Rename Record](rename.md): renames a record identifier and rewrites every link to it.
 - [Model Builder](model.md): checks the project model with the consumer pass, reviews its prose, formats record files, renders generated outputs, answers record queries, and reports module edges.
+- [Design Check](design.md): runs the pre-code design gate over the consumer's records (sixteen specification-smell checks, split-candidate recommendations, and projected sync readiness).
 - [Scaffold](scaffold.md): writes the normal per-use-case code files for one use case record, or the starting route for one screen record, written from the page template its archetype maps to, and never overwrites an existing file.
-- [Sync](sync.md): writes the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration, and the typed screen contracts, navigation, and client tables of each frontend.
-- [Serve](serve.md): keeps the project model warm and answers the five MCP tools an agent calls (task packet, check, impact, slice verification, and plan waves), including direct `serve call` IPC access.
+- [Sync](sync.md): writes, audits, diffs, or adopts the pure data the records determine, from the `sync` targets and the frontend clients of the consumer declaration, and the typed screen contracts, navigation, and client tables of each frontend.
+- [Fix](fix.md): applies deterministic Roslyn cutover codemods (`--messages-to-init`, `--split-validators`, `--partialize-repositories`, `--extract-audit-hooks`) to consumer C# files.
+- [Serve](serve.md): keeps the project model warm and answers the eight MCP tools an agent calls (task packet, check, impact, slice verification, plan waves, trace, screen gaps, and design review), including direct `serve call` IPC access.
 - [Agent Sync](agent-sync.md): writes the thin root agent context, the path-scoped rule files and the hook settings.
 - [Hook](hook.md): runs the agent harness hooks for one edit or the stop.
 - [Plan Waves](plan-waves.md): lists conflict-free parallel slices with their exclusive paths from the module graph.

@@ -2,7 +2,7 @@
 
 ## Name
 
-`litespec serve` runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the five MCP tools agents use instead of shelling out to `model check` and `rules` on every question. It also listens on a local socket for the hook commands and for `litespec serve call`, so several workers query one warm model at the same time without rebuilding it.
+`litespec serve` runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the eight MCP tools agents use instead of shelling out to `model check`, `design check`, and `rules` on every question. It also listens on a local socket for the hook commands and for `litespec serve call`, so several workers query one warm model at the same time without rebuilding it.
 
 ## Synopsis
 
@@ -25,13 +25,16 @@ The session also listens for other processes on a local socket and a Windows nam
 
 `litespec serve` owns the YAML graph and the spec-to-code parity checks. It never reports C# compiler diagnostics: Fuse owns those, and the server duplicates none of them.
 
-The five tools are:
+The eight tools are:
 
 - `litespec_task_packet(target, format?)`: the record or records the target implements, their fields, the judgment provisions `rules` returns for the path, and the neighbouring files. The target is a file path under the consumer root or a record id. When the target names a screen, a route address, or a route file, the packet prints that one screen with its archetype, route, and offered use cases, instead of the whole set of records the target implements. Checked provisions are left to the checks: the packet names how many apply and says `model check` enforces them. The packet is capped at 40,000 characters, about 10,000 tokens; a longer packet is cut with the cut stated. A screen packet with its judgment provisions and record fields runs to about 20,000 characters, so the cap cuts only a target that implements many records. The packet also carries the upstream intent that governs the target: the direct Intent records its `solves`, `advances`, `fulfills`, `enforcedBy`, `decidedBy`, and `basedOn` fields name, each with its title, id, and status or summary. It lists the owned files beside them: every code file whose implements mark names a target record, every test file that proves one, and every matching synced generated contract file. The optional `format` argument selects the shape: `"text"` is the default and prints the packet as text, and `"json"` prints one structured JSON object holding the same sections for a caller that reads the result instead of the text. Any other format value is an error naming the supported formats. When the cap cuts a packet, the summary, the upstream intent, the owned files, and the judgment provisions stay, and the raw record fields are cut last. A cut JSON packet drops whole sections or entries, sets `"truncated": true`, and stays valid JSON inside the cap.
 - `litespec_check(paths?)`: the open findings for the given file or folder paths, or for every path when `paths` is omitted, from the warm model.
 - `litespec_impact(record_id)`: the records, code and tests linked to the record in both directions: outgoing and incoming record links, implementing and followed code paths, proving tests, and calling screens.
 - `litespec_verify_slice(use_case_id, execute?)`: the use case's open findings, its scenarios with proof state, and its code and test files. The optional `execute` argument defaults to `false` and reads only the warm model. With `"execute":true`, the slice also runs live checks for that use case: it runs the sync checks on the use case's owned files and collects the live findings for the slice from that run, and when `verify.baseUrl` is set and the use case has probes, it runs those probes against the running host under a 60-second bound. It appends an `Execution verification:` block with the drift and probe results, and it sets the tool error flag when the execution finds blocking drift or a failed probe. An unreachable host reports as a failed execution in that block instead of holding the session open.
-- `litespec_plan_waves(format?)`: the conflict-free parallel slices computed from the warm model, each with its `id`, `wave`, `depends`, exclusive `owns` path globs, and the `frozen` shared paths every wave leaves alone. Wave numbers are 1-based in text and in JSON: the first wave is wave 1. The optional `format` argument defaults to `"json"` and prints one JSON object a scheduler reads; `"format":"text"` prints the same plan as text.
+- `litespec_plan_waves(diff?, format?)`: the conflict-free parallel slices computed from the warm model, each with its `id`, `wave`, `depends`, exclusive `owns` path globs, and the `frozen` shared paths every wave leaves alone. Wave numbers are 1-based in text and in JSON: the first wave is wave 1. The optional `diff` argument takes a git base revision to filter waves to slices transitively impacted by changed records. The optional `format` argument defaults to `"json"` and prints one JSON object a scheduler reads; `"format":"text"` prints the same plan as text.
+- `litespec_trace(record_id, depth?, facet?, plane?, format?)`: shortest cross-layer paths from a starting `record_id` across records, code, OpenAPI contracts, screens, and tests, with optional `depth` (defaults to `4`), `facet` filter (such as `query`, `mutation`, `form`, `route`, `translation`), `plane` filter (`domain`, `integration`, `http`, or `live`), and `format` (`"text"` or `"json"`).
+- `litespec_screen_gaps(screen_id, format?)`: structured file-and-line fix packet for a screen record id or route across query calls, mutation calls, permission gates, refusal cases, cache invalidations, and route prefetches, in `"text"` or `"json"` format.
+- `litespec_design_review(strict?)`: the pre-code design review of the warm model as structured JSON (`findings`, `covered`, `splitCandidates`, `projectedSyncReadiness`, `strict`, and `blocking`), matching [Design Check](design.md). Pass `"strict": true` to promote review-level smells to blocking level `G` findings.
 
 ## Arguments
 
@@ -103,11 +106,12 @@ Call one tool through the warm socket from a shell worker, without opening an MC
 litespec serve call litespec_check --root ../consumer --args '{"paths":["apps/api/src/Modules/Claimwick.Spending"]}'
 ```
 
-Read the Claimwick submit-expense packet as JSON and verify its slice with live execution:
+Read the Claimwick submit-expense packet as JSON, verify its slice with live execution, and run the pre-code design review over the warm model:
 
 ```bash
 litespec serve call litespec_task_packet --root ../consumer --args '{"target":"use-case/spending.submit-expense","format":"json"}'
 litespec serve call litespec_verify_slice --root ../consumer --args '{"use_case_id":"use-case/spending.submit-expense","execute":true}'
+litespec serve call litespec_design_review --root ../consumer --args '{"strict":true}'
 ```
 
 Add the server to `.mcp.json` in the consumer root so Claude Code starts it beside the project:

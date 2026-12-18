@@ -5521,12 +5521,48 @@
       ]
     },
     {
+      "file": "docs/tools/design.md",
+      "path": "tools/design",
+      "style": "command",
+      "area": "tools",
+      "title": "Design Check",
+      "intent": "\u0060litespec design check\u0060 runs the pre-code design gate over the consumer\u0027s records: sixteen specification-smell checks, split-candidate recommendations, and projected sync readiness.",
+      "sections": [
+        "Name",
+        "Synopsis",
+        "Description",
+        "Arguments",
+        "Options",
+        "Exit Codes",
+        "Examples",
+        "Underneath"
+      ]
+    },
+    {
       "file": "docs/tools/docs.md",
       "path": "tools/docs",
       "style": "command",
       "area": "tools",
       "title": "Docs Review and Render",
       "intent": "\u0060litespec docs review\u0060 runs the prose lints on the Markdown and record files changed since a revision and writes a review packet an independent reviewer answers. \u0060litespec docs render --changed\u0060 re-renders the book pages of only the records whose content hash changed since the last render.",
+      "sections": [
+        "Name",
+        "Synopsis",
+        "Description",
+        "Arguments",
+        "Options",
+        "Exit Codes",
+        "Examples",
+        "Underneath"
+      ]
+    },
+    {
+      "file": "docs/tools/fix.md",
+      "path": "tools/fix",
+      "style": "command",
+      "area": "tools",
+      "title": "Fix",
+      "intent": "\u0060litespec fix\u0060 applies one deterministic Roslyn codemod to consumer C# files so existing hand-written code aligns with \u0060litespec sync\u0060 output shapes.",
       "sections": [
         "Name",
         "Synopsis",
@@ -5688,7 +5724,7 @@
       "style": "command",
       "area": "tools",
       "title": "Serve",
-      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the five MCP tools agents use instead of shelling out to \u0060model check\u0060 and \u0060rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
+      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the eight MCP tools agents use instead of shelling out to \u0060model check\u0060, \u0060design check\u0060, and \u0060rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
       "sections": [
         "Name",
         "Synopsis",
