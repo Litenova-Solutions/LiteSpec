@@ -88,9 +88,18 @@ public sealed class AutomationNamingAnalyzer : LayerAnalyzer
     /// <returns>True when the type is a view projection; otherwise false.</returns>
     private static bool IsReadModelProjection(INamedTypeSymbol type)
     {
-        if (type.Name.EndsWith("Projection", StringComparison.Ordinal))
+        if (type.Name.EndsWith("Projection", StringComparison.Ordinal)
+            || type.Name.EndsWith("Projector", StringComparison.Ordinal))
         {
             return true;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IEnrichedProjection")
+            {
+                return true;
+            }
         }
 
         foreach (var reference in type.DeclaringSyntaxReferences)

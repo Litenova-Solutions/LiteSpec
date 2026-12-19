@@ -97,6 +97,14 @@ public sealed class SaveChangesInHandlerOrRepoAnalyzer : LayerAnalyzer
             return false;
         }
 
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IEnrichedProjection")
+            {
+                return false;
+            }
+        }
+
         if (type.Name.EndsWith("Handler", StringComparison.Ordinal)
             || type.Name.EndsWith("Repository", StringComparison.Ordinal)
             || IsPipelineBehaviorOrMiddleware(type.Name, filePath))

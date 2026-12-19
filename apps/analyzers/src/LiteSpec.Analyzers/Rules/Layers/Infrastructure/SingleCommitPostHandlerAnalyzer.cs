@@ -63,6 +63,14 @@ public sealed class SingleCommitPostHandlerAnalyzer : LayerAnalyzer
             return;
         }
 
+        foreach (var contract in owner.AllInterfaces)
+        {
+            if (contract.Name == "IEnrichedProjection")
+            {
+                return;
+            }
+        }
+
         // A DbContext or UnitOfWork facade delegating its own SaveChanges/SaveChangesAsync
         // to the underlying store context is part of the persistence abstraction, not a stray commit caller.
         if (IsCommitTarget(owner)

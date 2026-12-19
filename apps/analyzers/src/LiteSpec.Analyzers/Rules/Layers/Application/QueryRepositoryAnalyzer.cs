@@ -175,6 +175,14 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
 
         foreach (var contract in type.AllInterfaces)
         {
+            if (contract.Name == "IEnrichedProjection")
+            {
+                return false;
+            }
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
             if (contract.Name is "IEventHandler" or "IDomainEventReaction")
             {
                 return true;
