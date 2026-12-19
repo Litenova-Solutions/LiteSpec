@@ -167,7 +167,8 @@ static class ContextLoadersRenderer
             // no read resolution errors, even under suppression bypass. Files passed as
             // deleted during adoption are already ignored by the lookup, so adoption still
             // renders replacements.
-            if (FindHandWrittenContextType(useCaseFolder, contextTypeName, loaderTypeName, out _) is not null)
+            if (FindHandWrittenContextType(useCaseFolder, contextTypeName, loaderTypeName, out _) is not null
+                || HasHandWrittenModuleContextLoader(moduleFolder, messageName))
             {
                 continue;
             }
@@ -822,6 +823,84 @@ static class ContextLoadersRenderer
         }
 
         return null;
+    }
+
+    /// <summary>Returns whether a hand-written loader under <c>Application/Contexts</c> already implements a LiteBus context loader for <paramref name="messageName"/>.</summary>
+    /// <param name="moduleFolder">The owning module folder path.</param>
+    /// <param name="messageName">The inbound message type name.</param>
+    /// <returns>True when a non-generated context loader in the module's shared Contexts folder already handles <paramref name="messageName"/>.</returns>
+    private static bool HasHandWrittenModuleContextLoader(string moduleFolder, string messageName)
+    {
+        var contextsFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "Contexts");
+
+        if (!Directory.Exists(contextsFolder))
+        {
+            return false;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(contextsFolder, "*.cs", SearchOption.AllDirectories)
+            .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                || SyncPlan.IsDeletedPath(file))
+            {
+                continue;
+            }
+
+            string text;
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (!text.Contains(messageName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+
+            foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (type.Parent is TypeDeclarationSyntax || type.BaseList is null)
+                {
+                    continue;
+                }
+
+                foreach (var baseType in type.BaseList.Types)
+                {
+                    var generic = baseType.Type as GenericNameSyntax
+                        ?? (baseType.Type as QualifiedNameSyntax)?.Right as GenericNameSyntax;
+
+                    if (generic is null
+                        || generic.TypeArgumentList.Arguments.Count < 1
+                        || generic.Identifier.ValueText is not ("IMessageContextLoader" or "ICommandContextLoader" or "IQueryContextLoader"))
+                    {
+                        continue;
+                    }
+
+                    var firstArg = generic.TypeArgumentList.Arguments[0];
+                    var argName = firstArg switch
+                    {
+                        IdentifierNameSyntax id => id.Identifier.ValueText,
+                        QualifiedNameSyntax q => q.Right.Identifier.ValueText,
+                        AliasQualifiedNameSyntax a => a.Name.Identifier.ValueText,
+                        _ => null,
+                    };
+
+                    if (string.Equals(argName, messageName, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Whether a hand-written message handler in the use-case folder handles its own loading without the generated context type.</summary>

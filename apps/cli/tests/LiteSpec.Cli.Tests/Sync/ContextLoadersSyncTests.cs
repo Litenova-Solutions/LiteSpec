@@ -68,6 +68,38 @@ public sealed class ContextLoadersSyncTests
         Assert.DoesNotContain("message.BookId", loader.Content);
     }
 
+    /// <summary>A use case whose message already has a hand-written context loader under <c>Application/Contexts</c> generates no duplicate context or loader file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanSkipsContextLoaderWhenSharedContextsFolderDeclaresLoaderForMessage()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
+        var contextsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Contexts");
+        Directory.CreateDirectory(contextsDir);
+        File.WriteAllText(
+            Path.Combine(contextsDir, "LoanSharedContextLoader.cs"),
+            """
+            using LiteBus.Commands.Abstractions;
+            using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;
+
+            namespace Library.Lending.Application.Contexts;
+
+            internal sealed class LoanSharedContextLoader : ICommandContextLoader<BorrowCopyCommand, LoanSharedContext>
+            {
+            }
+            """);
+        var record = BorrowCopyRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var plan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>Deletes the hand-written BorrowCopy command handler the small fixture holds in the use-case folder, so context-loader tests render the generated context instead of skipping for a handler that loads its own data.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void DeleteHandWrittenBorrowCopyHandler(string root)
