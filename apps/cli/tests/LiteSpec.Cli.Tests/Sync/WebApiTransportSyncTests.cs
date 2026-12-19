@@ -785,7 +785,7 @@ public sealed class WebApiTransportSyncTests
 
         Assert.Empty(plan.Errors);
         var refusalFields = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(
-            Path.Combine("Library.Lending", "LendingRefusalFields.generated.cs"),
+            Path.Combine("Library.Lending", "Generated", "RefusalFields.generated.cs"),
             StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending;", refusalFields.Content);
         Assert.Contains("public static class LendingRefusalFields", refusalFields.Content);
@@ -805,6 +805,89 @@ public sealed class WebApiTransportSyncTests
                 """{"title": "Retire Copy", "kind": "command", "http": {"method": "DELETE", "route": "/api/lending/copies"}, "inputs": [{"name": "copyId", "meaning": "The copy to retire.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": []}""")));
         Assert.Empty(barePlan.Errors);
         Assert.DoesNotContain(barePlan.Files, file => file.AbsolutePath.Contains("RefusalFields", StringComparison.Ordinal));
+    }
+
+    /// <summary>A refusal-fields file left at the module root by an earlier sync renders now only under Generated, and the audit registers the former file for deletion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LegacyRefusalFieldsAtModuleRootIsRegisteredForDeletion()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+        var legacy = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingRefusalFields.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+        File.WriteAllText(legacy, "// stale module-root refusal fields\n");
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = BuildWebApi(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith(
+            Path.Combine("Library.Lending", "Generated", "RefusalFields.generated.cs"),
+            StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacy, StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Status == "deleted"
+            && entry.TargetPath.EndsWith("Library.Lending/LendingRefusalFields.generated.cs", StringComparison.Ordinal)
+            && entry.SuppressorPath is not null
+            && entry.SuppressorPath.EndsWith("Library.Lending/Generated/RefusalFields.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A query whose result holds file bytes with content type and file name companions renders no response model and returns the bytes through a direct file result.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FileDownloadQueryRendersDirectFileResultAndNoResponseModel()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ExportLoans");
+        var record = TestModel.Record(
+            "use-case",
+            "use-case/lending.export-loans",
+            LoanUseCaseFile(temp.Path, "export-loans"),
+            """{"title": "Export Loans", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans/export"}, "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "fileName", "meaning": "The download file name.", "type": "text", "required": true}, {"name": "content", "meaning": "The exported bytes.", "type": "file", "required": true}, {"name": "contentType", "meaning": "The download content type.", "type": "text", "required": true}]}}}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("Responses", StringComparison.Ordinal));
+
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExportLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("Task<IResult>", endpoint.Content);
+        Assert.Contains("TypedResults.File(result.Content, result.ContentType, result.FileName)", endpoint.Content);
+        Assert.DoesNotContain("ExportLoansResponse", endpoint.Content);
+
+        var contract = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExportLoansEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public const int SuccessStatus = 200;", contract.Content);
+    }
+
+    /// <summary>A custom-handler use case whose result holds a stream renders no response model and returns the stream through a direct stream result.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StreamDownloadWithCustomHandlerRendersDirectStreamResult()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ExportLoans");
+        var record = TestModel.Record(
+            "use-case",
+            "use-case/lending.export-loans",
+            LoanUseCaseFile(temp.Path, "export-loans"),
+            """{"title": "Export Loans", "kind": "query", "customHandler": true, "http": {"method": "GET", "route": "/api/lending/loans/export"}, "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [], "outputs": {"include": {"rows": {"fields": [{"name": "content", "meaning": "The exported stream.", "type": "stream", "required": true}]}}}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("Responses", StringComparison.Ordinal));
+
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExportLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("Task<IResult>", endpoint.Content);
+        Assert.Contains("TypedResults.Stream(result.Content)", endpoint.Content);
+        Assert.DoesNotContain("ExportLoansResponse", endpoint.Content);
     }
 
     /// <summary>A hand-written non-partial request preserves its custom wire shape: the generated request file is shape-refused in the audit under the shape gate, the endpoint binds the hand-written request, and a bypass build keeps the refusal instead of emitting the generated file.</summary>
@@ -1705,6 +1788,76 @@ public sealed class WebApiTransportSyncTests
         var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RegisterCopyEndpoint.generated.cs", StringComparison.Ordinal));
         Assert.Contains(".AllowAnonymous()", endpoint.Content);
         Assert.DoesNotContain(".RequireAuthorization(", endpoint.Content);
+    }
+
+    /// <summary>An anonymous use case with a verified-claim input binds a nullable session and reads the claim through a null-forgiving access, with no session option stated.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AnonymousUseCaseWithVerifiedClaimRendersNullableSession()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
+        var useCase = TestModel.Record(
+            "use-case",
+            "use-case/lending.borrow-copy",
+            LoanUseCaseFile(temp.Path, "borrow-copy"),
+            """{"title": "Borrow Copy", "kind": "command", "http": {"method": "POST", "route": "/api/lending/loans/{copyId}"}, "access": {"grant": "anonymous", "tenant": "public"}, "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}, {"name": "readerId", "meaning": "The signed-in reader borrowing the copy.", "type": "id", "identifies": "actor/reader", "required": false, "origin": "verified-claim", "verifiedBy": "entry-point/library-app"}], "outputs": [{"name": "loanId", "meaning": "The loan that was made.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), useCase);
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(".AllowAnonymous()", endpoint.Content);
+        Assert.Contains("VerifiedSession? session", endpoint.Content);
+        Assert.Contains("session!.ReaderId", endpoint.Content);
+    }
+
+    /// <summary>A use case served by a capability-token entry point binds a nullable session, while the same use case served by a session entry point binds the session non-nullable.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CapabilityTokenEntryPointRendersNullableSessionWithoutOption()
+    {
+        static (Record Point, Record UseCase) Records(string root, string authentication)
+        {
+            var point = TestModel.Record(
+                "entry-point",
+                "entry-point/library-app",
+                Path.Combine(root, ".litespec", "behavior", "entry-points", "library-app", "library-app.yaml"),
+                "{\"title\": \"Library App\", \"kind\": \"api\", \"authentication\": [\"" + authentication + "\"]}");
+            var useCase = TestModel.Record(
+                "use-case",
+                "use-case/lending.list-loans",
+                LoanUseCaseFile(root, "list-loans"),
+                """{"title": "List Loans", "kind": "query", "via": ["entry-point/library-app"], "access": {"grant": "permission/read-loans", "tenant": "own"}, "inputs": [{"name": "readerId", "meaning": "The signed-in reader whose loans are listed.", "type": "id", "identifies": "actor/reader", "required": false, "origin": "verified-claim", "verifiedBy": "entry-point/library-app"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The listed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}}""");
+
+            return (point, useCase);
+        }
+
+        using var tokenRoot = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(tokenRoot.Path, "Loans", "ListLoans");
+        var (tokenPoint, tokenUseCase) = Records(tokenRoot.Path, "token");
+        var tokenModel = TestModel.Model(TestModel.Config(tokenRoot.Path), LoanAggregateRecord(tokenRoot.Path), tokenPoint, tokenUseCase);
+
+        var tokenPlan = BuildWebApi(tokenModel);
+
+        Assert.Empty(tokenPlan.Errors);
+        var tokenEndpoint = Assert.Single(tokenPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("VerifiedSession? session", tokenEndpoint.Content);
+        Assert.Contains("session!.ReaderId", tokenEndpoint.Content);
+
+        using var sessionRoot = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(sessionRoot.Path, "Loans", "ListLoans");
+        var (sessionPoint, sessionUseCase) = Records(sessionRoot.Path, "session");
+        var sessionModel = TestModel.Model(TestModel.Config(sessionRoot.Path), LoanAggregateRecord(sessionRoot.Path), sessionPoint, sessionUseCase);
+
+        var sessionPlan = BuildWebApi(sessionModel);
+
+        Assert.Empty(sessionPlan.Errors);
+        var sessionEndpoint = Assert.Single(sessionPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("VerifiedSession session", sessionEndpoint.Content);
+        Assert.Contains("session.ReaderId", sessionEndpoint.Content);
+        Assert.DoesNotContain("VerifiedSession? session", sessionEndpoint.Content);
     }
 
     /// <summary>When use-case-messages sync is active, endpoints omit origin: derived command inputs unless an existing declaration on disk carries them.</summary>

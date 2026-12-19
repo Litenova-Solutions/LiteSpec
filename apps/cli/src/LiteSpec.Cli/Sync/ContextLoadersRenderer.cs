@@ -21,11 +21,17 @@ namespace LiteSpec.Cli.Sync;
 ///     parsing, inside the use-case folder under
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> or
 ///     <c>Application/UseCases/Module/{Stem}/</c>. No shared
-///     <c>Application/Contexts/</c> folder is ever written.
+///     <c>Application/Contexts/</c> folder is ever written. A command whose record sets
+///     <c>customHandler: true</c> generates no context or loader file because the hand-written
+///     handler owns its loading, and a hand-written context or loader type skips generation
+///     cleanly with no suppressed audit entry.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ContextLoadersRenderer
 {
+    /// <summary>The top-level record field declaring that a hand-written handler owns the use case loading: <c>customHandler: true</c>.</summary>
+    private const string CustomHandlerField = "customHandler";
+
     /// <summary>One aggregate a use case reads beyond the aggregate it writes, resolved for loading into its context.</summary>
     /// <param name="AggregateId">The read aggregate identifier, such as <c>aggregate/lending.copy</c>.</param>
     /// <param name="RootName">The aggregate root type name, such as <c>Copy</c>.</param>
@@ -83,8 +89,10 @@ static class ContextLoadersRenderer
     ///     Collects generated <c>{UseCase}Context.generated.cs</c> and
     ///     <c>{UseCase}ContextLoader.generated.cs</c> files for every command or query
     ///     use case that reads an aggregate beyond the aggregate it writes, respecting
-    ///     hand-written context or loader types, <see cref="SyncPlan.SyncBuildOptions.BypassSuppression"/>,
-    ///     and <see cref="SyncPlan.SyncBuildOptions.DeletedPaths"/>.
+    ///     hand-written context or loader types and
+    ///     <see cref="SyncPlan.SyncBuildOptions.DeletedPaths"/>. A <c>customHandler: true</c>
+    ///     record and a hand-written context or loader type skip cleanly with no suppressed
+    ///     audit entry, even under <see cref="SyncPlan.SyncBuildOptions.BypassSuppression"/>.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated <c>context-loaders</c> sync target.</param>
@@ -119,6 +127,13 @@ static class ContextLoadersRenderer
                 continue;
             }
 
+            // The hand-written custom handler owns its loading, so generation emits no
+            // context or loader file for it and records no suppressed audit entry.
+            if (record.Flag(CustomHandlerField))
+            {
+                continue;
+            }
+
             var stem = Naming.Pascal(useCaseName);
             var messageName = UseCaseMessagesRenderer.MessageNameOf(stem, kind);
             var contextTypeName = stem + "Context";
@@ -140,6 +155,16 @@ static class ContextLoadersRenderer
                 inputsNamespace = declaredMessage.Value.Namespace;
             }
 
+            // A hand-written context or loader is the sanctioned custom loader slot for a
+            // complex load, so generation skips cleanly with no suppressed audit entry and
+            // no read resolution errors, even under suppression bypass. Files passed as
+            // deleted during adoption are already ignored by the lookup, so adoption still
+            // renders replacements.
+            if (FindHandWrittenContextType(useCaseFolder, contextTypeName, loaderTypeName, out _) is not null)
+            {
+                continue;
+            }
+
             if (!SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName, includeGeneratedOnDisk: true))
             {
                 continue;
@@ -149,23 +174,6 @@ static class ContextLoadersRenderer
 
             if (unresolved || reads.Count == 0)
             {
-                continue;
-            }
-
-            var suppressor = FindHandWrittenContextType(useCaseFolder, contextTypeName, loaderTypeName, out var suppressionTrigger);
-
-            if (suppressor is not null && !SyncPlan.CurrentOptions.BypassSuppression)
-            {
-                RecordAudit(
-                    model,
-                    target.Kind,
-                    module,
-                    record.Id,
-                    Path.Combine(useCaseFolder, $"{loaderTypeName}.generated.cs"),
-                    "suppressed",
-                    suppressor,
-                    suppressionTrigger ?? "hand-written-type",
-                    $"Hand-written {contextTypeName} or {loaderTypeName} suppresses the generated context loader.");
                 continue;
             }
 
@@ -775,45 +783,6 @@ static class ContextLoadersRenderer
         }
 
         return null;
-    }
-
-    /// <summary>Records one audit entry when the active sync build carries an audit sink.</summary>
-    /// <param name="model">The built project model.</param>
-    /// <param name="kind">The sync target kind.</param>
-    /// <param name="module">The owning module name.</param>
-    /// <param name="recordId">The source record identifier.</param>
-    /// <param name="absoluteTargetPath">The absolute generated file path.</param>
-    /// <param name="status">The audit status string.</param>
-    /// <param name="absoluteSuppressorPath">The optional absolute path of the suppressing hand-written file.</param>
-    /// <param name="trigger">The optional suppression trigger identifier.</param>
-    /// <param name="reason">The optional human-readable reason.</param>
-    private static void RecordAudit(
-        ProjectModel model,
-        string kind,
-        string module,
-        string recordId,
-        string absoluteTargetPath,
-        string status,
-        string? absoluteSuppressorPath,
-        string? trigger,
-        string? reason = null)
-    {
-        if (SyncPlan.CurrentOptions.AuditSink is null)
-        {
-            return;
-        }
-
-        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
-            kind,
-            module,
-            recordId,
-            Path.GetRelativePath(model.Config.Root, absoluteTargetPath).Replace('\\', '/'),
-            status,
-            absoluteSuppressorPath is null
-                ? null
-                : Path.GetRelativePath(model.Config.Root, absoluteSuppressorPath).Replace('\\', '/'),
-            trigger,
-            reason));
     }
 
     /// <summary>Trims a trailing <c>.Contracts</c> segment from a resolved module namespace pattern.</summary>

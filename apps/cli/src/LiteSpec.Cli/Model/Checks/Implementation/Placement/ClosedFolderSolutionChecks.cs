@@ -14,11 +14,12 @@ internal static partial class ClosedFolderChecks
     /// <summary>
     ///     Reports every project under <c>apps/api/</c> outside the closed solution folders: the Kernel and
     ///     Platform projects under <c>src/</c>, the WebApi and Worker hosts under <c>src/Hosts/</c>, one project
-    ///     per declared module and its Contracts sibling under <c>src/Modules/</c>, the rulebook model and set
-    ///     projects under <c>src/Rulebooks/</c>, the optional DevelopmentShortcuts project under <c>dev/</c>, and
-    ///     the test projects under <c>tests/</c>. It then reports each host that does not use an executable SDK,
-    ///     each host that references DevelopmentShortcuts outside a Debug-only condition, and each such host
-    ///     whose Program file does not guard the registration with <c>#if DEBUG</c>.
+    ///     per declared module and its optional Contracts sibling under <c>src/Modules/</c>, the rulebook model
+    ///     and set projects under <c>Rulebooks/</c> and <c>src/Rulebooks/</c>, the Aspire AppHost and
+    ///     ServiceDefaults projects under <c>deploy/</c>, the optional DevelopmentShortcuts project under
+    ///     <c>dev/</c>, and the test projects under <c>tests/</c>. It then reports each host that does not use
+    ///     an executable SDK, each host that references DevelopmentShortcuts outside a Debug-only condition, and
+    ///     each such host whose Program file does not guard the registration with <c>#if DEBUG</c>.
     /// </summary>
     /// <param name="model">The loaded project model that holds every declared module and the consumer configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -26,10 +27,13 @@ internal static partial class ClosedFolderChecks
     private static void CheckSolutionProjects(ProjectModel model, List<Finding> findings)
     {
         var config = model.Config;
+        var product = SourceRoots.ProductName(config);
         var apiRoot = Path.Combine(config.Root, "apps", "api");
 
         if (!Directory.Exists(apiRoot))
         {
+            CheckDeploymentProjects(config, product, findings);
+            CheckWithheldProjects(config, findings);
             return;
         }
 
@@ -39,7 +43,6 @@ internal static partial class ClosedFolderChecks
             return;
         }
 
-        var product = SourceRoots.ProductName(config);
         var modules = DeclaredModules(model);
         var rulebookModels = RulebookModelFolders(apiRoot);
         var shortcutFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -76,6 +79,7 @@ internal static partial class ClosedFolderChecks
         }
 
         CheckDevelopmentShortcutReferences(config, shortcutFolders, hosts, findings);
+        CheckDeploymentProjects(config, product, findings);
         CheckWithheldProjects(config, findings);
     }
 
@@ -111,6 +115,42 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>Reports every Aspire deployment project under the workspace <c>deploy/</c> folder that names neither the AppHost project nor the ServiceDefaults project of the product: <c>deploy/</c> holds the local orchestrator host as <c>{Product}.AppHost/</c> and, when present, <c>{Product}.ServiceDefaults/</c>. Projects that are neither deployment host projects sit outside this check.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="product">The product name, or empty when no root names one.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <follows>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</follows>
+    private static void CheckDeploymentProjects(ConsumerConfig config, string product, List<Finding> findings)
+    {
+        var deployRoot = Path.Combine(config.Root, "deploy");
+
+        if (!Directory.Exists(deployRoot) || !TryEnumerateProjects(deployRoot, out var projects))
+        {
+            return;
+        }
+
+        foreach (var project in projects)
+        {
+            var segments = PathText.Relative(deployRoot, project).Split('/');
+
+            if (segments.Length != 2 || !string.Equals(segments[0], Path.GetFileNameWithoutExtension(segments[1]), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (DeploymentKindOf(segments[0], product) is not null)
+            {
+                continue;
+            }
+
+            if (product.Length > 0
+                && (HasFolderSuffix(segments[0], ".AppHost") || HasFolderSuffix(segments[0], ".ServiceDefaults")))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Project '{PathText.Relative(config.Root, project)}' sits in 'deploy/' but names no deployment project of '{product}'; 'deploy/' holds the Aspire application host as '{product}.AppHost/' and, when present, '{product}.ServiceDefaults/'.", project, 1, null));
+            }
+        }
+    }
+
     /// <summary>Every project file under one folder in ordinal order, without build output and tool folders.</summary>
     /// <param name="root">The folder to enumerate.</param>
     /// <param name="projects">The project files under the folder when enumeration succeeds.</param>
@@ -134,28 +174,30 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>The rulebook model folder names under the Rulebooks root: each two-segment folder name the variant check pairs a set project with.</summary>
+    /// <summary>The rulebook model folder names under either Rulebooks root (<c>Rulebooks/</c> and <c>src/Rulebooks/</c>): each two-segment folder name the variant check pairs a set project with.</summary>
     /// <param name="apiRoot">The absolute <c>apps/api/</c> folder.</param>
     /// <returns>The rulebook model folder names in read order.</returns>
     private static HashSet<string> RulebookModelFolders(string apiRoot)
     {
         var models = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var rulebooks = Path.Combine(apiRoot, "src", "Rulebooks");
 
-        foreach (var child in ChildFolders(rulebooks))
+        foreach (var rulebooks in new[] { Path.Combine(apiRoot, "Rulebooks"), Path.Combine(apiRoot, "src", "Rulebooks") })
         {
-            var name = Path.GetFileName(child);
-
-            if (SourceRoots.IsRulebookModelName(name))
+            foreach (var child in ChildFolders(rulebooks))
             {
-                models.Add(name);
+                var name = Path.GetFileName(child);
+
+                if (SourceRoots.IsRulebookModelName(name))
+                {
+                    models.Add(name);
+                }
             }
         }
 
         return models;
     }
 
-    /// <summary>Whether one project file sits in a closed solution folder: the shared projects under <c>src/</c>, a host under <c>src/Hosts/</c>, a module project under <c>src/Modules/</c>, a rulebook project under <c>src/Rulebooks/</c>, the DevelopmentShortcuts project under <c>dev/</c>, or a test project under <c>tests/</c>.</summary>
+    /// <summary>Whether one project file sits in a closed solution folder: the shared projects under <c>src/</c>, a host under <c>src/Hosts/</c>, a module project under <c>src/Modules/</c>, a rulebook project under <c>Rulebooks/</c> or <c>src/Rulebooks/</c>, an Aspire deployment project under <c>deploy/</c>, the DevelopmentShortcuts project under <c>dev/</c>, or a test project under <c>tests/</c>.</summary>
     /// <param name="apiRoot">The absolute <c>apps/api/</c> folder.</param>
     /// <param name="file">The absolute project file.</param>
     /// <param name="product">The product name, or empty when no root names one.</param>
@@ -193,6 +235,16 @@ internal static partial class ClosedFolderChecks
         if (segments.Length == 3 && string.Equals(segments[0], "src", StringComparison.OrdinalIgnoreCase))
         {
             return IsSharedRootProjectFolder(folder, product);
+        }
+
+        if (segments.Length == 3 && string.Equals(segments[0], "Rulebooks", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsRulebookProjectFolder(folder, product, rulebookModels);
+        }
+
+        if (segments.Length == 3 && string.Equals(segments[0], "deploy", StringComparison.OrdinalIgnoreCase))
+        {
+            return IsDeploymentProjectFolder(folder, product);
         }
 
         if (segments.Length == 3 && string.Equals(segments[0], "tests", StringComparison.OrdinalIgnoreCase))
@@ -233,13 +285,44 @@ internal static partial class ClosedFolderChecks
         return false;
     }
 
-    /// <summary>Whether the folder names a shared project beside the layer folders: a Kernel, Platform or single modules project of the product.</summary>
+    /// <summary>Whether the folder names a shared project beside the layer folders: a Kernel, Platform, single modules or ServiceDefaults project of the product.</summary>
     /// <param name="folder">The project folder name.</param>
     /// <param name="product">The product name, or empty when no root names one.</param>
     /// <returns>True when the folder names a shared project of the product; otherwise false.</returns>
     private static bool IsSharedRootProjectFolder(string folder, string product) =>
-        (HasFolderSuffix(folder, ".Kernel") || HasFolderSuffix(folder, ".Platform") || HasFolderSuffix(folder, ".Modules"))
+        (HasFolderSuffix(folder, ".Kernel") || HasFolderSuffix(folder, ".Platform") || HasFolderSuffix(folder, ".Modules") || HasFolderSuffix(folder, ".ServiceDefaults"))
         && HasProductPrefix(folder, product);
+
+    /// <summary>Whether the folder names the Aspire application host project or the ServiceDefaults project of the product under a <c>deploy/</c> folder.</summary>
+    /// <param name="folder">The project folder name.</param>
+    /// <param name="product">The product name, or empty when no root names one.</param>
+    /// <returns>True when the folder names a deployment project of the product; otherwise false.</returns>
+    private static bool IsDeploymentProjectFolder(string folder, string product) =>
+        DeploymentKindOf(folder, product) is not null;
+
+    /// <summary>The deployment kind a folder under <c>deploy/</c> names: <c>AppHost</c>, <c>ServiceDefaults</c>, or null for any other folder.</summary>
+    /// <param name="folder">The project folder name.</param>
+    /// <param name="product">The product name, or empty when no root names one.</param>
+    /// <returns>The deployment kind, or null when the folder names no deployment project.</returns>
+    private static string? DeploymentKindOf(string folder, string product)
+    {
+        if (product.Length > 0)
+        {
+            if (string.Equals(folder, product + ".AppHost", StringComparison.OrdinalIgnoreCase))
+            {
+                return "AppHost";
+            }
+
+            return string.Equals(folder, product + ".ServiceDefaults", StringComparison.OrdinalIgnoreCase) ? "ServiceDefaults" : null;
+        }
+
+        if (HasFolderSuffix(folder, ".AppHost"))
+        {
+            return "AppHost";
+        }
+
+        return HasFolderSuffix(folder, ".ServiceDefaults") ? "ServiceDefaults" : null;
+    }
 
     /// <summary>Whether the folder names the DevelopmentShortcuts project of the product.</summary>
     /// <param name="folder">The project folder name.</param>
@@ -286,7 +369,7 @@ internal static partial class ClosedFolderChecks
         return HasFolderSuffix(folder, ".Worker") ? "Worker" : null;
     }
 
-    /// <summary>Whether the folder names a declared module project, its Contracts sibling, or the single modules project.</summary>
+    /// <summary>Whether the folder names a declared module project, its Contracts sibling, or the single modules project. The Contracts sibling is optional: a module that exposes no cross-module public command, query or integration event keeps only its module project, and this check never requires the sibling to stand.</summary>
     /// <param name="folder">The project folder name.</param>
     /// <param name="product">The product name, or empty when no root names one.</param>
     /// <param name="modules">The declared module names; empty when no module is declared.</param>
@@ -298,7 +381,7 @@ internal static partial class ClosedFolderChecks
             return HasProductPrefix(folder, product);
         }
 
-        var basis = HasFolderSuffix(folder, ".Contracts") ? folder[..^".Contracts".Length] : folder;
+        var basis = IsContractsProjectFolder(folder) ? folder[..^".Contracts".Length] : folder;
         var parts = basis.Split('.');
 
         if (parts.Length != 2 || parts[0].Length == 0 || parts[1].Length == 0 || !HasProductPrefix(basis, product))
@@ -308,6 +391,11 @@ internal static partial class ClosedFolderChecks
 
         return modules.Count == 0 || modules.Any(declared => SameName(parts[1], declared));
     }
+
+    /// <summary>Whether the folder names the optional Contracts sibling of a module project: it ends with <c>.Contracts</c> on a name of its own. A module with no such folder stands without one.</summary>
+    /// <param name="folder">The project folder name.</param>
+    /// <returns>True when the folder ends with the Contracts suffix; otherwise false.</returns>
+    private static bool IsContractsProjectFolder(string folder) => HasFolderSuffix(folder, ".Contracts");
 
     /// <summary>Whether the folder names a rulebook model project or a set project of a model on disk.</summary>
     /// <param name="folder">The project folder name.</param>

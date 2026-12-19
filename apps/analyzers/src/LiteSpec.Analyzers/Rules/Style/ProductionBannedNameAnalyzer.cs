@@ -20,6 +20,16 @@ public sealed class ProductionBannedNameAnalyzer : LayerAnalyzer
         "Common", "Shared", "Misc", "Coordinator", "Engine", "Facade", "Wrapper",
     ];
 
+    /// <summary>Metadata names of the framework-mandated Factory contracts a production type may derive from or implement.</summary>
+    private static readonly string[] FrameworkFactoryContracts =
+    [
+        "System.Text.Json.Serialization.JsonConverterFactory",
+        "Microsoft.EntityFrameworkCore.Design.IDesignTimeDbContextFactory`1",
+        "Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory`1",
+        "System.Net.Http.IHttpClientFactory",
+        "Microsoft.Extensions.Logging.ILoggerFactory",
+    ];
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS3010);
@@ -64,7 +74,7 @@ public sealed class ProductionBannedNameAnalyzer : LayerAnalyzer
             return;
         }
 
-        var banned = BannedIn(type.Name)
+        var banned = BannedIn(type.Name, IsFrameworkFactoryContract(type))
             ?? BannedInFolders(file)
             ?? BannedInNamespace(type.ContainingNamespace);
         if (banned is not (string offender, string word))
@@ -180,10 +190,85 @@ public sealed class ProductionBannedNameAnalyzer : LayerAnalyzer
         return null;
     }
 
+    /// <summary>Returns true when the type, a base type, or an implemented interface is a framework-mandated Factory contract; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type derives from or implements a listed framework Factory contract.</returns>
+    private static bool IsFrameworkFactoryContract(INamedTypeSymbol type)
+    {
+        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var pending = new Stack<INamedTypeSymbol>();
+        pending.Push(type);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            if (!visited.Add(current.OriginalDefinition))
+            {
+                continue;
+            }
+
+            if (MatchesFrameworkFactoryContract(current.OriginalDefinition))
+            {
+                return true;
+            }
+
+            if (current.BaseType is not null)
+            {
+                pending.Push(current.BaseType);
+            }
+
+            foreach (var implemented in current.Interfaces)
+            {
+                pending.Push(implemented);
+            }
+
+            foreach (var implemented in current.AllInterfaces)
+            {
+                pending.Push(implemented);
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a type definition carries a framework-mandated Factory contract metadata name; otherwise false.</summary>
+    /// <param name="definition">The generic type definition under inspection.</param>
+    /// <returns>True when the metadata name is one of the listed framework Factory contracts.</returns>
+    private static bool MatchesFrameworkFactoryContract(INamedTypeSymbol definition)
+    {
+        var metadataName = MetadataNameOf(definition);
+        foreach (var contract in FrameworkFactoryContracts)
+        {
+            if (contract.Equals(metadataName, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns the metadata name of a type definition: its namespace, containing types, name, and arity.</summary>
+    /// <param name="definition">The generic type definition under inspection.</param>
+    /// <returns>The metadata name, such as a namespace, a containing type, and a name with an arity suffix.</returns>
+    private static string MetadataNameOf(INamedTypeSymbol definition)
+    {
+        var parts = new List<string>();
+        for (var current = definition; current is not null; current = current.ContainingType)
+        {
+            parts.Add(current.Name + (current.Arity > 0 ? "`" + current.Arity : string.Empty));
+        }
+
+        parts.Reverse();
+        var typeName = string.Join("+", parts);
+        var space = definition.ContainingNamespace?.ToDisplayString() ?? string.Empty;
+        return space.Length == 0 ? typeName : space + "." + typeName;
+    }
+
     /// <summary>Returns the banned word a name carries, or null when the name is clean.</summary>
     /// <param name="value">The type name, folder segment, or namespace segment under inspection.</param>
+    /// <param name="allowFactorySuffix">Whether a closing Factory token is allowed because the type derives from or implements a framework Factory contract.</param>
     /// <returns>The value and the banned word it carries, or null when clean.</returns>
-    private static (string Name, string Word)? BannedIn(string value)
+    private static (string Name, string Word)? BannedIn(string value, bool allowFactorySuffix = false)
     {
         var tokens = TokensOf(value);
         if (tokens.Count == 0)
@@ -215,8 +300,8 @@ public sealed class ProductionBannedNameAnalyzer : LayerAnalyzer
             }
         }
 
-        // Factory is banned only as the closing suffix of a type or folder name.
-        if (IsToken(tokens[tokens.Count - 1], "Factory"))
+        // Factory is banned only as the closing suffix of a type or folder name, unless a framework contract mandates it.
+        if (!allowFactorySuffix && IsToken(tokens[tokens.Count - 1], "Factory"))
         {
             return (value, "Factory");
         }

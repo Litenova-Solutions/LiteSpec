@@ -18,20 +18,24 @@ static class PublishLocalCommand
 {
     /// <summary>The command's usage text.</summary>
     public const string Usage = """
-        Usage: litespec-maintain publish-local --consumer <path> [--consumer <path> ...] [--feed <dir>] [--from-ci <run>] [--fast] [--help]
+        Usage: litespec-maintain publish-local --consumer <path> [--consumer <path> ...] [--feed <dir>] [--from-ci <run>] [--fast] [--sync-reviewed] [--help]
 
         Hands the current checkout's CLI and analyzers to one or more consumers without waiting for
         NuGet: it builds the frontend reader bundle the tool embeds, then packs
         LiteSpec.Cli and LiteSpec.Analyzers at one dev version, the manifest
         release with a -dev.<yyyyMMddHHmmss> suffix in UTC, into the feed, points each
         consumer's nuget.config at its feed, moves the tool manifest and every central
-        package file declaring LiteSpec.Analyzers to that version, and runs
-        dotnet tool restore in each consumer. The CLI packs are the top-level tool
+        package file declaring a LiteSpec package to that version, and runs
+        dotnet tool restore in each consumer. It also moves reviewedLiteSpecVersion in
+        each consumer's .litespec/project.yaml to the release base version when the
+        stated version names an older release base, or when --sync-reviewed is passed,
+        and it never writes a dev version there. The CLI packs are the top-level tool
         package, the framework-dependent package, and the native package of the
         machine the command runs on, which is what the restore installs. It also packs
         @litespec/eslint-plugin with pnpm pack at the same dev
-        version into <feed>/npm, rewrites every consumer package.json naming it, and every
-        pnpm-workspace.yaml overrides entry pinning it, to a file: tarball path relative
+        version into <feed>/npm, rewrites every consumer package.json naming it or
+        @litespec/ui-audit, and every pnpm-workspace.yaml overrides entry pinning either
+        of them, to a file: tarball path relative
         to that package, and runs
         pnpm install --no-frozen-lockfile in each consumer that names it. Building the reader first
         keeps a stale bundle out of the tool package; a failed reader build stops
@@ -61,9 +65,9 @@ static class PublishLocalCommand
         With --from-ci <run>, the command builds and packs nothing: it pins every consumer to the
         manifest release with a -dev.<run> suffix, the build the dev-feed workflow
         published to GitHub Packages, leaving the feed and the NuGet config alone,
-        and runs dotnet tool restore in each consumer. The restore needs the
-        repository's GitHub Packages source, which the consumer's CI carries in a
-        CI-only NuGet config.
+        and runs dotnet tool restore in each consumer. The reviewed version sync still
+        applies. The restore needs the repository's GitHub Packages source, which the
+        consumer's CI carries in a CI-only NuGet config.
 
           --consumer    The consumer folder holding .litespec/project.yaml. Repeatable:
                         name several folders, each with its own --consumer, to publish
@@ -79,6 +83,11 @@ static class PublishLocalCommand
           --fast        Pack only the framework-dependent tool package and the
                         analyzers, skipping the native package of the machine.
                         Cannot be combined with --from-ci.
+          --sync-reviewed
+                        Move reviewedLiteSpecVersion in each consumer's
+                        .litespec/project.yaml to the release base version even when
+                        the stated version is not older. The base version is written,
+                        never the dev version of the run.
           --help        Print this text and exit.
 
         Exit codes: 0 published, 1 a publish step failed, 2 usage error or unreadable input.
@@ -108,7 +117,7 @@ static class PublishLocalCommand
 
         // --consumer repeats: one pack serves every consumer named, so the values come out here and the shared parser never sees a repeat.
         var (consumerOptions, remainingArgs, consumerError) = PublishLocal.ExtractConsumers(args);
-        var parsed = CliArgs.Parse([.. remainingArgs], ["--fast"], ["--feed", "--from-ci"]);
+        var parsed = CliArgs.Parse([.. remainingArgs], ["--fast", "--sync-reviewed"], ["--feed", "--from-ci"]);
 
         if (parsed.Error is not null)
         {
@@ -177,6 +186,7 @@ static class PublishLocalCommand
         }
 
         var fast = parsed.Has("--fast");
+        var syncReviewed = parsed.Has("--sync-reviewed");
 
         if (fast && runOption is not null)
         {
@@ -292,8 +302,9 @@ static class PublishLocalCommand
             ? PublishLocal.CiDevVersion(baseVersion, runOption!)
             : PublishLocal.DevVersion(baseVersion, DateTime.UtcNow);
 
-        // Every consumer file is read and rewritten in memory before the first pack runs,
-        // so a broken manifest or config fails fast instead of after minutes of packing.
+        // Every consumer file is read and rewritten in memory before the first pack runs, including the
+        // project file and every direct package reference, so a broken manifest or config fails fast
+        // instead of after minutes of packing, and one invocation moves every pin file together.
         var plans = new List<ConsumerPlan>();
 
         for (var index = 0; index < consumers.Count; index++)
@@ -338,6 +349,25 @@ static class PublishLocalCommand
             plan.ToolsChanged = toolsChanged;
             plan.ConfigChanged = configChanged;
 
+            var projectFile = Path.Combine(consumer, ".litespec", "project.yaml");
+            string projectText;
+
+            try
+            {
+                projectText = File.ReadAllText(projectFile);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"Cannot read '{projectFile}': {exception.Message}");
+                return 2;
+            }
+
+            var (projectNew, projectChanged) = PublishLocal.SetReviewedVersion(projectText, baseVersion, syncReviewed);
+            plan.ProjectText = projectText;
+            plan.ProjectNew = projectNew;
+            plan.ProjectChanged = projectChanged;
+            plan.ReviewedCurrent = PublishLocal.ReviewedVersionIn(projectText);
+
             foreach (var file in CentralFiles(consumer))
             {
                 string text;
@@ -352,12 +382,12 @@ static class PublishLocalCommand
                     return 2;
                 }
 
-                if (PublishLocal.AnalyzerVersionIn(text) is null)
+                if (PublishLocal.LiteSpecPackageVersionIn(text) is null)
                 {
                     continue;
                 }
 
-                var (updated, changed) = PublishLocal.SetAnalyzerVersion(text, version);
+                var (updated, changed) = PublishLocal.SetLiteSpecPackageVersions(text, version);
 
                 if (changed > 0)
                 {
@@ -368,6 +398,9 @@ static class PublishLocalCommand
                     plan.CentralCurrent.Add(file);
                 }
             }
+
+            // Direct LiteSpec package references are read in this same pass, so the write phase holds every new text.
+            plan.DirectNew.AddRange(PublishLocal.PinLiteSpecReferences(consumer, version));
 
             // The npm tarball paths are known before the first pack runs, so a broken
             // package.json fails fast instead of after minutes of packing.
@@ -380,6 +413,8 @@ static class PublishLocalCommand
                 {
                     tarballsByPackage[package] = PublishNpm.TarballPath(npmFeed, package, version);
                 }
+
+                tarballsByPackage[PublishLocal.UiAuditPackage] = PublishNpm.TarballPath(npmFeed, PublishLocal.UiAuditPackage, version);
 
                 try
                 {
@@ -397,7 +432,7 @@ static class PublishLocalCommand
                             return 2;
                         }
 
-                        if (!PublishNpm.NamesNpmPackage(text))
+                        if (!PublishNpm.NamesNpmPackage(text) && !PublishLocal.NamesUiAuditPackage(text))
                         {
                             continue;
                         }
@@ -422,12 +457,21 @@ static class PublishLocalCommand
                     if (workspaceText is not null)
                     {
                         var (workspaceUpdated, workspaceChanged) = PublishNpm.SetWorkspaceReferences(workspaceText, consumer, tarballsByPackage);
+                        var (workspaceNext, uiAuditChanged) = PublishLocal.SetUiAuditWorkspaceReferences(
+                            workspaceUpdated,
+                            consumer,
+                            tarballsByPackage[PublishLocal.UiAuditPackage]);
 
-                        if (workspaceChanged)
+                        if (uiAuditChanged)
+                        {
+                            workspaceUpdated = workspaceNext;
+                        }
+
+                        if (workspaceChanged || uiAuditChanged)
                         {
                             plan.NpmNew[workspaceFile] = workspaceUpdated;
                         }
-                        else if (PublishNpm.NamesWorkspaceOverride(workspaceText))
+                        else if (PublishNpm.NamesWorkspaceOverride(workspaceText) || PublishLocal.NamesUiAuditWorkspaceOverride(workspaceText))
                         {
                             plan.NpmCurrent.Add(workspaceFile);
                         }
@@ -645,20 +689,20 @@ static class PublishLocalCommand
                     return 1;
                 }
 
-                Console.WriteLine($"Set LiteSpec.Analyzers {version} in {Relative(consumer, file)}.");
+                Console.WriteLine($"Set LiteSpec packages {version} in {Relative(consumer, file)}.");
             }
 
             foreach (var file in plan.CentralCurrent.OrderBy(path => path, StringComparer.Ordinal))
             {
-                Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec.Analyzers {version}.");
+                Console.WriteLine($"{Relative(consumer, file)} already states LiteSpec packages {version}.");
             }
 
             if (plan.CentralNew.Count == 0 && plan.CentralCurrent.Count == 0)
             {
-                Console.WriteLine("No Directory.Packages.props under the consumer declares LiteSpec.Analyzers; left alone.");
+                Console.WriteLine("No Directory.Packages.props under the consumer declares a LiteSpec package; left alone.");
             }
 
-            foreach (var (file, updated, changed) in PublishLocal.PinAnalyzerReferences(consumer, version))
+            foreach (var (file, updated, changed) in plan.DirectNew)
             {
                 if (changed == 0 || plan.CentralNew.ContainsKey(file))
                 {
@@ -676,7 +720,7 @@ static class PublishLocalCommand
                     return 1;
                 }
 
-                Console.WriteLine($"Set LiteSpec.Analyzers {version} in {Relative(consumer, file)}.");
+                Console.WriteLine($"Set LiteSpec packages {version} in {Relative(consumer, file)}.");
             }
 
             foreach (var (file, pinned) in DirectAnalyzerPins(consumer, version))
@@ -709,8 +753,22 @@ static class PublishLocalCommand
 
                 if (plan.NpmNew.Count == 0 && plan.NpmCurrent.Count == 0)
                 {
-                    Console.WriteLine("No package.json under the consumer names @litespec/eslint-plugin; left alone.");
+                    Console.WriteLine("No package.json under the consumer names a LiteSpec npm package; left alone.");
                 }
+            }
+
+            if (plan.ReviewedCurrent is null)
+            {
+                Console.WriteLine("No reviewedLiteSpecVersion in .litespec/project.yaml; left alone.");
+            }
+            else if (!WriteIfChanged(
+                         consumer,
+                         Path.Combine(consumer, ".litespec", "project.yaml"),
+                         plan.ProjectText, plan.ProjectNew, plan.ProjectChanged, "reviewedLiteSpecVersion", out var projectError))
+            {
+                Console.Error.WriteLine(projectError);
+                PrintTimings();
+                return 1;
             }
 
             if (fromCi)
@@ -1545,6 +1603,21 @@ static class PublishLocalCommand
 
         /// <summary>Gets the consumer package files that already state the published npm packages.</summary>
         public List<string> NpmCurrent { get; } = [];
+
+        /// <summary>Gets or sets the project file text the consumer held.</summary>
+        public string ProjectText { get; set; } = "";
+
+        /// <summary>Gets or sets the project file text at the release base reviewed version.</summary>
+        public string ProjectNew { get; set; } = "";
+
+        /// <summary>Gets or sets a value indicating whether the reviewed version changes.</summary>
+        public bool ProjectChanged { get; set; }
+
+        /// <summary>Gets or sets the reviewed version the consumer stated, or null when it states none.</summary>
+        public string? ReviewedCurrent { get; set; }
+
+        /// <summary>Gets the direct LiteSpec package references to rewrite, each read in the planning pass.</summary>
+        public List<(string File, string Text, int Changed)> DirectNew { get; } = [];
     }
 
     /// <summary>What a captured program left behind: its exit status with its output and error text.</summary>

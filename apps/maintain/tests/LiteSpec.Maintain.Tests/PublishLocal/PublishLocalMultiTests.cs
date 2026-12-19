@@ -469,6 +469,131 @@ public sealed class PublishLocalMultiTests
         Assert.Equal(versionPin, second);
     }
 
+    /// <summary>Repeated --consumer with --sync-reviewed and --help prints the usage and exits zero.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void RepeatedConsumerWithSyncReviewedHelpPrintsTheUsage()
+    {
+        var result = Cli.Run("publish-local", "--consumer", "first", "--consumer", "second", "--sync-reviewed", "--help");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("--sync-reviewed", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("reviewedLiteSpecVersion", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>SetUiAuditWorkspaceReferences rewrites the ui-audit override and preserves comments and unrelated lines.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetUiAuditWorkspaceReferencesRewritesTheOverride()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string text = """
+            # the consumer workspace
+            overrides:
+              # the audit pin
+              '@litespec/ui-audit': 'file:.agents/local-feed/npm/litespec-ui-audit-7.0.0-dev.1.tgz' # local pin
+              react: 18.0.0
+            packages:
+              - apps/*
+            """;
+        const string expected = """
+            # the consumer workspace
+            overrides:
+              # the audit pin
+              '@litespec/ui-audit': 'file:.agents/local-feed/npm/litespec-ui-audit-7.0.0-dev.42.tgz' # local pin
+              react: 18.0.0
+            packages:
+              - apps/*
+            """;
+
+        var (updated, changed) = PublishLocalEdits.SetUiAuditWorkspaceReferences(text, consumer, UiAuditTarball(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
+    /// <summary>SetUiAuditWorkspaceReferences rewrites an entry nested under pnpm overrides and in a flow map.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetUiAuditWorkspaceReferencesRewritesNestedAndFlowEntries()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string nested = """
+            pnpm:
+              overrides:
+                "@litespec/ui-audit": "file:.agents/local-feed/npm/litespec-ui-audit-old.tgz"
+            onlyBuiltDependencies: []
+            """;
+        const string nestedExpected = """
+            pnpm:
+              overrides:
+                "@litespec/ui-audit": "file:.agents/local-feed/npm/litespec-ui-audit-7.0.0-dev.42.tgz"
+            onlyBuiltDependencies: []
+            """;
+
+        var (nestedUpdated, nestedChanged) = PublishLocalEdits.SetUiAuditWorkspaceReferences(nested, consumer, UiAuditTarball(consumer));
+
+        Assert.True(nestedChanged);
+        Assert.Equal(nestedExpected, nestedUpdated);
+
+        const string flow = """overrides: { "@litespec/ui-audit": "file:old.tgz", "react": "18.0.0" }""";
+        const string flowExpected = """overrides: { "@litespec/ui-audit": "file:.agents/local-feed/npm/litespec-ui-audit-7.0.0-dev.42.tgz", "react": "18.0.0" }""";
+
+        var (flowUpdated, flowChanged) = PublishLocalEdits.SetUiAuditWorkspaceReferences(flow, consumer, UiAuditTarball(consumer));
+
+        Assert.True(flowChanged);
+        Assert.Equal(flowExpected, flowUpdated);
+    }
+
+    /// <summary>SetUiAuditWorkspaceReferences leaves a version pin and a current file: pin alone; NamesUiAuditWorkspaceOverride finds only file pins.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetUiAuditWorkspaceReferencesLeavesVersionAndCurrentPinsAlone()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        const string versionPin = """
+            overrides:
+              '@litespec/ui-audit': '^7.0.0'
+            """;
+
+        var (versionUpdated, versionChanged) = PublishLocalEdits.SetUiAuditWorkspaceReferences(versionPin, consumer, UiAuditTarball(consumer));
+
+        Assert.False(versionChanged);
+        Assert.Equal(versionPin, versionUpdated);
+        Assert.False(PublishLocalEdits.NamesUiAuditWorkspaceOverride(versionPin));
+
+        const string current = """
+            overrides:
+              '@litespec/ui-audit': 'file:.agents/local-feed/npm/litespec-ui-audit-7.0.0-dev.42.tgz'
+            """;
+
+        var (currentUpdated, currentChanged) = PublishLocalEdits.SetUiAuditWorkspaceReferences(current, consumer, UiAuditTarball(consumer));
+
+        Assert.False(currentChanged);
+        Assert.Equal(current, currentUpdated);
+        Assert.True(PublishLocalEdits.NamesUiAuditWorkspaceOverride(current));
+        Assert.False(PublishLocalEdits.NamesUiAuditWorkspaceOverride("packages:\n  - apps/*\n"));
+    }
+
+    /// <summary>SetUiAuditWorkspaceReferences preserves CRLF line endings.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SetUiAuditWorkspaceReferencesPreservesCrlfLineEndings()
+    {
+        using var temp = new TempFolder("publish-local-multi");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        var text = string.Join("\r\n", ["overrides:", "  '@litespec/ui-audit': 'file:old.tgz'", "react: 18.0.0"]) + "\r\n";
+        var expected = string.Join("\r\n", ["overrides:", "  '@litespec/ui-audit': 'file:.agents/local-feed/npm/litespec-ui-audit-7.0.0-dev.42.tgz'", "react: 18.0.0"]) + "\r\n";
+
+        var (updated, changed) = PublishLocalEdits.SetUiAuditWorkspaceReferences(text, consumer, UiAuditTarball(consumer));
+
+        Assert.True(changed);
+        Assert.Equal(expected, updated);
+    }
+
     /// <summary>The tarballs a workspace test packs the lint plugin at, under the consumer feed.</summary>
     /// <param name="consumer">The consumer folder the tarball path is relative to.</param>
     /// <returns>The tarball by package for the lint plugin.</returns>
@@ -476,4 +601,10 @@ public sealed class PublishLocalMultiTests
     {
         ["@litespec/eslint-plugin"] = Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-eslint-plugin-7.0.0-dev.42.tgz"),
     };
+
+    /// <summary>The absolute ui-audit tarball path under the consumer feed a workspace test states.</summary>
+    /// <param name="consumer">The consumer folder the tarball path is relative to.</param>
+    /// <returns>The absolute ui-audit tarball path.</returns>
+    static string UiAuditTarball(string consumer) =>
+        Path.Combine(consumer, ".agents", "local-feed", "npm", "litespec-ui-audit-7.0.0-dev.42.tgz");
 }

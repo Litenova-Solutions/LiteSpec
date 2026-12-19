@@ -1,4 +1,5 @@
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using Xunit;
@@ -82,6 +83,142 @@ public sealed class ProjectSchemaV2Tests
         Assert.NotEmpty(errors);
     }
 
+    /// <summary>A minimal schemaVersion 2 server config without layers passes schema validation.</summary>
+    [Fact(DisplayName = "Schema v2 accepts minimal server config without layers")]
+    public void AcceptsMinimalServerConfigWithoutLayers()
+    {
+        var yaml = """
+            schemaVersion: 2
+            project:
+              name: sample
+            size: small
+            shape: server
+            stacks:
+              - dotnet
+            reviewedLiteSpecVersion: 7.0.0
+            paths:
+              behaviorDocs: .litespec/behavior
+            selectedExtensions: []
+            """;
+
+        var errors = ValidateYaml(yaml);
+        Assert.Empty(errors);
+    }
+
+    /// <summary>A minimal project file without layers loads with every layer claimed as litespec.</summary>
+    [Fact(DisplayName = "Consumer config without layers loads all four layers as litespec")]
+    public void LoadsAllFourLayersWhenLayersIsOmitted()
+    {
+        using var temp = new TempFolder("project-schema");
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            schemaVersion: 2
+            project:
+              name: sample
+            size: small
+            shape: server
+            stacks:
+              - dotnet
+            reviewedLiteSpecVersion: 7.0.0
+            paths:
+              behaviorDocs: .litespec/behavior
+            selectedExtensions: []
+            """);
+
+        var config = ConsumerConfig.Load(temp.Path);
+
+        Assert.Equal(LayerClaims.All, config.Layers);
+        Assert.True(config.Layers.Intent);
+        Assert.True(config.Layers.Behavior);
+        Assert.Equal(LayerPractice.LiteSpec, config.Layers.Implementation);
+        Assert.Equal(LayerPractice.LiteSpec, config.Layers.Proof);
+    }
+
+    /// <summary>A schemaVersion 2 config that states layers with an own practice is rejected.</summary>
+    [Fact(DisplayName = "Schema v2 rejects a stated own layer practice")]
+    public void RejectsStatedOwnLayerPractice()
+    {
+        var yaml = """
+            schemaVersion: 2
+            project:
+              name: sample
+            size: small
+            shape: server
+            stacks:
+              - dotnet
+            layers:
+              intent: litespec
+              behavior: litespec
+              implementation: own
+              proof: litespec
+            reviewedLiteSpecVersion: 7.0.0
+            paths:
+              behaviorDocs: .litespec/behavior
+            selectedExtensions: []
+            """;
+
+        var errors = ValidateYaml(yaml);
+        Assert.NotEmpty(errors);
+    }
+
+    /// <summary>A schemaVersion 2 server config that states only part of layers is rejected.</summary>
+    [Fact(DisplayName = "Schema v2 rejects stated layers with a missing factory layer")]
+    public void RejectsStatedPartialLayersForAServer()
+    {
+        var yaml = """
+            schemaVersion: 2
+            project:
+              name: sample
+            size: small
+            shape: server
+            stacks:
+              - dotnet
+            layers:
+              intent: litespec
+              behavior: litespec
+            reviewedLiteSpecVersion: 7.0.0
+            paths:
+              behaviorDocs: .litespec/behavior
+            selectedExtensions: []
+            """;
+
+        var errors = ValidateYaml(yaml);
+        Assert.NotEmpty(errors);
+    }
+
+    /// <summary>A consumer config that states an own Implementation practice for a factory project reports a record problem.</summary>
+    [Fact(DisplayName = "Consumer config with a stated own practice reports a problem")]
+    public void ReportsAProblemForAStatedOwnPractice()
+    {
+        using var temp = new TempFolder("project-schema");
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            schemaVersion: 2
+            project:
+              name: sample
+            size: small
+            shape: server
+            stacks:
+              - dotnet
+            layers:
+              intent: litespec
+              behavior: litespec
+              implementation: own
+              proof: litespec
+            reviewedLiteSpecVersion: 7.0.0
+            paths:
+              behaviorDocs: .litespec/behavior
+            selectedExtensions: []
+            """);
+
+        var config = ConsumerConfig.Load(temp.Path);
+
+        Assert.Equal(LayerPractice.Own, config.Layers.Implementation);
+        Assert.Contains(config.Problems, problem => problem.Code == "record-invalid");
+    }
+
     /// <summary>Schema v2 rejects mixed persistence pairs, own layer practice, wildcard structure extensions, and Modules/Hosts targets.</summary>
     [Fact(DisplayName = "Schema v2 rejects mixed persistence, own layers, and wildcard or Modules structure extensions")]
     public void RejectsMixedPersistenceOwnLayersAndWildcardExtensions()
@@ -133,6 +270,26 @@ public sealed class ProjectSchemaV2Tests
             layers:
               intent: litespec
               behavior: litespec
+            reviewedLiteSpecVersion: 7.0.0
+            paths:
+              behaviorDocs: .litespec/behavior
+            selectedExtensions: []
+            """;
+
+        var errors = ValidateYaml(yaml);
+        Assert.Empty(errors);
+    }
+
+    /// <summary>A schemaVersion 2 records-only config without layers passes schema validation.</summary>
+    [Fact(DisplayName = "Schema v2 accepts records-only config without layers")]
+    public void AcceptsRecordsOnlyConfigWithoutLayers()
+    {
+        var yaml = """
+            schemaVersion: 2
+            project:
+              name: sample
+            size: small
+            shape: records-only
             reviewedLiteSpecVersion: 7.0.0
             paths:
               behaviorDocs: .litespec/behavior

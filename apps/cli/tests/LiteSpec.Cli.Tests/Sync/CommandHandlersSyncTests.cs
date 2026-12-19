@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Tests for the generated sealed command handlers: derivation, clock injection, composite keys, conditional acts, the custom handler hook, suppression, refusals, and Roslyn compilation.</summary>
+/// <summary>Tests for the generated sealed command handlers: derivation, clock injection, composite keys, conditional acts, the hand-written custom handler slot, suppression, refusals, and Roslyn compilation.</summary>
 public sealed class CommandHandlersSyncTests
 {
     /// <summary>Prepares the small fixture with every lending command writing its aggregate, mapped extend-loan outputs, and one command-handlers target.</summary>
@@ -830,23 +830,61 @@ public sealed class CommandHandlersSyncTests
         Assert.DoesNotContain(plan.Errors, error => error.Contains("reconcile-lending", StringComparison.Ordinal));
     }
 
-    /// <summary>The custom handler companion source the hook and compile tests share: it implements the one <c>ExecuteAsync</c> hook.</summary>
+    /// <summary>The hand-written custom handler source the custom handler tests share: it owns its constructor with extra dependencies and its <c>HandleAsync</c> implementation.</summary>
     private const string CompanionSource = """
+        using System;
         using System.Threading;
         using System.Threading.Tasks;
+        using LiteBus.Commands.Abstractions;
         using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
         using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+        using Library.Lending.Domain.Loans;
 
         namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
 
-        internal sealed partial class ExtendLoanCommandHandler
+        /// <summary>Handles the extend-loan command through the extension mediator and the loan settings store.</summary>
+        internal sealed class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>
         {
-            private partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
-                Task.FromResult(new ExtendLoanCommandResult(command.LoanId, command.Days));
+            private readonly ILoanRepository _loanRepository;
+            private readonly ILoanExtensionMediator _mediator;
+            private readonly ILoanSettingsStore _settingsStore;
+
+            /// <summary>Initializes a new instance of the <see cref="ExtendLoanCommandHandler"/> class.</summary>
+            /// <param name="loanRepository">The loan store the handler loads and stages.</param>
+            /// <param name="mediator">The mediator resolving the extension days.</param>
+            /// <param name="settingsStore">The settings store carrying the maximum extension days.</param>
+            public ExtendLoanCommandHandler(ILoanRepository loanRepository, ILoanExtensionMediator mediator, ILoanSettingsStore settingsStore)
+            {
+                _loanRepository = loanRepository;
+                _mediator = mediator;
+                _settingsStore = settingsStore;
+            }
+
+            /// <summary>Handles the extend-loan command.</summary>
+            /// <param name="command">The command to handle.</param>
+            /// <param name="cancellationToken">The token to cancel the operation.</param>
+            /// <returns>The command result.</returns>
+            public async Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken)
+            {
+                ArgumentNullException.ThrowIfNull(command);
+                var maximumDays = await _settingsStore.GetMaximumDaysAsync(cancellationToken).ConfigureAwait(false);
+
+                if (command.Days > maximumDays)
+                {
+                    throw new InvalidOperationException("The extension exceeds the configured maximum days.");
+                }
+
+                var loan = await _loanRepository.GetByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);
+                var days = await _mediator.GetExtensionDaysAsync(command.Days, cancellationToken).ConfigureAwait(false);
+                loan.Extend(days);
+                _loanRepository.Store(loan);
+
+                return new ExtendLoanCommandResult(loan.Id, command.Days);
+            }
         }
         """;
 
-    /// <summary>Gives extend-loan the <c>customHandler: true</c> opt-in so generation emits the partial <c>ExecuteAsync</c> hook.</summary>
+    /// <summary>Gives extend-loan the <c>customHandler: true</c> opt-in so generation emits no handler file and the hand-written handler owns its constructor and <c>HandleAsync</c>.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     private static void PatchCustomHandler(string root) =>
         PatchFile(
@@ -854,38 +892,51 @@ public sealed class CommandHandlersSyncTests
             "kind: command\n",
             "kind: command\ncustomHandler: true\n");
 
-    /// <summary>With <c>customHandler: true</c> the generated file is partial, declares only <c>ExecuteAsync</c>, and delegates <c>HandleAsync</c> to it.</summary>
+    /// <summary>With <c>customHandler: true</c> and a hand-written handler injecting extra dependencies, generation emits no handler file and no suppressed audit entry, even under suppression bypass, while a standard sibling command stays sealed generated code.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Custom handler companion hook is declared only with customHandler true")]
-    public void CustomHandlerHookDeclaredOnlyWithOptIn()
+    [Fact(DisplayName = "Custom handler with extra dependencies owns its constructor and HandleAsync without a suppressed finding")]
+    public void CustomHandlerWithExtraDependenciesOwnsConstructorAndHandleAsync()
     {
         using var temp = Prepare();
         PatchCustomHandler(temp.Path);
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
+        var sink = new List<SyncPlan.SyncAuditEntry>();
 
-        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+        var plan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
 
-        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
-        Assert.Contains("private partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken);", text);
-        Assert.Contains("ExecuteAsync(command, cancellationToken)", text);
-        Assert.DoesNotContain("ConfigureAudit", text);
-        Assert.DoesNotContain("IAuditScope", text);
-        Assert.DoesNotContain("BeforeActAsync", text);
-        Assert.DoesNotContain("OnAfterAct", text);
-        Assert.DoesNotContain("loan.Extend(command.Days);", text);
+        Assert.Empty(plan.Errors);
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(sink, entry =>
+            string.Equals(entry.Kind, "command-handlers", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs")), "hand-written custom handler kept");
+
+        var bypassPlan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.True(NoFile(bypassPlan, "ExtendLoanCommandHandler.generated.cs"));
+
+        var sibling = GeneratedText(plan, "RegisterCopyCommandHandler.generated.cs");
+        Assert.Contains("internal sealed class RegisterCopyCommandHandler", sibling);
+        Assert.DoesNotContain("partial class", sibling);
+        Assert.DoesNotContain("partial Task", sibling);
     }
 
-    /// <summary>Without <c>customHandler: true</c> a hand-written companion defining <c>ExecuteAsync</c> suppresses generation.</summary>
+    /// <summary>Without <c>customHandler: true</c> a hand-written full handler suppresses generation and records a suppressed audit entry.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Hand-written ExecuteAsync companion without customHandler suppresses generation")]
-    public void CustomCompanionWithoutOptInSuppressesGeneration()
+    [Fact(DisplayName = "Hand-written full handler without customHandler suppresses generation")]
+    public void HandWrittenFullHandlerWithoutOptInSuppressesGeneration()
     {
         using var temp = Prepare();
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
+        var sink = new List<SyncPlan.SyncAuditEntry>();
 
-        var plan = BuildPlan(temp.Path);
+        var plan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
 
         Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.Contains(sink, entry =>
+            string.Equals(entry.Kind, "command-handlers", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
     }
 
     /// <summary>Asserts one non-blocking Tier A/B shape-gate skip: a warning for extend-loan, empty errors, and no generated handler file.</summary>
@@ -974,24 +1025,25 @@ public sealed class CommandHandlersSyncTests
         AssertRefused(BuildPlan(temp.Path), "inline effect");
     }
 
-    /// <summary>A command declaring an inline effect with <c>customHandler: true</c> emits the partial <c>ExecuteAsync</c> hook instead of refusing generation.</summary>
+    /// <summary>A command declaring an inline effect with <c>customHandler: true</c> and a hand-written handler skips generation cleanly with no error and no suppressed audit entry.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Inline effect with customHandler emits the partial ExecuteAsync hook")]
-    public void InlineEffectWithCustomHandlerEmitsPartialHook()
+    [Fact(DisplayName = "Inline effect with customHandler skips generation cleanly")]
+    public void InlineEffectWithCustomHandlerSkipsGenerationCleanly()
     {
         using var temp = Prepare();
         PatchCustomHandler(temp.Path);
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
         PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\neffects:\n- timing: inline\n  sends: use-case/lending.return-copy\naccess:");
+        var sink = new List<SyncPlan.SyncAuditEntry>();
 
-        var plan = BuildPlan(temp.Path);
-        var text = GeneratedText(plan, "ExtendLoanCommandHandler.generated.cs");
+        var plan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
 
         Assert.Empty(plan.Errors);
-        Assert.Contains("internal sealed partial class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>", text);
-        Assert.Contains("private partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken);", text);
-        Assert.Contains("ExecuteAsync(command, cancellationToken)", text);
-        Assert.DoesNotContain("loan.Extend(command.Days);", text);
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(sink, entry =>
+            string.Equals(entry.Kind, "command-handlers", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
     }
 
     /// <summary>A per-slice generated context loader in the use-case folder binds its context to the handler.</summary>
@@ -2249,17 +2301,38 @@ public sealed class CommandHandlersSyncTests
         AssertCompilesClean(HandlerStubs, text);
     }
 
-    /// <summary>The generated partial handler compiles clean when a <c>customHandler: true</c> companion implements <c>ExecuteAsync</c>.</summary>
+    /// <summary>The hand-written <c>customHandler: true</c> handler with extra constructor dependencies compiles clean on its own because generation emits no shell beside it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "Generated custom handler compiles clean with its companion")]
-    public void GeneratedHandlerCompilesWithCompanion()
+    [Fact(DisplayName = "Custom handler with extra dependencies compiles clean without a generated shell")]
+    public void CustomHandlerWithExtraDependenciesCompilesClean()
     {
         using var temp = Prepare();
         PatchCustomHandler(temp.Path);
         WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CompanionSource);
-        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        AssertCompilesClean(HandlerStubs, text, CompanionSource);
+        var plan = BuildPlan(temp.Path);
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+
+        const string extraStubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan
+            {
+                public interface ILoanExtensionMediator
+                {
+                    Task<int> GetExtensionDaysAsync(int days, CancellationToken cancellationToken);
+                }
+
+                public interface ILoanSettingsStore
+                {
+                    Task<int> GetMaximumDaysAsync(CancellationToken cancellationToken);
+                }
+            }
+            """;
+        AssertCompilesClean(HandlerStubs, extraStubs, CompanionSource);
     }
 
     /// <summary>A generated handler using TimeProvider, conditional bool act, and FindByIdAsync compiles clean with zero CS8795 errors.</summary>

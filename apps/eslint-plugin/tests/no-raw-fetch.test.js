@@ -39,6 +39,21 @@ describe("no-raw-fetch", () => {
         },
         {
           code: `export const load = () => fetch("/api/check-ins");`,
+          filename: "src/lib/api.gen.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const load = () => fetch("/api/check-ins");`,
+          filename: "packages/api/src/client.gen.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const load = () => fetch("/api/check-ins");`,
+          filename: "packages/api/src/default.gen.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const load = () => fetch("/api/check-ins");`,
           filename: "src/hooks.server.ts",
           languageOptions: ts,
         },
@@ -57,7 +72,7 @@ describe("no-raw-fetch", () => {
         },
         {
           code: `export const load = () => fetch("/api/check-ins");`,
-          filename: "src/lib/api.gen.ts",
+          filename: "src/lib/app/apiary/client.ts",
           languageOptions: ts,
           errors: [{ messageId: "rawFetch" }],
         },

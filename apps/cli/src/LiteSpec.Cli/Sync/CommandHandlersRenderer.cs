@@ -21,9 +21,10 @@ namespace LiteSpec.Cli.Sync;
 ///     transition names), calling the aggregate act with the command arguments,
 ///     staging the change, and mapping the result from the aggregate, the command, the act outcome, or a mappings companion.
 ///     A simple declarative handler is sealed and non-partial with no hand-written companion.
-///     Only a use case whose record sets <c>customHandler: true</c> generates a partial handler
-///     declaring <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>, implemented once in the
-///     hand-written <c>{Message}Handler.cs</c> companion beside it; its <c>HandleAsync</c> delegates to that hook.
+///     A use case whose record sets <c>customHandler: true</c> generates no handler file: the
+///     hand-written <c>{Message}Handler.cs</c> owns its constructor and <c>HandleAsync</c> as the
+///     sanctioned custom handler slot, so it may inject dependencies beyond the generated shape
+///     without a conflicting generated constructor and without a suppressed audit entry.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class CommandHandlersRenderer
@@ -87,7 +88,7 @@ static class CommandHandlersRenderer
     /// <param name="ValueObjectNamespaces">The namespaces declaring the Domain value types the act arguments convert string inputs through, imported so their factory calls resolve; empty when no conversion spells a value type name.</param>
     /// <param name="NotFoundExceptionRequiresMessage">Whether the configured not-found exception declares no parameterless constructor and requires a message string.</param>
     /// <param name="ConditionalUsesOutcome">Whether a conditional bool act result is also referenced by the result expression as <c>outcome</c>.</param>
-    /// <param name="CustomHandler">Whether the use-case record sets <c>customHandler: true</c>, so the generated handler is partial and declares only the <c>ExecuteAsync</c> hook.</param>
+    /// <param name="CustomHandler">Whether the use-case record sets <c>customHandler: true</c>; collection emits no file for such records, so rendered specifications carry false and stay sealed non-partial.</param>
     public sealed record HandlerSpec(
         string UseCaseId,
         string Summary,
@@ -186,7 +187,7 @@ static class CommandHandlersRenderer
     /// <summary>The <c>onMissing</c> value that returns the no-op result instead of throwing when the aggregate is not found.</summary>
     private const string OnMissingNoopValue = "noop";
 
-    /// <summary>The top-level record field opting one use case into the hand-written handler hook: <c>customHandler: true</c>.</summary>
+    /// <summary>The top-level record field declaring that a hand-written handler owns the use case: <c>customHandler: true</c>.</summary>
     private const string CustomHandlerField = "customHandler";
 
     /// <summary>The repository list method names a bulk sweep may call to enumerate the written aggregate.</summary>
@@ -196,11 +197,12 @@ static class CommandHandlersRenderer
     ///     Collects one generated sealed command handler per command use case the records
     ///     determine: the command writes exactly the aggregate whose folder holds it, reads
     ///     nothing or read-only guard aggregates it can verify (consistency holds run before
-    ///     the handler, not inside it), declares no inline effect unless <c>customHandler: true</c> opts into the partial hook, maps every act argument
+    ///     the handler, not inside it), declares no inline effect, maps every act argument
     ///     from the command, a parsed message, a message context, a value conversion or the
     ///     clock, and maps every output through the closed result table, the aggregate
     ///     state, the act outcome, or a mappings companion. A use case with <c>customHandler: true</c>
-    ///     generates a partial handler declaring only the <c>ExecuteAsync</c> hook. A hand-written
+    ///     generates no handler file and records no suppressed audit entry, even under suppression
+    ///     bypass, because the hand-written handler is the sanctioned custom handler slot. A hand-written
     ///     handler without <c>customHandler: true</c>, a hand-written <c>HandleAsync</c>, or any type
     ///     in the use-case subtree implementing the command handler contract silently
     ///     suppresses generation. Every other undetermined command reports one actionable
@@ -261,13 +263,21 @@ static class CommandHandlersRenderer
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment, stem);
             var domainFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain", segment);
-            var inspection = InspectUseCaseFolder(useCaseFolder, messageName);
             var handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs");
 
             var customHandler = record.Flag(CustomHandlerField);
 
+            // The hand-written custom handler slot owns its constructor and HandleAsync, so
+            // generation emits no shell for it, even under suppression bypass, and records
+            // no suppressed audit entry for the sanctioned slot.
+            if (customHandler)
+            {
+                continue;
+            }
+
+            var inspection = InspectUseCaseFolder(useCaseFolder, messageName);
+
             if (inspection.Suppressed
-                && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor)
                 && !SyncPlan.CurrentOptions.BypassSuppression)
             {
                 RecordAudit(
@@ -299,8 +309,7 @@ static class CommandHandlersRenderer
                 outputsNamespace = declaredResult.Namespace;
             }
 
-            if (inspection.PreservationReason is { Length: > 0 } preserveReason
-                && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor))
+            if (inspection.PreservationReason is { Length: > 0 } preserveReason)
             {
                 shapeWarnings.Add(preserveReason);
                 RecordAudit(model, module, record.Id, handlerPath, "shape-refused", inspection.SuppressorPath, "shape-gate", preserveReason);
@@ -404,7 +413,7 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (HasInlineEffect(record) && !customHandler)
+            if (HasInlineEffect(record))
             {
                 var inlineError = $"Use case '{record.Id}' declares an inline effect; command-handlers leaves inline effects hand-written.";
                 errors.Add(inlineError);
@@ -783,10 +792,9 @@ static class CommandHandlersRenderer
     ///     Renders one command handler as C#: an <c>internal sealed class</c> implementing
     ///     <c>ICommandHandler&lt;{Message}, {Result}&gt;</c> with explicit constructor-injected
     ///     fields, creating or loading the aggregate, calling the act (staging inside the act
-    ///     result when the act returns bool), and returning the mapped result. A
-    ///     <c>customHandler: true</c> specification renders a partial class whose
-    ///     <c>HandleAsync</c> delegates to the declared <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>
-    ///     hook and emits no declarative body, fields and constructor included for the companion.
+    ///     result when the act returns bool), and returning the mapped result. Collection emits
+    ///     no file for a <c>customHandler: true</c> record, so specifications reaching this
+    ///     renderer are standard sealed handlers.
     /// </summary>
     /// <param name="spec">The resolved command handler specification.</param>
     /// <returns>The rendered C# file text with LF line endings.</returns>
@@ -3556,10 +3564,8 @@ static class CommandHandlersRenderer
         return text.EndsWith('.') ? text : text + ".";
     }
 
-    /// <summary>The hand-written facts of one use-case folder: generation suppression, the custom handler companion, and parser presence.</summary>
+    /// <summary>The hand-written facts of one use-case folder: generation suppression and parser presence.</summary>
     /// <param name="Suppressed">Whether generation is silently suppressed by a hand-written handler.</param>
-    /// <param name="HasCustomExecute">Whether a partial companion defines <c>ExecuteAsync</c> with a body.</param>
-    /// <param name="HasHardSuppressor">Whether a hand-written handler suppresses generation even when <c>customHandler: true</c> is set.</param>
     /// <param name="HasParser">Whether a type in the subtree implements the message parser contract for this command.</param>
     /// <param name="SuppressorPath">The absolute path of the first hand-written file suppressing generation, or null.</param>
     /// <param name="SuppressionTrigger">The first suppression trigger: <c>non-partial-type</c>, <c>interface-impl</c> or <c>method-decl</c>, or null.</param>
@@ -3569,8 +3575,6 @@ static class CommandHandlersRenderer
     /// <param name="PreservationReason">The reason a hand-written command handler must be preserved during adoption, or null.</param>
     private sealed record FolderInspection(
         bool Suppressed,
-        bool HasCustomExecute,
-        bool HasHardSuppressor,
         bool HasParser,
         string? SuppressorPath = null,
         string? SuppressionTrigger = null,
@@ -3586,8 +3590,6 @@ static class CommandHandlersRenderer
     private static FolderInspection InspectUseCaseFolder(string folder, string messageName)
     {
         var suppressed = false;
-        var hasCustomExecute = false;
-        var hasHardSuppressor = false;
         var hasParser = false;
         string? suppressorPath = null;
         string? suppressionTrigger = null;
@@ -3637,7 +3639,6 @@ static class CommandHandlersRenderer
 
                             if (isPartialHandler && definesExecute)
                             {
-                                hasCustomExecute = true;
                                 suppressed = true;
                                 suppressorPath ??= entry.FilePath;
                                 suppressionTrigger ??= "custom-execute";
@@ -3645,7 +3646,6 @@ static class CommandHandlersRenderer
                             else
                             {
                                 suppressed = true;
-                                hasHardSuppressor = true;
                                 suppressorPath ??= entry.FilePath;
                                 suppressionTrigger ??= "interface-impl";
                             }
@@ -3661,7 +3661,6 @@ static class CommandHandlersRenderer
                 if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
                 {
                     suppressed = true;
-                    hasHardSuppressor = true;
                     suppressorPath ??= entry.FilePath;
                     suppressionTrigger ??= "non-partial-type";
                     InspectHandWrittenCommandSuppressor(declaration, ref preservationReason);
@@ -3677,13 +3676,11 @@ static class CommandHandlersRenderer
                     {
                         case "HandleAsync":
                             suppressed = true;
-                            hasHardSuppressor = true;
                             suppressorPath ??= entry.FilePath;
                             suppressionTrigger ??= "method-decl";
                             InspectHandWrittenCommandSuppressor(declaration, ref preservationReason);
                             break;
                         case "ExecuteAsync" when hasBody && parameterCount == 2:
-                            hasCustomExecute = true;
                             suppressed = true;
                             suppressorPath ??= entry.FilePath;
                             suppressionTrigger ??= "custom-execute";
@@ -3740,8 +3737,6 @@ static class CommandHandlersRenderer
 
         return new FolderInspection(
             suppressed,
-            hasCustomExecute,
-            hasHardSuppressor,
             hasParser,
             suppressorPath,
             suppressionTrigger,

@@ -244,23 +244,24 @@ static class WebApiTransportRenderer
                 }
             }
 
+            var fileDownload = IsFileDownload(record);
             var responseFields = ResponseFieldsOf(record, responseTypeName);
             var responseHandFile = Path.Combine(responsesFolder, responseTypeName + ".cs");
             var responseGeneratedPath = Path.Combine(responsesFolder, responseTypeName + ".generated.cs");
 
-            if (responseFields.Count > 0 && IsHandWrittenDtoPreserved(responseHandFile, responseTypeName, responseFields))
+            if (!fileDownload && responseFields.Count > 0 && IsHandWrittenDtoPreserved(responseHandFile, responseTypeName, responseFields))
             {
                 preservedDtoReason ??= $"Hand-written '{responseTypeName}' preserves its custom response wire shape.";
                 RecordShapeRefused(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, $"Hand-written '{responseTypeName}' preserves its custom response wire shape.");
             }
-            else if (responseFields.Count > 0 && (bypassSuppression || !File.Exists(responseHandFile)))
+            else if (!fileDownload && responseFields.Count > 0 && (bypassSuppression || !File.Exists(responseHandFile)))
             {
                 files.Add(new SyncPlan.SyncedFile(
                     responseGeneratedPath,
                     RenderResponseDotnet(record, stem, webNamespace + ".Responses", target.Namespace, typedIdSegment, model)));
                 AddPartFiles(record, responseFields, responseTypeName, responsesFolder, webNamespace + ".Responses", target.Namespace, files, "response", target.Kind, module, typedIdSegment, bypassSuppression, model);
             }
-            else if (responseFields.Count > 0)
+            else if (!fileDownload && responseFields.Count > 0)
             {
                 RecordSuppressed(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, "file-name");
             }
@@ -350,18 +351,36 @@ static class WebApiTransportRenderer
         foreach (var (module, refusalEntry) in refusalFieldsByModule.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var modulePascal = SyncNaming.ModulePascal(module);
-            var generatedPath = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.generated.cs");
-            var handFile = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.cs");
+            var generatedPath = Path.Combine(refusalEntry.ModuleFolder, "Generated", "RefusalFields.generated.cs");
+            var legacyGeneratedPath = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.generated.cs");
+            var handFile = Path.Combine(refusalEntry.ModuleFolder, "Generated", modulePascal + "RefusalFields.cs");
+            var legacyHandFile = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.cs");
+            var suppressor = File.Exists(handFile) ? handFile : File.Exists(legacyHandFile) ? legacyHandFile : null;
 
-            if (!bypassSuppression && File.Exists(handFile))
+            if (!bypassSuppression && suppressor is not null)
             {
-                RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, handFile, "file-name");
+                RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, suppressor, "file-name");
                 continue;
             }
 
             files.Add(new SyncPlan.SyncedFile(
                 generatedPath,
                 RenderRefusalFieldsDotnet(modulePascal, refusalEntry.ModuleNamespace, refusalEntry.FieldsByCode)));
+
+            if (File.Exists(legacyGeneratedPath) && !SyncPlan.IsDeletedPath(legacyGeneratedPath))
+            {
+                var legacyRelative = Path.GetRelativePath(model.Config.Root, legacyGeneratedPath).Replace('\\', '/');
+                var generatedRelative = Path.GetRelativePath(model.Config.Root, generatedPath).Replace('\\', '/');
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    $"module/{module}",
+                    legacyRelative,
+                    "deleted",
+                    generatedRelative,
+                    "moved",
+                    $"The refusal-fields file now renders at '{generatedRelative}'; the former file at '{legacyRelative}' is stale and is registered for deletion."));
+            }
         }
     }
 
@@ -884,7 +903,7 @@ static class WebApiTransportRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the generated endpoint of one HTTP-reachable use case as C#: a public sealed class implementing the Platform endpoint contract, mapping its route with the PascalCase operation name and handling the call through the mediator.</summary>
+    /// <summary>Renders the generated endpoint of one HTTP-reachable use case as C#: a public sealed class implementing the Platform endpoint contract, mapping its route with the PascalCase operation name and handling the call through the mediator. A use case whose result carries a file, stream or binary download returns the bytes directly as an <c>IResult</c> instead of a JSON response model, and a use case whose serving audience admits no signed-in session binds a nullable session.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
@@ -953,7 +972,8 @@ static class WebApiTransportRenderer
             && (TextOf(input, RecordFields.Origin) ?? "") == "derived"
             && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
         var outputs = OutputNodes(useCase);
-        var hasResponse = outputs.Count > 0 || responseShape is not null;
+        var downloadField = FileDownloadFieldOf(useCase);
+        var hasResponse = downloadField is null && (outputs.Count > 0 || responseShape is not null);
         var createdTemplate = TextOf(ObjectOf(useCase.Raw, RecordFields.Http), RecordFields.Created);
         var creation = hasResponse && isCommand
             && ((method == "POST" && !HasLoadInput(useCase)) || createdTemplate is { Length: > 0 });
@@ -961,6 +981,7 @@ static class WebApiTransportRenderer
         var problemStatuses = RefusalStatusesOf(model, useCase, refusalCodes);
         var permission = UseCaseQueries.GrantedPermission(useCase);
         var sessionBinder = EffectiveSessionBinderOf(model, useCase);
+        var nullableSession = IsNullableSession(model, useCase);
         var root = webNamespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
@@ -1009,6 +1030,7 @@ static class WebApiTransportRenderer
             hasQuery,
             queryNames,
             sessionBinder,
+            nullableSession,
             messageInitProperties,
             ref hasSession,
             extraUsingsFromTypes);
@@ -1072,7 +1094,7 @@ static class WebApiTransportRenderer
 
         if (hasSession)
         {
-            parameters.Add($"{sessionBinder} session");
+            parameters.Add($"{sessionBinder}{(nullableSession ? "?" : "")} session");
             parameterDocs.Add(("session", "The verified session the shared binder supplies."));
         }
 
@@ -1210,12 +1232,14 @@ static class WebApiTransportRenderer
         }
 
         lines.Add("    /// <returns>The HTTP response.</returns>");
-        var successType = !hasResponse
-            ? "NoContent"
-            : creation ? $"Created<{stem}Response>" : $"Ok<{stem}Response>";
+        var successType = downloadField is not null
+            ? "IResult"
+            : !hasResponse
+                ? "NoContent"
+                : creation ? $"Created<{stem}Response>" : $"Ok<{stem}Response>";
         var resultParts = new List<string> { successType };
 
-        if (problemStatuses.Count > 0)
+        if (downloadField is null && problemStatuses.Count > 0)
         {
             resultParts.Add("ProblemHttpResult");
         }
@@ -1229,11 +1253,16 @@ static class WebApiTransportRenderer
 
         lines.Add($"        var message = {messageValue};");
 
-        if (hasResponse)
+        if (downloadField is { } declaredDownload)
+        {
+            lines.Add($"        var result = await {mediatorName}.{send}(message, cancellationToken).ConfigureAwait(false);");
+            lines.Add($"        return {FileDownloadReturnOf(useCase, declaredDownload, resultShape)};");
+        }
+        else if (hasResponse)
         {
             lines.Add($"        var result = await {mediatorName}.{send}(message, cancellationToken).ConfigureAwait(false);");
             lines.Add(creation
-                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeBindings, boundInputs, bodyless, hasRoute, queryShape, requestShape, routeShape, model, sessionBinder)}, {responseValue});"
+                ? $"        return TypedResults.Created({CreatedValueOf(createdTemplate, pattern, outputs, inputs, routeBindings, boundInputs, bodyless, hasRoute, queryShape, requestShape, routeShape, model, sessionBinder, nullableSession)}, {responseValue});"
                 : $"        return TypedResults.Ok({responseValue});");
         }
         else
@@ -1525,16 +1554,17 @@ static class WebApiTransportRenderer
         return idType != "Guid" && declaredProperties.Contains(idType);
     }
 
-    /// <summary>The session value of one verified-claim input: the resolved member of the session binder.</summary>
+    /// <summary>The session value of one verified-claim input: the resolved member of the session binder, read through a null-forgiving access when the endpoint binds a nullable session.</summary>
     /// <param name="input">The verified-claim input node as written.</param>
     /// <param name="model">Optional built project model resolving fallback aggregate-identified members on the session binder.</param>
     /// <param name="sessionBinder">Optional session binder type name.</param>
+    /// <param name="nullableSession">Whether the endpoint binds a nullable session.</param>
     /// <returns>The session value expression.</returns>
-    private static string SessionValueOf(JsonElement input, ProjectModel? model = null, string? sessionBinder = null)
+    private static string SessionValueOf(JsonElement input, ProjectModel? model = null, string? sessionBinder = null, bool nullableSession = false)
     {
         var (property, _) = ResolveSessionMember(model, sessionBinder, input);
 
-        return "session." + property;
+        return (nullableSession ? "session!." : "session.") + property;
     }
 
     /// <summary>Resolves the member name on <paramref name="sessionBinder" /> supplying a verified-claim input, falling back to the identified aggregate's PascalCase name or <c>{Aggregate}Id</c> when no member matches the input name directly.</summary>
@@ -2191,6 +2221,82 @@ static class WebApiTransportRenderer
         return bound;
     }
 
+    /// <summary>The first downloadable output field of a use case: an output whose type is <c>file</c>, <c>stream</c> or <c>binary</c>, read in record order, or null when the use case returns no downloadable result. A use case that sets <c>customHandler: true</c> with such a response takes the same path, because the detection reads its outputs.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The downloadable output node, or null.</returns>
+    private static JsonElement? FileDownloadFieldOf(Record useCase)
+    {
+        var field = OutputNodes(useCase).FirstOrDefault(IsFileDownloadOutput);
+
+        return field.ValueKind == JsonValueKind.Undefined ? null : field;
+    }
+
+    /// <summary>Whether one output node carries downloadable bytes: its type is <c>file</c>, <c>stream</c> or <c>binary</c>.</summary>
+    /// <param name="node">The output field node as written.</param>
+    /// <returns>True when the output is a file, stream or binary download.</returns>
+    private static bool IsFileDownloadOutput(JsonElement node)
+    {
+        var type = TextOf(node, RecordFields.Type) ?? "";
+
+        return string.Equals(type, "file", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, "stream", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(type, "binary", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether the use case returns a file, stream or binary download result instead of a JSON response model.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when any output declares a downloadable result.</returns>
+    private static bool IsFileDownload(Record useCase) => FileDownloadFieldOf(useCase) is not null;
+
+    /// <summary>The direct file result expression of a download endpoint: <c>TypedResults.File</c> for file and binary bytes, <c>TypedResults.Stream</c> for a stream, carrying the content type and file name result fields when the record declares them.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="downloadField">The downloadable output node.</param>
+    /// <param name="resultShape">The optional inspected on-disk result shape holding the result member names.</param>
+    /// <returns>The file result expression.</returns>
+    private static string FileDownloadReturnOf(Record useCase, JsonElement downloadField, DeclaredTypeShape? resultShape)
+    {
+        var type = TextOf(downloadField, RecordFields.Type) ?? "file";
+        var method = string.Equals(type, "stream", StringComparison.OrdinalIgnoreCase) ? "Stream" : "File";
+
+        string ResultPropertyOf(JsonElement field) =>
+            FindDeclaredMemberForName(resultShape, TextOf(field, RecordFields.Name) ?? "")?.Name
+            ?? ScaffoldNaming.PropertyName(TextOf(field, RecordFields.Name) ?? "value");
+
+        var args = new List<string> { "result." + ResultPropertyOf(downloadField) };
+        JsonElement? contentType = null;
+        JsonElement? fileName = null;
+
+        foreach (var output in OutputNodes(useCase))
+        {
+            var property = ScaffoldNaming.PropertyName(TextOf(output, RecordFields.Name) ?? "");
+
+            if (string.Equals(property, "ContentType", StringComparison.Ordinal))
+            {
+                contentType ??= output;
+            }
+            else if (string.Equals(property, "FileName", StringComparison.Ordinal))
+            {
+                fileName ??= output;
+            }
+        }
+
+        if (contentType is { } declaredContentType)
+        {
+            args.Add("result." + ResultPropertyOf(declaredContentType));
+        }
+        else if (fileName is not null)
+        {
+            args.Add("null");
+        }
+
+        if (fileName is { } declaredFileName)
+        {
+            args.Add("result." + ResultPropertyOf(declaredFileName));
+        }
+
+        return $"TypedResults.{method}({string.Join(", ", args)})";
+    }
+
     /// <summary>Whether the use case is a paged query (<c>paging.mode != "none"</c>).</summary>
     /// <param name="useCase">The use case record.</param>
     /// <returns>True when the use case is a paged query.</returns>
@@ -2776,6 +2882,60 @@ static class WebApiTransportRenderer
         return [.. codes];
     }
 
+    /// <summary>
+    ///     Whether the session a generated endpoint binds may be absent, derived per endpoint
+    ///     from the records: an anonymous grant, a public access tenant, or a serving entry
+    ///     point that admits no signed-in session (a public anonymous entry point, a
+    ///     capability-token or device-key authentication kind or frontend audience, or no
+    ///     authentication at all). No sync target option states it; the records decide.
+    /// </summary>
+    /// <param name="model">The built project model, or null when rendering one record alone.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>True when the endpoint binds a nullable session; otherwise false.</returns>
+    private static bool IsNullableSession(ProjectModel? model, Record useCase)
+    {
+        if (UseCaseQueries.Anonymous(useCase))
+        {
+            return true;
+        }
+
+        var access = ObjectOf(useCase.Raw, RecordFields.Access);
+
+        if (string.Equals(TextOf(access, RecordFields.Tenant), "public", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (model is null)
+        {
+            return false;
+        }
+
+        foreach (var target in useCase.Ids(RecordFields.Via))
+        {
+            if (model.ById.TryGetValue(target, out var point) && point.Type == RecordTypes.EntryPoint)
+            {
+                if (string.Equals(point.Field("anonymous"), "public", StringComparison.Ordinal)
+                    || string.Equals(point.Field(RecordFields.Kind), "device", StringComparison.Ordinal)
+                    || point.Ids("authentication").Any(kind => kind is "token" or "device" or "none"))
+                {
+                    return true;
+                }
+            }
+
+            foreach (var frontend in model.Config.Frontends)
+            {
+                if (string.Equals(frontend.EntryPoint, target, StringComparison.OrdinalIgnoreCase)
+                    && frontend.Audience is "capability-token" or "device-key" or "static")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Resolves the effective session binder for one use case: the verified session by convention, with non-tenant operations selecting <c>VerifiedPerson</c> or <c>VerifiedSession</c> and any declared Platform binder matching every verified-claim input.</summary>
     /// <param name="model">The built project model, or null in unit tests.</param>
     /// <param name="useCase">The use case record.</param>
@@ -3212,6 +3372,7 @@ static class WebApiTransportRenderer
     /// <param name="routeShape">Optional on-disk route shape overriding property names.</param>
     /// <param name="model">Optional built project model used to resolve session binder members.</param>
     /// <param name="sessionBinder">Optional configured session binder type name.</param>
+    /// <param name="nullableSession">Whether the endpoint binds a nullable session.</param>
     /// <returns>The location string expression.</returns>
     private static string CreatedValueOf(
         string? template,
@@ -3226,7 +3387,8 @@ static class WebApiTransportRenderer
         DeclaredTypeShape? requestShape = null,
         DeclaredTypeShape? routeShape = null,
         ProjectModel? model = null,
-        string? sessionBinder = null)
+        string? sessionBinder = null,
+        bool nullableSession = false)
     {
         if (string.IsNullOrWhiteSpace(template))
         {
@@ -3279,7 +3441,7 @@ static class WebApiTransportRenderer
                 && TextOf(input, RecordFields.Name) is { Length: > 0 } name
                 && !byName.ContainsKey(name))
             {
-                var expression = SessionValueOf(input, model, sessionBinder);
+                var expression = SessionValueOf(input, model, sessionBinder, nullableSession);
                 byName.TryAdd(name, expression);
                 byName.TryAdd(Naming.Camel(name), expression);
             }
@@ -3758,6 +3920,7 @@ static class WebApiTransportRenderer
     /// <param name="hasQuery">Whether caller inputs bind via <c>[AsParameters]</c> query-string model.</param>
     /// <param name="queryNames">The input names bound from query string.</param>
     /// <param name="sessionBinder">The configured session binder type name.</param>
+    /// <param name="nullableSession">Whether the endpoint binds a nullable session, read through null-forgiving accesses.</param>
     /// <param name="useInitProperties">Whether the target message constructs with init properties.</param>
     /// <param name="hasSession">Set to true when an unmapped required on-disk claim property binds via session.</param>
     /// <param name="extraUsings">Receives extra namespaces needed for bound claim types.</param>
@@ -3778,6 +3941,7 @@ static class WebApiTransportRenderer
         bool hasQuery,
         HashSet<string> queryNames,
         string sessionBinder,
+        bool nullableSession,
         bool useInitProperties,
         ref bool hasSession,
         SortedSet<string> extraUsings)
@@ -3806,7 +3970,7 @@ static class WebApiTransportRenderer
             }
             else if (origin == "verified-claim")
             {
-                value = SessionValueOf(input, model, sessionBinder);
+                value = SessionValueOf(input, model, sessionBinder, nullableSession);
             }
             else if (origin == "derived")
             {
@@ -3889,7 +4053,7 @@ static class WebApiTransportRenderer
                     continue;
                 }
 
-                if (TrySessionClaimExpression(model, sessionBinder, member, out var sessionExpr, out var targetType))
+                if (TrySessionClaimExpression(model, sessionBinder, member, nullableSession, out var sessionExpr, out var targetType))
                 {
                     hasSession = true;
                     exprByProp[member.Name] = sessionExpr;
@@ -4030,6 +4194,7 @@ static class WebApiTransportRenderer
     /// <param name="model">The optional built project model.</param>
     /// <param name="sessionBinder">The configured session binder type name.</param>
     /// <param name="member">The unmapped declared message member.</param>
+    /// <param name="nullableSession">Whether the endpoint binds a nullable session, read through a null-forgiving access.</param>
     /// <param name="expression">The resolved session expression when matched.</param>
     /// <param name="requiredTypeName">The optional typed-ID type name needing a namespace import.</param>
     /// <returns>True when the member maps cleanly from the session binder.</returns>
@@ -4037,6 +4202,7 @@ static class WebApiTransportRenderer
         ProjectModel? model,
         string sessionBinder,
         DeclaredMember member,
+        bool nullableSession,
         out string expression,
         out string? requiredTypeName)
     {
@@ -4094,25 +4260,27 @@ static class WebApiTransportRenderer
             requiredTypeName = targetBase;
         }
 
+        var sessionAccess = nullableSession ? "session!." : "session.";
+
         if (sourceBase is not null && string.Equals(sourceBase, targetBase, StringComparison.Ordinal))
         {
-            expression = $"session.{sessionProp}";
+            expression = $"{sessionAccess}{sessionProp}";
             return true;
         }
 
         if (targetBase == "Guid" && sourceBase is not null && sourceBase != "Guid")
         {
-            expression = $"session.{sessionProp}.Value";
+            expression = $"{sessionAccess}{sessionProp}.Value";
             return true;
         }
 
         if (targetBase != "Guid" && (sourceBase == "Guid" || targetBase.EndsWith("Id", StringComparison.Ordinal)))
         {
-            expression = $"{targetBase}.From(session.{sessionProp})";
+            expression = $"{targetBase}.From({sessionAccess}{sessionProp})";
             return true;
         }
 
-        expression = $"session.{sessionProp}";
+        expression = $"{sessionAccess}{sessionProp}";
         return true;
     }
 

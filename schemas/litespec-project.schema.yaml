@@ -7,7 +7,6 @@ required:
 - schemaVersion
 - project
 - size
-- layers
 - reviewedLiteSpecVersion
 - paths
 - selectedExtensions
@@ -66,7 +65,7 @@ properties:
     - small
     - large
   layers:
-    description: The record layers this project claims. Factory projects (server and client-only) claim all four layers (intent, behavior, implementation, proof) as litespec. Only shape records-only omits implementation and proof.
+    description: The record layers this project claims, when the project states them. Factory projects (server and client-only) claim all four layers (intent, behavior, implementation, proof) as litespec. Only shape records-only omits implementation and proof. When layers is omitted, every layer is claimed as litespec.
     type: object
     additionalProperties: false
     required:

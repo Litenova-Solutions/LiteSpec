@@ -65,6 +65,81 @@ describe("no-vague-names", () => {
           filename: "src/lib/components/product/money.svelte",
           languageOptions: svelte,
         },
+        {
+          code: `export const service = {};`,
+          filename: "src/service-worker.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const service = {};`,
+          filename: "src/service-worker.js",
+          languageOptions: ts,
+        },
+        {
+          code: `export const utils = {};`,
+          filename: "src/lib/api/utils.gen.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const helpers = {};`,
+          filename: "src/lib/api/client.generated.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `<script lang="ts">let amount = $props();</script><p>{amount}</p>`,
+          filename: "src/lib/api/forms.generated.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `export class ServiceKindRow {}`,
+          filename: "src/lib/modules/spending/rows.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export class ServiceLineForm {}`,
+          filename: "src/lib/modules/spending/lines.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export function SharedWorkspaceHeader() { return {}; }`,
+          filename: "src/lib/modules/spending/workspaces.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export function CommonAreaCard() { return {}; }`,
+          filename: "src/lib/modules/spending/areas.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export function loadServiceKinds() { return []; }`,
+          filename: "src/lib/modules/spending/service-kind-row.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export function renderWorkspaceHeader() { return {}; }`,
+          filename: "src/lib/modules/spending/shared-workspace-header.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export function renderCommonAreaCard() { return {}; }`,
+          filename: "src/lib/modules/spending/common-area-card.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `<script lang="ts">export const sharedState = {};</script><p>State</p>`,
+          filename: "src/lib/screens/expense-list/state.svelte",
+          languageOptions: svelte,
+        },
+        {
+          code: `export function cn(...classes: string[]) { return classes.join(" "); }`,
+          filename: "src/lib/app/ui/class-names.ts",
+          languageOptions: ts,
+        },
+        {
+          code: `export const utils = {};`,
+          filename: "src/lib/app/ui/class-names.ts",
+          languageOptions: ts,
+        },
       ],
       invalid: [
         {
@@ -104,10 +179,46 @@ describe("no-vague-names", () => {
           errors: [{ messageId: "vagueExportName", data: { name: "expenseService", word: "service" } }],
         },
         {
-          code: `<script lang="ts">export const sharedState = {};</script><p>State</p>`,
-          filename: "src/lib/screens/expense-list/state.svelte",
-          languageOptions: svelte,
-          errors: [{ messageId: "vagueExportName", data: { name: "sharedState", word: "shared" } }],
+          code: `export const workspaceShared = {};`,
+          filename: "src/lib/modules/spending/workspaces.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueExportName", data: { name: "workspaceShared", word: "shared" } }],
+        },
+        {
+          code: `export function helpers() { return []; }`,
+          filename: "src/lib/modules/spending/totals.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueExportName", data: { name: "helpers", word: "helpers" } }],
+        },
+        {
+          code: `export const expenseCommon = {};`,
+          filename: "src/lib/modules/spending/expenses.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueExportName", data: { name: "expenseCommon", word: "common" } }],
+        },
+        {
+          code: `export const expenseMisc = {};`,
+          filename: "src/lib/modules/spending/expenses.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueExportName", data: { name: "expenseMisc", word: "misc" } }],
+        },
+        {
+          code: `export function dateHelper() { return {}; }`,
+          filename: "src/lib/modules/spending/dates.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueExportName", data: { name: "dateHelper", word: "helper" } }],
+        },
+        {
+          code: `export function loadTotals() { return []; }`,
+          filename: "src/lib/modules/spending/service.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueFileName", data: { file: "service.ts", word: "service" } }],
+        },
+        {
+          code: `export const utils = {};`,
+          filename: "src/lib/app/ui/other-names.ts",
+          languageOptions: ts,
+          errors: [{ messageId: "vagueExportName", data: { name: "utils", word: "utils" } }],
         },
       ],
     });

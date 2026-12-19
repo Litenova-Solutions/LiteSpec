@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
 using LiteSpec.Standards;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
@@ -18,6 +19,12 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>An import of an <c>@scope/api</c> hook package: a specifier under an at-sign scope whose path carries an <c>api</c> segment.</summary>
     private static readonly Regex ApiHookImport = new(@"(?:from|import)\s*\(?\s*[\x22']@[A-Za-z0-9_.\-/]*?/api(?:/[A-Za-z0-9_.\-/]*)?[\x22']", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>One ESLint flat-config <c>files</c> array literal in a config file: the text between its square brackets.</summary>
+    private static readonly Regex EslintFilesArray = new(@"\bfiles\s*:\s*\[([^\]]*)\]", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    /// <summary>One quoted string literal inside a <c>files</c> array.</summary>
+    private static readonly Regex QuotedString = new(@"[\x22']([^\x22']+)[\x22']", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>The slice file names that carry a use case verb or facet: each command, query, mutation, form and refusal-handler part, in plain and Svelte spellings.</summary>
     private static readonly string[] SliceFileNames =
@@ -37,7 +44,7 @@ internal static partial class ClosedFolderChecks
         var devGalleryScreens = DevGalleryScreens(frontend);
         CheckLibFolders(config, frontend, devGalleryScreens, findings);
         CheckAppShared(config, frontend, findings);
-        CheckFrontendFilesOutsideSrc(config, frontend, findings);
+        CheckFrontendFilesOutsideLintCoverage(config, frontend, findings);
 
         if (modules.Count == 0 || !Directory.Exists(frontend.ModulesRoot))
         {
@@ -99,11 +106,11 @@ internal static partial class ClosedFolderChecks
         // lib/components/product/ is the recognized home of product components, and lib/app/ is checked as the shared frame, so neither reports here.
     }
 
-    /// <summary>Reports every TypeScript or Svelte file of one frontend outside its src folder, which the lint rules covering <c>src/**/*.ts</c> and <c>src/**/*.svelte</c> never read. Tool config files directly at the frontend root and the tests folder at the frontend root hold their files by design.</summary>
+    /// <summary>Reports every TypeScript or Svelte file of one frontend that no lint rule reads: a file under neither the <c>src/</c> folder nor a <c>files</c> glob of the frontend ESLint flat config at its root. The tests folder and tool config files directly at the frontend root hold their files by design.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose files are checked.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendFilesOutsideSrc(ConsumerConfig config, FrontendConfig frontend, List<Finding> findings)
+    private static void CheckFrontendFilesOutsideLintCoverage(ConsumerConfig config, FrontendConfig frontend, List<Finding> findings)
     {
         if (frontend.Path.Length == 0 || !Directory.Exists(frontend.Path))
         {
@@ -113,6 +120,7 @@ internal static partial class ClosedFolderChecks
         var root = Path.GetFullPath(frontend.Path);
         var src = Path.GetFullPath(Path.Combine(root, "src"));
         var tests = Path.GetFullPath(Path.Combine(root, "tests"));
+        var lintGlobs = EslintFileGlobs(root);
         var outside = new List<string>();
         var pending = new Stack<string>([root]);
 
@@ -146,6 +154,13 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
+                var relative = PathText.Relative(root, file).Replace('\\', '/');
+
+                if (MatchesLintGlobs(lintGlobs, relative))
+                {
+                    continue;
+                }
+
                 outside.Add(file);
             }
         }
@@ -154,8 +169,151 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in outside)
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits outside 'src/', so the lint rules that cover 'src/**/*.ts' and 'src/**/*.svelte' never read it; move it under 'src/'.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits outside 'src/' and outside every ESLint flat-config 'files' glob, so the lint rules never read it; move it under 'src/' or cover it in the ESLint config.", file, 1, null));
         }
+    }
+
+    /// <summary>Every <c>files</c> glob the ESLint flat config files at one frontend root declare, in written order without duplicates.</summary>
+    /// <param name="root">The absolute frontend root, already resolved.</param>
+    /// <returns>The declared lint globs.</returns>
+    private static List<string> EslintFileGlobs(string root)
+    {
+        var globs = new List<string>();
+
+        foreach (var file in ChildFiles(root))
+        {
+            if (!Path.GetFileName(file).StartsWith("eslint.config.", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (Match array in EslintFilesArray.Matches(text))
+            {
+                foreach (Match literal in QuotedString.Matches(array.Groups[1].Value))
+                {
+                    var glob = literal.Groups[1].Value.Trim();
+
+                    if (glob.Length > 0 && !globs.Contains(glob))
+                    {
+                        globs.Add(glob);
+                    }
+                }
+            }
+        }
+
+        return globs;
+    }
+
+    /// <summary>Whether one frontend-relative path matches any lint glob, with brace alternates expanded first.</summary>
+    /// <param name="globs">The declared lint globs.</param>
+    /// <param name="relative">The path relative to the frontend root, with forward slashes.</param>
+    /// <returns>True when a glob covers the path; otherwise false.</returns>
+    private static bool MatchesLintGlobs(List<string> globs, string relative)
+    {
+        foreach (var glob in globs)
+        {
+            var pattern = glob.Trim().Replace('\\', '/');
+
+            if (pattern.StartsWith("./", StringComparison.Ordinal))
+            {
+                pattern = pattern[2..];
+            }
+
+            foreach (var expanded in ExpandBraces(pattern))
+            {
+                if (Glob.Matches(expanded, relative))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Every pattern one glob expands to when its brace alternates are written out, including nested alternates.</summary>
+    /// <param name="pattern">The glob pattern, with forward slashes.</param>
+    /// <returns>The expanded patterns.</returns>
+    private static List<string> ExpandBraces(string pattern)
+    {
+        var start = pattern.IndexOf('{');
+
+        if (start < 0)
+        {
+            return [pattern];
+        }
+
+        var depth = 0;
+        var end = -1;
+
+        for (var index = start; index < pattern.Length; index++)
+        {
+            if (pattern[index] == '{')
+            {
+                depth++;
+            }
+            else if (pattern[index] == '}' && --depth == 0)
+            {
+                end = index;
+                break;
+            }
+        }
+
+        if (end < 0)
+        {
+            return [pattern];
+        }
+
+        var expanded = new List<string>();
+
+        foreach (var option in SplitBraceOptions(pattern[(start + 1)..end]))
+        {
+            expanded.AddRange(ExpandBraces(pattern[..start] + option + pattern[(end + 1)..]));
+        }
+
+        return expanded;
+    }
+
+    /// <summary>The options inside one brace alternate, split on commas outside nested braces.</summary>
+    /// <param name="inside">The text between the braces.</param>
+    /// <returns>The options as written.</returns>
+    private static List<string> SplitBraceOptions(string inside)
+    {
+        var options = new List<string>();
+        var depth = 0;
+        var start = 0;
+
+        for (var index = 0; index <= inside.Length; index++)
+        {
+            if (index == inside.Length || (inside[index] == ',' && depth == 0))
+            {
+                options.Add(inside[start..index]);
+                start = index + 1;
+                continue;
+            }
+
+            if (inside[index] == '{')
+            {
+                depth++;
+            }
+            else if (inside[index] == '}')
+            {
+                depth--;
+            }
+        }
+
+        return options;
     }
 
     /// <summary>Whether a file sits under one folder, with the folder separator kept as the boundary so a sibling folder with the same prefix never counts.</summary>

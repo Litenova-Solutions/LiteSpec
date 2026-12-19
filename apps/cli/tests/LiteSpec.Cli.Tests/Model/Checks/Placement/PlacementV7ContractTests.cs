@@ -662,6 +662,90 @@ public sealed class PlacementV7ContractTests
         Assert.Empty(ClosedTestDrift(model));
     }
 
+    /// <summary>Aspire deployment projects under either deploy folder and the ServiceDefaults project under <c>src/</c> report no solution drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DeploymentProjectsUnderDeployFoldersPass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            Path.Combine(temp.Path, "deploy", "Library.AppHost", "Library.AppHost.csproj"),
+            "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(temp.Path, "deploy", "Library.ServiceDefaults", "Library.ServiceDefaults.csproj"),
+            "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "deploy", "Library.AppHost", "Library.AppHost.csproj"),
+            "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "src", "Library.ServiceDefaults", "Library.ServiceDefaults.csproj"),
+            "<Project></Project>\n");
+
+        var drift = ClosedDrift(model);
+        Assert.DoesNotContain(drift, finding => finding.Message.Contains("Library.AppHost.csproj", StringComparison.Ordinal));
+        Assert.DoesNotContain(drift, finding => finding.Message.Contains("Library.ServiceDefaults.csproj", StringComparison.Ordinal));
+    }
+
+    /// <summary>An Aspire deployment project under <c>deploy/</c> that names another product reports the product deployment projects.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void DeploymentProjectForAnotherProductUnderDeployReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            Path.Combine(temp.Path, "deploy", "Other.AppHost", "Other.AppHost.csproj"),
+            "<Project></Project>\n");
+
+        Assert.Contains(ClosedDrift(model), finding => finding.Message.Contains("deploy/Other.AppHost/Other.AppHost.csproj", StringComparison.Ordinal) && finding.Message.Contains("names no deployment project of 'Library'", StringComparison.Ordinal));
+    }
+
+    /// <summary>Rulebook model and set projects under both <c>Rulebooks/</c> and <c>src/Rulebooks/</c> report no solution drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void RulebookProjectsUnderBothRulebooksRootsPass()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "Rulebooks", "Library.Travel", "Library.Travel.csproj"),
+            "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "Rulebooks", "Library.Travel.Default", "Library.Travel.Default.csproj"),
+            "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel", "Library.Travel.csproj"),
+            "<Project></Project>\n");
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel.Default", "Library.Travel.Default.csproj"),
+            "<Project></Project>\n");
+
+        var drift = ClosedDrift(model);
+        Assert.DoesNotContain(drift, finding => finding.Message.Contains("Library.Travel.csproj", StringComparison.Ordinal));
+        Assert.DoesNotContain(drift, finding => finding.Message.Contains("Library.Travel.Default.csproj", StringComparison.Ordinal));
+    }
+
+    /// <summary>A declared module project with no Contracts sibling, and the same module with one, both report no solution drift.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ModuleProjectWithoutContractsSiblingPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = BackendModel(temp.Path);
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Spending", "Library.Spending.csproj"),
+            "<Project></Project>\n");
+
+        Assert.DoesNotContain(ClosedDrift(model), finding => finding.Message.Contains("Library.Spending.csproj", StringComparison.Ordinal));
+
+        WriteSource(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Spending.Contracts", "Library.Spending.Contracts.csproj"),
+            "<Project></Project>\n");
+
+        Assert.DoesNotContain(ClosedDrift(model), finding => finding.Message.Contains("Library.Spending.Contracts.csproj", StringComparison.Ordinal));
+    }
+
     /// <summary>An IntegrationTests TestKit project with its Host folder reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</proves>
     [Fact]

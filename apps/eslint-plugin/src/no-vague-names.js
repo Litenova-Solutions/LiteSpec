@@ -1,11 +1,15 @@
-// The vague name refusal. A file name or an exported name that says
-// `utils`, `util`, `helper`, `helpers`, `common`, `shared`, `misc`,
-// `manager` or `service` describes none of the work it holds, so each
-// file and export names its work instead. Generated files and the
-// sanctioned primitives under `src/lib/components/ui/`, UI Registry
-// items under `registry/blocks/` and installed UI Registry items under
-// `src/lib/components/blocks/` keep their names, and the shared form
-// creator pattern keeps the `shared` word beside its form word.
+// The vague name refusal. A file name or an exported name that is a
+// vague word whole, or carries one as its trailing role word (`utils`,
+// `util`, `helper`, `helpers`, `common`, `shared`, `misc`, `manager`
+// or `service`), describes none of the work it holds, so each file and
+// export names its work instead. A vague word used as the opening
+// domain word of a specific name stands. Generated files, the
+// framework-mandated service worker file, the sanctioned primitives
+// under `src/lib/components/ui/`, the sanctioned class-names module,
+// UI Registry items under `registry/blocks/` and installed UI Registry
+// items under `src/lib/components/blocks/` keep their names, and the
+// shared form creator pattern keeps the `shared` word beside its form
+// word.
 
 import { fileNameOf, isGeneratedSyncFile } from "./markup.js";
 
@@ -27,19 +31,41 @@ const VAGUE_WORDS = new Set([
 
 /**
  * Whether the file keeps its names by design: a sanctioned primitive
- * under `src/lib/components/ui/`, a UI Registry item beside
- * `registry/blocks/`, an installed UI Registry item under
- * `src/lib/components/blocks/`, or an installed package file.
+ * under `src/lib/components/ui/`, the sanctioned class-names module, a
+ * UI Registry item beside `registry/blocks/`, an installed UI Registry
+ * item under `src/lib/components/blocks/`, or an installed package file.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a sanctioned primitive file.
  */
 function isSanctionedFile(fileName) {
   return (
     /(?:^|\/)src\/lib\/components\/ui\//.test(fileName) ||
+    /(?:^|\/)src\/lib\/app\/ui\/class-names\.ts$/.test(fileName) ||
     /(?:^|\/)src\/lib\/components\/blocks\//.test(fileName) ||
     /(?:^|\/)registry\/blocks\//.test(fileName) ||
     /(?:^|\/)node_modules\//.test(fileName)
   );
+}
+
+/**
+ * Whether the file is the framework-mandated service worker file at
+ * `src/service-worker.ts` or `src/service-worker.js`, whose name the
+ * framework owns.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for the service worker file.
+ */
+function isServiceWorkerFile(fileName) {
+  return /(?:^|\/)src\/service-worker\.(ts|js)$/.test(fileName);
+}
+
+/**
+ * Whether the file is a generated API client file by suffix: a `.gen.ts`
+ * file, a `.generated.ts` file or a `.generated.svelte` file.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a generated API client file.
+ */
+function isGeneratedClientFile(fileName) {
+  return /(?:^|\/)[^/]*\.(gen|generated)\.(?:svelte\.ts|ts|svelte)$/i.test(fileName);
 }
 
 /**
@@ -61,24 +87,27 @@ function wordsOf(name) {
 }
 
 /**
- * The first vague word a name carries, or null when the name is
- * specific. The word `shared` beside a form word names the shared form
+ * The vague word a name carries as its whole name or as its trailing
+ * role word, or null when the name is specific. A vague word in any
+ * other place, such as the opening domain word of a specific name,
+ * stands. The word `shared` beside a form word names the shared form
  * creator pattern and stands.
  * @param {string} name the file stem or exported name as written.
  * @returns {string | null} the vague word, or null.
  */
 function vagueWordOf(name) {
   const words = wordsOf(name);
-  for (const word of words) {
-    if (!VAGUE_WORDS.has(word)) {
-      continue;
-    }
-    if (word === "shared" && words.includes("form")) {
-      continue;
-    }
-    return word;
+  if (words.length === 0) {
+    return null;
   }
-  return null;
+  const word = words[words.length - 1];
+  if (!VAGUE_WORDS.has(word)) {
+    return null;
+  }
+  if (word === "shared" && words.includes("form")) {
+    return null;
+  }
+  return word;
 }
 
 /**
@@ -154,7 +183,7 @@ const noVagueNames = {
     type: "problem",
     docs: {
       description:
-        "Refuse vague file names and exported names built on utils, util, helper, helpers, common, shared, misc, manager or service, outside generated files, the sanctioned primitives under src/lib/components/ui/, UI Registry items under registry/blocks/, and installed UI Registry items under src/lib/components/blocks/.",
+        "Refuse vague file names and exported names that are utils, util, helper, helpers, common, shared, misc, manager or service whole or as a trailing role word, outside generated files, the framework-mandated service worker file, the sanctioned primitives under src/lib/components/ui/, the sanctioned class-names module, UI Registry items under registry/blocks/, and installed UI Registry items under src/lib/components/blocks/.",
     },
     messages: {
       vagueFileName:
@@ -166,7 +195,12 @@ const noVagueNames = {
   },
   create(context) {
     const fileName = fileNameOf(context);
-    if (isGeneratedSyncFile(context) || isSanctionedFile(fileName)) {
+    if (
+      isGeneratedSyncFile(context) ||
+      isGeneratedClientFile(fileName) ||
+      isServiceWorkerFile(fileName) ||
+      isSanctionedFile(fileName)
+    ) {
       return {};
     }
     /**

@@ -2,21 +2,23 @@
 // generated client in the product package, which owns transport, headers,
 // and refusal mapping, so a page, screen, or module never calls the global
 // `fetch` itself. The app API client under src/lib/app/api, generated
-// client files, and the server hook that proxies browser calls to the API
-// host keep their own fetch calls because transport glue owns them.
+// client files by suffix (`.generated.ts` and `.gen.ts`), and the server
+// hook that proxies browser calls to the API host keep their own fetch
+// calls because transport glue owns them.
 
 import { fileNameOf } from "./markup.js";
 
 /**
  * Whether the file keeps its own fetch calls by design: the app API
- * client, a generated client file, or the server proxy hook.
+ * client, a generated client file by suffix (`.generated.ts` or
+ * `.gen.ts`), or the server proxy hook.
  * @param {string} fileName the normalized file name.
  * @returns {boolean} true for a transport file.
  */
 function isTransportFile(fileName) {
   return (
     fileName.includes("src/lib/app/api/") ||
-    /(^|\/)[^/]*\.generated\.ts$/.test(fileName) ||
+    /(^|\/)[^/]*\.(generated|gen)\.ts$/.test(fileName) ||
     fileName.endsWith("src/hooks.server.ts") ||
     fileName.endsWith("/hooks.server.ts")
   );
@@ -48,7 +50,7 @@ const noRawFetch = {
     type: "problem",
     docs: {
       description:
-        "Refuse calls to the global fetch outside the app API client, generated client files, and the server proxy hook. Reads and writes go through the generated client in the product package.",
+        "Refuse calls to the global fetch outside the app API client, generated client files by suffix (.generated.ts and .gen.ts), and the server proxy hook. Reads and writes go through the generated client in the product package.",
     },
     messages: {
       rawFetch:

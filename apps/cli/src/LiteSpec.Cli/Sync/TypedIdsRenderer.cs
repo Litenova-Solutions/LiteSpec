@@ -6,17 +6,19 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the strongly typed identifier of every aggregate the records declare: one
-///     internal readonly record struct per aggregate in its Domain Identifiers folder,
-///     wrapping one GUID value, implementing <c>ITypedId</c> for the shared
-///     identifier contract and <c>IParsable</c> for route and query binding. Every factory
-///     turns away the empty GUID value, and the default struct value stays unusable because
-///     the constructor is private.
+///     public readonly record struct per aggregate wrapping one GUID value, implementing
+///     <c>ITypedId</c> for the shared identifier contract and <c>IParsable</c> for route
+///     and query binding. The struct is public so a public Contracts message can name it
+///     without an inconsistent accessibility error, whether it sits in the module Domain
+///     Identifiers folder or in the grouped identifiers file of a sibling Contracts
+///     project. Every factory turns away the empty GUID value, and the default struct
+///     value stays unusable because the constructor is private.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class TypedIdsRenderer
 {
     /// <summary>
-    ///     Renders one aggregate identifier as C#: an internal readonly record struct with a private
+    ///     Renders one aggregate identifier as C#: a public readonly record struct with a private
     ///     constructor over one GUID value, a <c>New</c> factory that mints a new
     ///     version 7 value, a <c>From</c> factory that turns away the empty value, the
     ///     <c>Parse</c> and <c>TryParse</c> pair the parsable contract requires with
@@ -25,10 +27,19 @@ static class TypedIdsRenderer
     /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(string aggregate, string @namespace)
+    public static string RenderDotnet(string aggregate, string @namespace) =>
+        RenderGroupedDotnet([aggregate], @namespace);
+
+    /// <summary>
+    ///     Renders several aggregate identifiers as public readonly record structs in one file
+    ///     under one namespace, for the grouped Contracts identifiers file of a module with a
+    ///     sibling Contracts project.
+    /// </summary>
+    /// <param name="aggregates">The aggregate names in kebab-case.</param>
+    /// <param name="namespace">The C# namespace shared by every synced struct.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderGroupedDotnet(string[] aggregates, string @namespace)
     {
-        var pascal = SyncNaming.ModulePascal(aggregate);
-        var kebab = Naming.Kebab(aggregate);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -41,8 +52,35 @@ static class TypedIdsRenderer
             "",
             $"namespace {@namespace};",
             "",
+        };
+
+        var first = true;
+
+        foreach (var aggregate in aggregates)
+        {
+            if (!first)
+            {
+                lines.Add("");
+            }
+
+            first = false;
+            lines.AddRange(StructLines(aggregate));
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The lines of one public readonly record struct over one GUID value.</summary>
+    /// <param name="aggregate">The aggregate name in kebab-case.</param>
+    /// <returns>The struct lines, from its summary comment to its closing brace.</returns>
+    private static List<string> StructLines(string aggregate)
+    {
+        var pascal = SyncNaming.ModulePascal(aggregate);
+        var kebab = Naming.Kebab(aggregate);
+        var lines = new List<string>
+        {
             $"/// <summary>The identifier of the {SyncNaming.EscapeXml(kebab)} aggregate.</summary>",
-            $"internal readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
+            $"public readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
             "{",
             $"    private {pascal}Id(Guid value)",
             "    {",
@@ -101,7 +139,7 @@ static class TypedIdsRenderer
             "}",
         ]);
 
-        return string.Join('\n', lines) + "\n";
+        return lines;
     }
 
     /// <summary>The Kernel Values namespace of a synced identifier namespace: its root segment with Kernel.Values appended, where the kernel declares ITypedId.</summary>
@@ -115,17 +153,18 @@ static class TypedIdsRenderer
 
 }
 
-/// <summary>The typed identifier part of the sync plan: collects one generated identifier file per aggregate record.</summary>
+/// <summary>The typed identifier part of the sync plan: collects the generated identifier files of the aggregate records.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated typed aggregate identifier files when linked.</summary>
+    /// <summary>Collects generated typed aggregate identifier files when linked: one grouped public file in the sibling Contracts project when the module has one, otherwise one public file per aggregate under its Domain Identifiers folder.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectTypedIds(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
         var segment = TypedIdSegmentOf(TypedIdsPlacementOf(model, target));
+        var eligible = new List<(string Module, string Name)>();
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -142,7 +181,7 @@ static partial class SyncPlan
             {
                 continue;
             }
-            var plural = Naming.PluralPascal(name);
+
             var pascal = SyncNaming.ModulePascal(name);
 
             if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, pascal + "Id") is { Length: > 0 })
@@ -150,9 +189,13 @@ static partial class SyncPlan
                 continue;
             }
 
+            eligible.Add((module, name));
+        }
+
+        foreach (var group in eligible.GroupBy(item => item.Module, StringComparer.Ordinal))
+        {
+            var module = group.Key;
             var moduleFolder = ResolveDotnetFolder(model.Config.Root, target, module);
-            var segmentRoot = Path.Combine(moduleFolder, segment);
-            var folder = Path.Combine(segmentRoot, plural, "Identifiers");
             var resolvedModule = SyncNaming.ResolveModule(target.Namespace, module);
 
             if (resolvedModule.EndsWith(".Contracts", StringComparison.Ordinal))
@@ -164,11 +207,30 @@ static partial class SyncPlan
                 resolvedModule = resolvedModule[..^".Domain".Length];
             }
 
-            var identifierNamespace = $"{resolvedModule}.{segment}.{plural}.Identifiers";
+            if (HasSeparateContractsProject(moduleFolder) || HasSeparateContractsProject(model, module))
+            {
+                var contractsFolder = ResolveContractsFolder(moduleFolder);
 
-            files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}Id.generated.cs"),
-                TypedIdsRenderer.RenderDotnet(name, identifierNamespace)));
+                files.Add(new SyncedFile(
+                    Path.Combine(contractsFolder, "Generated", "TypedIds.generated.cs"),
+                    TypedIdsRenderer.RenderGroupedDotnet(
+                        [.. group.Select(item => item.Name)],
+                        resolvedModule + ".Contracts")));
+
+                continue;
+            }
+
+            foreach (var item in group)
+            {
+                var plural = Naming.PluralPascal(item.Name);
+                var pascal = SyncNaming.ModulePascal(item.Name);
+                var folder = Path.Combine(moduleFolder, segment, plural, "Identifiers");
+                var identifierNamespace = $"{resolvedModule}.{segment}.{plural}.Identifiers";
+
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, $"{pascal}Id.generated.cs"),
+                    TypedIdsRenderer.RenderDotnet(item.Name, identifierNamespace)));
+            }
         }
     }
 }

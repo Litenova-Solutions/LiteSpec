@@ -7,23 +7,23 @@ namespace LiteSpec.Analyzers.Tests.Layers.Architecture;
 /// <summary>Tests for LS2078: the outer-layer SRP budget for Infrastructure, ReadModels, WebApi and Mcp classes.</summary>
 public sealed class OuterLayerSrpBudgetAnalyzerTests
 {
-    /// <summary>LS2078 reports an Infrastructure repository class one method past the 12 method budget.</summary>
+    /// <summary>LS2078 reports an Infrastructure repository class one method past the 20 method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
-    [Fact(DisplayName = "LS2078 reports a repository past the method budget")]
+    [Fact(DisplayName = "LS2078 reports a repository past the 20 method budget")]
     public Task ReportsARepositoryPastTheMethodBudget() =>
         Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
-            ClassWithMethods("ExpenseRepository", 13, markType: true),
+            ClassWithMethods("ExpenseRepository", 21, markType: true),
             path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepository.cs",
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS2078 accepts an Infrastructure repository class exactly at the 12 method budget.</summary>
+    /// <summary>LS2078 accepts an Infrastructure repository class exactly at the 20 method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
-    [Fact(DisplayName = "LS2078 accepts a repository at the method budget")]
+    [Fact(DisplayName = "LS2078 accepts a repository at the 20 method budget")]
     public Task AcceptsARepositoryAtTheMethodBudget() =>
         Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
-            ClassWithMethods("ExpenseRepository", 12, markType: false),
+            ClassWithMethods("ExpenseRepository", 20, markType: false),
             path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepository.cs",
             assemblyName: "Claimwick.Spending");
 
@@ -87,15 +87,27 @@ public sealed class OuterLayerSrpBudgetAnalyzerTests
             path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepository.cs",
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS2078 sums methods across partial declarations of one outer-layer class.</summary>
+    /// <summary>LS2078 sums methods across partial declarations of one repository class and reports past the 20 method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
-    [Fact(DisplayName = "LS2078 sums methods across partial declarations")]
+    [Fact(DisplayName = "LS2078 sums repository methods across partial declarations past the 20 method budget")]
     public Task ReportsMethodsSummedAcrossPartials() =>
         Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
             [
-                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepositoryPart1.cs", ClassWithMethods("ExpenseRepository", 7, markType: true)),
-                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepositoryPart2.cs", PartialClassWithMethods("ExpenseRepository", 6, firstMethod: 8)),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepositoryPart1.cs", ClassWithMethods("ExpenseRepository", 11, markType: true)),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepositoryPart2.cs", PartialClassWithMethods("ExpenseRepository", 10, firstMethod: 12)),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 accepts partial declarations of one repository class exactly at the 20 method budget together.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 accepts repository partial declarations at the 20 method budget together")]
+    public Task AcceptsRepositoryPartialsAtTheMethodBudgetTogether() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            [
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepositoryPart1.cs", ClassWithMethods("ExpenseRepository", 10, markType: false)),
+                ("Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepositoryPart2.cs", PartialClassWithMethods("ExpenseRepository", 10, firstMethod: 11)),
             ],
             assemblyName: "Claimwick.Spending");
 
@@ -145,8 +157,28 @@ public sealed class OuterLayerSrpBudgetAnalyzerTests
     [Fact(DisplayName = "LS2078 ignores a generated class")]
     public Task IgnoresAGeneratedClass() =>
         Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
-            ClassWithMethods("ExpenseRepository", 13, markType: false),
-            path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepository.generated.cs",
+            ClassWithMethods("ReceiptPdfRenderer", 13, markType: false),
+            path: "Claimwick.Spending/Infrastructure/ReceiptPdf/ReceiptPdfRenderer.generated.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 ignores an outer-layer class in a dot-g file past the method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 ignores a class in a dot-g file")]
+    public Task IgnoresADotGClass() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            ClassWithMethods("ReceiptPdfRenderer", 13, markType: false),
+            path: "Claimwick.Spending/Infrastructure/ReceiptPdf/ReceiptPdfRenderer.g.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 ignores an outer-layer class with an auto-generated header past the method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 ignores a class with an auto-generated header")]
+    public Task IgnoresAnAutoGeneratedHeaderClass() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            AutoGeneratedClassWithMethods("ReceiptPdfRenderer", 13),
+            path: "Claimwick.Spending/Infrastructure/ReceiptPdf/ReceiptPdfRenderer.cs",
             assemblyName: "Claimwick.Spending");
 
     /// <summary>LS2078 ignores a nested class past the method budget inside a small outer class.</summary>
@@ -169,14 +201,34 @@ public sealed class OuterLayerSrpBudgetAnalyzerTests
             path: "Claimwick.Spending/ReadModels/ExpenseSummaries/ExpenseSummary.cs",
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS2078 ignores an interface past the method budget in an outer layer.</summary>
+    /// <summary>LS2078 accepts a repository interface exactly at the 20 method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
-    [Fact(DisplayName = "LS2078 ignores an interface")]
-    public Task IgnoresAnInterface() =>
+    [Fact(DisplayName = "LS2078 accepts a repository interface at the 20 method budget")]
+    public Task AcceptsARepositoryInterfaceAtTheMethodBudget() =>
         Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
-            InterfaceWithMethods("IExpenseRepository", 13),
+            InterfaceWithMethods("IExpenseRepository", 20, markType: false),
             path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/IExpenseRepository.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 reports a repository interface one method past the 20 method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 reports a repository interface past the 20 method budget")]
+    public Task ReportsARepositoryInterfacePastTheMethodBudget() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            InterfaceWithMethods("IExpenseRepository", 21, markType: true),
+            path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/IExpenseRepository.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 reports a non-repository interface one method past the 12 method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 reports a non-repository interface past the 12 method budget")]
+    public Task ReportsANonRepositoryInterfacePastTheMethodBudget() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            InterfaceWithMethods("IReceiptPdfRenderer", 13, markType: true),
+            path: "Claimwick.Spending/Infrastructure/ReceiptPdf/IReceiptPdfRenderer.cs",
             assemblyName: "Claimwick.Spending");
 
     /// <summary>LS2078 ignores a test project class past the method budget.</summary>
@@ -307,19 +359,37 @@ public sealed class OuterLayerSrpBudgetAnalyzerTests
     /// <summary>Builds one interface with the given count of method signatures.</summary>
     /// <param name="interfaceName">The interface name to declare.</param>
     /// <param name="methods">The count of method signatures on the interface.</param>
+    /// <param name="markType">Whether the interface name carries the LS2078 span mark.</param>
     /// <returns>The source text.</returns>
-    private static string InterfaceWithMethods(string interfaceName, int methods)
+    private static string InterfaceWithMethods(string interfaceName, int methods, bool markType)
     {
         var source = new StringBuilder();
         source.AppendLine("namespace Claimwick.Spending;");
         source.AppendLine();
-        source.AppendLine("internal interface " + interfaceName);
+        source.AppendLine("internal interface " + MarkedName(interfaceName, markType));
         source.AppendLine("{");
         for (var index = 1; index <= methods; index++)
         {
             source.AppendLine("    void Act" + index.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + "();");
         }
 
+        source.AppendLine("}");
+        return source.ToString();
+    }
+
+    /// <summary>Builds one internal sealed class opening with an auto-generated header, with the given count of one-line methods.</summary>
+    /// <param name="className">The class name to declare.</param>
+    /// <param name="methods">The count of methods on the class.</param>
+    /// <returns>The source text.</returns>
+    private static string AutoGeneratedClassWithMethods(string className, int methods)
+    {
+        var source = new StringBuilder();
+        source.AppendLine("// <auto-generated/>");
+        source.AppendLine("namespace Claimwick.Spending;");
+        source.AppendLine();
+        source.AppendLine("internal sealed class " + className);
+        source.AppendLine("{");
+        AppendMethods(source, methods);
         source.AppendLine("}");
         return source.ToString();
     }

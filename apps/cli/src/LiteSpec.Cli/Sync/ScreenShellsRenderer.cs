@@ -16,9 +16,12 @@ namespace LiteSpec.Cli.Sync;
 ///     frontend needs with its required template facts complete; the <c>shell</c> setting on a screen
 ///     record no longer opts a screen in or out. Each shell accepts a <c>controllers</c> record, list
 ///     columns carry responsive priorities with <c>min-w-0</c> overflow guards, and a multi-route screen
-///     contributes no shell instead of overwriting route files; non-CRUD archetypes, non-page
-///     placements, and missing template facts emit no shell, and targets outside <c>src/</c> record an
-///     explicit sync error.
+///     contributes no shell instead of overwriting route files; non-CRUD archetypes (custom, home,
+///     and every other layout with no generated shell), non-page placements, and missing template
+///     facts emit no shell and no error, and targets outside <c>src/</c> record an explicit sync
+///     error. A target path still carrying the <c>{screen}</c> placeholder emits the shared
+///     archetype shells into the serving frontend's <c>src/lib/components/blocks</c> folder, once
+///     per archetype, instead of one wrapper file per screen.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenShellsRenderer
@@ -53,6 +56,12 @@ static class ScreenShellsRenderer
         {
             return;
         }
+
+        // A derived target path still carries the {screen} placeholder; shared archetype shells
+        // belong once per archetype in the serving frontend's blocks folder, not per screen.
+        var emissionDir = target.Path.Contains("{screen}", StringComparison.Ordinal)
+            ? Path.GetFullPath(Path.Combine(servingFrontend.Path, "src", "lib", "components", "blocks"))
+            : targetDir;
 
         var entryPoints = new HashSet<string>(FrontendRecords.EntryPointsOf(model, servingFrontend), StringComparer.Ordinal);
         var contractsById = SyncPlan.ScreenContracts(model, servingFrontend, [])
@@ -98,13 +107,15 @@ static class ScreenShellsRenderer
             }
 
             var placement = screen.Field("placement");
-            var archetype = PageTemplates.ArchetypeOf(screen.Field("archetype"));
+            var archetype = PageTemplates.ArchetypeOf(screen.Field("archetype")).Trim().ToLowerInvariant();
 
             if (placement is { Length: > 0 } && !string.Equals(placement, "page", StringComparison.Ordinal))
             {
                 continue;
             }
 
+            // Custom, home, and every other non-CRUD archetype is an explicit no-shell screen:
+            // it contributes no shell file and no error.
             if (archetype is not ("list" or "detail" or "form" or "settings"))
             {
                 continue;
@@ -143,7 +154,13 @@ static class ScreenShellsRenderer
                 model.Config.UiPackage,
                 servingFrontend?.Path,
                 columnPriorities.Count > 0 ? columnPriorities : null);
-            files.Add(new SyncPlan.SyncedFile(Path.Combine(targetDir, fileName), content));
+            var shellPath = Path.Combine(emissionDir, fileName);
+
+            if (!files.Any(file => string.Equals(file.AbsolutePath, shellPath, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(file.Content, content, StringComparison.Ordinal)))
+            {
+                files.Add(new SyncPlan.SyncedFile(shellPath, content));
+            }
         }
     }
 

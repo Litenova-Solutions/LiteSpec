@@ -49,29 +49,29 @@ public sealed class AggregateCohesionBudgetAnalyzerTests
             ],
             assemblyName: "Shop.Spending");
 
-    /// <summary>LS1028 reports an aggregate root one public member past the 25 member budget.</summary>
+    /// <summary>LS1028 reports an aggregate root one public method past the 25 method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
-    [Fact(DisplayName = "LS1028 reports an aggregate root past the public member budget")]
-    public Task ReportsAnAggregatePastThePublicMemberBudget() =>
+    [Fact(DisplayName = "LS1028 reports an aggregate root past the public method budget")]
+    public Task ReportsAnAggregatePastThePublicMethodBudget() =>
         Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
             AggregateWithMethods(26, markType: true),
             path: "Shop.Spending/Domain/Expenses/Expense.cs");
 
-    /// <summary>LS1028 accepts an aggregate root exactly at the 25 public member budget, ignoring inherited members.</summary>
+    /// <summary>LS1028 accepts an aggregate root exactly at the 25 public method budget, ignoring inherited members.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
-    [Fact(DisplayName = "LS1028 accepts an aggregate root at the public member budget")]
-    public Task AcceptsAnAggregateAtThePublicMemberBudget() =>
+    [Fact(DisplayName = "LS1028 accepts an aggregate root at the public method budget")]
+    public Task AcceptsAnAggregateAtThePublicMethodBudget() =>
         Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
             AggregateWithMethods(25, markType: false),
             path: "Shop.Spending/Domain/Expenses/Expense.cs");
 
-    /// <summary>LS1028 sums public members across partial declarations and reports the root.</summary>
+    /// <summary>LS1028 sums public methods across partial declarations and reports the root.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
-    [Fact(DisplayName = "LS1028 sums public members across partial declarations")]
-    public Task ReportsMembersSummedAcrossPartials() =>
+    [Fact(DisplayName = "LS1028 sums public methods across partial declarations")]
+    public Task ReportsMethodsSummedAcrossPartials() =>
         Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
             [
                 ("Shop.Spending/Domain/Expenses/ExpensePart1.cs", AggregateWithMethods(13, markType: true)),
@@ -79,29 +79,65 @@ public sealed class AggregateCohesionBudgetAnalyzerTests
             ],
             assemblyName: "Shop.Spending");
 
-    /// <summary>LS1028 counts a public constructor, property and event toward the member budget.</summary>
+    /// <summary>LS1028 does not count constructors, properties and events toward the public method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
-    [Fact(DisplayName = "LS1028 counts constructors, properties and events as public members")]
-    public Task ReportsConstructorsPropertiesAndEventsAsMembers() =>
+    [Fact(DisplayName = "LS1028 does not count constructors, properties and events as public methods")]
+    public Task AcceptsConstructorsPropertiesAndEventsOutsideTheMethodBudget() =>
         Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
-            AggregateWithMemberKinds(23, markType: true),
+            AggregateWithMemberKinds(25, markType: false),
             path: "Shop.Spending/Domain/Expenses/Expense.cs");
 
-    /// <summary>LS1028 accepts a root with a constructor, property, event and methods exactly at the member budget.</summary>
+    /// <summary>LS1028 reports a root one public method past the budget beside a constructor, property and event.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
-    [Fact(DisplayName = "LS1028 accepts member kinds exactly at the public member budget")]
-    public Task AcceptsMemberKindsAtTheBudget() =>
+    [Fact(DisplayName = "LS1028 reports an aggregate past the public method budget beside constructors, properties and events")]
+    public Task ReportsAnAggregatePastTheMethodBudgetBesideMemberKinds() =>
         Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
-            AggregateWithMemberKinds(22, markType: false),
+            AggregateWithMemberKinds(26, markType: true),
             path: "Shop.Spending/Domain/Expenses/Expense.cs");
 
-    /// <summary>LS1028 does not count public fields toward the public member budget.</summary>
+    /// <summary>LS1028 accepts a stored document root with many auto-properties and few public methods.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
-    [Fact(DisplayName = "LS1028 does not count public fields toward the member budget")]
-    public Task AcceptsPublicFieldsOutsideTheMemberBudget() =>
+    [Fact(DisplayName = "LS1028 accepts a stored document root with many auto-properties and few public methods")]
+    public Task AcceptsAStoredDocumentWithManyAutoProperties() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            AggregateWithDataProperties(40, methods: 3, markType: false),
+            path: "Shop.Spending/Domain/Expenses/Expense.cs");
+
+    /// <summary>LS1028 accepts a stored document root at the public method budget beside many auto-properties.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 accepts a stored document root at the public method budget beside many auto-properties")]
+    public Task AcceptsAStoredDocumentAtTheMethodBudget() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            AggregateWithDataProperties(30, methods: 25, markType: false),
+            path: "Shop.Spending/Domain/Expenses/Expense.cs");
+
+    /// <summary>LS1028 reports a stored document root one public method past the budget beside many auto-properties.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 reports a stored document root past the public method budget beside many auto-properties")]
+    public Task ReportsAStoredDocumentPastTheMethodBudget() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            AggregateWithDataProperties(30, methods: 26, markType: true),
+            path: "Shop.Spending/Domain/Expenses/Expense.cs");
+
+    /// <summary>LS1028 does not count expression-bodied data getters toward the public method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 does not count expression-bodied data getters as public methods")]
+    public Task AcceptsDataGettersOutsideTheMethodBudget() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            AggregateWithDataGetters(30, methods: 3, markType: false),
+            path: "Shop.Spending/Domain/Expenses/Expense.cs");
+
+    /// <summary>LS1028 does not count public fields toward the public method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 does not count public fields toward the public method budget")]
+    public Task AcceptsPublicFieldsOutsideTheMethodBudget() =>
         Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
             AggregateWithFields(30),
             path: "Shop.Spending/Domain/Expenses/Expense.cs");
@@ -130,6 +166,39 @@ public sealed class AggregateCohesionBudgetAnalyzerTests
             ],
             assemblyName: "Shop.Spending");
 
+    /// <summary>LS1028 ignores a dot-g partial declaration past both budgets.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 ignores a dot-g partial declaration")]
+    public Task IgnoresADotGPartialDeclaration() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Expenses/Expense.cs", AggregateWithMethods(3, markType: false)),
+                ("Shop.Spending/Domain/Expenses/Expense.g.cs", PartialWithMethods(30, markType: false, firstMethod: 4)),
+            ],
+            assemblyName: "Shop.Spending");
+
+    /// <summary>LS1028 ignores a partial declaration with an auto-generated header past both budgets.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 ignores an auto-generated header partial declaration")]
+    public Task IgnoresAnAutoGeneratedHeaderPartialDeclaration() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            [
+                ("Shop.Spending/Domain/Expenses/Expense.cs", AggregateWithMethods(3, markType: false)),
+                ("Shop.Spending/Domain/Expenses/ExpenseStamped.cs", AutoGeneratedPartialWithMethods(30, firstMethod: 4)),
+            ],
+            assemblyName: "Shop.Spending");
+
+    /// <summary>LS1028 ignores a fully generated aggregate root in a dot-g file past both budgets.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
+    [Fact(DisplayName = "LS1028 ignores a fully generated aggregate root in a dot-g file")]
+    public Task IgnoresAFullyGeneratedDotGAggregate() =>
+        Verify.AnalyzerAsync<AggregateCohesionBudgetAnalyzer>(
+            AggregateWithMethods(30, markType: false),
+            path: "Shop.Spending/Domain/Expenses/Expense.g.cs");
+
     /// <summary>LS1028 ignores a fully generated aggregate root past both budgets.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
@@ -157,7 +226,7 @@ public sealed class AggregateCohesionBudgetAnalyzerTests
             AggregateWithMethods(26, markType: false),
             path: "Shop.Spending/Application/Expenses/Expense.cs");
 
-    /// <summary>LS1028 ignores an abstract aggregate base past the member budget.</summary>
+    /// <summary>LS1028 ignores an abstract aggregate base past the public method budget.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#split-a-large-root-into-one-file-per-action</proves>
     [Fact(DisplayName = "LS1028 ignores an abstract aggregate base")]
@@ -289,7 +358,7 @@ public sealed class AggregateCohesionBudgetAnalyzerTests
     /// <summary>Builds one aggregate root file with a public constructor, property and event plus the given count of public methods.</summary>
     /// <param name="ordinaryMethods">The count of public ordinary methods on the root.</param>
     /// <param name="markType">Whether the class name carries the LS1028 span mark.</param>
-    /// <returns>The source text; the constructor, property and event add three public members.</returns>
+    /// <returns>The source text; the constructor, property and event add no public methods.</returns>
     private static string AggregateWithMemberKinds(int ordinaryMethods, bool markType)
     {
         var source = AggregateStub();
@@ -299,6 +368,67 @@ public sealed class AggregateCohesionBudgetAnalyzerTests
         source.AppendLine("    public string Code { get; } = string.Empty;");
         source.AppendLine("    public event System.EventHandler? Changed;");
         AppendMethods(source, ordinaryMethods);
+        source.AppendLine("}");
+        return source.ToString();
+    }
+
+    /// <summary>Builds one stored document aggregate root file with the given count of auto-properties and public methods.</summary>
+    /// <param name="properties">The count of public auto-properties on the root.</param>
+    /// <param name="methods">The count of public methods on the root.</param>
+    /// <param name="markType">Whether the class name carries the LS1028 span mark.</param>
+    /// <returns>The source text.</returns>
+    private static string AggregateWithDataProperties(int properties, int methods, bool markType)
+    {
+        var source = AggregateStub();
+        source.AppendLine("public sealed partial class " + MarkedName(markType) + " : AggregateRoot<ExpenseId>");
+        source.AppendLine("{");
+        source.AppendLine("    private Expense(ExpenseId id) : base(id) { }");
+        for (var index = 1; index <= properties; index++)
+        {
+            source.AppendLine("    public string Data" + index.ToString("00", System.Globalization.CultureInfo.InvariantCulture) + " { get; set; } = string.Empty;");
+        }
+
+        AppendMethods(source, methods);
+        source.AppendLine("}");
+        return source.ToString();
+    }
+
+    /// <summary>Builds one aggregate root file with the given count of expression-bodied data getters and public methods.</summary>
+    /// <param name="getters">The count of public expression-bodied data getters on the root.</param>
+    /// <param name="methods">The count of public methods on the root.</param>
+    /// <param name="markType">Whether the class name carries the LS1028 span mark.</param>
+    /// <returns>The source text.</returns>
+    private static string AggregateWithDataGetters(int getters, int methods, bool markType)
+    {
+        var source = AggregateStub();
+        source.AppendLine("public sealed partial class " + MarkedName(markType) + " : AggregateRoot<ExpenseId>");
+        source.AppendLine("{");
+        source.AppendLine("    private Expense(ExpenseId id) : base(id) { }");
+        for (var index = 1; index <= getters; index++)
+        {
+            var suffix = index.ToString("00", System.Globalization.CultureInfo.InvariantCulture);
+            source.AppendLine("    private readonly string _data" + suffix + " = string.Empty;");
+            source.AppendLine("    public string Data" + suffix + " => _data" + suffix + ";");
+        }
+
+        AppendMethods(source, methods);
+        source.AppendLine("}");
+        return source.ToString();
+    }
+
+    /// <summary>Builds one partial aggregate root file opening with an auto-generated header, with the given count of public methods.</summary>
+    /// <param name="methods">The count of public methods on the root part.</param>
+    /// <param name="firstMethod">The number of the first appended method.</param>
+    /// <returns>The source text.</returns>
+    private static string AutoGeneratedPartialWithMethods(int methods, int firstMethod = 1)
+    {
+        var source = new StringBuilder();
+        source.AppendLine("// <auto-generated/>");
+        source.AppendLine("namespace Shop.Spending.Domain.Expenses;");
+        source.AppendLine();
+        source.AppendLine("public sealed partial class Expense");
+        source.AppendLine("{");
+        AppendMethods(source, methods, firstMethod);
         source.AppendLine("}");
         return source.ToString();
     }

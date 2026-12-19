@@ -7,7 +7,9 @@ namespace LiteSpec.Maintain.PublishLocal;
 
 /// <summary>
 ///     The file edits behind <c>litespec-maintain publish-local</c>: the dev version text, the
-///     NuGet feed source, the tool manifest entry, and the analyzer version in central package files.
+///     NuGet feed source, the tool manifest entry, the LiteSpec package versions in central
+///     package files, the LiteSpec npm tarball references, and the reviewed release version
+///     in the consumer project file.
 /// </summary>
 /// <follows>litespec/core/release#run-one-litespec-build</follows>
 static class PublishLocal
@@ -23,6 +25,32 @@ static class PublishLocal
     /// <summary>The Include or Update attribute naming the analyzer package.</summary>
     static readonly Regex AnalyzerName = new(
         """\b(Include|Update)\s*=\s*["']LiteSpec\.Analyzers["']""",
+        RegexOptions.Compiled);
+
+    /// <summary>The Include or Update attribute naming any LiteSpec package.</summary>
+    static readonly Regex LiteSpecPackageName = new(
+        """\b(Include|Update)\s*=\s*["']LiteSpec\.[A-Za-z0-9_.\-]+["']""",
+        RegexOptions.Compiled);
+
+    /// <summary>The LiteSpec npm package a consumer may pin beside the lint plugin.</summary>
+    internal const string UiAuditPackage = "@litespec/ui-audit";
+
+    /// <summary>The dependency sections a consumer package.json scan covers for the ui-audit package.</summary>
+    static readonly string[] NpmDependencySections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
+
+    /// <summary>The reviewedLiteSpecVersion line of a project file, with the span holding its stated version.</summary>
+    static readonly Regex ReviewedLine = new(
+        """^(?<head>[ \t]*reviewedLiteSpecVersion[ \t]*:[ \t]*)(?<quote>["']?)(?<value>[^\s"'#]+)(?<tail>.*)$""",
+        RegexOptions.Multiline | RegexOptions.Compiled);
+
+    /// <summary>An overrides entry pinning the ui-audit package to a file: tarball on one workspace line.</summary>
+    static readonly Regex UiAuditWorkspaceEntry = new(
+        """["']?""" + Regex.Escape(UiAuditPackage) + """["']?[ \t]*:[ \t]*(?<q>["']?)(?<val>file:[^"'\s,}\]]+)\k<q>""",
+        RegexOptions.Compiled);
+
+    /// <summary>The overrides key that starts a workspace overrides block or flow map.</summary>
+    static readonly Regex WorkspaceOverridesStart = new(
+        """^\s*["']?(overrides|pnpm\.overrides)["']?\s*:\s*(?<rest>.*)$""",
         RegexOptions.Compiled);
 
     /// <summary>The Version attribute of a package element.</summary>
@@ -451,7 +479,7 @@ static class PublishLocal
     /// <returns>The first analyzer version the file states, or null when it states none.</returns>
     internal static string? AnalyzerVersionIn(string text)
     {
-        foreach (var edit in AnalyzerEdits(text))
+        foreach (var edit in PackageEdits(text, AnalyzerName))
         {
             return edit.Version;
         }
@@ -463,9 +491,37 @@ static class PublishLocal
     /// <param name="text">The file text.</param>
     /// <param name="version">The LiteSpec package version to state.</param>
     /// <returns>The file text and how many stated versions changed.</returns>
-    internal static (string Text, int Changed) SetAnalyzerVersion(string text, string version)
+    internal static (string Text, int Changed) SetAnalyzerVersion(string text, string version) =>
+        SetPackageVersions(text, version, AnalyzerName);
+
+    /// <summary>Reads the first LiteSpec package version one MSBuild file states.</summary>
+    /// <param name="text">The file text.</param>
+    /// <returns>The first LiteSpec package version the file states, or null when it states none.</returns>
+    internal static string? LiteSpecPackageVersionIn(string text)
     {
-        var edits = AnalyzerEdits(text).ToList();
+        foreach (var edit in PackageEdits(text, LiteSpecPackageName))
+        {
+            return edit.Version;
+        }
+
+        return null;
+    }
+
+    /// <summary>Sets every LiteSpec package version one MSBuild file states.</summary>
+    /// <param name="text">The file text.</param>
+    /// <param name="version">The LiteSpec package version to state.</param>
+    /// <returns>The file text and how many stated versions changed.</returns>
+    internal static (string Text, int Changed) SetLiteSpecPackageVersions(string text, string version) =>
+        SetPackageVersions(text, version, LiteSpecPackageName);
+
+    /// <summary>Sets every stated version of the packages one name pattern selects in one MSBuild file.</summary>
+    /// <param name="text">The file text.</param>
+    /// <param name="version">The LiteSpec package version to state.</param>
+    /// <param name="packageName">The pattern naming the packages to move.</param>
+    /// <returns>The file text and how many stated versions changed.</returns>
+    static (string Text, int Changed) SetPackageVersions(string text, string version, Regex packageName)
+    {
+        var edits = PackageEdits(text, packageName).ToList();
         var changed = 0;
         var result = text;
 
@@ -484,18 +540,18 @@ static class PublishLocal
     }
 
     /// <summary>
-    ///     Every MSBuild file under a consumer that states a LiteSpec.Analyzers
+    ///     Every MSBuild file under a consumer that states a LiteSpec package
     ///     version, with its text rewritten to one version: the central package
     ///     files and the project files alike, so a direct project reference moves
     ///     with the tool manifest pin and the running CLI to the same build
     ///     instead of standing at the version it last stated. Files that state
-    ///     no analyzer version, already state the version, or cannot be read are
-    ///     left out.
+    ///     no LiteSpec package version, already state the version, or cannot be
+    ///     read are left out.
     /// </summary>
     /// <param name="consumer">The absolute consumer folder to search.</param>
     /// <param name="version">The LiteSpec package version to state everywhere.</param>
     /// <returns>The files to rewrite, in path order, each with its new text and change count.</returns>
-    internal static List<(string File, string Text, int Changed)> PinAnalyzerReferences(string consumer, string version)
+    internal static List<(string File, string Text, int Changed)> PinLiteSpecReferences(string consumer, string version)
     {
         var pinned = new List<(string File, string Text, int Changed)>();
 
@@ -515,12 +571,12 @@ static class PublishLocal
                 continue;
             }
 
-            if (AnalyzerVersionIn(text) is null)
+            if (LiteSpecPackageVersionIn(text) is null)
             {
                 continue;
             }
 
-            var (updated, changed) = SetAnalyzerVersion(text, version);
+            var (updated, changed) = SetLiteSpecPackageVersions(text, version);
 
             if (changed > 0)
             {
@@ -531,10 +587,292 @@ static class PublishLocal
         return pinned;
     }
 
-    /// <summary>Every analyzer version one MSBuild file states, with the span holding it.</summary>
+    /// <summary>Reads the reviewedLiteSpecVersion one project file states.</summary>
+    /// <param name="text">The project file text.</param>
+    /// <returns>The stated version, or null when the file states none.</returns>
+    internal static string? ReviewedVersionIn(string text)
+    {
+        var match = ReviewedLine.Match(text);
+
+        return match.Success ? match.Groups["value"].Value : null;
+    }
+
+    /// <summary>Whether one stated review version names an older release base than another version.</summary>
+    /// <param name="current">The stated reviewed version.</param>
+    /// <param name="baseVersion">The release base version to compare against, such as 7.0.0.</param>
+    /// <returns>True when both versions give a numeric major, minor and patch base and the stated base is older; otherwise false.</returns>
+    internal static bool IsOlderReviewedVersion(string current, string baseVersion)
+    {
+        if (!TryBaseParts(current, out var currentParts) || !TryBaseParts(baseVersion, out var baseParts))
+        {
+            return false;
+        }
+
+        if (currentParts.Major != baseParts.Major)
+        {
+            return currentParts.Major < baseParts.Major;
+        }
+
+        if (currentParts.Minor != baseParts.Minor)
+        {
+            return currentParts.Minor < baseParts.Minor;
+        }
+
+        return currentParts.Patch < baseParts.Patch;
+    }
+
+    /// <summary>
+    ///     Moves reviewedLiteSpecVersion in a project file to the release base version: when the
+    ///     stated version names an older release base, or whenever a sync is asked for. The value
+    ///     written is the base version only, so a dev version never reaches the project file. A
+    ///     project file that states no reviewed version, or a base version with no numeric release
+    ///     base, is left unchanged.
+    /// </summary>
+    /// <param name="text">The project file text.</param>
+    /// <param name="baseVersion">The release base version, such as 7.0.0; any suffix is dropped.</param>
+    /// <param name="syncReviewed">True when the stated version moves to the base version even when it is not older.</param>
+    /// <returns>The project file text and whether it changed.</returns>
+    internal static (string Text, bool Changed) SetReviewedVersion(string text, string baseVersion, bool syncReviewed)
+    {
+        if (!TryBaseParts(baseVersion, out var baseParts))
+        {
+            return (text, false);
+        }
+
+        var releaseBase = $"{baseParts.Major.ToString(CultureInfo.InvariantCulture)}.{baseParts.Minor.ToString(CultureInfo.InvariantCulture)}.{baseParts.Patch.ToString(CultureInfo.InvariantCulture)}";
+        var match = ReviewedLine.Match(text);
+
+        if (!match.Success)
+        {
+            return (text, false);
+        }
+
+        var current = match.Groups["value"].Value;
+
+        if (current == releaseBase || (!syncReviewed && !IsOlderReviewedVersion(current, releaseBase)))
+        {
+            return (text, false);
+        }
+
+        var replaced = text[..match.Index]
+            + match.Groups["head"].Value
+            + match.Groups["quote"].Value
+            + releaseBase
+            + match.Groups["tail"].Value
+            + text[(match.Index + match.Length)..];
+
+        return (replaced, true);
+    }
+
+    /// <summary>The numeric major, minor and patch base of one version text, ignoring any suffix after the patch.</summary>
+    /// <param name="version">The version text to read.</param>
+    /// <param name="parts">The base parts when the text opens with three numeric segments.</param>
+    /// <returns>True when the text opens with a numeric major, minor and patch base.</returns>
+    static bool TryBaseParts(string version, out (long Major, long Minor, long Patch) parts)
+    {
+        parts = default;
+        var dash = version.IndexOf('-');
+        var dotted = dash >= 0 ? version[..dash] : version;
+        var segments = dotted.Split('.');
+
+        if (segments.Length != 3)
+        {
+            return false;
+        }
+
+        var values = new long[3];
+
+        for (var index = 0; index < segments.Length; index++)
+        {
+            if (segments[index].Length == 0
+                || !segments[index].All(char.IsAsciiDigit)
+                || !long.TryParse(segments[index], NumberStyles.None, CultureInfo.InvariantCulture, out values[index]))
+            {
+                return false;
+            }
+        }
+
+        parts = (values[0], values[1], values[2]);
+        return true;
+    }
+
+    /// <summary>Whether a package.json names the ui-audit package in a dependency section or a file: tarball override.</summary>
+    /// <param name="text">The package.json text.</param>
+    /// <returns>True when a dependency section names the ui-audit package, or a pnpm overrides entry pins it to a file: value.</returns>
+    /// <exception cref="InvalidOperationException">The text is not valid JSON or holds no object.</exception>
+    internal static bool NamesUiAuditPackage(string text)
+    {
+        JsonNode? root;
+
+        try
+        {
+            root = JsonNode.Parse(text);
+        }
+        catch (JsonException exception)
+        {
+            throw new InvalidOperationException($"The package file is not valid JSON: {exception.Message}", exception);
+        }
+
+        if (root as JsonObject is not JsonObject package)
+        {
+            throw new InvalidOperationException("The package file holds no object to update the LiteSpec packages in.");
+        }
+
+        foreach (var section in NpmDependencySections)
+        {
+            if (package[section] is JsonObject dependencies && dependencies[UiAuditPackage] is not null)
+            {
+                return true;
+            }
+        }
+
+        if (package["pnpm"] is JsonObject pnpm
+            && pnpm["overrides"] is JsonObject overrides
+            && overrides[UiAuditPackage] is JsonValue pinned
+            && pinned.TryGetValue<string>(out var stated)
+            && stated.StartsWith("file:", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a pnpm workspace file pins the ui-audit package to a file: tarball in its overrides.</summary>
+    /// <param name="text">The pnpm-workspace.yaml text.</param>
+    /// <returns>True when an overrides entry names the ui-audit package with a file: value.</returns>
+    internal static bool NamesUiAuditWorkspaceOverride(string text) => UiAuditWorkspaceValues(text).Count > 0;
+
+    /// <summary>Rewrites the file: tarball the ui-audit overrides entry pins, line by line.</summary>
+    /// <param name="text">The pnpm-workspace.yaml text.</param>
+    /// <param name="packageDir">The absolute consumer folder holding the workspace file.</param>
+    /// <param name="tarballPath">The absolute ui-audit tarball path.</param>
+    /// <returns>The workspace file text and whether it changed; every other line, comment, and indentation stays untouched.</returns>
+    internal static (string Text, bool Changed) SetUiAuditWorkspaceReferences(string text, string packageDir, string tarballPath)
+    {
+        var values = UiAuditWorkspaceValues(text);
+
+        if (values.Count == 0)
+        {
+            return (text, false);
+        }
+
+        var reference = PublishNpm.FileReference(packageDir, tarballPath);
+        var lines = text.Split('\n');
+        var changed = false;
+
+        foreach (var (line, index, length, value) in values.OrderByDescending(entry => entry.Line).ThenByDescending(entry => entry.Index))
+        {
+            if (value == reference)
+            {
+                continue;
+            }
+
+            var core = lines[line];
+            lines[line] = core[..index] + reference + core[(index + length)..];
+            changed = true;
+        }
+
+        return changed ? (string.Join("\n", lines), true) : (text, false);
+    }
+
+    /// <summary>Every overrides entry that pins the ui-audit package to a file: value, with the span holding the value.</summary>
+    /// <param name="text">The pnpm-workspace.yaml text.</param>
+    /// <returns>Each entry with its line number, value span, and stated value.</returns>
+    static List<(int Line, int Index, int Length, string Value)> UiAuditWorkspaceValues(string text)
+    {
+        var values = new List<(int Line, int Index, int Length, string Value)>();
+        var lines = text.Split('\n');
+        var inBlock = false;
+        var blockIndent = 0;
+        var flowDepth = 0;
+
+        void Scan(string core, int line)
+        {
+            var match = UiAuditWorkspaceEntry.Match(core);
+
+            if (match.Success)
+            {
+                var value = match.Groups["val"];
+                values.Add((line, value.Index, value.Length, value.Value));
+            }
+        }
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var core = lines[i].TrimEnd('\r');
+
+            if (string.IsNullOrWhiteSpace(core) || core.TrimStart().StartsWith('#'))
+            {
+                continue;
+            }
+
+            var indent = core.Length - core.TrimStart().Length;
+
+            if (inBlock && indent <= blockIndent)
+            {
+                inBlock = false;
+            }
+
+            if (flowDepth == 0 && WorkspaceOverridesStart.Match(core) is { Success: true } start)
+            {
+                var rest = start.Groups["rest"].Value.TrimStart();
+
+                if (rest.Length == 0 || rest.StartsWith('#'))
+                {
+                    inBlock = true;
+                    blockIndent = indent;
+                }
+                else if (rest.StartsWith('{'))
+                {
+                    Scan(core, i);
+                    flowDepth = WorkspaceBraceBalance(rest);
+                }
+
+                continue;
+            }
+
+            if (inBlock)
+            {
+                Scan(core, i);
+            }
+            else if (flowDepth > 0)
+            {
+                Scan(core, i);
+                flowDepth = Math.Max(0, flowDepth + WorkspaceBraceBalance(core));
+            }
+        }
+
+        return values;
+    }
+
+    /// <summary>The net count of opening over closing braces on one line.</summary>
+    /// <param name="line">The line text.</param>
+    /// <returns>Opening braces minus closing braces.</returns>
+    static int WorkspaceBraceBalance(string line)
+    {
+        var balance = 0;
+
+        foreach (var character in line)
+        {
+            if (character == '{')
+            {
+                balance++;
+            }
+            else if (character == '}')
+            {
+                balance--;
+            }
+        }
+
+        return balance;
+    }
+
+    /// <summary>Every package version one MSBuild file states for the packages one name pattern selects, with the span holding it.</summary>
     /// <param name="text">The file text.</param>
+    /// <param name="packageName">The pattern naming the packages to read.</param>
     /// <returns>The offset, length, and current text of each stated version.</returns>
-    static List<(int Offset, int Length, string Version)> AnalyzerEdits(string text)
+    static List<(int Offset, int Length, string Version)> PackageEdits(string text, Regex packageName)
     {
         var edits = new List<(int Offset, int Length, string Version)>();
 
@@ -542,7 +880,7 @@ static class PublishLocal
         {
             var attributes = element.Groups[2].Value;
 
-            if (!AnalyzerName.IsMatch(attributes))
+            if (!packageName.IsMatch(attributes))
             {
                 continue;
             }

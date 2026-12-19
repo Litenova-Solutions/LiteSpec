@@ -500,7 +500,7 @@ public sealed class SvelteHooksSyncTests
         Assert.False(text.EndsWith("} as const;\n\n", StringComparison.Ordinal), "exactly one trailing newline");
     }
 
-    /// <summary>With a declared client contract that names no operation for a selected use case, the collected file stays the legacy standalone descriptor in the target folder with no hook wrapper and no SDK import.</summary>
+    /// <summary>With a declared client contract that names no operation for a selected use case and a declared workspace API client package, the collected file is the legacy standalone descriptor in the shared API client litespec folder, with no hook wrapper and no SDK import.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void LegacyFallbackWhenNoOperationMatchesClientContract()
@@ -511,7 +511,7 @@ public sealed class SvelteHooksSyncTests
         var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
 
         Assert.Single(files);
-        Assert.EndsWith("apps/web/src/lib/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
         var text = files[0].Content;
 
         Assert.Contains("export const listCheckInsKeys = {", text);
@@ -519,6 +519,64 @@ public sealed class SvelteHooksSyncTests
         Assert.DoesNotContain("recordCheckInHook", text);
         Assert.DoesNotContain("sdk.gen", text);
         Assert.DoesNotContain("crypto.randomUUID()", text);
+    }
+
+    /// <summary>With no shared API client package configured, the legacy fallback file stays in the sync target folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LegacyFallbackWithoutSharedApiClientStaysInTargetFolder()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", declareApiClient: false, withClient: false);
+        WriteOpenApi(temp.Path, operations: false);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: false));
+
+        Assert.Single(files);
+        Assert.EndsWith("apps/web/src/lib/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("export const listCheckInsContract = {", files[0].Content);
+        Assert.DoesNotContain("listCheckInsHook", files[0].Content);
+    }
+
+    /// <summary>With a frontend client contract but no declared workspace API client package, the composition module goes in the frontend client litespec folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CompositionUsesFrontendClientFolderWithoutDeclaredApiClient()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session", declareApiClient: false);
+        WriteOpenApi(temp.Path);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: false));
+
+        Assert.Single(files);
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("export const listCheckInsHook = {", files[0].Content);
+    }
+
+    /// <summary>Two frontends sharing one workspace API client package emit the legacy hook file once in the shared client litespec folder, not once per frontend sync target.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SharedClientAcrossMultipleFrontendsEmitsHookFileOnce()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteSharedClientProject(temp.Path);
+        var query = UseCase(
+            "use-case/health.list-check-ins",
+            """{"title": "List Check-ins", "kind": "query", "http": {"method": "GET", "route": "/api/health/check-ins"}, "reads": ["aggregate/health.health-check"]}""");
+        var model = Model(temp.Path, query);
+        var files = new List<SyncPlan.SyncedFile>();
+
+        SvelteHooksRenderer.Collect(
+            model,
+            new SyncTarget("svelte-use-case-hooks", "svelte", "apps/web/src/lib/hooks", "", ""),
+            files);
+        SvelteHooksRenderer.Collect(
+            model,
+            new SyncTarget("svelte-use-case-hooks", "svelte", "apps/admin/src/lib/hooks", "", ""),
+            files);
+
+        var hookFile = Assert.Single(files);
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", hookFile.AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("export const listCheckInsContract = {", hookFile.Content);
     }
 
     /// <summary>A command without keyed idempotency mints no request identifier in its hook wrapper.</summary>
@@ -919,12 +977,9 @@ public sealed class SvelteHooksSyncTests
         return Model(root, listed, read, command);
     }
 
-    /// <summary>Writes the project file of the composition case: one Svelte frontend at the workspace API client, with the hooks target when the case enables it.</summary>
+    /// <summary>Writes a project file with two Svelte frontends sharing one workspace API client package and no declared <c>paths.apiClient</c> package.</summary>
     /// <param name="root">The consumer root folder.</param>
-    /// <param name="audience">The declared frontend audience.</param>
-    /// <param name="hooksEnabled">Whether the svelte-use-case-hooks sync target is declared.</param>
-    /// <param name="withClient">Whether the frontend declares a client contract.</param>
-    private static void WriteProject(string root, string audience, bool hooksEnabled = false, bool withClient = true)
+    private static void WriteSharedClientProject(string root)
     {
         var lines = new List<string>
         {
@@ -935,14 +990,56 @@ public sealed class SvelteHooksSyncTests
             "shape: server",
             "stacks:",
             "- svelte",
-            "paths:",
-            "  apiClient: packages/api",
+            "frontends:",
+            "- name: web",
+            "  path: apps/web",
+            "  platform: svelte",
+            "  audience: session",
+            "  client:",
+            "    contract: packages/api/openapi/openapi.json",
+            "    generated: packages/api/src/generated",
+            "- name: admin",
+            "  path: apps/admin",
+            "  platform: svelte",
+            "  audience: session",
+            "  client:",
+            "    contract: packages/api/openapi/openapi.json",
+            "    generated: packages/api/src/generated",
+        };
+
+        var folder = Path.Combine(root, ".litespec");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "project.yaml"), string.Join("\n", lines) + "\n");
+    }
+
+    /// <summary>Writes the project file of the composition case: one Svelte frontend at the workspace API client, with the hooks target when the case enables it.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="audience">The declared frontend audience.</param>
+    /// <param name="hooksEnabled">Whether the svelte-use-case-hooks sync target is declared.</param>
+    /// <param name="withClient">Whether the frontend declares a client contract.</param>
+    /// <param name="declareApiClient">Whether the project declares the workspace API client package under <c>paths.apiClient</c>.</param>
+    private static void WriteProject(string root, string audience, bool hooksEnabled = false, bool withClient = true, bool declareApiClient = true)
+    {
+        var lines = new List<string>
+        {
+            "schemaVersion: 1",
+            "project:",
+            "  name: Hooks Fixture",
+            "size: small",
+            "shape: server",
+            "stacks:",
+            "- svelte",
             "frontends:",
             "- name: web",
             "  path: apps/web",
             "  platform: svelte",
             $"  audience: {audience}",
         };
+
+        if (declareApiClient)
+        {
+            lines.InsertRange(lines.IndexOf("frontends:"), ["paths:", "  apiClient: packages/api"]);
+        }
 
         if (withClient)
         {

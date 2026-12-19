@@ -46,6 +46,20 @@ public sealed class CommandHandlersAndAuditExpansionTests
     private static SyncPlan.Plan BuildPlan(string root) =>
         SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), new SyncPlan.SyncBuildOptions(FilterKind: "command-handlers"));
 
+    /// <summary>Builds the sync plan of one prepared fixture folder under explicit build options.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="options">The sync build options: bypass suppression and audit sink.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildPlan(string root, SyncPlan.SyncBuildOptions options) =>
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), options with { FilterKind = options.FilterKind ?? "command-handlers" });
+
+    /// <summary>Builds the context loader sync plan of one prepared fixture folder under explicit build options.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="options">The sync build options: bypass suppression and audit sink.</param>
+    /// <returns>The rendered sync plan.</returns>
+    private static SyncPlan.Plan BuildContextLoaderPlan(string root, SyncPlan.SyncBuildOptions options) =>
+        SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(root)), options with { FilterKind = "context-loaders" });
+
     /// <summary>The content of the single generated file with one file name.</summary>
     /// <param name="plan">The rendered sync plan.</param>
     /// <param name="fileName">The exact generated file name.</param>
@@ -150,6 +164,68 @@ public sealed class CommandHandlersAndAuditExpansionTests
 
         File.WriteAllText(path, text[..index] + newText + text[(index + oldText.Length)..]);
     }
+
+    /// <summary>Gives extend-loan the <c>customHandler: true</c> opt-in so generation emits no handler file and the hand-written handler owns its constructor and <c>HandleAsync</c>.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void PatchCustomHandler(string root) =>
+        PatchFile(
+            UseCasePath(root, "loans", "extend-loan"),
+            "kind: command\n",
+            "kind: command\ncustomHandler: true\n");
+
+    /// <summary>The hand-written custom handler source the custom handler tests share: it owns its constructor with extra dependencies and its <c>HandleAsync</c> implementation.</summary>
+    private const string CustomHandlerSource = """
+        using System;
+        using System.Threading;
+        using System.Threading.Tasks;
+        using LiteBus.Commands.Abstractions;
+        using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+        using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+        using Library.Lending.Domain.Loans;
+
+        namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+        /// <summary>Handles the extend-loan command through the extension mediator and the loan settings store.</summary>
+        internal sealed class ExtendLoanCommandHandler : ICommandHandler<ExtendLoanCommand, ExtendLoanCommandResult>
+        {
+            private readonly ILoanRepository _loanRepository;
+            private readonly ILoanExtensionMediator _mediator;
+            private readonly ILoanSettingsStore _settingsStore;
+
+            /// <summary>Initializes a new instance of the <see cref="ExtendLoanCommandHandler"/> class.</summary>
+            /// <param name="loanRepository">The loan store the handler loads and stages.</param>
+            /// <param name="mediator">The mediator resolving the extension days.</param>
+            /// <param name="settingsStore">The settings store carrying the maximum extension days.</param>
+            public ExtendLoanCommandHandler(ILoanRepository loanRepository, ILoanExtensionMediator mediator, ILoanSettingsStore settingsStore)
+            {
+                _loanRepository = loanRepository;
+                _mediator = mediator;
+                _settingsStore = settingsStore;
+            }
+
+            /// <summary>Handles the extend-loan command.</summary>
+            /// <param name="command">The command to handle.</param>
+            /// <param name="cancellationToken">The token to cancel the operation.</param>
+            /// <returns>The command result.</returns>
+            public async Task<ExtendLoanCommandResult> HandleAsync(ExtendLoanCommand command, CancellationToken cancellationToken)
+            {
+                ArgumentNullException.ThrowIfNull(command);
+                var maximumDays = await _settingsStore.GetMaximumDaysAsync(cancellationToken).ConfigureAwait(false);
+
+                if (command.Days > maximumDays)
+                {
+                    throw new InvalidOperationException("The extension exceeds the configured maximum days.");
+                }
+
+                var loan = await _loanRepository.GetByIdAsync(command.LoanId, cancellationToken).ConfigureAwait(false);
+                var days = await _mediator.GetExtensionDaysAsync(command.Days, cancellationToken).ConfigureAwait(false);
+                loan.Extend(days);
+                _loanRepository.Store(loan);
+
+                return new ExtendLoanCommandResult(loan.Id, command.Days);
+            }
+        }
+        """;
 
     /// <summary>Writes one hand-written C# file for a scenario, creating its folder.</summary>
     /// <param name="folder">The folder holding the file.</param>
@@ -667,6 +743,128 @@ public sealed class CommandHandlersAndAuditExpansionTests
         Assert.Contains("return new ExtendLoanCommandResult();", text);
         Assert.DoesNotContain("new ExtendLoanCommandResult(loan", text);
         Assert.DoesNotContain("new ExtendLoanCommandResult {", text);
+    }
+
+    /// <summary>A hand-written custom handler injecting a mediator and a settings store under <c>customHandler: true</c> generates no handler file and no suppressed audit entry, even under suppression bypass, while a standard sibling command stays sealed generated code.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Custom handler with extra dependencies generates no handler file and no suppressed finding")]
+    public void CustomHandlerWithExtraDependenciesGeneratesNoFileWithoutSuppressedFinding()
+    {
+        using var temp = PrepareHandlers();
+        PatchCustomHandler(temp.Path);
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs", CustomHandlerSource);
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.Empty(plan.Errors);
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.DoesNotContain(sink, entry =>
+            string.Equals(entry.Kind, "command-handlers", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
+        Assert.True(File.Exists(Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanCommandHandler.cs")), "hand-written custom handler kept");
+
+        var bypassPlan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.True(NoFile(bypassPlan, "ExtendLoanCommandHandler.generated.cs"));
+
+        var sibling = GeneratedText(plan, "RegisterCopyCommandHandler.generated.cs");
+        Assert.Contains("internal sealed class RegisterCopyCommandHandler", sibling);
+        Assert.DoesNotContain("partial class", sibling);
+        Assert.DoesNotContain("partial Task", sibling);
+    }
+
+    /// <summary>A standard command reading an aggregate beyond the one it writes generates its per-slice context record and context loader.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Standard command reading another aggregate generates its context and context loader")]
+    public void StandardCommandGeneratesContextAndContextLoader()
+    {
+        using var temp = PrepareHandlers();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: copyId\n  meaning: The copy the context loads.\n  type: id\n  identifies: aggregate/lending.copy\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+
+        var plan = BuildContextLoaderPlan(temp.Path, new SyncPlan.SyncBuildOptions());
+
+        Assert.Empty(plan.Errors);
+        var context = GeneratedText(plan, "ExtendLoanContext.generated.cs");
+        var loader = GeneratedText(plan, "ExtendLoanContextLoader.generated.cs");
+        Assert.Contains("internal sealed record ExtendLoanContext(Copy Copy);", context);
+        Assert.Contains("internal sealed class ExtendLoanContextLoader : IMessageContextLoader<ExtendLoanCommand, ExtendLoanContext>", loader);
+        Assert.Contains("message.CopyId", loader);
+    }
+
+    /// <summary>A <c>customHandler: true</c> command reading another aggregate generates no context record and no context loader, with no error and no suppressed audit entry, because the hand-written handler owns its loading.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Custom handler command omits its generated context and context loader")]
+    public void CustomHandlerCommandOmitsContextAndContextLoader()
+    {
+        using var temp = PrepareHandlers();
+        PatchCustomHandler(temp.Path);
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: copyId\n  meaning: The copy the context loads.\n  type: id\n  identifies: aggregate/lending.copy\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = BuildContextLoaderPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.Empty(plan.Errors);
+        Assert.True(NoFile(plan, "ExtendLoanContext.generated.cs"));
+        Assert.True(NoFile(plan, "ExtendLoanContextLoader.generated.cs"));
+        Assert.DoesNotContain(sink, entry =>
+            string.Equals(entry.Kind, "context-loaders", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
+
+        var bypassPlan = BuildContextLoaderPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.True(NoFile(bypassPlan, "ExtendLoanContextLoader.generated.cs"));
+    }
+
+    /// <summary>A hand-written context loader for a complex load skips generation cleanly with no suppressed audit entry, even under suppression bypass.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written context loader skips generation without a suppressed finding")]
+    public void HandWrittenContextLoaderSkipsCleanlyWithoutSuppressedFinding()
+    {
+        using var temp = PrepareHandlers();
+        PatchFile(UseCasePath(temp.Path, "loans", "extend-loan"), "- aggregate/lending.loan\naccess:", "- aggregate/lending.loan\nreads:\n- aggregate/lending.copy\naccess:");
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "idempotency:",
+            "- name: copyId\n  meaning: The copy the context loads.\n  type: id\n  identifies: aggregate/lending.copy\n  required: true\n  origin: caller\n  classification: internal\nidempotency:");
+        WriteCode(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "ExtendLoanContextLoader.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Messaging.Abstractions;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed record ExtendLoanContext(string Shelf);
+
+            internal sealed class ExtendLoanContextLoader : IMessageContextLoader<ExtendLoanCommand, ExtendLoanContext>
+            {
+                public Task<ExtendLoanContext> LoadAsync(ExtendLoanCommand message, CancellationToken cancellationToken) =>
+                    Task.FromResult(new ExtendLoanContext("shelf"));
+            }
+            """);
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = BuildContextLoaderPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.Empty(plan.Errors);
+        Assert.True(NoFile(plan, "ExtendLoanContext.generated.cs"));
+        Assert.True(NoFile(plan, "ExtendLoanContextLoader.generated.cs"));
+        Assert.DoesNotContain(sink, entry =>
+            string.Equals(entry.Kind, "context-loaders", StringComparison.Ordinal)
+            && string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+            && string.Equals(entry.Status, "suppressed", StringComparison.Ordinal));
+
+        var bypassPlan = BuildContextLoaderPlan(temp.Path, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.True(NoFile(bypassPlan, "ExtendLoanContextLoader.generated.cs"));
     }
 }
 

@@ -378,4 +378,196 @@ public sealed class ProductionBannedNameAnalyzerTests
             {
             }
             """, path: "Claimwick.Spending/Application/Helpers/ExpenseManager.generated.cs");
+
+    /// <summary>LS3010 accepts a Factory suffix type deriving from JsonConverterFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 accepts a Factory suffix type deriving from JsonConverterFactory")]
+    public Task AcceptsAFactoryTypeDerivingFromJsonConverterFactory() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            namespace Claimwick.Spending.Infrastructure.Serialization;
+
+            public sealed class ExpenseJsonConverterFactory : JsonConverterFactory
+            {
+                public override bool CanConvert(Type typeToConvert) => true;
+
+                public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options) => null;
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Serialization/ExpenseJsonConverterFactory.cs");
+
+    /// <summary>LS3010 accepts a Factory suffix type deriving indirectly from JsonConverterFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 accepts a Factory suffix type deriving indirectly from JsonConverterFactory")]
+    public Task AcceptsAFactoryTypeDerivingIndirectlyFromJsonConverterFactory() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            namespace Claimwick.Spending.Infrastructure.Serialization;
+
+            public abstract class ExpenseConverterFactoryBase : JsonConverterFactory
+            {
+                public override bool CanConvert(Type typeToConvert) => true;
+
+                public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options) => null;
+            }
+
+            public sealed class ReceiptConverterFactory : ExpenseConverterFactoryBase
+            {
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Serialization/ReceiptConverterFactory.cs");
+
+    /// <summary>LS3010 accepts a Factory suffix type implementing IHttpClientFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 accepts a Factory suffix type implementing IHttpClientFactory")]
+    public Task AcceptsAFactoryTypeImplementingIHttpClientFactory() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            namespace System.Net.Http
+            {
+                public interface IHttpClientFactory
+                {
+                    HttpClient CreateClient(string name);
+                }
+            }
+
+            namespace Claimwick.Spending.Infrastructure.Http
+            {
+                using System.Net.Http;
+
+                public sealed class ExpenseHttpClientFactory : IHttpClientFactory
+                {
+                    public HttpClient CreateClient(string name = "") => new HttpClient();
+                }
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Http/ExpenseHttpClientFactory.cs");
+
+    /// <summary>LS3010 accepts a Factory suffix type implementing IDesignTimeDbContextFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 accepts a Factory suffix type implementing IDesignTimeDbContextFactory")]
+    public Task AcceptsAFactoryTypeImplementingIDesignTimeDbContextFactory() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            namespace Microsoft.EntityFrameworkCore.Design
+            {
+                public interface IDesignTimeDbContextFactory<TContext>
+                {
+                    TContext CreateDbContext(string[] args);
+                }
+            }
+
+            namespace Claimwick.Spending.Infrastructure.Persistence
+            {
+                public sealed class ExpenseDbContextFactory : Microsoft.EntityFrameworkCore.Design.IDesignTimeDbContextFactory<object>
+                {
+                    public object CreateDbContext(string[] args) => new object();
+                }
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Persistence/ExpenseDbContextFactory.cs");
+
+    /// <summary>LS3010 accepts a Factory suffix type deriving from WebApplicationFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 accepts a Factory suffix type deriving from WebApplicationFactory")]
+    public Task AcceptsAFactoryTypeDerivingFromWebApplicationFactory() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            namespace Microsoft.AspNetCore.Mvc.Testing
+            {
+                public abstract class WebApplicationFactory<TEntryPoint>
+                {
+                }
+            }
+
+            namespace Claimwick.Spending.Infrastructure.Testing
+            {
+                public sealed class ExpenseWebApplicationFactory : Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<object>
+                {
+                }
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Testing/ExpenseWebApplicationFactory.cs");
+
+    /// <summary>LS3010 accepts a Factory suffix type implementing ILoggerFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 accepts a Factory suffix type implementing ILoggerFactory")]
+    public Task AcceptsAFactoryTypeImplementingILoggerFactory() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            namespace Microsoft.Extensions.Logging
+            {
+                public interface ILoggerFactory
+                {
+                }
+            }
+
+            namespace Claimwick.Spending.Infrastructure.Logging
+            {
+                public sealed class ExpenseLoggerFactory : Microsoft.Extensions.Logging.ILoggerFactory
+                {
+                }
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Logging/ExpenseLoggerFactory.cs");
+
+    /// <summary>LS3010 reports a Factory suffix type implementing a hand-written Factory interface.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 reports a Factory suffix type implementing a hand-written Factory interface")]
+    public Task ReportsAFactoryTypeImplementingAHandWrittenFactoryInterface() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            namespace Claimwick.Spending.Application.SubmitExpense;
+
+            public interface {|LS3010:IExpenseFactory|}
+            {
+            }
+
+            public sealed class {|LS3010:ExpenseFactory|} : IExpenseFactory
+            {
+            }
+            """, path: "Claimwick.Spending/Application/SubmitExpense/ExpenseFactory.cs");
+
+    /// <summary>LS3010 reports a Factory suffix type deriving from a same-named type outside the framework namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 reports a Factory suffix type deriving from a same-named type outside the framework namespace")]
+    public Task ReportsAFactoryTypeDerivingFromASameNamedNonFrameworkType() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            namespace Fake.Serialization
+            {
+                public abstract class {|LS3010:JsonConverterFactory|}
+                {
+                }
+            }
+
+            namespace Claimwick.Spending.Infrastructure.Serialization
+            {
+                public sealed class {|LS3010:ReceiptConverterFactory|} : Fake.Serialization.JsonConverterFactory
+                {
+                }
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Serialization/ReceiptConverterFactory.cs");
+
+    /// <summary>LS3010 reports a Helper token on a type deriving from JsonConverterFactory.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
+    [Fact(DisplayName = "LS3010 reports a Helper token on a type deriving from JsonConverterFactory")]
+    public Task ReportsAHelperTokenOnAJsonConverterFactoryType() =>
+        Verify.AnalyzerAsync<ProductionBannedNameAnalyzer>("""
+            using System;
+            using System.Text.Json;
+            using System.Text.Json.Serialization;
+
+            namespace Claimwick.Spending.Infrastructure.Serialization;
+
+            public sealed class {|LS3010:ExpenseHelperFactory|} : JsonConverterFactory
+            {
+                public override bool CanConvert(Type typeToConvert) => true;
+
+                public override JsonConverter? CreateConverter(Type typeToConvert, JsonSerializerOptions options) => null;
+            }
+            """, path: "Claimwick.Spending/Infrastructure/Serialization/ExpenseHelperFactory.cs");
 }

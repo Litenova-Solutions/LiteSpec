@@ -68,9 +68,13 @@ static class SvelteHooksRenderer
     ///     identifier, or every HTTP-reachable use case when no screen offers one. A command
     ///     invalidates every HTTP query that reads an aggregate the command writes. When the
     ///     OpenAPI index of a declared client contract carries an operation for a selected
-    ///     use case, the collected file is the HeyAPI composition module of those use cases
-    ///     in the workspace API client's litespec folder; otherwise it is the legacy
-    ///     standalone descriptor file in the target folder.
+    ///     use case, the collected file is the HeyAPI composition module of those use cases;
+    ///     otherwise it is the legacy standalone descriptor file. Both forms go in the shared
+    ///     API client package litespec folder when the project configures a workspace API client
+    ///     package (a declared <c>paths.apiClient</c> package or a frontend client), so frontends
+    ///     sharing one client package receive the file once there instead of a copy in every
+    ///     frontend folder; with no shared client package configured, the file stays in the
+    ///     sync target folder.
     /// </summary>
     /// <param name="model">The built project model holding the use case and screen records.</param>
     /// <param name="target">The validated svelte-use-case-hooks sync target.</param>
@@ -154,23 +158,26 @@ static class SvelteHooksRenderer
                 hasRequiredArgs));
         }
 
+        var hooksFolder = HooksFolderOf(model, target);
+
         if (!hasComposed)
         {
-            files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(FolderOf(model.Config.Root, target.Path), "use-case-hooks.generated.ts"),
-                RenderTypeScript(hooks)));
+            AddHookFile(
+                files,
+                Path.Combine(hooksFolder, "use-case-hooks.generated.ts"),
+                RenderTypeScript(hooks));
             return;
         }
 
-        var compositionFolder = CompositionFolderOf(model, target);
-        var generatedDir = GeneratedImportDir(model, compositionFolder);
+        var generatedDir = GeneratedImportDir(model, hooksFolder);
         var generatedDiskDir = GeneratedDiskFolderOf(model);
         var sdkExports = generatedDiskDir is null ? null : ReadExportedSymbols(Path.Combine(generatedDiskDir, "sdk.gen.ts"));
         var tanStackExports = generatedDiskDir is null ? null : ReadExportedSymbols(Path.Combine(generatedDiskDir, "@tanstack", "svelte-query.gen.ts"));
         var zodExports = generatedDiskDir is null ? null : ReadExportedSymbols(Path.Combine(generatedDiskDir, "zod.gen.ts"));
-        files.Add(new SyncPlan.SyncedFile(
-            Path.Combine(compositionFolder, "use-case-hooks.generated.ts"),
-            RenderCompositionTypeScript(resolved, index.TypedIdSchemas, generatedDir, sdkExports, tanStackExports, zodExports)));
+        AddHookFile(
+            files,
+            Path.Combine(hooksFolder, "use-case-hooks.generated.ts"),
+            RenderCompositionTypeScript(resolved, index.TypedIdSchemas, generatedDir, sdkExports, tanStackExports, zodExports));
     }
 
     /// <summary>
@@ -1219,15 +1226,27 @@ static class SvelteHooksRenderer
         return new OpenApiMetadataIndex(operations, byUseCase, byOperationId, typedIds, closedSets, records);
     }
 
-    /// <summary>The folder the composition module goes in: the workspace API client's litespec folder when configured, else the API client src litespec folder, else the sync target folder.</summary>
+    /// <summary>The folder the generated hook file goes in: the workspace API client package litespec folder when the project configures a shared client package (a declared <c>paths.apiClient</c> package or a frontend client), else the sync target folder.</summary>
     /// <param name="model">The built project model holding the API client configuration.</param>
     /// <param name="target">The validated svelte-use-case-hooks sync target.</param>
     /// <returns>The absolute litespec folder.</returns>
-    private static string CompositionFolderOf(ProjectModel model, SyncTarget target) =>
-        SyncPlan.WorkspaceClientLitespecFolder(model)
-        ?? (model.Config.ApiClientSrc.Length > 0
-            ? Path.Combine(model.Config.ApiClientSrc, "litespec")
-            : FolderOf(model.Config.Root, target.Path));
+    private static string HooksFolderOf(ProjectModel model, SyncTarget target) =>
+        SyncPlan.WorkspaceClientLitespecFolder(model) ?? FolderOf(model.Config.Root, target.Path);
+
+    /// <summary>Adds the generated hook file, skipping an identical file already collected for the shared folder.</summary>
+    /// <param name="files">The output list to append the generated file to.</param>
+    /// <param name="path">The absolute output path.</param>
+    /// <param name="content">The generated file text.</param>
+    private static void AddHookFile(List<SyncPlan.SyncedFile> files, string path, string content)
+    {
+        if (files.Any(file => string.Equals(file.AbsolutePath, path, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(file.Content, content, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        files.Add(new SyncPlan.SyncedFile(path, content));
+    }
 
     /// <summary>Resolves the full HeyAPI generated client folder on disk for the first configured client, or null when unconfigured.</summary>
     /// <param name="model">The built project model holding client configurations.</param>

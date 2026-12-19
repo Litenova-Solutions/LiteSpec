@@ -275,6 +275,92 @@ public sealed class ScreenShellsSyncTests
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal));
     }
 
+    /// <summary>Custom, home, and undeclared-archetype screens are explicit no-shell screens: they emit no shell file and no error or warning, while a CRUD list screen still emits its shared shell in the components/blocks folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Custom, home, and undeclared archetypes emit no shell and no errors or warnings")]
+    public void CustomHomeAndUndeclaredArchetypesEmitNoShellSilently()
+    {
+        using var temp = PrepareBaseProject();
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-home", "/home", "home", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-dashboard", "/dashboard", "custom", ["use-case/lending.list-loans"], shell: "generated");
+
+        var folder = Path.Combine(temp.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", "loan-start");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "loan-start.yaml"),
+            """
+            type: screen
+            id: screen/library-app.loan-start
+            title: Start
+            summary: A reader starts at the library app home.
+            route: /start
+            shell: generated
+            offers:
+            - use-case/lending.list-loans
+            """);
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
+        var shells = plan.Files.Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)).ToList();
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Warnings);
+        var shell = Assert.Single(shells);
+        Assert.Equal("ListScreenShell.generated.svelte", Path.GetFileName(shell.AbsolutePath));
+        Assert.EndsWith(Path.Combine("src", "lib", "components", "blocks", "ListScreenShell.generated.svelte"), shell.AbsolutePath);
+        Assert.DoesNotContain("{screen}", shell.AbsolutePath, StringComparison.Ordinal);
+    }
+
+    /// <summary>Many screens sharing CRUD archetypes emit one shared shell per archetype in the components/blocks folder, never one wrapper file per screen.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Shared archetype shells emit once per archetype in components/blocks")]
+    public void SharedArchetypeShellsEmitOncePerArchetype()
+    {
+        using var temp = PrepareBaseProject();
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "copy-list", "/copies", "list", ["use-case/lending.list-loans"], shell: null);
+        WriteCrudScreen(temp.Path, "loan-detail", "/loans/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "copy-detail", "/copies/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "custom");
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
+        var shells = plan.Files.Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)).ToList();
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Warnings);
+        Assert.Equal(2, shells.Count);
+        Assert.Equal(2, shells.Select(file => Path.GetFileName(file.AbsolutePath)).Distinct(StringComparer.Ordinal).Count());
+        Assert.All(shells, file => Assert.Contains(Path.Combine("src", "lib", "components", "blocks"), file.AbsolutePath));
+        Assert.All(shells, file => Assert.DoesNotContain("{screen}", file.AbsolutePath, StringComparison.Ordinal));
+    }
+
+    /// <summary>A screen-shells target declared at the frontend components/blocks folder emits the shared archetype shells there with no error, and a home screen beside the list screen contributes nothing.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "An explicit components/blocks screen-shells target emits shared shells there")]
+    public void ExplicitComponentsBlocksTargetEmitsSharedShells()
+    {
+        using var temp = PrepareBaseProject();
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-home", "/home", "home", ["use-case/lending.list-loans"], shell: "generated");
+
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var files = new List<SyncPlan.SyncedFile>();
+        var errors = new List<string>();
+        ScreenShellsRenderer.Collect(
+            model,
+            new SyncTarget("screen-shells", "svelte", "apps/web/src/lib/components/blocks", "", ""),
+            files,
+            errors);
+
+        Assert.Empty(errors);
+        var shell = Assert.Single(files);
+        Assert.EndsWith(
+            Path.Combine("apps", "web", "src", "lib", "components", "blocks", "ListScreenShell.generated.svelte"),
+            shell.AbsolutePath);
+    }
+
     /// <summary>Screens with a non-page placement emit no shell and no shell error, whatever the shell setting.</summary>
     /// <param name="placement">The non-page placement under test.</param>
     /// <param name="useHost">Whether the screen uses host instead of route, as modal and sheet records do.</param>

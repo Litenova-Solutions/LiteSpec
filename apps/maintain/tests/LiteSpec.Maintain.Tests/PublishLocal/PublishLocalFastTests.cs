@@ -126,4 +126,52 @@ public sealed class PublishLocalFastTests
         Assert.Contains("--from-ci", result.Stderr, StringComparison.Ordinal);
         Assert.DoesNotContain("Unknown option", result.Stderr, StringComparison.Ordinal);
     }
+
+    /// <summary>Fast pins every LiteSpec package version in a central package file.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void FastPinsEveryLiteSpecPackageVersion()
+    {
+        const string version = "7.0.0-dev.42";
+        const string props = """
+            <Project>
+              <ItemGroup>
+                <PackageVersion Include="LiteSpec.Analyzers" Version="7.0.0" />
+                <PackageVersion Include="LiteSpec.Model" Version="7.0.0" />
+              </ItemGroup>
+            </Project>
+
+            """;
+
+        var (propsNew, changed) = PublishLocalEdits.SetLiteSpecPackageVersions(props, version);
+
+        Assert.Equal(2, changed);
+        Assert.Contains("<PackageVersion Include=\"LiteSpec.Analyzers\" Version=\"7.0.0-dev.42\" />", propsNew, StringComparison.Ordinal);
+        Assert.Contains("<PackageVersion Include=\"LiteSpec.Model\" Version=\"7.0.0-dev.42\" />", propsNew, StringComparison.Ordinal);
+    }
+
+    /// <summary>Sync-reviewed is a known option: help with it prints the usage and exits zero.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void SyncReviewedIsAccepted()
+    {
+        var result = Cli.Run("publish-local", "--consumer", "some-consumer", "--sync-reviewed", "--help");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("--sync-reviewed", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("reviewedLiteSpecVersion", result.Stdout, StringComparison.Ordinal);
+    }
+
+    /// <summary>Fast with sync-reviewed is accepted: the pinning stays exactly as a full run does.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void FastWithSyncReviewedIsAccepted()
+    {
+        var result = Cli.Run("publish-local", "--consumer", "some-consumer", "--fast", "--sync-reviewed", "--help");
+
+        Assert.Equal(0, result.Status);
+        Assert.Contains("--fast", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--sync-reviewed", result.Stdout, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unknown option", result.Stderr, StringComparison.Ordinal);
+    }
 }
