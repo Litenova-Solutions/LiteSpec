@@ -105,7 +105,7 @@ When a query shows a value and a command records it, both cite the same calculat
 
 A rule table is a table of dated business values the running system looks up: rates, thresholds, deadlines, and time zones with the dates each row takes effect. It carries the identifier `rule-table/<home>.<name>`, where the home is the module or rulebook that owns the values. A module-owned table lives at `.litespec/behavior/modules/<module>/rule-tables/<name>/<name>.yaml`; a rulebook table lives at `.litespec/behavior/rulebooks/<name>/rule-tables/<name>/<name>.yaml` under its area. A setting holds one operator configuration value, aggregate data holds what the business changes while the system runs, and rule tables hold the dated tables rules look up.
 
-Rules cite the table instead of stating its values: a use case names it in `reads` and a step cites it in `cites`, and a rule statement names it by its identifier. The model checks that each cited table exists and that no two rows of one key overlap in time.
+Rules cite the table instead of stating its values: a use case names it in `reads` and a step cites it in `cites`, and a rule statement names it by its identifier. `litespec check` checks that each cited table exists and that no two rows of one key overlap in time.
 
 A table takes its values from an external pack file, such as a provider list, instead of writing each row by hand. The `pack` field names a file relative to the consumer root, such as `data/provider-list.csv`; the file exists, and its rows still carry their effective dates and their sources.
 
@@ -156,7 +156,7 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Example:** The term `refusal` carries `layer: behavior` with `aliases: ["rejection", "error"]`, so readers who know rejections and errors find it.
 
-**Checked by:** `litespec model check` reports `glossary-invalid` for a glossary term without `layer`, and each behavior term lists the synonyms its readers know in `aliases`.
+**Checked by:** `litespec check` reports `glossary-invalid` for a glossary term without `layer`, and each behavior term lists the synonyms its readers know in `aliases`.
 
 ### Keep Technical State Out of Behavior
 
@@ -188,7 +188,7 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Example:** The library's hold queue aggregate declares `Requested`, `Ready`, `Collected`, `Cancelled`, and `Lapsed`, each with one sentence saying what the hold awaits or has received. Claimwick's reminder-preference aggregate declares the single state `Active`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an aggregate page without `states` entries carrying a name and a meaning.
+**Checked by:** `litespec check` reports `record-invalid` for an aggregate page without `states` entries carrying a name and a meaning.
 
 ### Connect Every State Through Transitions
 
@@ -202,7 +202,7 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Rationale:** States without transitions list names with no path between them: a reviewer sees where an aggregate stands but sees how it moves nowhere. Listing each allowed change with the use case or job moving it in `movedBy` shows the whole lifecycle beside the states, and leaves no state reachable only by a path no record names. A transition moved by time names the job in `movedBy` with the duration from entering its source state in `after`. The `state-unreached` and `reference-unknown` checks report a state no transition reaches and a transition naming a missing state, use case, or job.
 
-**Checked by:** `litespec model check` reports `state-unreached` (level G) for a state reached by no transition, a creation included, and `reference-unknown` (level G) for a transition naming a missing state, or a `movedBy` naming no use case or job.
+**Checked by:** `litespec check` reports `state-unreached` (level G) for a state reached by no transition, a creation included, and `reference-unknown` (level G) for a transition naming a missing state, or a `movedBy` naming no use case or job.
 
 ### State Each Rule with Its Kind
 
@@ -218,7 +218,7 @@ A domain event is an immutable statement that a business fact completed. It is n
 
 **Example:** Claimwick's invariant `rule/expense.reimbursed-once` states "an expense is reimbursed at most once", and each reimbursement checks it.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a rule record without `kind` or `statement`.
+**Checked by:** `litespec check` reports `record-invalid` for a rule record without `kind` or `statement`.
 
 ### State What Each Rule Governs
 
@@ -236,7 +236,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** The reimbursed-once rule governs the expense aggregate and the reimburse-expense command, matching the refusal results that cite its refusal.
 
-**Checked by:** `litespec model check` reports `rule-governs-drift` for `governs` disagreeing with the links that name the rule, counting a use case's `computedBy` as a calculation link that reaches the rule, counting the second aggregate a command writes only for the rule its consistency `boundBy` names, and for a module-level command counting only the written aggregate in the rule's own aggregate folder for any other rule that sits under an aggregate.
+**Checked by:** `litespec check` reports `rule-governs-drift` for `governs` disagreeing with the links that name the rule, counting a use case's `computedBy` as a calculation link that reaches the rule, counting the second aggregate a command writes only for the rule its consistency `boundBy` names, and for a module-level command counting only the written aggregate in the rule's own aggregate folder for any other rule that sits under an aggregate.
 
 ### State One Condition per Rule
 
@@ -268,7 +268,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** A Claimwick rule that stated the receipt duty, the approval chain, and the reimbursement limit of each expense category in one statement reports `rule-statement-wide`; as one rule per category and duty, each statement stays within a sentence or two.
 
-**Checked by:** `litespec model review` reports `rule-statement-wide` (level R) for a rule whose statement is longer than 600 characters.
+**Checked by:** `litespec check --review` reports `rule-statement-wide` (level R) for a rule whose statement is longer than 600 characters.
 
 ### Cite Varying Values from Rule Tables
 
@@ -300,7 +300,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** The library's hold rule governs the hold and the copy aggregates, so a hold without its copy stands nowhere.
 
-**Checked by:** `litespec model check` reports `atomicity-drift` (level G) for an atomic use case whose `writes` differs from its rule's `governs`, and `atomicity-invalid` (level G) for a group governing more than 4 aggregates, except where a step of the tenant-erasure process runs the committing use case.
+**Checked by:** `litespec check` reports `atomicity-drift` (level G) for an atomic use case whose `writes` differs from its rule's `governs`, and `atomicity-invalid` (level G) for a group governing more than 4 aggregates, except where a step of the tenant-erasure process runs the committing use case.
 
 ### Name Every Aggregate a Rule Spans
 
@@ -316,7 +316,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** `rule/spending.receipt-filed-once` states that a receipt file supports one expense across spending, and names `aggregate/spending.expense` and `aggregate/spending.receipt` in `governs`.
 
-**Checked by:** `litespec model check` reports `rule-binds-missing` (level G) for a rule spanning more than one aggregate while `governs` names none or not all of them.
+**Checked by:** `litespec check` reports `rule-binds-missing` (level G) for a rule spanning more than one aggregate while `governs` names none or not all of them.
 
 ### Keep the Negation Word in the Rule Name
 
@@ -332,7 +332,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** The rule is named `rule/order.cancel-never-after-shipment`.
 
-**Checked by:** `litespec model check` reports `rule-name-invalid` for a rule whose statement says `not`, `no`, `never`, or `cannot` while its name keeps no restricting word or uniqueness.
+**Checked by:** `litespec check` reports `rule-name-invalid` for a rule whose statement says `not`, `no`, `never`, or `cannot` while its name keeps no restricting word or uniqueness.
 
 ### State Each Rule's Source
 
@@ -360,11 +360,11 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Statement:** A rule with `source: law` MUST name the restated constraint or research record in `cites`.
 
-**Rationale:** A law claim without its record checks nowhere: no reader tells which outside rule the statement restates, so a change to the outside rule reaches the rule nowhere. Naming the restated record ties each law rule to the constraint or research it carries, and the model checks the link resolves.
+**Rationale:** A law claim without its record checks nowhere: no reader tells which outside rule the statement restates, so a change to the outside rule reaches the rule nowhere. Naming the restated record ties each law rule to the constraint or research it carries, and `litespec check` checks the link resolves.
 
 **Example:** Claimwick's erased-after-retention rule cites `constraint/tax-receipt-retention`, the tax rule its seven years restate.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a rule with `source: law` and no `cites`.
+**Checked by:** `litespec check` reports `record-invalid` for a rule with `source: law` and no `cites`.
 
 ### Release Every Reservation by a Named Use Case
 
@@ -378,7 +378,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Rationale:** A held claim with no release keeps places, funds, or names locked past their need, and nobody owns freeing them. Naming the releasing use case states the end of the hold beside its start. A hold that truly lasts is admitted with `{ "mode": "never", "reason": "..." }` and its cost on record. Persistence claims the added keys and releases the removed ones in the commit that changes the aggregate, as the [Persistence](backend-persistence.md) page states.
 
-**Checked by:** `litespec model check` reports `reservation-release-missing` for a reservation rule whose `releasedBy` names neither a use case nor `{ "mode": "never", "reason": "..." }` with its cost.
+**Checked by:** `litespec check` reports `reservation-release-missing` for a reservation rule whose `releasedBy` names neither a use case nor `{ "mode": "never", "reason": "..." }` with its cost.
 
 ### Record When Each Frozen Value Freezes and Where It Lives
 
@@ -392,7 +392,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Rationale:** A price, fee, or rate read live changes settled business: a refund follows today's price instead of the price at sale. Naming when the value freezes pins each reading to its moment, and the retained link keeps the earlier values reachable for audit and dispute.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a frozen-value rule without `frozenWhen` or `retainedIn`.
+**Checked by:** `litespec check` reports `record-invalid` for a frozen-value rule without `frozenWhen` or `retainedIn`.
 
 ### Compute Shared Values from One Calculation Rule
 
@@ -422,7 +422,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** Claimwick reads the per-diem rate for an expense day when submitting and when approving the expense. Both slices call one calculation on the travel rulebook model with the day and the country, instead of each carrying its own walk over the per-diem rows. A copy of the walk in the approval slice reports `logic-duplicate`.
 
-**Checked by:** `litespec model check` reports `logic-duplicate` (level S) for one method or local-function body of at least 6 statements or 80 tokens carried in two or more different folders.
+**Checked by:** `litespec check` reports `logic-duplicate` (level S) for one method or local-function body of at least 6 statements or 80 tokens carried in two or more different folders.
 
 ### Tabulate Every Calculation with Examples
 
@@ -436,7 +436,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Rationale:** A calculation stated only as a sentence hides its edge cases, so reviewers agree on the words while picturing different numbers. An `examples` table shows those edge cases, and the scenario proving the rule pins them as checked facts.
 
-**Checked by:** `litespec model check` reports `calculation-table-missing` for a calculation rule with no scenario examples table.
+**Checked by:** `litespec check` reports `calculation-table-missing` for a calculation rule with no scenario examples table.
 
 ### State Each Event with Meaning and Carries
 
@@ -450,7 +450,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Rationale:** An event without a meaning is a name each reaction interprets alone, while facts without a carries list are reconstructed from code at each reaction. Stating the meaning with the typed `carries` fields lets each reaction trust what happened and what arrived with it. An integration event publishes only fields its translated domain event carries.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an event record without `meaning` or `carries`, and `event-field-uncarried` for an integration-event payload field its translated domain event does not carry.
+**Checked by:** `litespec check` reports `record-invalid` for an event record without `meaning` or `carries`, and `event-field-uncarried` for an integration-event payload field its translated domain event does not carry.
 
 ### Date Every Rule-Table Row
 
@@ -466,7 +466,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** Claimwick's decision-target row states five business days from 2026-02-10 with `research/approval-time-benchmarks` as its source.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a rule-table row without `effectiveFrom` or `source`.
+**Checked by:** `litespec check` reports `record-invalid` for a rule-table row without `effectiveFrom` or `source`.
 
 ### Bind a Rule-Table Table to an External Pack
 
@@ -482,7 +482,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** A rule table holding a provider list names `pack: data/provider-list.csv` and holds only the rows whose effective dates and sources the product states. A table naming a pack file that does not exist is reported.
 
-**Checked by:** `litespec model check` reports `rule-table-pack-missing` (level G) for a rule table whose `pack` names no file that exists.
+**Checked by:** `litespec check` reports `rule-table-pack-missing` (level G) for a rule table whose `pack` names no file that exists.
 
 ### Keep Rule-Table Rows from Overlapping
 
@@ -498,7 +498,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** Claimwick's German full-day per-diem rows share one key: the 28 EUR row runs 2025-01-01 to 2025-12-31 and the 30 EUR row runs from 2026-01-01, so each date answers one row.
 
-**Checked by:** `litespec model check` reports `rule-table-period-invalid` for rows of one key whose validity periods overlap, naming both rows and the overlap, or whose `effectiveTo` is no later than `effectiveFrom`.
+**Checked by:** `litespec check` reports `rule-table-period-invalid` for rows of one key whose validity periods overlap, naming both rows and the overlap, or whose `effectiveTo` is no later than `effectiveFrom`.
 
 ### State What an Empty Table Will Hold
 
@@ -514,7 +514,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** Claimwick's accepted-agencies table holds no rows and states in `summary` that each country names the agencies it accepts bookings from.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a rule table with no rows and no summary.
+**Checked by:** `litespec check` reports `record-invalid` for a rule table with no rows and no summary.
 
 ### Close the Value Set of Every Meaning Column
 
@@ -530,7 +530,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** The library's membership table lists `choices: [child, adult, senior]`, and a row holding `guest` is reported.
 
-**Checked by:** `litespec model check` reports `rule-table-value-invalid` (level G) for a row whose value is outside the table's `choices`.
+**Checked by:** `litespec check` reports `rule-table-value-invalid` (level G) for a row whose value is outside the table's `choices`.
 
 ### Cover Every Date in Use
 
@@ -546,7 +546,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** Claimwick's decision-target rows run from 2026-01-01 to 2026-12-31 and from 2027-01-01 on, leaving no date without a target.
 
-**Checked by:** `litespec model check` reports `rule-table-coverage-missing` (level G) for dates between rows with no row in force and for a cast `today` no row covers.
+**Checked by:** `litespec check` reports `rule-table-coverage-missing` (level G) for dates between rows with no row in force and for a cast `today` no row covers.
 
 ### State the Sign of Every Amount
 
@@ -562,7 +562,7 @@ A calculation rule cited only through `computedBy` reaches the use case whose va
 
 **Example:** The library computes its fine total through one calculation rule: the payment command and the payout report both state `money-in-positive` on it, and a report stating `money-out-positive` is reported.
 
-**Checked by:** `litespec model check` reports `amount-sign-drift` (level G) for amount fields one calculation rule computes that state differing conventions or none.
+**Checked by:** `litespec check` reports `amount-sign-drift` (level G) for amount fields one calculation rule computes that state differing conventions or none.
 
 ## Conventions
 

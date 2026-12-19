@@ -15,7 +15,7 @@ A reader lands on one page from a search result or a link, with nothing read bef
 
 Standards state boundaries that bind, and Conventions state replaceable defaults. All else on the page is informative: the lead, Concepts, Rationale, Examples, guides, tutorials, and indexes explain without obliging.
 
-`AGENTS.md` and a consumer's project agents file project the provisions an agent needs for that workspace. Each projection cites the provision it projects and adds no obligation of its own, and when a projection and its provision disagree, the provision wins.
+`AGENTS.md` and the rules under a consumer's `.agents/rules/` folder project the provisions an agent needs for that workspace. Each projection cites the provision it projects and adds no obligation of its own, and when a projection and its provision disagree, the provision wins.
 
 `CONTRIBUTING.md` owns the contribution workflow, and `CHANGELOG.md` describes the current release.
 
@@ -134,7 +134,7 @@ A Convention states a default a project replaces:
 **Rationale:** Why this is the default.
 ```
 
-When a project sets a Standard aside, it records a waiver whose `waives` names the provision, in `.litespec/governance/waivers/`, and `rules <path>` shows the waiver in place of the provision. When a project replaces a Convention, it names its own convention in its documentation.
+When a project sets a Standard aside, it records a waiver whose `waives` names the provision, in `.litespec/governance/waivers/`, and `litespec record rules <path>` shows the waiver in place of the provision. When a project replaces a Convention, it names its own convention in its documentation.
 
 A Replacement names the local convention or its recording place, not a waiver. A Replacement that names neither a convention nor a recording place does not satisfy the Convention, and a general permission to replace the default satisfies nothing on its own. A convention with no specific recording place names the consumer document that records the replacement. The [waivers page](waivers.md) states the waiver record.
 
@@ -173,7 +173,7 @@ Every provision has the same parts in the same order:
 
 **Example:** ...
 
-**Checked by:** `litespec model check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
+**Checked by:** `litespec check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
 ```
 
 A provision adds `**Applies to:**` only when it is narrower than its page, when its record layer or trace differs from its page, or when it states a `when` condition, for example `artifact: aggregate` or `layer: implementation; trace: yes`.
@@ -199,7 +199,7 @@ A provision that holds only in some situations states its condition as a `when` 
 | `project` | Never a single record: the provision applies to the project once, so a code path never returns it |
 | `audit-adoption` | The decision the `audit` selection names in its `decision` field in `.litespec/project.yaml` |
 
-`rules` reads the condition from the provision index. For a code path, it returns the provision only when the condition holds for the record the file marks. For a record path or record ID, it prints the provision with its condition shown. For a path that marks no record, it leaves the provision out.
+`litespec record rules` reads the condition from the provision index. For a code path, it returns the provision only when the condition holds for the record the file marks. For a record path or record ID, it prints the provision with its condition shown. For a path that marks no record, it leaves the provision out.
 
 A Standard carries Strength `required` or `advisory`; a Convention carries Strength `default`. A pattern's options follow its verification line.
 
@@ -625,11 +625,11 @@ This model governs LiteSpec itself. A consumer product has its own users, so its
 
 **Applies to:** artifact: any
 
-**Statement:** Each record template in `templates/consumer/` MUST satisfy `schemas/record.schema.yaml` with a placeholder value in every field, and a scaffold that `litespec new` writes keeps no copied text or number.
+**Statement:** Each record template in `templates/consumer/` MUST satisfy `schemas/record.schema.yaml` with a placeholder value in every field, and a scaffold that `litespec record new` writes keeps no copied text or number.
 
-**Rationale:** A template teaches the shape of its record type, so the record schema is its contract: a template that satisfies the schema stays teachable while products change around it. Each field shows a placeholder value, so nothing in the template reads as a decided value. `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value, so a copied period or a copied statement fails review as a decision.
+**Rationale:** A template teaches the shape of its record type, so the record schema is its contract: a template that satisfies the schema stays teachable while products change around it. Each field shows a placeholder value, so nothing in the template reads as a decided value. `litespec check` reports `template-value-unchanged` on a scaffold that keeps a copied value, so a copied period or a copied statement fails review as a decision.
 
-**Checked by:** `litespec-maintain validate` emits no `TEMPLATE_SCHEMA` diagnostic, and `litespec model check` reports `template-value-unchanged` on a scaffold that keeps a copied value.
+**Checked by:** `litespec-maintain validate` emits no `TEMPLATE_SCHEMA` diagnostic, and `litespec check` reports `template-value-unchanged` on a scaffold that keeps a copied value.
 
 ### Run Repeatable Authoring Checks
 
@@ -719,7 +719,7 @@ The generated list states a fact about the release it ships in and nothing more:
 
 **Rationale:** A provision gains force while keeping its ID. Without a recorded release, a waiver written against one release applies to a rule nobody reread. Recording the adopted release in `reviewedLiteSpecVersion` makes adoption an explicit act and tells each reader which contract the project reviewed.
 
-**Checked by:** `litespec model check` reports `release-drift` when `reviewedLiteSpecVersion` names no release or a release other than the installed tool release.
+**Checked by:** `litespec check` reports `release-drift` when `reviewedLiteSpecVersion` names no release or a release other than the installed tool release.
 
 ### Prefer Direct Action Headings
 

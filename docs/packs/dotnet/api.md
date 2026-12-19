@@ -55,7 +55,7 @@ Each `WebApi/{Aggregates}/{UseCase}/` folder holds only its sealed generated end
 
 ### OpenAPI Transformers Publish Strict Schemas
 
-The Platform registers OpenAPI transformers that derive wire shapes and vendor extensions from `LiteSpecEndpointMetadata` and `LiteSpecHostOperations`: `UseCaseOperationTransformer` emits `x-litespec-use-case`, `x-litespec-kind`, `x-litespec-permissions`, and per-operation `x-litespec-refusals`; `PublishedCodesDocumentTransformer` emits named `<Set>Code` components (module-prefixed on collision), nullable `oneOf` references, and the `RefusalCode` enum; `TypedIdSchemaTransformer` emits `format: uuid` with `x-litespec-id`; `NumberSchemaTransformer` strips `string` from numeric schemas; `MoneySchemaTransformer` emits the one closed money shape, a string `amount` with a three-letter `currency` and no numeric amount form; and `ProblemDetailsSchemaTransformer` models structured failure bodies. `litespec model check` checks `x-litespec-refusals` and `x-litespec-permissions` parity against the YAML records.
+The Platform registers OpenAPI transformers that derive wire shapes and vendor extensions from `LiteSpecEndpointMetadata` and `LiteSpecHostOperations`: `UseCaseOperationTransformer` emits `x-litespec-use-case`, `x-litespec-kind`, `x-litespec-permissions`, and per-operation `x-litespec-refusals`; `PublishedCodesDocumentTransformer` emits named `<Set>Code` components (module-prefixed on collision), nullable `oneOf` references, and the `RefusalCode` enum; `TypedIdSchemaTransformer` emits `format: uuid` with `x-litespec-id`; `NumberSchemaTransformer` strips `string` from numeric schemas; `MoneySchemaTransformer` emits the one closed money shape, a string `amount` with a three-letter `currency` and no numeric amount form; and `ProblemDetailsSchemaTransformer` models structured failure bodies. `litespec check` checks `x-litespec-refusals` and `x-litespec-permissions` parity against the YAML records.
 
 ## Standards
 
@@ -128,7 +128,7 @@ internal sealed class MoneyJsonConverter : JsonConverter<Money>
 
 **Example:** The global handler answers an unknown expense with 404 and its problem detail, a malformed expense identifier with 400, and a fault no refusal covers with 500. That 500 carries the exception type and message when the host runs in Development, and the stable `internal_error` code with no exception detail in any other environment.
 
-**Checked by:** `dotnet build` reports `LS2035` for a generic exception thrown after a `Load*`, `Find*`, or `*Lookup*` call returns an absent record, instead of the domain refusal exception for that record, and `litespec model check` reports `refusal-status-drift` (level S) for a refusal catalog that omits a declared refusal code or maps a status that disagrees with the refusal category.
+**Checked by:** `dotnet build` reports `LS2035` for a generic exception thrown after a `Load*`, `Find*`, or `*Lookup*` call returns an absent record, instead of the domain refusal exception for that record, and `litespec check` reports `refusal-status-drift` (level S) for a refusal catalog that omits a declared refusal code or maps a status that disagrees with the refusal category.
 
 ### Bind Typed Identifiers with Parsable Routes
 

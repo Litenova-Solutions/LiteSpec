@@ -89,7 +89,7 @@ After `init` writes the project file, run the model check from the consumer root
 dotnet litespec model check
 ```
 
-The command validates the project file, the record files, and the language of the explanation files and documents. Then it builds the project model and reports each finding with its check level, code, and location. See [Model Builder](docs/tools/model.md) for the exit codes and options.
+The command validates the project file, the record files, and the language of the explanation files and documents. Then it builds the project model and reports each finding with its check level, code, and location. See [Check](docs/tools/check.md) for the exit codes and options.
 
 ## Commands
 

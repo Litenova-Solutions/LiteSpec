@@ -100,7 +100,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** An employee actor carries `person`. The library as a lending party carries `organization`, and the text gateway standing in a flow step carries `system`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an actor without `kind` and `record-invalid` for a kind outside person, organization, and system.
+**Checked by:** `litespec check` reports `record-invalid` for an actor without `kind` and `record-invalid` for a kind outside person, organization, and system.
 
 ### Record Every Role an Actor Holds
 
@@ -120,7 +120,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 "holds": ["role/employee"]
 ```
 
-**Checked by:** `litespec model check` reports `role-unused` for a role held by no actor, and `record-invalid` for a hold that is not a role identifier, such as a hold carrying a scope.
+**Checked by:** `litespec check` reports `role-unused` for a role held by no actor, and `record-invalid` for a hold that is not a role identifier, such as a hold carrying a scope.
 
 ### Scope Every Role to Its One Reach
 
@@ -136,7 +136,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** A scope of `team` bounds the role to one team. A scope of `platform` bounds it to the whole product.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a role without `scope` and `record-invalid` for a scope outside kebab-case form. A `scope` on a permission entry or on a hold fails the schema as an unknown property.
+**Checked by:** `litespec check` reports `record-invalid` for a role without `scope` and `record-invalid` for a scope outside kebab-case form. A `scope` on a permission entry or on a hold fails the schema as an unknown property.
 
 ### Grant Permissions Through Roles
 
@@ -152,7 +152,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** `permission/request-expense` names `role/employee` in `grantedTo`. The submit use case cites that permission in its grant, closing the chain.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a permission with no `grantedTo` entry or a role with no `excludes`, `permission-unused` for a permission no role grants, and `role-unused` for a role no permission names.
+**Checked by:** `litespec check` reports `record-invalid` for a permission with no `grantedTo` entry or a role with no `excludes`, `permission-unused` for a permission no role grants, and `role-unused` for a role no permission names.
 
 ### State Every Permission with Its Meaning
 
@@ -168,7 +168,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** `permission/request-expense` carries the sentence on submitting an expense for reimbursement. The sentence draws the boundary the short name leaves open.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a permission without `meaning`.
+**Checked by:** `litespec check` reports `record-invalid` for a permission without `meaning`.
 
 ### Declare Access on Every Use Case
 
@@ -188,7 +188,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 "access": { "grant": "permission/manage-copies", "tenant": "own" }
 ```
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use case without `access`, `grant`, or `tenant`.
+**Checked by:** `litespec check` reports `record-invalid` for a use case without `access`, `grant`, or `tenant`.
 
 ### Authenticate Every Caller Through a Declared Authentication Kind
 
@@ -204,7 +204,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** An expense submission names `session`. A library self-checkout kiosk names `device`, and a public catalog names `none`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an `authentication` kind outside session, token, device, link, app, and none.
+**Checked by:** `litespec check` reports `record-invalid` for an `authentication` kind outside session, token, device, link, app, and none.
 
 ### Authorize Every Use Case Through a Declared Grant
 
@@ -220,7 +220,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** `permission/manage-copies` guards staff work, and `self(permission/read-loans)` lets a reader read owned loans. `signed-in` opens a workspace to any signed-in person with no permission, while `anonymous` opens a public catalog and `system` covers an archive use case only its retention job runs.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a grant outside permission, self, signed-in, anonymous, and system, and `reference-unknown` for a permission no record defines.
+**Checked by:** `litespec check` reports `record-invalid` for a grant outside permission, self, signed-in, anonymous, and system, and `reference-unknown` for a permission no record defines.
 
 ### Admit the System Identity on Every System-Run Use Case
 
@@ -236,7 +236,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** Claimwick erase-personal-data grants `permission/remove-personal-data` to finance staff and states `runsAs: system`. The nightly erase job runs it beside the staff, and without `runsAs` each nightly run is refused.
 
-**Checked by:** `litespec model check` reports `system-access-missing` for a reaction or job that runs, commands, or queries a use case whose access admits no system identity, and `record-invalid` for `runsAs` beside a `system` or `anonymous` grant.
+**Checked by:** `litespec check` reports `system-access-missing` for a reaction or job that runs, commands, or queries a use case whose access admits no system identity, and `record-invalid` for `runsAs` beside a `system` or `anonymous` grant.
 
 ### Limit the Age of a Sign-In
 
@@ -252,7 +252,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** Claimwick reimbursement states `recentSignInWindow: PT15M`. A session older than fifteen minutes ends in the derived sign-in-too-old result, and a shared product window lives in a setting each use case names.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a `recentSignInWindow` that is neither an ISO 8601 duration nor a `setting/` identifier, or that names a setting of another value type, and `reference-unknown` for a setting no record defines.
+**Checked by:** `litespec check` reports `record-invalid` for a `recentSignInWindow` that is neither an ISO 8601 duration nor a `setting/` identifier, or that names a setting of another value type, and `reference-unknown` for a setting no record defines.
 
 ### Scope Every Grant to Its Tenant Reach
 
@@ -268,7 +268,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** An expense report names `own`, and a staff search across tenants names `cross`. A public catalog names `public`, and a health check names `none`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a tenant scope outside own, cross, public, and none.
+**Checked by:** `litespec check` reports `record-invalid` for a tenant scope outside own, cross, public, and none.
 
 ### Name the Caller Identity of a Self Scope
 
@@ -284,7 +284,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** Claimwick list-expenses declares `scope: self` with `identityInput: employee`. The employee input carries `origin: verified-claim`, and a call lists that employee owned expenses alone.
 
-**Checked by:** `litespec model check` reports `record-invalid` for `scope` without `identityInput` or `identityInput` without `scope`, for an identity input naming no input or carrying another origin, and for an identity input identifying no actor, and `reference-unknown` for an identity input whose `identifies` names no record.
+**Checked by:** `litespec check` reports `record-invalid` for `scope` without `identityInput` or `identityInput` without `scope`, for an identity input naming no input or carrying another origin, and for an identity input identifying no actor, and `reference-unknown` for an identity input whose `identifies` names no record.
 
 ### Name Every Authorization Precondition
 
@@ -300,7 +300,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** Claimwick approve-expense names `rule/expense.approver-is-not-submitter` in `preconditions`. The rule is kind `precondition`, the use case cites it in its steps, and a refused call ends in the rule refusal.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a precondition of another rule kind or one the use case cites nowhere in its steps, inputs, or results, and `reference-unknown` for a precondition no rule holds.
+**Checked by:** `litespec check` reports `record-invalid` for a precondition of another rule kind or one the use case cites nowhere in its steps, inputs, or results, and `reference-unknown` for a precondition no rule holds.
 
 ### Evaluate Access in One Order
 
@@ -348,7 +348,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** A terms text carries its path with `text/html`. It states its cache window, its version rule, and the requirement it fulfills.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a served content entry without path, contentType, cacheControl, versioning, or fulfills.
+**Checked by:** `litespec check` reports `record-invalid` for a served content entry without path, contentType, cacheControl, versioning, or fulfills.
 
 ### Declare Erasure for Every External System
 
@@ -364,7 +364,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** A payout archive declares an unsupported erasure with the accepting decision. The declaration carries the reason settled payouts belong to the bank, plus the sentence employees see.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an external system without `erasure` and `reference-unknown` for an unsupported, manual or not-applicable erasure without an Intent decision.
+**Checked by:** `litespec check` reports `record-invalid` for an external system without `erasure` and `reference-unknown` for an unsupported, manual or not-applicable erasure without an Intent decision.
 
 ### Model a Hosted Sign-In as Use Cases
 
@@ -396,7 +396,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** Claimwick `platform` scope has a glossary term, Platform Scope. The term states coverage of each expense in the Claimwick installation.
 
-**Checked by:** `litespec model check` reports `scope-term-missing` for a role scope with no glossary term titled with the level and Scope.
+**Checked by:** `litespec check` reports `scope-term-missing` for a role scope with no glossary term titled with the level and Scope.
 
 ### Name Each Permission by a Use-Case Verb
 
@@ -412,7 +412,7 @@ An actor, role, or external-system page carries a `summary` stating what the rec
 
 **Example:** `permission/approve-expense` opens with `approve` and `permission/manage-policy` opens with `manage`, so both pass. `permission/handle-documents` opens with an unlisted word, so it is reported.
 
-**Checked by:** `litespec model check` reports `permission-verb-unknown` (level G) for a permission name whose opening verb is neither in the table, nor a glossary verb of kind command or either, nor `manage`.
+**Checked by:** `litespec check` reports `permission-verb-unknown` (level G) for a permission name whose opening verb is neither in the table, nor a glossary verb of kind command or either, nor `manage`.
 
 ### Declare Each Tier Through One Requirement Record
 

@@ -1,7 +1,11 @@
 using System.Text;
 using System.Text.Json.Nodes;
+using LiteSpec.Cli.Agent;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Screens;
+using LiteSpec.Cli.Scaffold;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -17,22 +21,25 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--scaffold <id> [--diff] [--no-tests]] [--help]
 
-        Writes all convention-derived sealed generated files for the project's stacks,
-        persistence binding, and selected extensions: module wiring, domain types,
-        application messages, validators, parsers, per-slice context loaders, handlers,
-        persistence repositories/configurations, transport endpoints, frontend contracts,
-        and test harnesses.
+        Formats records, renders derived artifacts, writes all convention-derived sealed
+        generated files for the project's stacks, persistence binding, and selected
+        extensions, and updates AGENTS.md, .agents/rules/, and harness hooks.
         With --check it writes nothing and exits 1 when any file would change.
         With --clients it also runs each configured client's OpenAPI export script and
         @hey-api/openapi-ts regeneration in its package folder, after the sync files
         are written. --clients cannot combine with --check, because regeneration writes files.
+        With --scaffold <id> it writes the starter hand-owned files of one use case,
+        aggregate, reaction, job, process, or screen record (skipping existing files).
 
-          --root      The consumer repository to read. Defaults to the working directory.
-          --check     Write nothing; list each file that would change and exit 1 when any would.
-          --clients   Run each configured OpenAPI export and client regeneration step.
-          --help      Print this text and exit.
+          --root       The consumer repository to read. Defaults to the working directory.
+          --check      Write nothing; list each file that would change and exit 1 when any would.
+          --clients    Run each configured OpenAPI export and client regeneration step.
+          --scaffold   Scaffold hand-owned starter files for one record id.
+          --diff       With --scaffold, print each file that would be created without writing.
+          --no-tests   With --scaffold, omit starter test files.
+          --help       Print this text and exit.
 
         Exit codes: 0 the files are written or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
         """;
@@ -50,8 +57,8 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check", "--clients"],
-            ["--root"],
+            ["--check", "--clients", "--diff", "--no-tests"],
+            ["--root", "--scaffold"],
             maxPositionals: 0);
 
         if (parsed.Help)
@@ -63,6 +70,46 @@ static class SyncCommand
         if (parsed.Error is { } error)
         {
             return CommandFailure.UsageError(error, Usage, json: false);
+        }
+
+        var scaffoldId = parsed.Value("--scaffold");
+
+        if (scaffoldId is not null)
+        {
+            if (scaffoldId.Length == 0)
+            {
+                return CommandFailure.UsageError("Option --scaffold needs a record id.", Usage, json: false);
+            }
+
+            if (parsed.Has("--check") || parsed.Has("--clients"))
+            {
+                return CommandFailure.UsageError("--scaffold cannot be combined with --check or --clients.", Usage, json: false);
+            }
+
+            var scaffoldArgs = new List<string> { scaffoldId };
+
+            if (parsed.Value("--root") is { Length: > 0 } scaffoldRoot)
+            {
+                scaffoldArgs.Add("--root");
+                scaffoldArgs.Add(scaffoldRoot);
+            }
+
+            if (parsed.Has("--diff"))
+            {
+                scaffoldArgs.Add("--diff");
+            }
+
+            if (parsed.Has("--no-tests"))
+            {
+                scaffoldArgs.Add("--no-tests");
+            }
+
+            return ScaffoldCommand.Run([.. scaffoldArgs]);
+        }
+
+        if (parsed.Has("--diff") || parsed.Has("--no-tests"))
+        {
+            return CommandFailure.UsageError("--diff and --no-tests require --scaffold <id>.", Usage, json: false);
         }
 
         if (parsed.Has("--check") && parsed.Has("--clients"))
@@ -78,6 +125,20 @@ static class SyncCommand
         if (config is null)
         {
             return openExit;
+        }
+
+        var check = parsed.Has("--check");
+        var (formattedFiles, formatInvalid) = RecordFormatter.Format(config, check);
+
+        if (formatInvalid.Count > 0)
+        {
+            foreach (var file in formatInvalid)
+            {
+                CliHost.Error.WriteLine($"{file}: does not parse.");
+            }
+
+            CliHost.Out.WriteLine("0 files rewritten.");
+            return 2;
         }
 
         var model = ModelBuilder.Build(config, forSync: true);
@@ -120,7 +181,6 @@ static class SyncCommand
         var changed = plan.Files
             .Where(file => !File.Exists(file.AbsolutePath) || File.ReadAllText(file.AbsolutePath) != file.Content)
             .ToList();
-        var check = parsed.Has("--check");
 
         if (!check)
         {
@@ -154,20 +214,36 @@ static class SyncCommand
             }
         }
 
-        foreach (var file in changed)
+        var renderedRegions = GeneratedRegions.Render(model, check);
+        var renderedFrontend = FrontendRecords.Write(model, check);
+        var reported = new List<string>();
+        reported.AddRange(formattedFiles);
+        reported.AddRange(changed.Select(file => PathText.Relative(config.Root, file.AbsolutePath)));
+        reported.AddRange(plan.Deletions.Select(deleted => PathText.Relative(config.Root, deleted.AbsolutePath)));
+        reported.AddRange(renderedRegions);
+        reported.AddRange(renderedFrontend);
+
+        foreach (var file in reported)
         {
-            CliHost.Out.WriteLine(PathText.Relative(config.Root, file.AbsolutePath));
+            CliHost.Out.WriteLine(file);
         }
 
-        foreach (var deleted in plan.Deletions)
-        {
-            CliHost.Out.WriteLine(PathText.Relative(config.Root, deleted.AbsolutePath));
-        }
-
-        var total = changed.Count + plan.Deletions.Count;
+        var total = reported.Count;
         CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
 
         var exit = plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
+
+        if (LiteSpecHome.Root is not null && File.Exists(Path.Combine(config.Root, "AGENTS.md")))
+        {
+            string[] agentArgs = check
+                ? ["sync", "--root", config.Root, "--check"]
+                : ["sync", "--root", config.Root];
+            var agentExit = AgentSyncCommand.Run(agentArgs);
+            if (agentExit != 0 && exit == 0)
+            {
+                exit = agentExit;
+            }
+        }
 
         if (parsed.Has("--clients") && !RegenerateClients(config))
         {

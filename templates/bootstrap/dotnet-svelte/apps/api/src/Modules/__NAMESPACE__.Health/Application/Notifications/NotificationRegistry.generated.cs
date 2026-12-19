@@ -7,7 +7,7 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Application.Notifications;
 
 /// <summary>The module-level registry of the notification templates the module declares.</summary>
-internal static partial class NotificationRegistry
+internal static class NotificationRegistry
 {
     /// <summary>One expected notification template: its key, its required parameter names, and its channels.</summary>
     /// <param name="TemplateKey">The declared template key.</param>

@@ -40,7 +40,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Rationale:** Without a classification, personal facts sit beside public ones with nothing marking which is which. Each handler then guesses. A meaning with a classification of public, internal, personal, or sensitive tells each later reader how each field is handled, and the data class ties the field to its erasure position and its retention.
 
-**Checked by:** `litespec model check` reports `classification-drift` for a field whose `classification` differs from its data class.
+**Checked by:** `litespec check` reports `classification-drift` for a field whose `classification` differs from its data class.
 
 ### Declare Every Data Class with Its Erasure Position
 
@@ -56,7 +56,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Example:** In Claimwick, the submitter-contact class declares `personal` with `pseudonymize`, its purpose, and its accepting requirement. The expense-ledger class declares `internal` with `retain`, a statutory seven years from the financial year end, and the finance expiry job.
 
-**Checked by:** `litespec model check` reports `erasure-undeclared` for a personal or sensitive field with no declared position, `retention-enforcement-missing` for a class nothing enforces, and `data-class-fields-drift` for a data class `fields` list differing from the fields naming the class.
+**Checked by:** `litespec check` reports `erasure-undeclared` for a personal or sensitive field with no declared position, `retention-enforcement-missing` for a class nothing enforces, and `data-class-fields-drift` for a data class `fields` list differing from the fields naming the class.
 
 ### Enforce a Data Class Through Its Aggregate
 
@@ -72,7 +72,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Example:** Claimwick expense-ledger data class names the finance expiry job. That job runs the erase-expired-expenses command, whose `writes` names `aggregate/spending.expense`, so the job reaches the class it enforces.
 
-**Checked by:** `litespec model check` reports `enforcement-job-unreached` (level G) for a data class whose `enforcedBy` names a job that runs or sends no use case writing the aggregate holding the class.
+**Checked by:** `litespec check` reports `enforcement-job-unreached` (level G) for a data class whose `enforcedBy` names a job that runs or sends no use case writing the aggregate holding the class.
 
 ### Pause Deletion While a Hold Stands
 
@@ -168,7 +168,7 @@ A restore brings back rows erased since the backup, so the restore runbook names
 
 **Example:** In Claimwick, spending and reporting each erase company data, so the account-closure process names both. Without reporting, report rows stay behind after closure. The spending reminder-preference carries `dataScope: account`, so closure leaves one manager's choice in place while the company data goes.
 
-**Checked by:** `litespec model check` reports `erasure-participant-missing` for a module with a tenant-scoped aggregate that erases tenant data and takes no part in the tenant-erasure process.
+**Checked by:** `litespec check` reports `erasure-participant-missing` for a module with a tenant-scoped aggregate that erases tenant data and takes no part in the tenant-erasure process.
 
 ## Conventions
 

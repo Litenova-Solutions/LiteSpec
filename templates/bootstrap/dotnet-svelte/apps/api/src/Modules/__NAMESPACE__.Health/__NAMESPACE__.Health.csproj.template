@@ -14,6 +14,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="__NAMESPACE__.Domain.Tests" />
+    <InternalsVisibleTo Include="__NAMESPACE__.Health.UnitTests" />
+    <InternalsVisibleTo Include="__NAMESPACE__.AcceptanceTests" />
   </ItemGroup>
 </Project>

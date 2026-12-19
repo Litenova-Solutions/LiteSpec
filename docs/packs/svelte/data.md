@@ -41,7 +41,7 @@ zRedeliverOrderRequestModel.extend({ reason: zRedeliverOrderRequestModel.shape.r
 
 The generator runs the hey-api plugins with the zod plugin against the published contract and adds the TanStack Query plugin for Svelte. When a frontend declares an OpenAPI client contract and `paths.apiClient`, `litespec sync` emits a HeyAPI composition module at `packages/api/src/litespec/use-case-hooks.generated.ts` (keeping the standalone descriptor file only as a day-one pre-OpenAPI fallback). That module imports generated SDK functions, `*Options`, `*Mutation`, `*QueryKey`, and Zod schemas (`z*Response`, `z*Request`) by `x-litespec-use-case`, parses at the edge with Zod, brands IDs from `x-litespec-id`, mints `crypto.randomUUID()` for keyed commands, narrows errors to `ApiProblem<UseCaseRefusalCode>`, invalidates every query in `invalidates` via HeyAPI query keys, and applies `audience` transport profiles (`session`, `capability-token`, `device-key`, `static`) with `AbortSignal.any`.
 
-A refusal renders through the shared problem alert beside the refused record or control, and `litespec model check` reports `frontend-refusal-unhandled` when a refusal switch misses a declared refusal or `frontend-hooks-disabled` when a frontend declares a client contract with `svelte-use-case-hooks` disabled. State ownership stays with the narrowest owner, copy resolves through locale dictionaries (with `refusals.ts` emitting `Record<RefusalCode, string>` meanings and per-use-case refusal dictionary skeletons), and every form builds on the shared form creator.
+A refusal renders through the shared problem alert beside the refused record or control, and `litespec check` reports `frontend-refusal-unhandled` when a refusal switch misses a declared refusal or `frontend-hooks-disabled` when a frontend declares a client contract with `svelte-use-case-hooks` disabled. State ownership stays with the narrowest owner, copy resolves through locale dictionaries (with `refusals.ts` emitting `Record<RefusalCode, string>` meanings and per-use-case refusal dictionary skeletons), and every form builds on the shared form creator.
 
 ### How a List Pages on the Server or in the Client
 
@@ -159,7 +159,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense list validates its filter form against the generated schema and reads back the generated list key, with no copied request type or hand-written key.
 
-**Checked by:** `pnpm eslint` reports `@litespec/no-manual-query-keys` for a hand-written query key array in a route, screen, or module file, and `litespec model check` reports `cache-invalidation-missing` (level S) for a frontend command slice that omits invalidation for a query its generated `invalidates` list names.
+**Checked by:** `pnpm eslint` reports `@litespec/no-manual-query-keys` for a hand-written query key array in a route, screen, or module file, and `litespec check` reports `cache-invalidation-missing` (level S) for a frontend command slice that omits invalidation for a query its generated `invalidates` list names.
 
 ### Keep Dictionaries in One Folder per Locale
 
@@ -271,7 +271,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** The Claimwick expense list load calls `queryClient.query({ queryKey: options.queryKey, queryFn: options.queryFn }).catch(noop)` and returns `{}`, so a failed list read draws the list's error state with its retry command.
 
-**Checked by:** `litespec model check` reports `prefetch-uncaught` (level S) for a frontend `+page.ts` prefetch call that omits rejection handling.
+**Checked by:** `litespec check` reports `prefetch-uncaught` (level S) for a frontend `+page.ts` prefetch call that omits rejection handling.
 
 ### Keep Generated Screen Data Slices Authoritative
 
@@ -287,7 +287,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** Claimwick's expense list route reads `listExpensesQueryOptions` and `expenseListPermissions` from `src/lib/screens/expense-list/queries.generated.ts` and receives parsed `searchParameters` from its generated `+page.ts` loader.
 
-**Checked by:** `litespec model check` reports `sync-drift` (level S) when generated screen slice or loader files are missing or edited away from `litespec sync` output, and `pnpm eslint` reports `@litespec/route-permission-gate` when a route does not pass `{screenBase}Permissions` from `queries.generated.ts` to its permission gate.
+**Checked by:** `litespec check` reports `sync-drift` (level S) when generated screen slice or loader files are missing or edited away from `litespec sync` output, and `pnpm eslint` reports `@litespec/route-permission-gate` when a route does not pass `{screenBase}Permissions` from `queries.generated.ts` to its permission gate.
 
 ### Bind Form Controllers to Generated Schemas and Field Problems
 
@@ -303,7 +303,7 @@ Shared state that varies by request or by tree lives in Svelte context for that 
 
 **Example:** Claimwick's new-expense form calls `createSubmitExpenseForm(queryClient, { extendSchema, applyFieldProblems })` from `src/lib/screens/expense-new/forms.generated.svelte.ts` to add client description trimming on top of `zSubmitExpenseBody` and navigate with `leadsToHref()` after submission.
 
-**Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for unvalidated `createForm` calls outside `./forms.generated.svelte.ts`, and `litespec model check` reports `sync-drift` (level S) when `forms.generated.svelte.ts` diverges from `litespec sync` output.
+**Checked by:** `pnpm eslint` reports `@litespec/use-shared-form-creator` for unvalidated `createForm` calls outside `./forms.generated.svelte.ts`, and `litespec check` reports `sync-drift` (level S) when `forms.generated.svelte.ts` diverges from `litespec sync` output.
 
 ### Read Route Words in the Reader's Language
 

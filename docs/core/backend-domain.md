@@ -127,7 +127,7 @@ A use case that a step of the tenant-erasure process runs performs no act on a r
 
 **Example:** The handler for `use-case/spending.reimburse-expense` calls `Reimburse` on the expense root, and `Reimburse` carries the mark `use-case/spending.reimburse-expense`.
 
-**Checked by:** `litespec model check` reports `use-case-act-missing` (level S) for a command handler changing an aggregate that calls no root method marked with its use case, unless a step of the process with `erases: tenant` runs the use case. The check runs in the CLI only, with no analyzer rule: the handler and the root method sit in different projects, and one compilation sees one project.
+**Checked by:** `litespec check` reports `use-case-act-missing` (level S) for a command handler changing an aggregate that calls no root method marked with its use case, unless a step of the process with `erases: tenant` runs the use case. The check runs in the CLI only, with no analyzer rule: the handler and the root method sit in different projects, and one compilation sees one project.
 
 ### Give Each Use Case Its Own Act
 
@@ -143,7 +143,7 @@ A use case that a step of the tenant-erasure process runs performs no act on a r
 
 **Example:** In the Claimwick product, a manager approving an expense and a delegate approving it for an absent manager both record the same approval event. One shared `Approve` method carries both `use-case/spending.approve-expense` and `use-case/spending.approve-expense-on-behalf`, and each use case finds its act by its mark.
 
-**Checked by:** `dotnet build` reports `LS5003` for a state-changing root method with no `<implements>` mark, and `litespec model check` reports `mark-unknown` (level S) for a mark naming no use case or sitting on a method that changes no state.
+**Checked by:** `dotnet build` reports `LS5003` for a state-changing root method with no `<implements>` mark, and `litespec check` reports `mark-unknown` (level S) for a mark naming no use case or sitting on a method that changes no state.
 
 ### Raise the Declared Events from the Marked Act
 
@@ -159,7 +159,7 @@ A use case that a step of the tenant-erasure process runs performs no act on a r
 
 **Example:** `use-case/spending.submit-expense` lists `domain-event/expense.submitted` in `raises`, and the `Submit` method marked with it raises `ExpenseSubmittedDomainEvent` and nothing else.
 
-**Checked by:** `litespec model check` reports `act-event-undeclared` (level S) for a marked method raising an event its use case does not list, and `act-event-unimplemented` (level S) for a listed event no marked method raises, counting the event a marked static method returns as raised.
+**Checked by:** `litespec check` reports `act-event-undeclared` (level S) for a marked method raising an event its use case does not list, and `act-event-unimplemented` (level S) for a listed event no marked method raises, counting the event a marked static method returns as raised.
 
 ### Model Money with Exact Decimal Values
 
@@ -235,7 +235,7 @@ A type in a folder that holds no aggregate root, and that is not the product `Do
 
 **Example:** In the Claimwick product, `IExpenseRepository.cs` sits beside the `Expense.cs` root and its sealed generated `Expense.generated.cs` in `Spending/Domain/Expenses/`, `ExpenseState.generated.cs` sits in its `States/` grouping, `ExpenseId.generated.cs` sits in `Identifiers/`, `ExpenseLine.cs` sits in `Entities/`, and `ExpenseReceiptPolicy.cs` sits in `Policies/`; each marked part carries the facet its kind takes (`#repository`, `#state`, and `#entity`); an unmarked part takes the same listing from its folder, as a part of `aggregate/spending.expense`. `Money` sits in the product `Domain/` folder and belongs to no aggregate.
 
-**Checked by:** `litespec model check` reports `part-parent-missing` (level S) for an unmarked Domain type whose folder holds no aggregate root and is not the product `Domain/` folder, and the model output lists each part under its aggregate.
+**Checked by:** `litespec check` reports `part-parent-missing` (level S) for an unmarked Domain type whose folder holds no aggregate root and is not the product `Domain/` folder, and the model output lists each part under its aggregate.
 
 ### Pass Nondeterministic Values into Domain
 
@@ -374,7 +374,7 @@ A part is a data group the aggregate record declares with dotted field names, su
 
 Each aggregate's domain repository stays with the aggregate it loads. The module, aggregate, and use case order follows `litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case`. Each stack page states the file names and extensions that carry this layout.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` (level S) for a domain event outside its aggregate's `Events` folder, for a state outside `States/`, for a `UseCases/` child that matches no declared use case of its aggregate, for a loose `{Root}.*.cs` partial outside `UseCases/` once `UseCases/` exists, and for a second store interface of one aggregate, and `folder-ungrouped` for a folder past 12 files that holds none of its allowed groupings.
+**Checked by:** `litespec check` reports `code-placement-drift` (level S) for a domain event outside its aggregate's `Events` folder, for a state outside `States/`, for a `UseCases/` child that matches no declared use case of its aggregate, for a loose `{Root}.*.cs` partial outside `UseCases/` once `UseCases/` exists, and for a second store interface of one aggregate, and `folder-ungrouped` for a folder past 12 files that holds none of its allowed groupings.
 
 ## Conventions
 

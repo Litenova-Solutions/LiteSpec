@@ -29,6 +29,7 @@ public sealed class VerifySliceProbeTests
         var quoted = script.Replace("'", "''", StringComparison.Ordinal);
         AppendProjectYaml(prepared.Path, $"\nverify:\n  baseUrl: {server.BaseUrl}\n  valuesFrom: '{quoted}'\n");
         using var state = OpenState(prepared);
+        ClearSyncTargets(state);
         var lines = new List<string>();
         var isError = false;
 
@@ -66,10 +67,8 @@ public sealed class VerifySliceProbeTests
     public void ExecuteTrueIgnoresInvalidSyncTargetOutsideOwnedPaths()
     {
         using var prepared = ModelFixture.Prepare("small");
-        AppendProjectYaml(
-            prepared.Path,
-            "\nsync:\n- kind: use-case-messages\n  stack: svelte\n  path: apps/web/src/lib/litespec\n");
         using var state = OpenState(prepared);
+        ReplaceSyncTargets(state, new SyncTarget("use-case-messages", "svelte", "apps/web/src/lib/litespec", "", ""));
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
 
@@ -84,10 +83,8 @@ public sealed class VerifySliceProbeTests
     public void ExecuteTrueReportsInvalidSyncTargetOnOwnedPaths()
     {
         using var prepared = ModelFixture.Prepare("small");
-        AppendProjectYaml(
-            prepared.Path,
-            "\nsync:\n- kind: use-case-messages\n  stack: dotnet\n  path: apps/api/src/Modules/Library.{Module}\n");
         using var state = OpenState(prepared);
+        ReplaceSyncTargets(state, new SyncTarget("use-case-messages", "dotnet", "apps/api/src/Modules/Library.{Module}", "", ""));
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
 

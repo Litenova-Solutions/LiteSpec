@@ -6,7 +6,6 @@ using LiteSpec.Cli.Model.Diff;
 using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Screens;
-using LiteSpec.Cli.Review;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -22,17 +21,15 @@ static partial class ModelCommand
     /// <summary>The usage text for the model command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
-          litespec model check --root <consumer> [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
-          litespec model review --root <consumer> [--intent] [--format json]
-          litespec model format --root <consumer> [--check]
-          litespec model render --root <consumer>
-          litespec model query --root <consumer> <id>
-          litespec model query --root <consumer> --search <text>
-          litespec model query --root <consumer> --list <type> [--module <module>]
-          litespec model edges --root <consumer> [--module <module>]
-          litespec model --help
+          litespec check --root <consumer> [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
+          litespec check --review --root <consumer> [--intent] [--format json]
+          litespec record query --root <consumer> <id>
+          litespec record query --root <consumer> --search <text>
+          litespec record query --root <consumer> --list <type> [--module <module>]
+          litespec record edges --root <consumer> [--module <module>]
+          litespec check --help
 
-        Exit codes: 0 no open blocking finding, 1 an open blocking finding, no record with the id, or a file that would change with format --check, 2 usage error or a record file that does not parse, 3 no open blocking finding but the inspection is incomplete.
+        Exit codes: 0 no open blocking finding, 1 an open blocking finding or no record with the id, 2 usage error or a record file that does not parse, 3 no open blocking finding but the inspection is incomplete.
         """;
 
     /// <summary>Runs the model command: check, review, format, render, query or edges.</summary>
@@ -556,13 +553,10 @@ static partial class ModelCommand
                     return 2;
                 }
 
-                // Render writes every generated output: the fenced regions in
-                // explanation files and documents, the agent-protocol region in
-                // AGENTS.md, the marked project-scope skill copies, and the records
-                // file each web frontend imports from its frame.
+                // Render writes the derived record outputs: fenced regions in
+                // explanation files and the records file each web frontend imports.
+                // Consumer AGENTS.md and .agents/rules/ are owned exclusively by litespec sync.
                 var changed = GeneratedRegions.Render(model)
-                    .Concat(AgentProtocol.Write(model))
-                    .Concat(AgentProtocol.WriteSkills(model))
                     .Concat(FrontendRecords.Write(model))
                     .ToList();
 

@@ -130,20 +130,20 @@ public sealed partial class StandardsValidatorTests
         Assert.DoesNotContain(result.Diagnostics, item => item.Relative == "docs/intent/research/sample-evidence.md" && item.Code == MaintainerDiagnostics.Codes.FindingCodeUnknown);
     }
 
-    /// <summary>A Checked by line for the model check names no finding code.</summary>
+    /// <summary>A Checked by line for the check command names no finding code.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
-    [Fact(DisplayName = "a Checked by line for the model check names no finding code")]
-    public void CheckedByModelCheckWithoutCode() => Check(
-        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` confirms the topic stays inside its declared boundary.")),
+    [Fact(DisplayName = "a Checked by line for the check command names no finding code")]
+    public void CheckedByCheckWithoutCode() => Check(
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` confirms the topic stays inside its declared boundary.")),
         [MaintainerDiagnostics.Codes.CheckedByFindingMissing]);
 
-    /// <summary>A Checked by line for the model check names a finding code.</summary>
+    /// <summary>A Checked by line for the check command names a finding code.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
-    [Fact(DisplayName = "a Checked by line for the model check names a finding code")]
-    public void CheckedByModelCheckWithCode() => Check(
+    [Fact(DisplayName = "a Checked by line for the check command names a finding code")]
+    public void CheckedByCheckWithCode() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `record-invalid` for a topic outside its boundary."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports `record-invalid` for a topic outside its boundary."));
             StandardsFixture.RebuildIndex(root);
         },
         []);
@@ -216,6 +216,132 @@ public sealed partial class StandardsValidatorTests
         {
             WriteSamplePage(root, "missing", "--root");
         },
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>The command page of a sample LiteSpec command, which shows the named option in its Synopsis and Options.</summary>
+    /// <param name="head">The command words the synopsis starts with.</param>
+    /// <param name="shown">The option the page shows.</param>
+    /// <returns>The page text.</returns>
+    static string NamedCommandPage(string head, string shown)
+    {
+        var page = StandardsFixture.ReplaceFirst(StandardsFixture.CommandPage, "`node tools/sample.mjs` runs one sample check.", $"`{head}` runs one sample check.");
+        page = StandardsFixture.ReplaceFirst(page, "node tools/sample.mjs [root]", $"{head} [{shown}]");
+        page = StandardsFixture.ReplaceFirst(page, "node tools/sample.mjs", head);
+        return StandardsFixture.ReplaceFirst(page, "## Options\n\nNone.", $"## Options\n\n| Option | Default | Effect |\n|:---|:---|:---|\n| `{shown}` | off | Shows one sample option. |");
+    }
+
+    /// <summary>Writes the named sample command page, links it from the index, and regenerates the provision index.</summary>
+    /// <param name="root">The temporary repository root folder.</param>
+    /// <param name="head">The command words the synopsis starts with.</param>
+    /// <param name="shown">The option the page shows.</param>
+    static void WriteNamedSamplePage(string root, string head, string shown)
+    {
+        StandardsFixture.Write(root, "docs/maintain/sample.md", NamedCommandPage(head, shown));
+        StandardsFixture.Write(root, "docs/README.md", StandardsFixture.Readme(extra: "- [Sample Command](maintain/sample.md)\n"));
+        StandardsFixture.RebuildIndex(root);
+    }
+
+    /// <summary>Builds the source of a sample command whose named usage constant holds the given usage text.</summary>
+    /// <param name="constantName">The usage constant name.</param>
+    /// <param name="usageText">The usage text, without its closing fence.</param>
+    /// <returns>The source text.</returns>
+    static string UsageSource(string constantName, string usageText) =>
+        "namespace LiteSpec.Authoring;\n\ninternal static class SampleCommand\n{\n    public const string " + constantName + " = \"\"\"\n" + usageText + "\n        \"\"\";\n}\n";
+
+    /// <summary>A check page shows the design lane option the design usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a check page shows the design lane option")]
+    public void CommandPageShowsDesignLaneOption() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli/Design", "DesignCheckCommand.cs", UsageSource("Usage", "        Usage: litespec design check --root <consumer> [--strict]\n\n        Checks one sample."));
+            WriteNamedSamplePage(root, "litespec check", "--strict");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A check page shows the design selector the check usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a check page shows the design selector")]
+    public void CommandPageShowsDesignSelector() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli", "CliEntry.cs", UsageSource("CheckUsage", "        Usage: litespec check [--design] [--strict] [--root <consumer>]"));
+            WriteNamedSamplePage(root, "litespec check", "--design");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A check page shows the semantic selector the check usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a check page shows the semantic selector")]
+    public void CommandPageShowsSemanticSelector() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli", "CliEntry.cs", UsageSource("CheckUsage", "        Usage: litespec check --semantic --since <ref> [--root <consumer>]"));
+            WriteNamedSamplePage(root, "litespec check", "--semantic");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A record page shows the new subcommand option the new usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a record page shows the new subcommand option")]
+    public void CommandPageShowsNewOptionOnRecordPage() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli/RecordEditing", "NewCommand.cs", UsageSource("Usage", "        Usage: litespec new use-case <id> --kind command|query [--root <path>]"));
+            WriteNamedSamplePage(root, "litespec record new", "--kind");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A record page shows the rename option the rename usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a record page shows the rename option")]
+    public void CommandPageShowsRenameOptionOnRecordPage() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli/RecordEditing", "RenameCommand.cs", UsageSource("Usage", "        Usage: litespec rename <old> <new> [--move] [--root <path>]"));
+            WriteNamedSamplePage(root, "litespec record rename", "--move");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A record page shows the rules option the rules usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a record page shows the rules option")]
+    public void CommandPageShowsRulesOptionOnRecordPage() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli/Rules", "RulesCommand.cs", UsageSource("Usage", "        Usage: litespec rules [--root <consumer>] <path or record id> [--full] [--all]"));
+            WriteNamedSamplePage(root, "litespec record rules", "--full");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A verify page shows the probes lane selector the top-level usage text lists.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a verify page shows the probes lane selector")]
+    public void CommandPageShowsVerifyLaneSelector() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli", "CliEntry.cs", UsageSource("Usage", "        Usage: litespec <command> [options]\n\n          check     Run the check (--since <ref>, --review).\n          verify    Run verification (--probes, --adversarial)."));
+            WriteNamedSamplePage(root, "litespec verify", "--probes");
+        },
+        [],
+        [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
+
+    /// <summary>A verify page shows the ui lane option the ui audit usage text parses.</summary>
+    /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
+    [Fact(DisplayName = "a verify page shows the ui lane option")]
+    public void CommandPageShowsUiLaneOption() => Check(
+        root =>
+        {
+            StandardsFixture.WriteSource(root, "apps/cli/src/LiteSpec.Cli/Audit", "AuditCommand.cs", UsageSource("Usage", "        Usage: litespec verify --ui --base-url <url> [--routes <file>]"));
+            WriteNamedSamplePage(root, "litespec verify", "--routes");
+        },
+        [],
         [MaintainerDiagnostics.Codes.CommandOptionUnknown]);
 
     /// <summary>A page cites a template the templates folder lacks.</summary>

@@ -60,7 +60,7 @@ With `implementation: own`, the Behavior model still describes the system in mod
 - One command commits once.
 - Follow-on work runs from a reaction or a job.
 
-Every provision and every finding code governs one record layer, or `any`. Each one either ties its layer to the records (`trace`) or states LiteSpec's practice for the layer. A provision or code applies when its layer is `any` or claimed. For Implementation and Proof, it also needs to tie the layer to the records, or the layer needs to follow `litespec`. The `model check`, the book, `rules`, and the analyzers report exactly the claimed part. The book shows a layer left out as not claimed, not as missing.
+Every provision and every finding code governs one record layer, or `any`. Each one either ties its layer to the records (`trace`) or states LiteSpec's practice for the layer. A provision or code applies when its layer is `any` or claimed. For Implementation and Proof, it also needs to tie the layer to the records, or the layer needs to follow `litespec`. The `litespec check`, the book, `litespec record rules`, and the analyzers report exactly the claimed part. The book shows a layer left out as not claimed, not as missing.
 
 A project claiming Implementation or Proof names its stacks, since the stack selects the code reader. A [waiver](waivers.md) covers one provision, a whole page, or finding codes left unfollowed.
 
@@ -70,7 +70,7 @@ Every LiteSpec record, document, explanation file, and generated file in a consu
 
 Inside `.litespec/`, the layer folders `intent/`, `behavior/`, `implementation/`, `proof/`, and `governance/` hold the records the layers own. The files `project.yaml`, `glossary.yaml`, and `cast.yaml` sit at its top level, with the cast's explanation `cast.md` beside it. Proof holds no authored records. Structured LiteSpec data is YAML; explanation files are Markdown.
 
-The tool builds its model in memory, keeps its working files in `model/`, and writes its book to `book/` under `.litespec/`; the verify, audit and explore commands write their reports to `verify/`, `audit/` and `explore/` there. A `.gitignore` there keeps those generated folders out of source control, so a checkout holds committed records apart from built files. A command finds the consumer by walking up from the working folder to the first folder holding `.litespec/project.yaml`.
+The tool builds its model in memory, keeps its working files in `model/`, and writes its book to `book/` under `.litespec/`; the verify command writes its reports to `verify/` there. A `.gitignore` there keeps those generated folders out of source control, so a checkout holds committed records apart from built files. A command finds the consumer by walking up from the working folder to the first folder holding `.litespec/project.yaml`.
 
 ### Extensions, Constraints, and the Boundary
 
@@ -135,7 +135,7 @@ The diagram below shows what each choice decides.
 
 ![Size, shape and stacks and what each decides: size, small or large, decides the record types and the test projects, with large adding goals, problems, features, flows, and scenarios; shape, server or client-only, decides whether the project names a backend stack; stacks, one backend stack and one stack per frontend, decide the technology pages and the checks that apply.](../assets/diagrams/core-scope-selection.svg)
 
-**Checked by:** `litespec model check` reports `stack-invalid`, when the project claims Implementation or Proof, for a shape whose backend stack count is wrong and a platform that names no frontend stack.
+**Checked by:** `litespec check` reports `stack-invalid`, when the project claims Implementation or Proof, for a shape whose backend stack count is wrong and a platform that names no frontend stack.
 
 ### Claim the Record Layers the Project Uses
 
@@ -147,9 +147,9 @@ The diagram below shows what each choice decides.
 
 **Rationale:** Teams adopt LiteSpec in parts: the record model alone, records with marked code, records with acceptance tests, or all of it, with their own architecture or test practice where they have one. Naming each layer lets every tool check exactly the claimed part, so a missing test project is no finding for a team claiming no Proof, and a team keeping its own code layout still gets its marks checked. Leaving layers out from the bottom keeps every remaining link whole, since each layer points up to the one above it.
 
-**Example:** The running Claimwick example claims all four layers with `litespec`. A product marking its code in its own layout and proving no scenarios yet claims `intent`, `behavior`, and `implementation: own`, and `model check` reports no `use-case-unverified` finding for it.
+**Example:** The running Claimwick example claims all four layers with `litespec`. A product marking its code in its own layout and proving no scenarios yet claims `intent`, `behavior`, and `implementation: own`, and `litespec check` reports no `use-case-unverified` finding for it.
 
-**Checked by:** `litespec model check` reports `project-invalid` for a project file without `layers`, with a value other than those the table allows, or with a layer whose parent is not claimed.
+**Checked by:** `litespec check` reports `project-invalid` for a project file without `layers`, with a value other than those the table allows, or with a layer whose parent is not claimed.
 
 ### Keep One Bounded Context
 
@@ -195,7 +195,7 @@ The diagram below shows what each choice decides.
 { "id": "realtime", "criterion": "approval updates miss the latency target" }
 ```
 
-**Checked by:** `litespec model check` reports `project-invalid` for a selection without a criterion.
+**Checked by:** `litespec check` reports `project-invalid` for a selection without a criterion.
 
 ### Declare a Consumer That Has No Backend
 
@@ -209,7 +209,7 @@ The diagram below shows what each choice decides.
 
 **Example:** A library catalog client declares `client-only` and records a decision naming persistence and the HTTP API as uncovered, while its domain model still follows the backend domain and application pages.
 
-**Checked by:** `litespec model check` reports `stack-invalid` for a `client-only` project that names a backend stack.
+**Checked by:** `litespec check` reports `stack-invalid` for a `client-only` project that names a backend stack.
 
 ### Point Behavior Docs at the Behavior Root
 
@@ -228,7 +228,7 @@ paths:
   behaviorDocs: .litespec/behavior
 ```
 
-**Checked by:** `litespec model check` reports `project-invalid` for a project record without `paths.behaviorDocs`.
+**Checked by:** `litespec check` reports `project-invalid` for a project record without `paths.behaviorDocs`.
 
 ### Keep Every LiteSpec File Under One Folder
 
@@ -256,7 +256,7 @@ paths:
 
 **Example:** Claimwick's `.litespec/project.yaml` starts with the comment naming `https://litespec.dev/<version>/schemas/litespec-project.schema.yaml`, then `schemaVersion: 2`, and lists its layers, size, shape, and stacks as YAML keys. Its explanation files beside the records are Markdown. Its check results under `.litespec/proof/checks/` stay JSON, written by its harness.
 
-**Checked by:** `litespec model check` reports `project-invalid` for a project file that is not `.litespec/project.yaml` or lacks `schemaVersion`; scope: the project file.
+**Checked by:** `litespec check` reports `project-invalid` for a project file that is not `.litespec/project.yaml` or lacks `schemaVersion`; scope: the project file.
 
 ## Conventions
 

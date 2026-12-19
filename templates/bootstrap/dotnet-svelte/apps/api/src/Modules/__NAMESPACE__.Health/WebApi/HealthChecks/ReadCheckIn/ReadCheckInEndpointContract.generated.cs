@@ -5,7 +5,7 @@
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn;
 
 /// <summary>Read Check-in endpoint contract.</summary>
-internal static partial class ReadCheckInEndpointContract
+internal static class ReadCheckInEndpointContract
 {
     /// <summary>Gets the HTTP method the endpoint answers on.</summary>
     public const string Method = "GET";

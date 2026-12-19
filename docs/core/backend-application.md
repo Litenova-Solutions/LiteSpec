@@ -269,7 +269,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick approve-expense handler takes the expense repository and no other. Staging a second aggregate fails the check without a record declaring `consistency: atomic` over both with its decision.
 
-**Checked by:** `litespec model check` reports `write-undeclared` (level S) for a handler that takes a repository whose aggregate sits outside the aggregates its record names in `writes` and `reads`; one domain repository serves each named aggregate.
+**Checked by:** `litespec check` reports `write-undeclared` (level S) for a handler that takes a repository whose aggregate sits outside the aggregates its record names in `writes` and `reads`; one domain repository serves each named aggregate.
 
 ### Implement One Outcome Path per Command
 
@@ -301,7 +301,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** A Claimwick handler returning a code its record lists nowhere fails the check, even with correct spelling. Every result, refusal, and code on the wire traces to the use-case record.
 
-**Checked by:** `litespec model check` reports `result-undeclared` (level S) for a code a handler produces that no declared result names; a handler returns only the results and codes its record lists.
+**Checked by:** `litespec check` reports `result-undeclared` (level S) for a code a handler produces that no declared result names; a handler returns only the results and codes its record lists.
 
 ### Project Queries Directly
 
@@ -367,7 +367,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** Claimwick Spending declares `IReceiptRenderer.generated.cs` in `Ports/ReceiptRenderer/` with its adapter in `Infrastructure/ReceiptRenderer/`.
 
-**Checked by:** `dotnet build` reports `LS2061` for a port name outside the closed suffix table, a name ending in `Port`, a bare noun or plural suffix, a folder that differs from the interface stem, an `AggregateRoot` parameter, or a concrete class in `Ports/`; `litespec model check` reports `code-placement-drift` for a port folder that does not spell its external-system record name, and for a port or adapter folder naming a declared module.
+**Checked by:** `dotnet build` reports `LS2061` for a port name outside the closed suffix table, a name ending in `Port`, a bare noun or plural suffix, a folder that differs from the interface stem, an `AggregateRoot` parameter, or a concrete class in `Ports/`; `litespec check` reports `code-placement-drift` for a port folder that does not spell its external-system record name, and for a port or adapter folder naming a declared module.
 
 ### Declare a Port Only for What the Module Does Not Compute
 
@@ -415,7 +415,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** A Claimwick reimbursement command asks spending for the current expense through spending's public read-expense query, instead of reading a whole event profile through a general reader.
 
-**Checked by:** `litespec model check` reports `effect-undeclared` (level S) for another module's public query sent with no declared `queries` edge, `effect-unimplemented` (level S) for a declared `queries` edge no send takes, and `query-target-invalid` (level G) for a `queries` edge naming the calling module's own query.
+**Checked by:** `litespec check` reports `effect-undeclared` (level S) for another module's public query sent with no declared `queries` edge, `effect-unimplemented` (level S) for a declared `queries` edge no send takes, and `query-target-invalid` (level G) for a `queries` edge naming the calling module's own query.
 
 ### Send Cross-Module Queries and Commands Through the Mediator
 
@@ -431,7 +431,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** A Claimwick reimbursement command sends spending's public read-expense query through the query mediator with a declared `queries` edge, and a reporting reaction sends spending's public command through the command mediator with a declared `commands` edge.
 
-**Checked by:** `litespec model check` reports `effect-undeclared` (level S) for another module's public query or public command sent with no declared edge, and `effect-unimplemented` (level S) for a declared `queries` or `commands` edge no send takes, and `dotnet build` reports `LS2029` for another module's public query or query result named outside a handler, reaction, or job, and for another module's public command or command result named outside a reaction or job.
+**Checked by:** `litespec check` reports `effect-undeclared` (level S) for another module's public query or public command sent with no declared edge, and `effect-unimplemented` (level S) for a declared `queries` or `commands` edge no send takes, and `dotnet build` reports `LS2029` for another module's public query or query result named outside a handler, reaction, or job, and for another module's public command or command result named outside a reaction or job.
 
 ### Declare Every Commands Edge on the Sender
 
@@ -447,7 +447,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** Claimwick reporting close-period job declares `effects.commands` naming `use-case/spending.close-expenses`, and the spending close-expenses command lists `module/reporting` in `reachedThrough`.
 
-**Checked by:** `litespec model check` reports `effect-undeclared` (level S) for another module's public command sent with no declared `commands` edge, `effect-unimplemented` (level S) for a declared `commands` edge no send takes, `command-edge-invalid` (level G) for a `commands` edge a use case declares, and `command-target-invalid` (level G) for a `commands` edge naming the sending module's own command.
+**Checked by:** `litespec check` reports `effect-undeclared` (level S) for another module's public command sent with no declared `commands` edge, `effect-unimplemented` (level S) for a declared `commands` edge no send takes, `command-edge-invalid` (level G) for a `commands` edge a use case declares, and `command-target-invalid` (level G) for a `commands` edge naming the sending module's own command.
 
 ### Send Public Commands in Process
 
@@ -495,7 +495,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick expense raises its reimbursed fact, and the staging step stages it, `module-event/spending.expense-reimbursed`, and the outbound `integration-event/expense-reimbursed`, each built from that fact, in the same commit. The reimburse handler publishes nothing.
 
-**Checked by:** `dotnet build` reports `LS2022` for an event published outside the platform, and `litespec model check` reports `effect-undeclared` for an event a handler, event handler or job publishes itself.
+**Checked by:** `dotnet build` reports `LS2022` for an event published outside the platform, and `litespec check` reports `effect-undeclared` for an event a handler, event handler or job publishes itself.
 
 ### Issue Per-Record Work from a Job
 
@@ -527,7 +527,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The Claimwick send-approver-reminders reaction sends the approval reminder through the messenger port after the submit commit. A send its record leaves undeclared fails the check.
 
-**Checked by:** `litespec model check` reports `effect-undeclared` (level S) for a dispatch a handler, event handler, or job takes that its record declares no edge for, `effect-unimplemented` (level S) for a declared edge no dispatch takes, and `effect-timing-invalid` (level S) for a command use case declaring a `sends` or `calls` effect with `inline` timing, and `dotnet build` reports `LS2021` for a command or event mediator held outside an endpoint, event handler or job.
+**Checked by:** `litespec check` reports `effect-undeclared` (level S) for a dispatch a handler, event handler, or job takes that its record declares no edge for, `effect-unimplemented` (level S) for a declared edge no dispatch takes, and `effect-timing-invalid` (level S) for a command use case declaring a `sends` or `calls` effect with `inline` timing, and `dotnet build` reports `LS2021` for a command or event mediator held outside an endpoint, event handler or job.
 
 ### Declare the Audit Target and Reason Beside the Message
 
@@ -623,7 +623,7 @@ Work over many records runs as a job that selects the records and sends one comm
 
 **Example:** The library reminder job loads due loans with one scoped query instead of reading each loan inside its loop.
 
-**Checked by:** `litespec model check` reports `repository-read-invalid` (level S) for a repository read inside a loop body.
+**Checked by:** `litespec check` reports `repository-read-invalid` (level S) for a repository read inside a loop body.
 
 ### Use This Use-Case Layout
 

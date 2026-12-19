@@ -62,7 +62,7 @@ A regulation with a deadline needs working behavior before its requirement exist
 
 **Example:** Claimwick's submit-expense handler carries a positivity guard with no rule above it. The agent writes the missing rule or reports the gap, and the guard stays until the record is written. Behavior with no parent is recorded or reported, not deleted for lacking one. A test with no record above it is a finding the team resolves by writing the missing record or reporting the gap. It is deleted only where a reviewer establishes that the behavior it protects is obsolete, redundant or wrong, and the pull request says so.
 
-**Checked by:** `litespec model check` emits no `behavior-unrecorded` finding for a refusal literal or a screen that calls no endpoint, and reports `mark-missing` for a code element that carries no mark.
+**Checked by:** `litespec check` emits no `behavior-unrecorded` finding for a refusal literal or a screen that calls no endpoint, and reports `mark-missing` for a code element that carries no mark.
 
 ### Add Behavior Detail When Specifying Intent
 
@@ -78,7 +78,7 @@ A regulation with a deadline needs working behavior before its requirement exist
 
 **Example:** Claimwick's reimbursement promise gains an entity with Approved and Reimbursed states, a refusal for an expense that is already reimbursed, and atomic consistency over one aggregate.
 
-**Checked by:** `litespec model check` emits no `record-link-missing`, `step-use-case-missing`, `erasure-undeclared`, or `setting-requirement-missing` finding across Behavior records.
+**Checked by:** `litespec check` emits no `record-link-missing`, `step-use-case-missing`, `erasure-undeclared`, or `setting-requirement-missing` finding across Behavior records.
 
 ### Implement Only Declared Behavior
 
@@ -94,7 +94,7 @@ A regulation with a deadline needs working behavior before its requirement exist
 
 **Example:** Claimwick's submit-expense handler returns a code no result declares. The run fails `result-undeclared`, and the fix declares the result or removes the code. A record sentence saying a country pack adds a national audit file specifies no feature: the code builds no audit file provider for it, and the national audit file arrives as its own specified feature.
 
-**Checked by:** `litespec model check` emits no `behavior-unrecorded`, `use-case-unrecorded`, `reaction-unrecorded`, `job-unrecorded`, `write-undeclared`, `result-undeclared`, `effect-undeclared`, or `refusal-unimplemented` finding across the implementation.
+**Checked by:** `litespec check` emits no `behavior-unrecorded`, `use-case-unrecorded`, `reaction-unrecorded`, `job-unrecorded`, `write-undeclared`, `result-undeclared`, `effect-undeclared`, or `refusal-unimplemented` finding across the implementation.
 
 ### Prove Each Scenario Through the Public Boundary
 
@@ -110,7 +110,7 @@ A regulation with a deadline needs working behavior before its requirement exist
 
 **Example:** Claimwick, a large project, carries a scenario for its missing-receipt refusal, and one test proves it by submitting an expense without a receipt through the endpoint.
 
-**Checked by:** `litespec model check` emits no `use-case-scenario-missing` or `proves-unreached` finding across scenarios and tests.
+**Checked by:** `litespec check` emits no `use-case-scenario-missing` or `proves-unreached` finding across scenarios and tests.
 
 ## Conventions
 

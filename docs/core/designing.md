@@ -41,9 +41,9 @@ A record type is more than its schema definition. It ships with a home in the fo
 
 ### One Contract for Generators, Templates and Analyzers
 
-Three tools emit or judge the same consumer code: `litespec init --bootstrap`, `litespec scaffold` and `litespec sync` emit it, Roslyn analyzers and ESLint rules judge .NET and frontend code, and `litespec model check` judges records and their marks. When the three disagree on one shape, generated code fails checks the consumer did not write, or unchecked code ships because no analyzer covers the emitted shape.
+Three tools emit or judge the same consumer code: `litespec init --bootstrap` and `litespec sync` (including `litespec sync --scaffold <id>`) emit it, Roslyn analyzers and ESLint rules judge .NET and frontend code, and `litespec check` judges records and their marks. When the three disagree on one shape, generated code fails checks the consumer did not write, or unchecked code ships because no analyzer covers the emitted shape.
 
-Claimwick's scaffolded submit-expense endpoint, messages and handler compile cleanly and pass every analyzer and model check with no exemption, and the library's scaffolded borrow screen passes every ESLint rule. One contract covers emitted shapes across every supported stack option, and a meta-test proves each analyzer fires on the exact shape the generators emit.
+Claimwick's scaffolded submit-expense endpoint, messages and handler compile cleanly and pass every analyzer and `litespec check` with no exemption, and the library's scaffolded borrow screen passes every ESLint rule. One contract covers emitted shapes across every supported stack option, and a meta-test proves each analyzer fires on the exact shape the generators emit.
 
 ### Resolved Semantics and Unknown Shapes
 
@@ -195,13 +195,13 @@ Claimwick regenerates its HTTP contracts and applies a mechanical release upgrad
 
 **Strength:** required
 
-**Statement:** Every artifact emitted by `litespec init --bootstrap`, `litespec scaffold`, and `litespec sync` across every supported stack option MUST compile cleanly and pass every Roslyn analyzer, ESLint rule, and `litespec model check` with zero silent exemptions.
+**Statement:** Every artifact emitted by `litespec init --bootstrap` and `litespec sync` (including `litespec sync --scaffold <id>`) across every supported stack option MUST compile cleanly and pass every Roslyn analyzer, ESLint rule, and `litespec check` with zero silent exemptions.
 
 **Rationale:** Generated code that fails its own checks teaches consumers to suppress the check instead of fixing the generator, and an exemption with no record hides whole shape classes from every consumer. Passing with zero silent exemptions keeps the generator, the template and the analyzer on one shape. A meta-test proves each analyzer fires on the exact shape the generators emit, so coverage follows emission instead of a hand-written example that drifts from it.
 
-**Example:** Claimwick's bootstrapped and scaffolded submit-expense files build with every analyzer enabled and no exemption, and the library's scaffolded borrow screen passes ESLint and model check in the same state `litespec sync` leaves it.
+**Example:** Claimwick's bootstrapped and scaffolded submit-expense files build with every analyzer enabled and no exemption, and the library's scaffolded borrow screen passes ESLint and `litespec check` in the same state `litespec sync` leaves it.
 
-**Reviewed for:** Does any emitted artifact fail to compile, fail an analyzer, ESLint rule or model check, or pass only under an exemption? Build and check a bootstrapped, scaffolded and synced consumer across stack options and read each exemption beside it.
+**Reviewed for:** Does any emitted artifact fail to compile, fail an analyzer, ESLint rule or `litespec check`, or pass only under an exemption? Build and check a bootstrapped, scaffolded and synced consumer across stack options and read each exemption beside it.
 
 ### Check Resolved Semantics and Fail Loudly on Unknown Shapes
 

@@ -96,7 +96,7 @@ The trail read is a use case with its own access grant. Filters on tenant, actor
 
 **Example:** A Claimwick command listing public help pages carries an exemption with its justification. Reading public text is outside the sensitive set, and the exemption says so on the record. The erase-expired-data job names its batch cutoff through `{ kind: batch, by: cutoffDate }`.
 
-**Checked by:** `litespec model check` reports `audit-missing` for a command with neither an audit position nor an exemption, `record-invalid` for an audited command without its category, `audit-target-missing` for an audited command changing a record with no target, `audit-target-unknown` for a target naming no valid input, output field, batch field, or aggregate, and `audit-target-kind-drift` for a target kind differing from what its target identifies.
+**Checked by:** `litespec check` reports `audit-missing` for a command with neither an audit position nor an exemption, `record-invalid` for an audited command without its category, `audit-target-missing` for an audited command changing a record with no target, `audit-target-unknown` for a target naming no valid input, output field, batch field, or aggregate, and `audit-target-kind-drift` for a target kind differing from what its target identifies.
 
 ### Audit Only Selected Commands
 

@@ -581,6 +581,7 @@ static partial class ServeTools
         }
 
         start.ArgumentList.Add("verify");
+        start.ArgumentList.Add("--probes");
         start.ArgumentList.Add("--root");
         start.ArgumentList.Add(root);
         start.ArgumentList.Add("--use-case");

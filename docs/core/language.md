@@ -151,7 +151,7 @@ A wire code is a value a client reads and branches on, such as a refusal code or
 
 ### Resolution
 
-Resolution means every identifier citation names a record that exists. The model check fails a citation that points at no written record, so a citation points only at a record someone wrote. Shared provisions keep their published `litespec/<page>#<slug>` form.
+Resolution means every identifier citation names a record that exists. `litespec check` fails a citation that points at no written record, so a citation points only at a record someone wrote. Shared provisions keep their published `litespec/<page>#<slug>` form.
 
 ### Finding Codes and Tool Names
 
@@ -197,9 +197,9 @@ A finding code has the form `<subject>-<problem>`: the subject is a record type,
 | `suppressed` | generated output is suppressed by a hand-written file | `sync-suppressed` |
 | `unauthorized` | a hand-written partial companion sits beside a sealed generated file outside the four sanctioned partial hooks | `generated-partial-unauthorized` |
 
-A finding message states one present-tense fact: it opens with the subject title and its quoted identifier and says what is true, not what to do. What to do appears in the finding table on the [model command page](../tools/model.md), in its own column. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
+A finding message states one present-tense fact: it opens with the subject title and its quoted identifier and says what is true, not what to do. What to do appears in the finding table on the [check command page](../tools/check.md), in its own column. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
 
-Subcommands are verbs (`check`, `format`, `render`, `query`). Flags are kebab-case: a mode flag names its mode (`--release`, `--staged`, `--dry-run`), and a value flag names its value (`--since <ref>`). Exit codes are 0 for clean, 1 for blocking, and 2 for bad arguments; `model check` also exits 3 for a pass with incomplete inspection.
+Top-level commands are verbs (`init`, `record`, `sync`, `check`, `verify`, `ui`, `book`, `serve`), and subcommands under `record` are verbs (`new`, `rename`, `query`, `edges`, `rules`). Flags are kebab-case: a mode flag names its mode (`--release`, `--staged`, `--dry-run`), and a value flag names its value (`--since <ref>`). Exit codes are 0 for clean, 1 for blocking, and 2 for bad arguments; `litespec check` also exits 3 for a pass with incomplete inspection.
 
 Book labels come from the Links table's reads-as phrases and the glossary only.
 
@@ -327,7 +327,7 @@ A name that names a record type, such as `rules`, always holds links to that typ
 
 **Statement:** Every finding message MUST state one present-tense fact that opens with the subject title and its quoted identifier.
 
-**Rationale:** A message that states a fact reads the same in the terminal and the book: both show what is true. Advice belongs in the finding table on the [model command page](../tools/model.md), where it is written once beside the code instead of repeated in each occurrence. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
+**Rationale:** A message that states a fact reads the same in the terminal and the book: both show what is true. Advice belongs in the finding table on the [check command page](../tools/check.md), where it is written once beside the code instead of repeated in each occurrence. Analyzer diagnostics keep their `LS` numbers and follow the same message rule.
 
 **Example:** A flow step with no serving use case reports `Flow step 'step/book-a-room.confirm-booking' is served by no use case.`
 
@@ -343,7 +343,7 @@ A name that names a record type, such as `rules`, always holds links to that typ
 
 **Rationale:** A verb names what the command does, so `check` names an action without reading its arguments. A flag that names its mode or value reads the same way at each call site, and kebab-case keeps multiword flags writable without quotes. Stable exit codes let scripts distinguish a clean run, a blocking finding, and bad arguments.
 
-**Example:** The release check runs as `litespec model check --release` and exits 1 on a blocking finding.
+**Example:** The release check runs as `litespec check --release` and exits 1 on a blocking finding.
 
 **Reviewed for:** Does every subcommand read as a verb and every flag as its mode or value? Check the commands and flags the change adds.
 
@@ -357,9 +357,9 @@ A name that names a record type, such as `rules`, always holds links to that typ
 
 **Rationale:** An identifier used twice names two records at once, so each citation of it points to both records. One use per identifier keeps each citation single-valued.
 
-**Example:** Two records named `use-case/spending.submit-expense` leave the model check reporting the duplicate on the second record.
+**Example:** Two records named `use-case/spending.submit-expense` leave `litespec check` reporting the duplicate on the second record.
 
-**Checked by:** `litespec model check` reports `identifier-duplicate` for an identifier used twice.
+**Checked by:** `litespec check` reports `identifier-duplicate` for an identifier used twice.
 
 ### Keep Wire Codes Stable
 
@@ -381,9 +381,9 @@ A name that names a record type, such as `rules`, always holds links to that typ
 
 **Statement:** Every identifier citation MUST resolve to a written record.
 
-**Rationale:** A citation is a promise that a record exists at the other end. A citation that names nothing sends the reader searching for a record nobody wrote, so the model check fails it.
+**Rationale:** A citation is a promise that a record exists at the other end. A citation that names nothing sends the reader searching for a record nobody wrote, so `litespec check` fails it.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a citation naming no written record.
+**Checked by:** `litespec check` reports `reference-unknown` for a citation naming no written record.
 
 ### Cite Shared Provisions in Their Published Form
 
@@ -415,7 +415,7 @@ A name that names a record type, such as `rules`, always holds links to that typ
     "reason": "client names the API consumer" }] }
 ```
 
-**Checked by:** `litespec model check` reports `glossary-invalid` for a glossary that fails the glossary schema.
+**Checked by:** `litespec check` reports `glossary-invalid` for a glossary that fails the glossary schema.
 
 ### Use the Declared Record Identifier Grammar
 
@@ -433,7 +433,7 @@ A short hyphenated name is easy to read aloud in review and stays stable when th
 
 **Example:** `reaction/spending.send-receipt-reminder-on-expense-submitted` is a reaction owned by the spending module, and `step/submit-and-reimburse.attach-receipt` is the step where the employee attaches the receipt. Claimwick names the flow `submit-an-expense`, the use case `submit-expense`, and the setting `receipt-threshold`, each in one to six words. `decision/0001-receipt-threshold` counts its number as one word.
 
-**Checked by:** `litespec model check` reports `identifier-invalid` for a record identifier outside the declared grammar.
+**Checked by:** `litespec check` reports `identifier-invalid` for a record identifier outside the declared grammar.
 
 ## Conventions
 

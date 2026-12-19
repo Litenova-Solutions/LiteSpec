@@ -95,7 +95,7 @@ Fields state rules, states, and mappings, while an occasion drawn from the one s
 
 **Example:** The spending module covers expenses, receipts, and the policy, with an empty `dependsOn` where it stands alone.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a module record file missing a required field.
+**Checked by:** `litespec check` reports `record-invalid` for a module record file missing a required field.
 
 ## Conventions
 

@@ -208,15 +208,15 @@ Background work that scales, deploys, or isolates on its own takes its own proce
 
 Implementations stay inside their layer and closed to extension. A public handler allows direct construction that bypasses the pipeline, and an inheritable one splits behavior across subclasses. Messages, results, and ports turn public where another layer uses them, and automatic discovery gives no reason to widen visibility.
 
-Layer references, package boundaries, visibility, module folders, and aggregate inheritance are invisible at runtime: the application runs the same with or without them. Without mechanical proof on every run, each one erodes unnoticed. The analyzers and `model check` already prove the boundaries a stack page names as checked, plus the rows in the table below. A check over method bodies reports an outer-layer call inside a method, which a test over compiled signatures misses.
+Layer references, package boundaries, visibility, module folders, and aggregate inheritance are invisible at runtime: the application runs the same with or without them. Without mechanical proof on every run, each one erodes unnoticed. The analyzers and `litespec check` already prove the boundaries a stack page names as checked, plus the rows in the table below. A check over method bodies reports an outer-layer call inside a method, which a test over compiled signatures misses.
 
 An architecture test that repeats a covered boundary holds a second copy of a rule the build or the check already enforces, and the copy drifts while the analyzer or the check keeps reporting the breach. Architecture tests hold the rest: a boundary the checks cover in part, and a structural decision the project itself made that no LiteSpec tool names.
 
 | Structural boundary | Covered by |
 |:---|:---|
-| A folder sits outside the closed set its level allows, or a module folder carries no declared module | `record-placement-invalid` from `litespec model check` |
-| A marked code element, test, or folder sits outside the folder its record names, or a folder carries no declared record | `mark-folder-drift` and `code-placement-drift` from `litespec model check` |
-| A folder or type carries a technical grouping name such as `Shared`, `Common`, or `Helpers` outside the declared Kernel | `name-reason-missing` from `litespec model review` |
+| A folder sits outside the closed set its level allows, or a module folder carries no declared module | `record-placement-invalid` from `litespec check` |
+| A marked code element, test, or folder sits outside the folder its record names, or a folder carries no declared record | `mark-folder-drift` and `code-placement-drift` from `litespec check` |
+| A folder or type carries a technical grouping name such as `Shared`, `Common`, or `Helpers` outside the declared Kernel | `name-reason-missing` from `litespec check --review` |
 
 In the Claimwick product, no architecture test repeats the checks that report an outer-layer type in Domain, an enum in Domain, a command handler that holds a write session, or a handler that authorizes itself. The architecture suite keeps a test that no module reaches another module outside its `dependsOn`, with a type in the other module's Contracts project staying allowed.
 
@@ -350,7 +350,7 @@ fail when a type path contains Shared, Common, Util, Helpers, Core, or Misc
 
 **Example:** A `Domain/Expenses/` folder past 12 files groups each root action into its own `UseCases/{UseCase}/` folder, so `Domain/Expenses/UseCases/SubmitExpense/` mirrors `Application/UseCases/Expenses/SubmitExpense/`.
 
-**Checked by:** `litespec model check` reports `folder-ungrouped` for a folder past 12 files that holds none of its allowed groupings.
+**Checked by:** `litespec check` reports `folder-ungrouped` for a folder past 12 files that holds none of its allowed groupings.
 
 ### Place a Type at the Lowest Folder That Holds Its Consumers
 
@@ -386,7 +386,7 @@ Kernel values are the exception: money, typed identifiers, dates, and closed set
 
 **Example:** The submit-expense and approve-expense use cases each return the expense they acted on. Each declares its own result with the fields its caller needs, and neither result lives in `Domain/Expenses/`.
 
-**Checked by:** `dotnet build` reports `LS2019` for a use case folder referencing a type in another use case folder, and `litespec model check` reports `code-placement-drift` for a message, result or transport-model file outside a use-case folder.
+**Checked by:** `dotnet build` reports `LS2019` for a use case folder referencing a type in another use case folder, and `litespec check` reports `code-placement-drift` for a message, result or transport-model file outside a use-case folder.
 
 ### Read Another Module Only Through Its Contracts
 
@@ -418,7 +418,7 @@ Kernel values are the exception: money, typed identifiers, dates, and closed set
 
 **Example:** In the Claimwick product, reporting depends on spending through its declared edges to spending's public queries, and spending depends on nothing. A spending edge back to reporting closes a cycle and is reported naming both modules and the edges.
 
-**Checked by:** `litespec model check` reports `module-dependency-invalid` for a cycle in the module dependency graph over Contracts references, `queries` edges, `commands` edges, and reactions to facts.
+**Checked by:** `litespec check` reports `module-dependency-invalid` for a cycle in the module dependency graph over Contracts references, `queries` edges, `commands` edges, and reactions to facts.
 
 ### Send Commands and Queries Upstream
 
@@ -450,7 +450,7 @@ Kernel values are the exception: money, typed identifiers, dates, and closed set
 
 **Example:** In the Claimwick product, the account-closure process runs from a process module that depends on spending and reporting, holds no Contracts, and runs the spending erase-company-data command and the reporting erase-company-data command, each in its own transaction. The period close still runs from reporting, which sends spending's public commands for each spending step and follows spending's facts.
 
-**Checked by:** `litespec model check` reports `process-step-invalid` for a process step whose `runs` is not a participant's public command, for a step `after` naming a missing step, and for a cycle in the step order.
+**Checked by:** `litespec check` reports `process-step-invalid` for a process step whose `runs` is not a participant's public command, for a step `after` naming a missing step, and for a cycle in the step order.
 
 ### Keep Process Modules as Leaves
 
@@ -466,7 +466,7 @@ Kernel values are the exception: money, typed identifiers, dates, and closed set
 
 **Example:** In the Claimwick product, the account-closure process module depends on spending and reporting and holds no Contracts. Spending and reporting send nothing to it and answer none of its facts.
 
-**Checked by:** `litespec model check` reports `module-dependency-invalid` for a dependency edge into a module with kind `process` and for a Contracts reference naming a process module.
+**Checked by:** `litespec check` reports `module-dependency-invalid` for a dependency edge into a module with kind `process` and for a Contracts reference naming a process module.
 
 ### Keep Composition Modules as Leaves
 
@@ -482,7 +482,7 @@ Kernel values are the exception: money, typed identifiers, dates, and closed set
 
 **Example:** In the Claimwick product, a spend-export composition module reads spending expenses through spending's public queries and builds the export file. No module sends to it and no module reacts to it.
 
-**Checked by:** `litespec model check` reports `module-dependency-invalid` for a dependency edge into a module with kind `composition` and for a Contracts project on one.
+**Checked by:** `litespec check` reports `module-dependency-invalid` for a dependency edge into a module with kind `composition` and for a Contracts project on one.
 
 ### Merge Modules That Need Each Other's Model
 

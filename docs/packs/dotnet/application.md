@@ -233,7 +233,7 @@ internal sealed class SendApproverReminderHost
 
 ### Inline Effects and Compensation
 
-An effect whose consumer reads it before the command returns declares `timing: inline` on its `sends` or `calls` entry, and the outbox dispatches it in process after the commit and before `SendAsync` returns. An inline effect that changes state the command also leaves behind names its undo or reconciliation in `compensation`; `model check` reports `effect-compensation-missing` when an inline `sends` or `calls` effect declares no `compensation`.
+An effect whose consumer reads it before the command returns declares `timing: inline` on its `sends` or `calls` entry, and the outbox dispatches it in process after the commit and before `SendAsync` returns. An inline effect that changes state the command also leaves behind names its undo or reconciliation in `compensation`; `litespec check` reports `effect-compensation-missing` when an inline `sends` or `calls` effect declares no `compensation`.
 
 ## Standards
 
@@ -290,7 +290,7 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 
 **Example:** The Claimwick list-expenses query handler projects directly through `IReadDbContext` with a tenant filter and store-level paging, while the submit-expense command handler uses its repository without `IReadDbContext` or `IServiceProvider`.
 
-**Checked by:** `dotnet build` reports `LS2011` for a query handler taking a repository, `LS2043` for exceeding the constructor dependency budget, `LS2063` for a tenant-scoped query omitting a tenant filter, `LS2074` for exceeding the handler size budget, `LS2076` for an Application service locator or imperative leak, and `LS2077` for a command handler using a read context or a list query paging in memory; `litespec model check` reports `write-undeclared`, `handler-size-limit` (level S), and `helper-duplicate` (level S), and `litespec model review` reports `sync-suppressed` (level S).
+**Checked by:** `dotnet build` reports `LS2011` for a query handler taking a repository, `LS2043` for exceeding the constructor dependency budget, `LS2063` for a tenant-scoped query omitting a tenant filter, `LS2074` for exceeding the handler size budget, `LS2076` for an Application service locator or imperative leak, and `LS2077` for a command handler using a read context or a list query paging in memory; `litespec check` reports `write-undeclared`, `handler-size-limit` (level S), and `helper-duplicate` (level S), and `litespec check --review` reports `sync-suppressed` (level S).
 
 ### Call Shared Logic Instead of Copying It
 
@@ -306,7 +306,7 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 
 **Example:** Claimwick submit-expense handler calls `Expense.Submit` with the receipt threshold it loaded, and the approve-expense handler calls `expense.Approve`: each handler holds its three steps while the expense aggregate holds the rules. A per-diem walk copied into both handlers would report `logic-duplicate`; both call the travel rulebook model instead.
 
-**Checked by:** `litespec model check` reports `logic-duplicate` (level S) for one method or local-function body of at least 6 statements or 80 tokens carried in two or more different folders.
+**Checked by:** `litespec check` reports `logic-duplicate` (level S) for one method or local-function body of at least 6 statements or 80 tokens carried in two or more different folders.
 
 ### Dispatch Declared Effects Through Their Entry Points
 
@@ -334,7 +334,7 @@ public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeI
 }
 ```
 
-**Checked by:** `litespec model check` reports `effect-undeclared` for a dispatch no record declares, and `dotnet build` reports `LS2021` for a command or event mediator held outside an endpoint, event handler or job and `LS2022` for an event published outside the platform.
+**Checked by:** `litespec check` reports `effect-undeclared` for a dispatch no record declares, and `dotnet build` reports `LS2021` for a command or event mediator held outside an endpoint, event handler or job and `LS2022` for an event published outside the platform.
 
 ### Subscribe Each Reaction Handler to Its Declared Triggers
 
@@ -350,7 +350,7 @@ public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeI
 
 **Example:** Claimwick reaction `reaction/spending.send-approver-reminders-on-expense-submitted` names `domain-event/expense.submitted` in `triggeredBy`: `SendApproverRemindersOnExpenseSubmittedEventHandler` implements `IEventHandler<ExpenseSubmittedDomainEvent>`, and `ExpenseSubmittedDomainEvent` carries the mark `domain-event/expense.submitted`.
 
-**Checked by:** `litespec model check` reports `reaction-subscription-drift` (level S) for a marked handler subscribed to an event outside its reaction's `triggeredBy`, and `reaction-trigger-unhandled` (level S) for a declared trigger with no marked handler subscribed to it.
+**Checked by:** `litespec check` reports `reaction-subscription-drift` (level S) for a marked handler subscribed to an event outside its reaction's `triggeredBy`, and `reaction-trigger-unhandled` (level S) for a declared trigger with no marked handler subscribed to it.
 
 ### Bind the Pipeline to the Pinned LiteBus APIs
 
@@ -486,7 +486,7 @@ internal sealed class RenameBookCommandIdempotencyDefinition : IIdempotencyDefin
 
 **Example:** The Claimwick close-period command carries `ClosePeriodCommandHoldDefinition` with an exclusive hold over the spending period, so two closes of the same period serialize instead of interleaving.
 
-**Checked by:** `litespec model check` reports `definition-missing` for a command declaring `consistency.guards` with no matching `{Message}HoldDefinition` in its use-case `Definitions/` folder, and `hold-key-drift` for a hold key that drifts from the declared hold specification.
+**Checked by:** `litespec check` reports `definition-missing` for a command declaring `consistency.guards` with no matching `{Message}HoldDefinition` in its use-case `Definitions/` folder, and `hold-key-drift` for a hold key that drifts from the declared hold specification.
 
 ### Inject the Execution Context Instead of Reading Ambient State
 

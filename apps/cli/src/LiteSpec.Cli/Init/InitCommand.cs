@@ -1,7 +1,6 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
-using LiteSpec.Cli.Skill;
 using LiteSpec.Cli.Sync;
 using LiteSpec.CommandLine;
 using LiteSpec.Model;
@@ -54,72 +53,37 @@ static class InitCommand
 
     /// <summary>The command's usage text.</summary>
     public const string Usage = """
-        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore>] [--skill <agent>[,<agent>]] [--skill-global] [--bootstrap] [--help]
+        Usage: litespec init --preset <name> --size <small|large> [--install <tool|standalone>] [--root <path>] [--name <project>] [--persistence <marten|efcore>] [--bootstrap] [--help]
 
         Writes .litespec/project.yaml into root from the named preset, stamped with the
         LiteSpec release this tool carries, and copies the starting agent context,
         glossary, and cast into .litespec/ beside it. It writes the UI quality
         requirements from templates/consumer/requirements/ as product-level requirements
-        under .litespec/intent/requirements/, leaving existing files alone. A fresh AGENTS.md carries the
-        agent-protocol region filled with the release, size, shape, stacks, layers,
-        extensions, and selection index of the new project, and names the command that
-        runs the CLI. An existing AGENTS.md that holds no region gains the region after
-        its first heading, or at the end; text outside the region is never touched, and a
-        region that is already there is never rewritten. With --install tool, the
-        command also writes .config/dotnet-tools.json pinning the LiteSpec.Cli tool at
-        the release, and the agent context runs the CLI as dotnet litespec. With
-        --install standalone, the project runs the native binary as litespec, and
-        reviewedLiteSpecVersion pins the release. The preset selects the shape, the stacks
-        and the frontends; a preset that declares layers writes that claim
-        instead of the template claim, and a preset that names no stacks or
-        no frontends writes a project with none. A preset that declares sync
-        targets writes them into the project file, with __NAMESPACE__ and __SCOPE__
-        filled from the project name; a bootstrap overlay that declares its own
-        sync targets replaces them. --persistence selects the .NET persistence
-        pairing written as provider and orm under stackConfig.dotnet.persistence
-        (marten with postgresql, efcore with sqlite; the default is marten) and,
-        with --bootstrap, selects the matching runnable starter. --size and --name complete the
-        project record. The command never overwrites an existing file: it writes
-        each missing file and leaves existing ones alone, except for the region it
-        inserts into an existing AGENTS.md. With --skill, the command also installs
-        the litespec skill at project scope for the named agents, one generated copy
-        per agent from the carried release, stamped with the release. With
-        --skill-global, the copies are written under the user's home instead and name
-        no release. Without --skill and without --skill-global, the command prints the
-        skill add command as its last line instead of installing. When the root holds
-        a CLAUDE.md that does not import AGENTS.md, the command prints a line saying so.
+        under .litespec/intent/requirements/, leaving existing files alone. With --install tool,
+        the command also writes .config/dotnet-tools.json pinning LiteSpec.Cli at the release.
         With --bootstrap, valid only with a preset that carries a runnable starter
         (dotnet-svelte, or dotnet-svelte-efcore with --persistence efcore), the command also copies
-        templates/bootstrap/<starter>/ from the carried release into the root after
-        writing the project file, filling __PROJECT__, __NAMESPACE__ (the PascalCase name
-        with letters and digits only) and __SCOPE__ (the lowercase package scope) in file
-        contents and path segments, and copying binary files unchanged. The template file
-        .litespec/project.bootstrap.yaml is not copied: its top-level keys (such as verify
-        and sync) are merged into the written project file after filling the tokens. The command
-        refuses with exit 1 before writing anything when any bootstrap target file already
-        exists or a skill target holds a folder this tool did not write; --bootstrap with a
-        preset with no starter is a usage error.
+        templates/bootstrap/<starter>/ from the carried release into the root after writing the
+        project file, and runs litespec sync to generate derived code, AGENTS.md, and .agents/rules/.
 
-          --preset   One of: dotnet-svelte, records.
-          --size     The project size: small or large.
-          --install  How the project installs the CLI: tool, a local .NET tool (the default), or standalone, the native binary.
-          --root     The consumer repository to write into. Defaults to the working directory.
-          --name     The project name. Defaults to the root folder's name.
-          --persistence  The .NET persistence pairing: marten (the default) writes provider postgresql with orm marten; efcore writes provider sqlite with orm efcore and, with --bootstrap, copies the EF Core starter. Valid only with a preset that carries a .NET backend.
-          --skill    The agents to install the skill for at project scope: one or more of claude, opencode, agents, comma separated. With --skill-global the copies are written at global scope instead.
-          --skill-global  Write the skill copies under the user's home instead of the consumer. Without --skill it installs the default agents.
-          --bootstrap  Copy the runnable starter of the preset from the carried release into the root. Valid only with a preset that carries one.
-          --help     Print this text and exit.
+          --preset       One of: dotnet-svelte, records.
+          --size         The project size: small or large.
+          --install      How the project installs the CLI: tool (default) or standalone.
+          --root         The consumer repository to write into. Defaults to the working directory.
+          --name         The project name. Defaults to the root folder's name.
+          --persistence  The .NET persistence pairing: marten (default, postgresql) or efcore (sqlite).
+          --bootstrap    Copy the runnable starter of the preset from the carried release into the root.
+          --help         Print this text and exit.
 
-        Exit codes: 0 written, 1 the release's template, preset, scaffold, requirement, bootstrap, or skill file is unreadable, a skill target holds a folder this tool did not write, or a bootstrap target file already exists, 2 the project file exists, an option or agent is invalid, or --bootstrap names a preset with no starter.
+        Exit codes: 0 written, 1 a release file cannot be read or a bootstrap target already exists, 2 the project file exists or an option is invalid.
         """;
 
     /// <summary>Runs the command and returns its exit code.</summary>
-    /// <param name="args">The arguments after the init command name, holding the preset, size, root, project name, skill and bootstrap options.</param>
-    /// <returns>The process exit code: 0 when the project is written, 1 when a release file cannot be read or written, a skill target holds a folder this tool did not write, or a bootstrap target file already exists, and 2 when the project file exists, an option or agent is invalid, or --bootstrap names a preset with no starter.</returns>
+    /// <param name="args">The arguments after the init command name, holding the preset, size, root, project name, persistence, and bootstrap options.</param>
+    /// <returns>The process exit code: 0 when the project is written, 1 when a release file cannot be read or written or a bootstrap target file already exists, and 2 when the project file exists, an option is invalid, or --bootstrap names a preset with no starter.</returns>
     public static int Run(string[] args)
     {
-        var parsed = CliArgs.Parse(args, ["--skill-global", "--bootstrap"], ["--preset", "--size", "--install", "--root", "--name", "--persistence", "--skill"]);
+        var parsed = CliArgs.Parse(args, ["--bootstrap"], ["--preset", "--size", "--install", "--root", "--name", "--persistence"]);
 
         if (parsed.Help)
         {
@@ -194,45 +158,6 @@ static class InitCommand
         {
             return CommandFailure.UsageError($"Unknown install '{install}'; use tool or standalone.", Usage, json: false);
         }
-
-        var skillGlobal = parsed.Has("--skill-global");
-        var skillOption = parsed.Value("--skill");
-        IReadOnlyList<string> skillAgents;
-
-        if (skillOption is not null)
-        {
-            if (string.IsNullOrWhiteSpace(skillOption))
-            {
-                return CommandFailure.UsageError("Option --skill needs a value.", Usage, json: false);
-            }
-
-            var names = skillOption.Split(',').Select(name => name.Trim()).ToList();
-
-            if (names.Any(name => name.Length == 0))
-            {
-                return CommandFailure.UsageError("Option --skill needs a value.", Usage, json: false);
-            }
-
-            foreach (var agent in names)
-            {
-                if (!SkillFiles.IsAgent(agent))
-                {
-                    return CommandFailure.UsageError($"Unknown agent '{agent}'; use agents, claude, or opencode.", Usage, json: false);
-                }
-            }
-
-            skillAgents = names.Distinct(StringComparer.Ordinal).ToList();
-        }
-        else if (skillGlobal)
-        {
-            skillAgents = SkillFiles.DefaultAgents;
-        }
-        else
-        {
-            skillAgents = [];
-        }
-
-        var wantsSkill = skillOption is not null || skillGlobal;
 
         // init creates the project, so its root is the folder named, never a parent consumer.
         var root = ConsumerRoot.Locate(parsed.Value("--root"), requireProject: false, json: false, out var rootExit);
@@ -413,15 +338,6 @@ static class InitCommand
         Fill(project, "@__PROJECT__/", $"@{PackageScope(name)}/");
         Fill(project, "__PROJECT__", name);
 
-        // A preset sync target may spell the tokens the bootstrap overlay fills, such
-        // as __NAMESPACE__.{Module}; on a bare init the project name fills them here,
-        // so no token survives into the written project file.
-        if (project["sync"] is not null)
-        {
-            Fill(project["sync"], "__NAMESPACE__", ToNamespace(name));
-            Fill(project["sync"], "__SCOPE__", PackageScope(name));
-        }
-
         var bootstrapPlan = new List<(string Source, string Target, byte[] Bytes)>();
 
         if (bootstrap)
@@ -518,25 +434,9 @@ static class InitCommand
 
         var unfilled = Placeholders(project).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
 
-        // Every refusal that can be known before writing is checked here: the skill
-        // copies are rendered and their target folders checked, and each file the run
-        // will write is checked against a folder in its place or a file above it. A
-        // refusal exits 1 before the project file exists, so the run writes nothing
-        // partial and the same command can be retried once the refusal is cleared.
-        IReadOnlyList<(string RelativePath, string Text)> skillFiles = [];
-        IReadOnlyList<string> skillFolders = [];
-
-        if (wantsSkill)
-        {
-            if (PreflightSkills(root, home, version, skillAgents, skillGlobal) is not { } preflight)
-            {
-                return 1;
-            }
-
-            skillFiles = preflight.Files;
-            skillFolders = preflight.Folders;
-        }
-
+        // Every refusal that can be known before writing is checked here: each file the run
+        // will write is checked against a folder in its place or a file above it. A refusal
+        // exits 1 before the project file exists, so the run writes nothing partial.
         var writeTargets = new List<string> { target };
 
         foreach (var (file, relative) in Scaffold)
@@ -787,16 +687,6 @@ static class InitCommand
             }
         }
 
-        if (wantsSkill)
-        {
-            var skillExit = InstallSkills(skillFiles, skillFolders);
-
-            if (skillExit != 0)
-            {
-                return skillExit;
-            }
-        }
-
         if (bootstrap)
         {
             var syncExit = SyncCommand.Run(["--root", root]);
@@ -817,13 +707,7 @@ static class InitCommand
             CliHost.Out.WriteLine("Fill every <placeholder> in the copied files before validating.");
         }
 
-        CliHost.Out.WriteLine($"Next step: {command} model check");
-        NoticeClaudeImport(root);
-
-        if (!wantsSkill)
-        {
-            CliHost.Out.WriteLine($"To install the LiteSpec skill, run: {command} skill add");
-        }
+        CliHost.Out.WriteLine($"Next step: {command} check");
 
         return 0;
     }
@@ -855,107 +739,6 @@ static class InitCommand
         CliHost.Out.WriteLine($"Wrote {destination}.");
         copied += 1;
         return 0;
-    }
-
-    /// <summary>Renders the skill copies init requested and checks every target folder, before anything is written.</summary>
-    /// <param name="root">The consumer root the project scope writes under.</param>
-    /// <param name="home">The LiteSpec release root the skill templates are read from.</param>
-    /// <param name="version">The carried release the project copies are stamped with.</param>
-    /// <param name="agents">The selected agent names.</param>
-    /// <param name="global">Whether the copies live under the home folder rather than the consumer.</param>
-    /// <returns>The rendered files and their target folders, or null after reporting why no copy can be installed.</returns>
-    static (IReadOnlyList<(string RelativePath, string Text)> Files, IReadOnlyList<string> Folders)? PreflightSkills(string root, string home, string version, IReadOnlyList<string> agents, bool global)
-    {
-        IReadOnlyList<(string RelativePath, string Text)> files;
-
-        try
-        {
-            files = SkillFiles.Render(Path.Combine(home, "templates"), global ? null : version);
-        }
-        catch (IOException exception)
-        {
-            CliHost.Error.WriteLine(exception.Message);
-            return null;
-        }
-        catch (UnauthorizedAccessException exception)
-        {
-            CliHost.Error.WriteLine($"Failed to read the LiteSpec release: {exception.Message}");
-            return null;
-        }
-
-        var baseFolder = global ? SkillFiles.HomeFolder() : root;
-        var folders = agents.Select(agent => global ? SkillFiles.GlobalFolder(baseFolder, agent) : SkillFiles.ProjectFolder(baseFolder, agent)).ToList();
-
-        // Every target is checked before any is written, so a refused target leaves the rest untouched.
-        var refused = folders.Where(folder => Directory.Exists(folder) && !SkillFiles.CarriesMarker(folder)).ToList();
-
-        if (refused.Count > 0)
-        {
-            foreach (var folder in refused)
-            {
-                CliHost.Error.WriteLine($"'{folder}' holds a skill this tool did not write; left alone.");
-            }
-
-            return null;
-        }
-
-        return (files, folders);
-    }
-
-    /// <summary>Installs the skill copies init requested, one generated copy per agent.</summary>
-    /// <param name="files">Every file of one copy, as rendered by <see cref="PreflightSkills" />.</param>
-    /// <param name="folders">The target folder of each selected agent, in selection order.</param>
-    /// <returns>The process exit code: 0 when every copy is written, 1 when a file cannot be written.</returns>
-    static int InstallSkills(IReadOnlyList<(string RelativePath, string Text)> files, IReadOnlyList<string> folders)
-    {
-        foreach (var folder in folders)
-        {
-            var update = Directory.Exists(folder);
-
-            try
-            {
-                SkillFiles.WriteCopy(folder, files);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                CliHost.Error.WriteLine($"Failed to write '{folder}': {exception.Message}");
-                return 1;
-            }
-
-            CliHost.Out.WriteLine(update ? $"Updated {folder}." : $"Wrote {folder}.");
-        }
-
-        return 0;
-    }
-
-    /// <summary>Prints a line when the root holds a CLAUDE.md that does not import AGENTS.md.</summary>
-    /// <param name="root">The consumer root.</param>
-    static void NoticeClaudeImport(string root)
-    {
-        var file = Path.Combine(root, AgentProtocol.ClaudeFileName);
-
-        if (!File.Exists(file))
-        {
-            return;
-        }
-
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return;
-        }
-
-        if (AgentProtocol.ImportsAgents(text))
-        {
-            return;
-        }
-
-        CliHost.Out.WriteLine($"'{file}' does not import AGENTS.md; add '@AGENTS.md' so Claude Code reads the agent protocol.");
     }
 
     /// <summary>Inserts the agent-protocol region into an existing agent context that holds none.</summary>

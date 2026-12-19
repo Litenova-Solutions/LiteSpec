@@ -1846,9 +1846,9 @@ Source: LiteSpec.
 
 ### Finding
 
-One issue `litespec model check` reports, with its level, code, message, path, and line.
+One issue `litespec check` reports, with its level, code, message, path, and line.
 
-Home: docs/tools/model.md
+Home: docs/tools/check.md
 
 Source: LiteSpec.
 

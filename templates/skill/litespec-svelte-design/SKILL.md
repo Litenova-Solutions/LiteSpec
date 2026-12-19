@@ -10,7 +10,7 @@ __LITESPEC_RELEASE_METADATA__
 
 This skill designs Svelte routes in a LiteSpec frontend, using the spending module of Claimwick, the expense product, in every example.
 
-It is version-locked to the LiteSpec release that synced it into `.agents/skills/`. When the copy drifts, `litespec agent sync --check` reports it.
+It is version-locked to the LiteSpec release that synced it into `.agents/skills/`. When the copy drifts, `litespec sync --check` reports it.
 
 ## Use Tier A Skills for Framework Mechanics
 
@@ -39,6 +39,8 @@ const href = screens["screen/claimwick.expense-detail"].href({ expenseId });
 ```
 
 A route never hard-codes a sibling path, never parses a route parameter by hand, and never guards a permission the contract does not name.
+
+`navigation.generated.ts`, `capabilities.generated.ts`, and `scenarios.generated.ts` are sealed generated files that `litespec sync` owns; never hand-edit them.
 
 ## Compose Every Route Through PageFrame
 
@@ -93,7 +95,9 @@ A route never concatenates translated fragments, never formats money or dates th
 
 A route file stays thin: it resolves the contract, reads words, wires queries and mutations, and composes `ui/*`, `blocks/*`, and `domain/*` pieces. Domain behavior lives under `lib/modules/<module>/screens/<screen>/`.
 
-Shared domain pieces such as `ApprovalDisclosure` and `AccountField` live in `lib/domain/` or in the owning module screen folder, and a second module imports them only through the owning module `index.ts`.
+Under `apps/web/src/lib/` only `app`, `components`, `modules`, `screens`, and `hooks` stand, with zero flat files such as `src/lib/utils.ts`. A non-generated `.svelte` component or `.ts` logic file outside `+page.svelte` stays at 300 lines or fewer.
+
+Shared domain pieces such as `ApprovalDisclosure` and `AccountField` live in `lib/components/product/` (slot 8, custom UI domain widgets) or in the owning module screen folder, and a second module imports them only through the owning module `index.ts`.
 
 Every export has an importer. When a route stops using a table, filter, dialog, or helper, delete the file and its `index.ts` line in the same change so `knip` reports zero unused files and zero unused exports.
 
@@ -140,7 +144,7 @@ Design each screen with one clear next step, honest defaults, readable tables, h
 
 ## Start Each Route from Its Page Template
 
-Never start a route from a blank file. Run `litespec scaffold screen/<id>`: it writes the route that renders the page template named in the screen's contract (`template` in `screen-contracts.generated.ts`), filled from the contract and the records it names. Then replace the empty data constants with the query, and leave the template to draw the page.
+Never start a route from a blank file. Run `litespec sync --scaffold screen/<id>`: it writes the route that renders the page template named in the screen's contract (`template` in `screen-contracts.generated.ts`), filled from the contract and the records it names. Then replace the empty data constants with the query, and leave the template to draw the page.
 
 The Claimwick expense list renders `ListPage`, the expense form renders `FormPage`, and sign-in renders `AuthPage`; each route holds the contract binding, the labels, the data and the commands, and no layout class. A `custom` screen renders `PageFrame` and arranges its regions with the layout primitives.
 

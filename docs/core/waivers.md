@@ -62,7 +62,7 @@ A gap waiver holds through its `expiresOn` date, and only inside a span of at mo
 
 The analyzers run inside the compiler and read no provision index, so they match a waiver's `waives` against their own LiteSpec rule IDs alone.
 
-The model check matches an analyzer waiver the same way, with the path added. An `analyzer-lowering-unrecorded` waiver covers a lowering only when its single `waives` item is the exact lowered rule identifier, such as `LS1001`, and one of its `paths` entries is the exact file path from the repository root that states the lowering. A waiver naming the rule on another file, or naming another rule on the same file, holds nothing. A waiver whose single `waives` item is `analyzer-lowering-unrecorded` covers the same exact path and no other path. A lasting waiver never covers an analyzer lowering, and a gap waiver covers one only inside its 30-day span.
+The `litespec check` matches an analyzer waiver the same way, with the path added. An `analyzer-lowering-unrecorded` waiver covers a lowering only when its single `waives` item is the exact lowered rule identifier, such as `LS1001`, and one of its `paths` entries is the exact file path from the repository root that states the lowering. A waiver naming the rule on another file, or naming another rule on the same file, holds nothing. A waiver whose single `waives` item is `analyzer-lowering-unrecorded` covers the same exact path and no other path. A lasting waiver never covers an analyzer lowering, and a gap waiver covers one only inside its 30-day span.
 
 ### Replaced Defaults Are Not Waivers
 
@@ -103,7 +103,7 @@ closedBy:
 
 Recorded inside the 30-day span before that date, the waiver covers the `use-case-unimplemented` finding until 2027-06-01 and the run passes, which satisfies this provision.
 
-**Checked by:** `litespec model check` reports `waiver-expired` (level G) for a waiver past its `expiresOn` date, and `waiver-invalid` (level G) for a waiver whose `waives` holds more than one item, names a finding code no check emits, names a code the model needs in order to load, or spans more than 30 days as a gap.
+**Checked by:** `litespec check` reports `waiver-expired` (level G) for a waiver past its `expiresOn` date, and `waiver-invalid` (level G) for a waiver whose `waives` holds more than one item, names a finding code no check emits, names a code the model needs in order to load, or spans more than 30 days as a gap.
 
 ### Record a Project-Wide Lowering as a Waiver
 
@@ -119,7 +119,7 @@ Recorded inside the 30-day span before that date, the waiver covers the `use-cas
 
 **Example:** A project lowering LS5003 to a suggestion in its root `.editorconfig` records a gap waiver whose `waives` holds `LS5003` and whose `paths` holds `.editorconfig`, with an `expiresOn` date inside the 30-day span. The same waiver naming `src/.editorconfig`, or naming a different rule on `.editorconfig`, holds nothing.
 
-**Checked by:** `litespec model check` reports `analyzer-lowering-unrecorded` (level S) for a lowering in `.editorconfig`, `.globalconfig`, `<NoWarn>`, `#pragma warning disable`, or `[SuppressMessage]`, for a raised `LS1028`, `LS2043`, `LS2074`, or `LS2078` budget in `.editorconfig` or `.globalconfig`, and for a `LiteSpecImplementation`, `LiteSpecProof`, or `LiteSpecLayer` property set in a `.csproj` file, when no live waiver names the exact rule or property on the exact path.
+**Checked by:** `litespec check` reports `analyzer-lowering-unrecorded` (level S) for a lowering in `.editorconfig`, `.globalconfig`, `<NoWarn>`, `#pragma warning disable`, or `[SuppressMessage]`, for a raised `LS1028`, `LS2043`, `LS2074`, or `LS2078` budget in `.editorconfig` or `.globalconfig`, and for a `LiteSpecImplementation`, `LiteSpecProof`, or `LiteSpecLayer` property set in a `.csproj` file, when no live waiver names the exact rule or property on the exact path.
 
 ### State the Kind of Every Waiver
 
@@ -135,7 +135,7 @@ Recorded inside the 30-day span before that date, the waiver covers the `use-cas
 
 **Example:** The Claimwick waiver for the unimplemented export states `kind: gap` with its `expiresOn` date, so a reader sees the export gap ending on 2027-06-01.
 
-**Checked by:** `litespec model check` reports `record-invalid` (level G) for a waiver with no `kind` or a `kind` outside `gap` and `lasting`.
+**Checked by:** `litespec check` reports `record-invalid` (level G) for a waiver with no `kind` or a `kind` outside `gap` and `lasting`.
 
 ### Name the Records That Close a Gap
 
@@ -151,7 +151,7 @@ Recorded inside the 30-day span before that date, the waiver covers the `use-cas
 
 **Example:** The Claimwick waiver for the unimplemented export names `use-case/spending.export-expenses` in `closedBy`, so the gap closes when the export use case gains its handler.
 
-**Checked by:** `litespec model check` reports `record-invalid` (level G) for a gap waiver with no `closedBy`, and `reference-unknown` (level G) for a `closedBy` entry naming no written record.
+**Checked by:** `litespec check` reports `record-invalid` (level G) for a gap waiver with no `closedBy`, and `reference-unknown` (level G) for a `closedBy` entry naming no written record.
 
 ### Cover Each Finding with One Waiver
 
@@ -167,7 +167,7 @@ Recorded inside the 30-day span before that date, the waiver covers the `use-cas
 
 **Example:** Claimwick covers the unimplemented export with the one waiver `waiver/export-expenses-unimplemented`; a second waiver naming `use-case-unimplemented` on `use-case/spending.export-expenses` reports `waiver-duplicate`.
 
-**Checked by:** `litespec model check` reports `waiver-duplicate` (level G) for two live waivers covering the same finding on the same appliesTo record or path.
+**Checked by:** `litespec check` reports `waiver-duplicate` (level G) for two live waivers covering the same finding on the same appliesTo record or path.
 
 ## Conventions
 

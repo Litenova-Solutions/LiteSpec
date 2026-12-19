@@ -39,16 +39,16 @@ None.
 
 ## Examples
 
-Write the changes since release 3.0.0:
+Write the changes since release 7.0.0:
 
 ```bash
-litespec-maintain changelog --from v3.0.0
+litespec-maintain changelog --from v7.0.0
 ```
 
 Compare without writing:
 
 ```bash
-litespec-maintain changelog --from v3.0.0 --check
+litespec-maintain changelog --from v7.0.0 --check
 ```
 
 ## Underneath

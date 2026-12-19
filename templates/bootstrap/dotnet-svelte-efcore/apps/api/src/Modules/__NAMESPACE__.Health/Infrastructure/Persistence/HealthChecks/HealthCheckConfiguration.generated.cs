@@ -10,12 +10,13 @@ using System;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 using __NAMESPACE__.Health.Domain.HealthChecks.States;
+using __NAMESPACE__.Platform.Persistence;
 
 namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
 /// <summary>The generated EF Core configuration of the health-check (aggregate/health.health-check).</summary>
 /// <implements>aggregate/health.health-check#persistence</implements>
-internal sealed partial class HealthCheckConfiguration : IEntityTypeConfiguration<HealthCheck>
+internal sealed class HealthCheckConfiguration : IEntityTypeConfiguration<HealthCheck>
 {
     private static readonly ValueComparer<HealthCheckState> StateComparer = new(
         (left, right) => left == null ? right == null : left.Equals(right),
@@ -42,10 +43,7 @@ internal sealed partial class HealthCheckConfiguration : IEntityTypeConfiguratio
         builder.Property(entity => entity.Version)
             .IsConcurrencyToken()
             .ValueGeneratedNever();
-        ConfigureDetails(builder);
+        builder.Property(entity => entity.Amount)
+            .HasConversion(new MoneyValueConverter());
     }
-
-    /// <summary>Maps the remaining declared properties the records determine no converter for; a hand-written partial part implements it.</summary>
-    /// <param name="builder">The entity type builder.</param>
-    partial void ConfigureDetails(EntityTypeBuilder<HealthCheck> builder);
 }

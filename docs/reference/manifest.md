@@ -4,7 +4,7 @@
 
 ## Reference
 
-A consumer selects from this manifest. The [supported scope](../core/scope.md) page shows how a selection is made, and the [stacks](../core/stacks.md) page shows what a selection applies. The [project file](project-file.md) page lists what a consumer records, the [init](../tools/init.md) page shows how a new project starts from a preset, the [model](../tools/model.md) page shows how a selection is validated, and the [validate](../maintain/validate.md) page shows how the manifest itself is checked.
+A consumer selects from this manifest. The [supported scope](../core/scope.md) page shows how a selection is made, and the [stacks](../core/stacks.md) page shows what a selection applies. The [project file](project-file.md) page lists what a consumer records, the [init](../tools/init.md) page shows how a new project starts from a preset, the [check](../tools/check.md) page shows how a selection is validated, and the [validate](../maintain/validate.md) page shows how the manifest itself is checked.
 
 ### File Location and Schema
 

@@ -68,7 +68,7 @@ Turning the higher level off hides the group from the sidebar and does not break
 The entry point keeps the choice in `detailLevelStorage`: `person` follows the reader across devices, `browser` stays on one device.
 The stored choice changes what the reader sees, never what the product stores.
 
-The model check reads the text the records state: screen titles, jobs, and the shown states at the default level.
+The `litespec check` reads the text the records state: screen titles, jobs, and the shown states at the default level.
 Rendered component copy, tooltips, and dynamic strings sit outside the records, so a person judges them in review against the same plain-label rule.
 
 Claimwick shows employees the everyday level and finance staff the finance level with its posting detail and ledger navigation.
@@ -168,7 +168,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** The Claimwick employee app declares daily work (`Home`, `Expenses`, `Approvals`), periodic work (`Reports`, `Close`), and settings (`Settings`, opening `/settings/organization` with its ordered sub-nav), and adds `Finance audit` at the finance level for the specialist who opens `/reports/audit` by link.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a browser entry point whose `navigation` holds more than 4 groups, more than 3 groups at the default level, more than 10 default items, or more than 1 group above the default level, and `detail-level-unknown` for a group, item or screen state naming a level the entry point does not declare.
+**Checked by:** `litespec check` reports `record-invalid` for a browser entry point whose `navigation` holds more than 4 groups, more than 3 groups at the default level, more than 10 default items, or more than 1 group above the default level, and `detail-level-unknown` for a group, item or screen state naming a level the entry point does not declare.
 
 ### Derive Navigation from User Jobs Not Aggregates
 
@@ -200,7 +200,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's employee watches each expense in the expense list at the everyday level, and the manager clears each flagged expense from the expense record the list leads to. A patron finds a held book from the catalogue at the patron default, while the librarian's circulation review stays at the librarian level.
 
-**Checked by:** `litespec model check` reports `step-default-screen-missing` for a flow step whose actor cannot reach any serving screen at the actor's default detail level.
+**Checked by:** `litespec check` reports `step-default-screen-missing` for a flow step whose actor cannot reach any serving screen at the actor's default detail level.
 
 ### Add Detail Without Removing Default Content
 
@@ -232,7 +232,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick shows `Travel claim` on the employee screen while the record keeps the canonical term; the finance audit screen above the default keeps the specialist wording. The library shows `Borrowed books` to patrons while its records keep the catalogue term.
 
-**Checked by:** `litespec model check` reports `term-specialist-shown` for a default-level screen naming a glossary term by its specialist wording when the term declares `plainLabels`, and `term-plain-label-missing` for a glossary term without `plainLabels` used at the default level of a non-specialist audience.
+**Checked by:** `litespec check` reports `term-specialist-shown` for a default-level screen naming a glossary term by its specialist wording when the term declares `plainLabels`, and `term-plain-label-missing` for a glossary term without `plainLabels` used at the default level of a non-specialist audience.
 
 ### Declare Each Screen Job and Page Type
 
@@ -248,7 +248,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's expense list declares `route: /expenses`, `archetype: list`, a `job` naming the scan for one expense, `offers` with the list-expenses and submit-expense use cases, `leadsTo` with the expense record screen, and `states` for first-use, no-results, loading and error.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without `job`, `archetype`, or `states`, and for an `archetype` outside the advisory archetypes.
+**Checked by:** `litespec check` reports `record-invalid` for a screen without `job`, `archetype`, or `states`, and for an `archetype` outside the advisory archetypes.
 
 ### Name Each Display State with One of the Nine Tokens
 
@@ -264,7 +264,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's expense list declares `first-use` for an employee with no expenses, `no-results` for a state filter that matches none, `loading` while rows load, and `error` when the list fails. Its filter input is the `state` choice of the list-expenses query.
 
-**Checked by:** The record schema holds the nine tokens as an enum on each state name, so `litespec model check` reports `record-invalid` for any other name.
+**Checked by:** The record schema holds the nine tokens as an enum on each state name, so `litespec check` reports `record-invalid` for any other name.
 
 ### Limit Each Screen to Four Offered Commands
 
@@ -280,7 +280,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's flagged-expense review declares `modes` for `Match`, `Split`, and `Reject`, with 3 commands in each mode. Only the active mode renders, so the workbench stays one screen even though the branches together name more than 4 commands. Claimwick's expense record declares `modes` for `Draft` and `Submitted`: a draft offers submit and delete, a submitted expense offers withdraw, and the record stays one detail page.
 
-**Checked by:** `litespec model check` reports `screen-command-limit` (level G) for a screen whose `offers` or one mode exceeds the limit after typed queries are excluded.
+**Checked by:** `litespec check` reports `screen-command-limit` (level G) for a screen whose `offers` or one mode exceeds the limit after typed queries are excluded.
 
 ### Compose Each Screen from Its Owners Queries
 
@@ -376,7 +376,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's web route `/expenses` carries `implements: "screen/claimwick-app.expense-list"`, and the screen record at `behavior/entry-points/claimwick-app/screens/claimwick-app.expense-list/claimwick-app.expense-list.yaml` offers `use-case/spending.list-expenses`.
 
-**Checked by:** `litespec model check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
+**Checked by:** `litespec check` reports `screen-unimplemented` (level S) for a screen no route marks, and `behavior-unrecorded` (level S) for a route with no mark or a mark naming no screen.
 
 ### Give Every Screen a Route or a Host
 
@@ -392,7 +392,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** The Claimwick expense list carries the route `/expenses`, and its confirm overlay names the expense list in `host` instead.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a screen without exactly one of `route` and `host`.
+**Checked by:** `litespec check` reports `record-invalid` for a screen without exactly one of `route` and `host`.
 
 ### Match a Screen's Offers to Its Calls
 
@@ -408,7 +408,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's expense list offers `use-case/spending.list-expenses`, and its route calls `ListExpenses` through the generated client. Its primary action links to `/expenses/new`, whose screen offers `use-case/spending.submit-expense`, so the list offers that use case too. The expense erasure screen's back link calls `contract.leadsTo["screen/claimwick-app.expense-record"]?.({ expenseId })`, which names its target screen by id and links to the expense record screen as a path would, so what that screen offers counts as reached. The root layout's session read counts as reached for every screen under it, but no screen offers it.
 
-**Checked by:** `litespec model check` reports `screen-offers-drift` (level S) for a screen whose `offers` miss a use case its route's own calls reach, or name a use case that neither its route, its layouts, nor a screen its route links to reaches, naming each use case on one side only.
+**Checked by:** `litespec check` reports `screen-offers-drift` (level S) for a screen whose `offers` miss a use case its route's own calls reach, or name a use case that neither its route, its layouts, nor a screen its route links to reaches, naming each use case on one side only.
 
 ### Limit Each Screen to Steps Its Use Cases Serve
 
@@ -424,7 +424,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's expense form serves `step/submit-and-reimburse.submit-expense` because it offers `use-case/spending.submit-expense`, which serves that step.
 
-**Checked by:** `litespec model check` reports `screen-serves-drift` (level G) for a served step no offered use case serves.
+**Checked by:** `litespec check` reports `screen-serves-drift` (level G) for a served step no offered use case serves.
 
 ### Give Every Browser Step a Screen
 
@@ -440,7 +440,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's `step/submit-and-reimburse.submit-expense` is served by the expense form.
 
-**Checked by:** `litespec model check` reports `step-screen-missing` (level G) for a step a browser or device use case serves that no screen serves.
+**Checked by:** `litespec check` reports `step-screen-missing` (level G) for a step a browser or device use case serves that no screen serves.
 
 ### Write the Sentence a Person Reads on Each Refusal
 
@@ -456,7 +456,7 @@ The palette keeps quick navigation and live record search off the top bar and ou
 
 **Example:** Claimwick's expense form offers `use-case/spending.submit-expense`, whose `spending.receipt-missing` refusal result carries "Attach the receipt for this expense, then submit again." in `sentence`.
 
-**Checked by:** `litespec model check` reports `refusal-sentence-missing` for a refusal result of a use case a screen offers that carries no `sentence`.
+**Checked by:** `litespec check` reports `refusal-sentence-missing` for a refusal result of a use case a screen offers that carries no `sentence`.
 
 ### Store the Detail Level with the Person
 

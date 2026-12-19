@@ -60,7 +60,7 @@ The answer has these parts, in this order:
 
 ### Cadence
 
-A review runs for each item or template changed since the last release tag, and for every item and template at each release. An item counts as changed when its source, its demo or its `registry.json` entry differs from the last release tag. A page template is reviewed when its archetype changes.
+The baseline release is 7.0.0. A review runs for each item or template changed since the 7.0.0 baseline, and for every item and template at each release. An item counts as changed when its source, its demo or its `registry.json` entry differs from the 7.0.0 baseline. A page template is reviewed when its archetype changes.
 
 ## Arguments
 

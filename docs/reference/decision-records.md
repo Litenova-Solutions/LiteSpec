@@ -4,7 +4,7 @@ A decision record pins one expensive-to-reverse choice with the options weighed 
 
 ## Reference
 
-The [Intent layer](../core/intent.md) defines what a decision record means. The [model page](../core/model.md) lists every home a decision takes, and the [scaffold command](../tools/new.md) documents the full command syntax. What follows is the home the command writes with what the record holds.
+The [Intent layer](../core/intent.md) defines what a decision record means. The [model page](../core/model.md) lists every home a decision takes, and the [record commands page](../tools/record.md) documents the full command syntax. What follows is the home the command writes with what the record holds.
 
 ### Where a Record Lives
 

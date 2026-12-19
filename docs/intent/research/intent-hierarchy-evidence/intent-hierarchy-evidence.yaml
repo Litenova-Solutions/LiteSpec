@@ -48,10 +48,10 @@ sources:
     readOn: 2026-10-31
     name: model
     note: The core model page, re-read on 31 October 2026 with the web citations kept.
-  - path: docs/tools/model.md
+  - path: docs/tools/check.md
     readOn: 2026-10-30
     name: model-2
-    note: The model tool page, read with the other repository paths.
+    note: The check tool page, read with the other repository paths.
   - path: schemas/record.schema.yaml
     readOn: 2026-10-31
     name: record-schema

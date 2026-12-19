@@ -181,7 +181,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** In the library, `reaction/lending.send-due-notice-on-loan-borrowed` answers `domain-event/loan.loan-borrowed` and runs the send-due-notice command.
 
-**Checked by:** `litespec model check` reports `reference-unknown` (level G) for a trigger naming an unknown event, `reaction-trigger-foreign` (level G) for a trigger naming another module's domain event, and fails a reaction without a `triggeredBy` list.
+**Checked by:** `litespec check` reports `reference-unknown` (level G) for a trigger naming an unknown event, `reaction-trigger-foreign` (level G) for a trigger naming another module's domain event, and fails a reaction without a `triggeredBy` list.
 
 ### Publish Every Module Event from the Event It Translates
 
@@ -197,7 +197,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** Claimwick's `module-event/spending.expense-approved` translates `domain-event/expense.approved`, so `use-case/spending.approve-expense`, raising that event, publishes it, and its handler publishes nothing. The payouts module answers the module event from a reaction.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a module event without `translates` or `fields`, `event-field-uncarried` (level G) for a field name its translated domain event does not carry, `event-publisher-invalid` for a module event with a second publishing module, and `effect-undeclared` for an event a handler, event handler or job publishes itself; `dotnet build` reports `LS2022` for an event published by user code.
+**Checked by:** `litespec check` reports `record-invalid` for a module event without `translates` or `fields`, `event-field-uncarried` (level G) for a field name its translated domain event does not carry, `event-publisher-invalid` for a module event with a second publishing module, and `effect-undeclared` for an event a handler, event handler or job publishes itself; `dotnet build` reports `LS2022` for an event published by user code.
 
 ### Subscribe to Every Module Event
 
@@ -213,7 +213,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** Claimwick's `module-event/spending.expense-approved` is named by the payouts reaction paying the reimbursement. Claimwick's `module-event/spending.company-closed` starts `process/closure.account-closure`, which counts as its consumer. A third event with no reaction, read model or process trigger is reported until its consumer is written or the event is removed.
 
-**Checked by:** `litespec model check` reports `module-event-unused` (level G) for a module event that no reaction or process in `triggeredBy`, no read model field in `from`, `erasedBy` or `removedBy`, and no other consumer names.
+**Checked by:** `litespec check` reports `module-event-unused` (level G) for a module event that no reaction or process in `triggeredBy`, no read model field in `from`, `erasedBy` or `removedBy`, and no other consumer names.
 
 ### Run Every Job from Its Declared Kind
 
@@ -229,7 +229,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** `job/lending.expire-lapsed-holds` runs every six hours over open holds past their window.
 
-**Checked by:** `litespec model check` reports `schedule-invalid` (level G) for a schedule neither an `every` duration, a `cron` expression, nor `at: startup`, and fails a job without its `kind` or a scheduled job without `schedule` in structured form; each scheduled job record states its timezone, so tools read `every` or `cron` directly and measure misfire behavior against the recorded time.
+**Checked by:** `litespec check` reports `schedule-invalid` (level G) for a schedule neither an `every` duration, a `cron` expression, nor `at: startup`, and fails a job without its `kind` or a scheduled job without `schedule` in structured form; each scheduled job record states its timezone, so tools read `every` or `cron` directly and measure misfire behavior against the recorded time.
 
 ### Declare Every Reaction and Job Edge in Effects
 
@@ -243,7 +243,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Rationale:** A reaction or job with no declared edge observes and acts nowhere, and an edge written outside `effects` hides behavior the checks see poorly. Declaring each edge in `effects`, with exactly one verb of `runs`, `sends`, `calls`, `queries`, or `commands`, keeps every consequence beside the trigger or schedule, in the one grammar every record with edges shares.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a reaction or job with no `effects` or with a top-level effect verb.
+**Checked by:** `litespec check` reports `record-invalid` for a reaction or job with no `effects` or with a top-level effect verb.
 
 ### Declare the Outcomes of Each Reaction and Job
 
@@ -259,7 +259,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** The send-due-notice reaction declares `completed` for a sent notice and `suppressed` for a notice held because the reader opted out.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a reaction or job without `outcomes` or with a name outside the closed set.
+**Checked by:** `litespec check` reports `record-invalid` for a reaction or job without `outcomes` or with a name outside the closed set.
 
 ### File Every Reaction and Job with the Module It Changes
 
@@ -289,7 +289,7 @@ A job names its runbook in `runbook`, and a reaction or job names its recovery i
 
 **Example:** The erase-expired-personal-data job selects decided expenses past retention and runs `use-case/spending.erase-personal-data` once for each.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a reaction or job with more than one `runs` entry.
+**Checked by:** `litespec check` reports `record-invalid` for a reaction or job with more than one `runs` entry.
 
 ### Run Each Effect on Its Own
 
@@ -323,7 +323,7 @@ Naming the pending state the run leaves, the done state it enters, and the refus
 
 **Example:** Claimwick's erase job runs the erase-personal-data command over decided expenses past retention. It settles the expense from pending Reimbursed to done Erased, and lists no refused state: its retry returns each failed expense to Reimbursed for the next nightly run.
 
-**Checked by:** `litespec model check` reports `async-pending-missing` (level G) for a `tracksState` with a pending or done state that names no state or names one state twice, or with a pending state that no earlier transition reaches, `async-refused-unrecorded` (level G) for a run with no refused state and no declared retry, or a refused state that repeats pending or done, and `reference-unknown` (level G) for a `tracksState` naming no written aggregate or state. A run with no `tracksState` states nothing, because the model tells poorly whether a reader waits on it. A reviewer confirms each query reading the settled aggregate returns its state.
+**Checked by:** `litespec check` reports `async-pending-missing` (level G) for a `tracksState` with a pending or done state that names no state or names one state twice, or with a pending state that no earlier transition reaches, `async-refused-unrecorded` (level G) for a run with no refused state and no declared retry, or a refused state that repeats pending or done, and `reference-unknown` (level G) for a `tracksState` naming no written aggregate or state. A run with no `tracksState` states nothing, because the model tells poorly whether a reader waits on it. A reviewer confirms each query reading the settled aggregate returns its state.
 
 ### Declare Each Read Model Field from a Published Field
 
@@ -343,7 +343,7 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Example:** In the library, `read-model/lending.loan-list-item` keeps one row per loan so the loans list reads without loading every loan aggregate. Its `dueDate` field comes from `domain-event/loan.loan-borrowed#dueDate`, and the `loan-extended` and `loan-returned` events update the same row. No reaction record stands beside the projection: the projection implements the read model.
 
-**Checked by:** `litespec model check` reports `reference-unknown` (level G) for a `from`, `erasedBy` or `removedBy` naming no module event, domain event of the read model's own module, or outbound integration event, or a field the event does not carry, `read-model-source-foreign` (level G) for a `from`, `erasedBy` or `removedBy` naming a domain event of another module, `read-model-key-invalid` (level G) for a `keyedBy` naming neither an aggregate nor a composite key of two or more field names, and `read-model-unused` (level G) for a read model no use case reads.
+**Checked by:** `litespec check` reports `reference-unknown` (level G) for a `from`, `erasedBy` or `removedBy` naming no module event, domain event of the read model's own module, or outbound integration event, or a field the event does not carry, `read-model-source-foreign` (level G) for a `from`, `erasedBy` or `removedBy` naming a domain event of another module, `read-model-key-invalid` (level G) for a `keyedBy` naming neither an aggregate nor a composite key of two or more field names, and `read-model-unused` (level G) for a read model no use case reads.
 
 ### Erase a Read Model Personal Field with Its Owner
 
@@ -359,7 +359,7 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Example:** The `employeeId` field of `read-model/reporting.reimbursed-expense` is personal, so it names `module-event/spending.expense-personal-data-erased` in `erasedBy`, and the projection for that event clears it.
 
-**Checked by:** `litespec model check` reports `read-model-erasure-missing` (level G) for a `personal` or `sensitive` read model field with no `erasedBy`, and `read-model-source-foreign` (level G) for an `erasedBy` naming a domain event of another module.
+**Checked by:** `litespec check` reports `read-model-erasure-missing` (level G) for a `personal` or `sensitive` read model field with no `erasedBy`, and `read-model-source-foreign` (level G) for an `erasedBy` naming a domain event of another module.
 
 ### Decide Current Truth in the Owning Module
 
@@ -391,7 +391,7 @@ A use case names the read model in `reads`, and a read model no use case reads i
 
 **Example:** The hold transition from Ready to Expired carries `after: P7D` and `movedBy: job/lending.expire-lapsed-holds`, and the job runs the expire-holds command once per lapsed hold.
 
-**Checked by:** `litespec model check` reports `reference-unknown` (level G) for a timed transition naming a missing state or a job no record declares.
+**Checked by:** `litespec check` reports `reference-unknown` (level G) for a timed transition naming a missing state or a job no record declares.
 
 ### Raise Completion Only When Every Module Is Done
 
@@ -441,7 +441,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Example:** The library reserves a copy with `use-case/lending.reserve-copy`, which commits the reservation. Where the later charge fails, `use-case/lending.record-charge-failure` raises `domain-event/charge.charge-failed`. The reaction `reaction/lending.release-copy-on-charge-failed` answers that event, runs `use-case/lending.release-copy`, and carries `compensates: use-case/lending.reserve-copy`, so a reader sees which committed step the release undoes.
 
-**Checked by:** `litespec model check` reports `compensation-target-invalid` (level G) for a `compensates` naming a use case that is not a command or the same use case the reaction runs, `compensation-trigger-invalid` (level G) for a compensating reaction answering an event the compensated use case lists in `raises`, and `reference-unknown` (level G) for a `compensates` naming no written record. The trigger check is a minimum: a reviewer confirms the trigger reports a later step's failure.
+**Checked by:** `litespec check` reports `compensation-target-invalid` (level G) for a `compensates` naming a use case that is not a command or the same use case the reaction runs, `compensation-trigger-invalid` (level G) for a compensating reaction answering an event the compensated use case lists in `raises`, and `reference-unknown` (level G) for a `compensates` naming no written record. The trigger check is a minimum: a reviewer confirms the trigger reports a later step's failure.
 
 ### Keep Validity Apart from Storage
 
@@ -489,7 +489,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Example:** `job/lending.expire-lapsed-holds` runs `use-case/lending.expire-holds`.
 
-**Checked by:** `litespec model check` reports `job-name-invalid` (level G) for a job outside `<verb>-<what>` with the verb of the use case it runs or its own verb when it runs none.
+**Checked by:** `litespec check` reports `job-name-invalid` (level G) for a job outside `<verb>-<what>` with the verb of the use case it runs or its own verb when it runs none.
 
 ### State the Failure Handling of Every Reaction and Job
 
@@ -503,7 +503,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Rationale:** A failed reaction or job without handling retries without end or drops silently: notices double-send, and holds clear nowhere. Declaring `onFailure` states the failure shape beside the trigger or schedule: `mode` of `retry`, `skip-and-log`, or `discard`; `retry` with `maxAttempts`, `initialDelay`, `maxDelay`, and `backoff` of `exponential` or `fixed`; `ifExhausted` of `dead-letter`; `deadLetter` carrying `after` with the action a person takes; `surfacesIn` naming the entry point showing the failure, and `runbook` the recovery procedure. `retry` and `ifExhausted` come with `mode: retry`; `deadLetter`, `surfacesIn`, and `runbook` are optional. Delays and `after` are ISO 8601 durations, and prose handling is refused. The one shape also serves the effect entries of a use case. A reaction or job states failure handling once on the record.
 
-**Checked by:** `litespec model check` fails a reaction or job with `onFailure` outside the one failure shape, and reports `record-invalid` for prose handling, a missing or malformed retry, and a malformed duration. A reaction or job that states `onFailure` in an effect entry is reported as `on-failure-placement-invalid`.
+**Checked by:** `litespec check` fails a reaction or job with `onFailure` outside the one failure shape, and reports `record-invalid` for prose handling, a missing or malformed retry, and a malformed duration. A reaction or job that states `onFailure` in an effect entry is reported as `on-failure-placement-invalid`.
 
 ### Keep Failure Handling on the Reaction or Job
 
@@ -519,7 +519,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Example:** Claimwick's reaction `reaction/spending.release-hold-on-rejection` states its retry and dead-letter in `onFailure` on the reaction record. Copying that object into its `runs` effect entry is reported.
 
-**Checked by:** `litespec model check` reports `on-failure-placement-invalid` (level G) for a reaction or job whose effect entry carries `onFailure`.
+**Checked by:** `litespec check` reports `on-failure-placement-invalid` (level G) for a reaction or job whose effect entry carries `onFailure`.
 
 ### End Reaction and Job Scenarios in the Run Result
 
@@ -533,7 +533,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Rationale:** A reaction or job scenario ending anywhere else proves another behavior story: it covers the trigger or schedule and asserts an ending no run use case declares and no outcome names. Ending in a run use case result or in a declared outcome keeps the scenario a proof of the reaction or job consequence. A send-only reaction or job ends its scenarios in outcomes, with no invented command.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a reaction or job scenario ending outside the run use case results and the declared outcomes.
+**Checked by:** `litespec check` reports `reference-unknown` for a reaction or job scenario ending outside the run use case results and the declared outcomes.
 
 ### Keep Job Fields off Reactions
 
@@ -549,7 +549,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Example:** The send-due-notice reaction answers its event with no `selection` and no `schedule`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a reaction carrying `kind`, `schedule`, `runbook`, `runsWhen`, `cursor`, `selection`, `lease`, `batchSize`, `serviceLevel`, or `evidence`.
+**Checked by:** `litespec check` reports `record-invalid` for a reaction carrying `kind`, `schedule`, `runbook`, `runsWhen`, `cursor`, `selection`, `lease`, `batchSize`, `serviceLevel`, or `evidence`.
 
 ### Write Every Runbook to Run or Recover
 
@@ -565,7 +565,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Example:** The clear-stuck-reimbursements runbook states its impact on waiting expenses, its prerequisites, its procedure, its verification query, its recovery, and its escalation to the spending team.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a runbook page without `impact`, `prerequisites`, `procedure`, `verification`, `recovery`, or `escalation`.
+**Checked by:** `litespec check` reports `record-invalid` for a runbook page without `impact`, `prerequisites`, `procedure`, `verification`, `recovery`, or `escalation`.
 
 ### Name a Varying Time Zone by Its Source
 
@@ -581,7 +581,7 @@ Naming the undone step in `compensates` states the undo beside the reaction, wit
 
 **Example:** Claimwick's nightly close names `setting/reporting.close-time-zone` instead of a literal zone, so the operator moves the close with one setting.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a schedule timezone that is neither a zone name nor a setting or field reference.
+**Checked by:** `litespec check` reports `record-invalid` for a schedule timezone that is neither a zone name nor a setting or field reference.
 
 ### Resume Batch Work from Its Cursor
 

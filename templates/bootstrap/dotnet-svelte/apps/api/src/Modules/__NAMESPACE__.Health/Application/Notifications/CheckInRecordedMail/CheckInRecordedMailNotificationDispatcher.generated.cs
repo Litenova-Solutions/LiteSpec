@@ -12,7 +12,7 @@ namespace __NAMESPACE__.Health.Application.Notifications.CheckInRecordedMail;
 
 /// <summary>The dispatcher of CheckInRecordedMailNotification.</summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal sealed partial class CheckInRecordedMailNotificationDispatcher
+internal sealed class CheckInRecordedMailNotificationDispatcher
 {
     private readonly IMessenger _messenger;
 
@@ -23,22 +23,13 @@ internal sealed partial class CheckInRecordedMailNotificationDispatcher
         _messenger = messenger;
     }
 
-    /// <summary>Sends the CheckInRecordedMailNotification unless a hand-written companion suppresses it.</summary>
+    /// <summary>Sends the CheckInRecordedMailNotification.</summary>
     /// <param name="notification">The CheckInRecordedMailNotification to send.</param>
     /// <param name="cancellationToken">The token to cancel the send.</param>
     /// <returns>The task of the send.</returns>
     internal async Task SendAsync(CheckInRecordedMailNotification notification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(notification);
-        var suppressed = false;
-
-        IsSuppressed(notification, ref suppressed);
-
-        if (suppressed)
-        {
-            return;
-        }
-
         var envelope = new NotificationEnvelope(
             TemplateKey: "check-in-recorded-health-visitor",
             Channels: new[] { "email" },
@@ -51,8 +42,4 @@ internal sealed partial class CheckInRecordedMailNotificationDispatcher
         await _messenger.SendAsync(envelope, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Lets a hand-written companion suppress sending the notification.</summary>
-    /// <param name="notification">The CheckInRecordedMailNotification under consideration.</param>
-    /// <param name="suppressed">Whether the send is suppressed; true silences the send.</param>
-    partial void IsSuppressed(CheckInRecordedMailNotification notification, ref bool suppressed);
 }

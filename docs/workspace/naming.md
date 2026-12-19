@@ -187,11 +187,11 @@ A polymorphic transport model mirrors a Domain discriminated union. Its abstract
 
 **Statement:** Each event handler class MUST live in the `Application/Reactions/On{Fact}/` folder named for the fact it answers, and each job class in its `Application/Jobs/{Job}/` folder, with an event handler named `{Action}On{Fact}EventHandler`, and a handler whose record runs another module's use case stays in its own module, in the trigger folder its fact names.
 
-**Rationale:** A reaction and a job are triggers, like an endpoint, and a trigger belongs to the fact or schedule that starts it. Placed in `Reactions/On{Fact}/`, the handler names the fact it answers, so the folder shows every answer to that fact in one listing. The question of what happens when a fact gets recorded gets answered by the model query on the event and by the handler names, which carry the fact.
+**Rationale:** A reaction and a job are triggers, like an endpoint, and a trigger belongs to the fact or schedule that starts it. Placed in `Reactions/On{Fact}/`, the handler names the fact it answers, so the folder shows every answer to that fact in one listing. The question of what happens when a fact gets recorded gets answered by the record query on the event and by the handler names, which carry the fact.
 
 **Example:** `Lending/Application/Reactions/OnLoanReturned/ExpireHoldOnLoanReturnedEventHandler` runs the expire-hold use case when a loan gets returned, and `Lending/Application/Reactions/OnLoanBorrowed/SendDueNoticeOnLoanBorrowedEventHandler` only sends the due notice. Both live in the `Reactions/` folder named for the fact they answer.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` (level S) for an event handler or job class outside the folder its record's effects name.
+**Checked by:** `litespec check` reports `code-placement-drift` (level S) for an event handler or job class outside the folder its record's effects name.
 
 ### Name Repository Variables After Their Interface
 

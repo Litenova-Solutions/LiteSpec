@@ -252,6 +252,8 @@ internal static class StandardsValidator
             context.Repository.CheckTemplateCitations(parsedPages);
             context.Repository.CheckCommandOptions(parsedPages);
             context.Repository.CheckIndexCoverage(current, parsedPages);
+            context.Repository.CheckCheckedShare(parsedPages, readersByRelative);
+            context.Repository.CheckExampleProducts(parsedPages);
             var provisionsByPage = parsedPages.ToDictionary(page => page.Relative, page => page.Parsed.Provisions, StringComparer.Ordinal);
             context.Manifest.CheckManifest(activeIds, provisionsByPage, readersByRelative, docsFiles);
             context.Manifest.CheckAnalyzerRelease(parsedPages);
@@ -268,7 +270,7 @@ internal static class StandardsValidator
             var indexFile = RepositoryWalk.JoinRoot(resolved, Provisions.IndexPath);
             if (File.Exists(indexFile))
             {
-                var expected = Provisions.BuildIndex(provisionsRows) + "\n";
+                var expected = Provisions.BuildIndex(provisionsRows, Provisions.DeclaringPages(readersByRelative)) + "\n";
                 var actual = FileText.ReadText(indexFile).Replace("\r\n", "\n", StringComparison.Ordinal);
                 if (actual != expected)
                 {

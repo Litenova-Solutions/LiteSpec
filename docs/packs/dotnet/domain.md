@@ -220,7 +220,7 @@ internal sealed partial class Expense
 }
 ```
 
-**Checked by:** `dotnet build` reports `LS5003` for a state-changing root method carrying no `<implements>` mark, and `litespec model check` reports `mark-unknown` for a mark naming no use case.
+**Checked by:** `dotnet build` reports `LS5003` for a state-changing root method carrying no `<implements>` mark, and `litespec check` reports `mark-unknown` for a mark naming no use case.
 
 ### Model Child Entities as Sealed Classes
 
@@ -379,7 +379,7 @@ internal abstract record ProfileState;
 internal sealed record ProfileActiveState : ProfileState;
 ```
 
-**Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm, and `litespec model check` reports `aggregate-state-drift` (level S) for a declared aggregate state with no matching sealed state record, or a sealed state record no declared state names.
+**Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm, and `litespec check` reports `aggregate-state-drift` (level S) for a declared aggregate state with no matching sealed state record, or a sealed state record no declared state names.
 
 ### Model Every Closed Set of Domain Values Without Enums
 
@@ -707,7 +707,7 @@ internal sealed class ExpenseReceiptMissingDomainException : DomainException
 
 From the refusal result the rule names, the generator writes `public override string Code => "spending.receipt-missing";`. A receipt exception in the reporting module carrying `spending.receipt-missing`, or a second spending exception carrying the same code, breaks this rule.
 
-**Checked by:** `litespec model check` reports `refusal-module-foreign` (level S) for a refusal code carried from another module's code, `refusal-code-duplicate` (level S) for a refusal code two exception types carry, and `code-placement-drift` or `record-placement-invalid` for a refusal and its exception declared under different homes.
+**Checked by:** `litespec check` reports `refusal-module-foreign` (level S) for a refusal code carried from another module's code, `refusal-code-duplicate` (level S) for a refusal code two exception types carry, and `code-placement-drift` or `record-placement-invalid` for a refusal and its exception declared under different homes.
 
 ### Declare Shared Domain Contracts Once in the Kernel
 

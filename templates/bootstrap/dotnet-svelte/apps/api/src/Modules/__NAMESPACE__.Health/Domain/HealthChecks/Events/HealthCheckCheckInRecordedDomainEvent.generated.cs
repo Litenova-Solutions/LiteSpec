@@ -10,6 +10,6 @@ namespace __NAMESPACE__.Health.Domain.HealthChecks.Events;
 
 /// <summary>A check-in was recorded.</summary>
 /// <implements>domain-event/health-check.check-in-recorded</implements>
-internal sealed partial record HealthCheckCheckInRecordedDomainEvent(
+internal sealed record HealthCheckCheckInRecordedDomainEvent(
     HealthCheckId CheckInId,
     DateTimeOffset RecordedAt) : IDomainEvent;

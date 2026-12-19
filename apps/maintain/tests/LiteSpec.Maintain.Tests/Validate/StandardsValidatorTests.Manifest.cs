@@ -599,6 +599,14 @@ public sealed partial class StandardsValidatorTests
     {
         StandardsFixture.Write(root, "litespec.manifest.yaml", "{\"packages\":{\"nuget\":{\"LiteSpec.Analyzers\":\"" + pin + "\"}}}");
         StandardsFixture.Write(root, "apps/analyzers/src/LiteSpec.Analyzers/LiteSpec.Analyzers.csproj", AnalyzerProjectFile);
+        StandardsFixture.Write(root, "apps/analyzers/src/LiteSpec.Analyzers/Rules/Descriptors.cs",
+            "/// <summary>Descriptors.</summary>\ninternal static class Descriptors\n{\n    public static readonly DiagnosticDescriptor LS1001 = Create(\"LS1001\", \"LiteSpec.Domain\", Provision, \"Title\", \"Message\", \"Description\");\n}\n");
+        StandardsFixture.Write(root, "apps/analyzers/src/LiteSpec.Analyzers/AnalyzerReleases.Shipped.md", AnalyzerShippedFile);
+        StandardsFixture.Write(root, "apps/analyzers/README.md", "# Analyzers\n\n| Rule | Analyzer class | Layer |\n|:---|:---|:---|\n| `LS1001` | `SampleAnalyzer` | Domain |\n");
+        StandardsFixture.Write(root, "docs/analyzers/rules/ls1001.md",
+            "# LS1001: Sample Rule\n\nLS1001 enforces one provision. Its category is `LiteSpec.Domain`. The rule reports at error severity.\n\n## Reference\n\n| Name | Value |\n|:---|:---|\n| Sample | One published value. |\n\n## Notes\n\nThe values above come from the repository manifest.\n");
+        StandardsFixture.Write(root, "docs/analyzers/rules/README.md", "# Rules\n\n- [LS1001: Sample Rule](ls1001.md): reports one sample rule.\n");
+        StandardsFixture.Write(root, "docs/README.md", StandardsFixture.Readme(extra: "- [LS1001](analyzers/rules/ls1001.md)\n- [Rules](analyzers/rules/README.md)\n"));
     }
 
     static void CiteAnalyzerRule(string root, string rule)

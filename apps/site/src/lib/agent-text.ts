@@ -213,10 +213,10 @@ const MAINTAINER_PAGES = new Set(["docs/core/maintaining.md"]);
 
 /** The tool and reference pages every selection index lists after its layer groups. */
 const SELECTION_TOOL_PAGES = [
-  "docs/tools/rules.md",
-  "docs/tools/model.md",
-  "docs/tools/new.md",
-  "docs/tools/skill.md",
+  "docs/tools/record.md",
+  "docs/tools/check.md",
+  "docs/tools/sync.md",
+  "docs/tools/verify.md",
   "docs/reference/published-urls.md",
 ];
 

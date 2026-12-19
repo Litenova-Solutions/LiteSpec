@@ -8,7 +8,7 @@ A consumer author uses the list to wire editor validation and to look up a field
 
 People write YAML, and programs exchange JSON. A file a person edits is YAML: it states its `schemaVersion` and names its schema in a first-line `# yaml-language-server: $schema=<url>` comment, as `litespec/core/scope#write-every-hand-written-litespec-file-in-yaml` states. A file one program writes for another stays JSON.
 
-Every schema lives in `schemas/` at the repository root, written as YAML in JSON Schema draft 2020-12, with an `$id` equal to its published URL. The copy at `https://litespec.dev/<version>/schemas/<file>` and the file in `schemas/` state the same contract, and the [validate](../maintain/validate.md) and [model](../tools/model.md) pages list the commands checking each file.
+Every schema lives in `schemas/` at the repository root, written as YAML in JSON Schema draft 2020-12, with an `$id` equal to its published URL. The copy at `https://litespec.dev/<version>/schemas/<file>` and the file in `schemas/` state the same contract, and the [validate](../maintain/validate.md) and [check](../tools/check.md) pages list the commands checking each file.
 
 ### Format List
 
@@ -75,7 +75,7 @@ The schema states every field, and the table above names the file, the target, t
 | Checked by | `litespec check`, which reports `proof-invalid` for a file that fails it |
 | Published URL | `https://litespec.dev/<version>/schemas/check-result.schema.yaml` |
 
-A check result is program output, so it stays JSON, while the schema is YAML like every other schema. The [model](../tools/model.md) page shows how a result proves the record it names.
+A check result is program output, so it stays JSON, while the schema is YAML like every other schema. The [check](../tools/check.md) page shows how a result proves the record it names.
 
 ## Notes
 

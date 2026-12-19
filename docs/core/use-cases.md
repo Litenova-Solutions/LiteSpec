@@ -242,7 +242,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** A use case with no kind reads as able to do anything, and the checks have no shape to confirm. The kind decides what the record touches: a command changes, and a query reads.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use-case page without `kind` or with an unknown kind.
+**Checked by:** `litespec check` reports `record-invalid` for a use-case page without `kind` or with an unknown kind.
 
 ### Start Every Use Case with a Declared Verb
 
@@ -258,7 +258,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The project declares `borrow` and `check-in` as glossary verb terms. The names `use-case/lending.borrow-copy` and `use-case/lending.check-in-copy` pass, `use-case/lending.list-loans` passes on the baseline vocabulary, and `use-case/lending.update-copy` is told to use `change`. The library declares `archive` as its own verb for a copy kept readable and restorable, with a definition holding how it differs from `retire`.
 
-**Checked by:** `litespec model check` reports `use-case-verb-unknown` for a use-case name opening with a verb neither list declares and `term-verb-duplicate` for a glossary verb term restating a baseline verb, and `litespec model review` reports `verb-distinction-missing` (level R) for a declared verb retaking a retired synonym whose definition does not name the baseline verb it differs from.
+**Checked by:** `litespec check` reports `use-case-verb-unknown` for a use-case name opening with a verb neither list declares and `term-verb-duplicate` for a glossary verb term restating a baseline verb, and `litespec check --review` reports `verb-distinction-missing` (level R) for a declared verb retaking a retired synonym whose definition does not name the baseline verb it differs from.
 
 ### Keep One Kind per Verb
 
@@ -274,7 +274,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** `use-case/lending.list-loans` is a query and passes. The name `use-case/lending.answer-inquiry` opens either kind on an either verb and passes. The name `use-case/lending.read-overdue-count` declared as a command is reported, and so is `use-case/lending.change-copy` declared as a query.
 
-**Checked by:** `litespec model check` reports `use-case-verb-invalid` for a use case opening with a verb of the other kind.
+**Checked by:** `litespec check` reports `use-case-verb-invalid` for a use case opening with a verb of the other kind.
 
 ### Name What a Use Case Acts on from the Model
 
@@ -306,7 +306,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The library `complete-sign-in` use case names the library app entry point in `via`. The provider redirects the browser to the host callback, where the ticket handler in the `Infrastructure/Pipeline/` folder runs the use case under its mark. No endpoint maps the callback route and no screen calls the use case.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a live use case that names no entry point and that nothing runs, and `reference-unknown` for a `via` entry naming no entry point or module.
+**Checked by:** `litespec check` reports `record-invalid` for a live use case that names no entry point and that nothing runs, and `reference-unknown` for a `via` entry naming no entry point or module.
 
 ### List the Consumer Modules of a Public Query
 
@@ -322,7 +322,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Spending's read-expense query lists `module/reporting` in `via`, and reporting's reimbursement command declares `effects.queries` naming `use-case/spending.read-expense`. A second consumer joins by adding its module to the list.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a `queries` edge naming no written use case, `query-target-invalid` for a `queries` edge to a use case that is not a query or whose `via` names no calling module, and `query-consumer-missing` for a public query no module queries.
+**Checked by:** `litespec check` reports `reference-unknown` for a `queries` edge naming no written use case, `query-target-invalid` for a `queries` edge to a use case that is not a query or whose `via` names no calling module, and `query-consumer-missing` for a public query no module queries.
 
 ### List the Sending Modules of a Public Command
 
@@ -338,7 +338,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Spending's close-expenses command lists `module/reporting` in `via`, and reporting's close-period job declares `effects.runs` naming `use-case/spending.close-expenses`. A second sender joins by adding its module to the list.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a `runs` edge naming no written use case, `command-target-invalid` for a `runs` edge to a use case that is not a command or whose `via` names no sending module, and `command-consumer-missing` for a public command no reaction or job runs.
+**Checked by:** `litespec check` reports `reference-unknown` for a `runs` edge naming no written use case, `command-target-invalid` for a `runs` edge to a use case that is not a command or whose `via` names no sending module, and `command-consumer-missing` for a public command no reaction or job runs.
 
 ### Keep Retired Exposure Out of Use Cases
 
@@ -354,7 +354,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense record declares the approver, the approval screen in `via`, and the reimburse-expense permission in `access`. Its explanation states that a wrong payout moves money to the wrong account.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use case carrying `exposure`.
+**Checked by:** `litespec check` reports `record-invalid` for a use case carrying `exposure`.
 
 ### Describe Every Use Case Input with Origin and Classification
 
@@ -378,7 +378,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 ]
 ```
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use-case input without name, meaning, or type, without `identifies` on an `id` field, without `items` on a `list` field, without `fields` on an `object` field, without `choices` on a `choice` field, or with `identifies`, `items`, `fields`, or `choices` on another type, and `reference-unknown` for an `identifies` naming an aggregate part the aggregate does not declare with identity.
+**Checked by:** `litespec check` reports `record-invalid` for a use-case input without name, meaning, or type, without `identifies` on an `id` field, without `items` on a `list` field, without `fields` on an `object` field, without `choices` on a `choice` field, or with `identifies`, `items`, `fields`, or `choices` on another type, and `reference-unknown` for an `identifies` naming an aggregate part the aggregate does not declare with identity.
 
 ### Reuse Input Shapes and Bound Nested Inputs and Variants
 
@@ -394,7 +394,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick shares line-item fields through an `input-shape` cited in `usesShapes`, bounds nested receipt lines with `minItems: 1`, discriminates payout destination `variants` by payment method, and pairs optional fields with an `all-or-none` constraint in `inputConstraints`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an unbounded or malformed nested input, variant, or constraint in `inputConstraints`, and `reference-unknown` for a `shape` or `usesShapes` reference naming no declared `input-shape`.
+**Checked by:** `litespec check` reports `record-invalid` for an unbounded or malformed nested input, variant, or constraint in `inputConstraints`, and `reference-unknown` for a `shape` or `usesShapes` reference naming no declared `input-shape`.
 
 ### Declare Allowed and Denied Caller Kinds on Access
 
@@ -410,7 +410,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick's approve-expense use case allows `person` in `access.callerKinds` and lists `service` in `access.deniedCallerKinds` so only an interactive approver can clear an expense.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an invalid or overlapping caller kind in `access.callerKinds` or `access.deniedCallerKinds`.
+**Checked by:** `litespec check` reports `record-invalid` for an invalid or overlapping caller kind in `access.callerKinds` or `access.deniedCallerKinds`.
 
 ### Mark Every Provider-Verified Input
 
@@ -426,7 +426,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The library sign-in command declares the provider subject with `origin: verified-claim`. Its `verifiedBy` names the provider sign-in entry point.
 
-**Checked by:** `litespec model check` reports `input-claim-unverified` for a claim-shaped input with `origin: caller` on an entry point that authenticates through a provider.
+**Checked by:** `litespec check` reports `input-claim-unverified` for a claim-shaped input with `origin: caller` on an entry point that authenticates through a provider.
 
 ### Return Every Caller-Supplied Identifier from a Reachable Query
 
@@ -442,7 +442,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick's approve-expense command takes `expense` identifying `aggregate/spending.expense` from the caller. The list-expenses query through the same entry point returns `expenseId` identifying the same aggregate, so the manager picks the expense from the list and approves it. A command taking an identifier no query through its entry point returns is reported.
 
-**Checked by:** `litespec model check` reports `caller-identifier-unreachable` for a required caller-supplied identifier on a use case an entry point reaches that no query through the same entry point returns, and `module-identifier-unreachable` (level G) for one on a use case no entry point reaches that no query of its module returns.
+**Checked by:** `litespec check` reports `caller-identifier-unreachable` for a required caller-supplied identifier on a use case an entry point reaches that no query through the same entry point returns, and `module-identifier-unreachable` (level G) for one on a use case no entry point reaches that no query of its module returns.
 
 ### Name Every Aggregate a Use Case Writes or Reads
 
@@ -456,7 +456,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** A write no record names stays invisible: the handler touches a second aggregate, the second aggregate changes, and no diff shows it. Naming each touched aggregate states the read and write footprint beside the behavior.
 
-**Checked by:** `litespec model check` reports `write-undeclared` for a write outside `writes` and `reference-unknown` for an unknown aggregate.
+**Checked by:** `litespec check` reports `write-undeclared` for a write outside `writes` and `reference-unknown` for an unknown aggregate.
 
 ### Keep Reads-Only and Guarded Aggregates Free of Mutations
 
@@ -472,7 +472,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The Claimwick submit-expense command reads the report in `reads` and names it in `consistency.guards`, so it takes a hold on the report without calling `Store` on the report repository.
 
-**Checked by:** `litespec model check` reports `write-undeclared` for a handler that writes or stages an aggregate outside `writes`.
+**Checked by:** `litespec check` reports `write-undeclared` for a handler that writes or stages an aggregate outside `writes`.
 
 ### Change One Aggregate in Each Command
 
@@ -488,7 +488,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense command names `aggregate/spending.expense` in `writes` and lives under the expenses aggregate. The reporting reaction to its reimbursed fact answers in its own transaction instead of joining the write. The attach-receipt command names two aggregates with its atomicity rule in `boundBy` naming the decision recording the invariant, and sits at module level.
 
-**Checked by:** `litespec model check` reports `use-case-writes-invalid` for a command whose `writes` names more than one aggregate without a `boundBy` rule that governs the use case and names a decision in `basedOn`, `record-placement-invalid` for a command writing one aggregate at module level or under another aggregate, and `record-placement-invalid` for a command writing two or more aggregates under one aggregate without `consistency.mode: atomic` or without that aggregate in `writes`.
+**Checked by:** `litespec check` reports `use-case-writes-invalid` for a command whose `writes` names more than one aggregate without a `boundBy` rule that governs the use case and names a decision in `basedOn`, `record-placement-invalid` for a command writing one aggregate at module level or under another aggregate, and `record-placement-invalid` for a command writing two or more aggregates under one aggregate without `consistency.mode: atomic` or without that aggregate in `writes`.
 
 ### Cite the Invariants Most Writers Cite
 
@@ -504,7 +504,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Three library commands write the loan aggregate. Two cite the one-hold-per-copy invariant, and the third is reported.
 
-**Checked by:** `litespec model check` reports `rule-sibling-uncited` (level R) for a command writing an aggregate without citing an invariant most commands writing that aggregate cite.
+**Checked by:** `litespec check` reports `rule-sibling-uncited` (level R) for a command writing an aggregate without citing an invariant most commands writing that aggregate cite.
 
 ### Declare Consistency on Multi-Aggregate Commands
 
@@ -520,7 +520,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense command declares atomic consistency citing the reimbursed-once rule. The self-checkout scan declares per-record consistency across its attempts. The submit-expense command writes the expense and reads the report, so it declares atomic consistency citing the open-report rule with the report in `guards`.
 
-**Checked by:** `litespec model check` reports `consistency-cites-missing` for an atomic multi-aggregate write with no `boundBy`, `atomicity-drift` for `writes` differing from the bound group, `atomicity-invalid` (level G) for a group above 4 aggregates, except where a step of the tenant-erasure process runs the command, and `atomicity-duplicate` (level G) for a command saving more than one atomic write group; `litespec model check` reports `record-invalid` for a query carrying `consistency`.
+**Checked by:** `litespec check` reports `consistency-cites-missing` for an atomic multi-aggregate write with no `boundBy`, `atomicity-drift` for `writes` differing from the bound group, `atomicity-invalid` (level G) for a group above 4 aggregates, except where a step of the tenant-erasure process runs the command, and `atomicity-duplicate` (level G) for a command saving more than one atomic write group; `litespec check` reports `record-invalid` for a query carrying `consistency`.
 
 ### Hold Every Cross-Aggregate Guard Until Commit
 
@@ -536,7 +536,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The submit-expense command reads the report and writes the expense, with the open-report rule in `boundBy`. It names the report in `guards`, so a racing close-report commit either waits or makes submit-expense refuse.
 
-**Checked by:** `litespec model check` reports `guard-undeclared` (level G) for a command whose `boundBy` rule governs an aggregate the command reads but does not write, and whose `consistency.guards` does not name that aggregate, and `guard-module-foreign` for a guard naming an aggregate of another module, or a bound rule over one the command reads but does not write.
+**Checked by:** `litespec check` reports `guard-undeclared` (level G) for a command whose `boundBy` rule governs an aggregate the command reads but does not write, and whose `consistency.guards` does not name that aggregate, and `guard-module-foreign` for a guard naming an aggregate of another module, or a bound rule over one the command reads but does not write.
 
 ### Prove Every Guard Against a Competing Command
 
@@ -552,7 +552,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** A submit-expense scenario carries `competesWith: use-case/spending.close-report`. Its `then` states that the expense is refused because the report closed, or that one command commits first and the other meets the new state.
 
-**Checked by:** `litespec model check` reports `guard-race-scenario-missing` (level G) for a command with `consistency.guards` and no scenario carrying `competesWith`.
+**Checked by:** `litespec check` reports `guard-race-scenario-missing` (level G) for a command with `consistency.guards` and no scenario carrying `competesWith`.
 
 ### Declare Every Effect with One Verb and Its Timing
 
@@ -568,7 +568,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense command declares no effect. It raises its reimbursed fact, the expense-reimbursed integration event translates that fact, and the reporting module's read model answers the published event.
 
-**Checked by:** `litespec model check` reports `effect-undeclared` for an edge the records never declared and `effect-timing-invalid` for a command `sends` or `calls` effect with `inline` timing; `litespec model check` reports `record-invalid` for an effect entry without exactly one verb or its timing.
+**Checked by:** `litespec check` reports `effect-undeclared` for an edge the records never declared and `effect-timing-invalid` for a command `sends` or `calls` effect with `inline` timing; `litespec check` reports `record-invalid` for an effect entry without exactly one verb or its timing.
 
 ### Run Follow-On Work Only from Reactions and Jobs
 
@@ -584,7 +584,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** In the library product, borrowing a copy raises the loan-borrowed fact. The send-due-notice reaction answers it in its own transaction, instead of the borrow command sending the notice.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use-case effect that names `runs` or `emits`.
+**Checked by:** `litespec check` reports `record-invalid` for a use-case effect that names `runs` or `emits`.
 
 ### Name the Idempotency of Every Command
 
@@ -598,7 +598,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** A retried call without a stated idempotency runs twice: a double payout, a double loan, a double notice. Declaring the mode states how repeats collapse. The mode is `key`, `state`, or `none`, with its key template and scope. Mode `none` carries the reason repeats are absent.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a command without an idempotency mode or without the key, scope, or reason its mode needs; `litespec model check` reports `record-invalid` for a key with no `{field}` placeholder or a scope outside `tenant`, `account`, `login`, and `global`; `litespec model check` reports `record-invalid` for a query carrying `idempotency`. `litespec model check` reports `idempotency-key-uncarried` for a key placeholder naming no carried field.
+**Checked by:** `litespec check` reports `record-invalid` for a command without an idempotency mode or without the key, scope, or reason its mode needs; `litespec check` reports `record-invalid` for a key with no `{field}` placeholder or a scope outside `tenant`, `account`, `login`, and `global`; `litespec check` reports `record-invalid` for a query carrying `idempotency`. `litespec check` reports `idempotency-key-uncarried` for a key placeholder naming no carried field.
 
 ### Carry Every Key Placeholder
 
@@ -614,7 +614,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** In Claimwick, `use-case/spending.submit-expense` keys repeats on `{expenseId}`, an input it carries. A key on `{attemptId}` is reported, because no input or triggering event supplies an attempt identifier.
 
-**Checked by:** `litespec model check` reports `idempotency-key-uncarried` (level G) for each key placeholder that no input of a use case, no field of a reaction's triggering event, and no input of a job's run use case carries.
+**Checked by:** `litespec check` reports `idempotency-key-uncarried` (level G) for each key placeholder that no input of a use case, no field of a reaction's triggering event, and no input of a job's run use case carries.
 
 ### State What a Replay Does
 
@@ -630,7 +630,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense command replays with `returns-first-result`. A retried payout returns the first reimbursement instead of posting again.
 
-**Checked by:** `litespec model check` reports `idempotency-replay-missing` for a command `idempotency` without `replay`, or mode `state` without `recognizedBy`, and `idempotency-replay-drift` (level S) for a keyed command whose idempotency declaration replays the first result differently than its `replay` states.
+**Checked by:** `litespec check` reports `idempotency-replay-missing` for a command `idempotency` without `replay`, or mode `state` without `recognizedBy`, and `idempotency-replay-drift` (level S) for a keyed command whose idempotency declaration replays the first result differently than its `replay` states.
 
 ### State the Audit Position of Every Command
 
@@ -644,7 +644,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** An unaudited change with no exemption is a gap nobody admitted: money moves, holds lapse, and no record says who asked. Declaring the level with its target kind (referencing inputs, handler `outputs`, or formatted templates), or the exemption with its justification, states the audit beside the change.
 
-**Checked by:** `litespec model check` reports `audit-missing` for a command without an audit level and target kind or an exemption with its justification.
+**Checked by:** `litespec check` reports `audit-missing` for a command without an audit level and target kind or an exemption with its justification.
 
 ### Declare Every Query Output
 
@@ -660,7 +660,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The list-expenses query declares open and decided groups, each with `{ "mode": "immediate" }` freshness.
 
-**Checked by:** `litespec model check` reports `query-output-missing` for a query with no declared output.
+**Checked by:** `litespec check` reports `query-output-missing` for a query with no declared output.
 
 ### Name the Use Case That Decides a Stale Figure
 
@@ -676,7 +676,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimbursed-expenses list carries `snapshot` freshness and names `use-case/spending.reimburse-expense` in `decidedBy`. A reader seeing a stale row follows the link to the command deciding each reimbursement.
 
-**Checked by:** `litespec model check` reports `freshness-decider-invalid` (level G) for a `decidedBy` naming a query or a use case or aggregate outside the module that owns the figure's source, and `record-invalid` for a `decidedBy` with `immediate` freshness.
+**Checked by:** `litespec check` reports `freshness-decider-invalid` (level G) for a `decidedBy` naming a query or a use case or aggregate outside the module that owns the figure's source, and `record-invalid` for a `decidedBy` with `immediate` freshness.
 
 ### Justify Every Wider Visibility
 
@@ -690,7 +690,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** A read showing more than the aggregates it reads widens without a recorded choice: roles see figures their own grants disallow, and no requirement states the view. Citing the requirement in `widenedBy` keeps the widening a decided choice.
 
-**Checked by:** `litespec model check` reports `widening-cites-missing` for a widened include group with no cited requirement.
+**Checked by:** `litespec check` reports `widening-cites-missing` for a widened include group with no cited requirement.
 
 ### Declare Paging on Every Collection Query
 
@@ -704,7 +704,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** A collection without paging works until the data outgrows it: the first hundred rows return, and the next ten thousand time out. Declaring the order, the cursor or offset, and the default and maximum limits with mode `pages` states the paging beside the read.
 
-**Checked by:** `litespec model check` reports `paging-undeclared` for a collection query with no paging.
+**Checked by:** `litespec check` reports `paging-undeclared` for a collection query with no paging.
 
 ### Type Every Output Field
 
@@ -720,7 +720,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The list-expenses query types its amount field `money`. It types its lines field `list` with the item shape in `items`. The read-expense query types its approval field `object` with the approval moment and approver in `fields`, present once a manager approves the expense.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an output field without `type`.
+**Checked by:** `litespec check` reports `record-invalid` for an output field without `type`.
 
 ### Declare Each Aggregate's Refusals Once
 
@@ -736,7 +736,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The expense aggregate declares `refusal/spending.receipt-missing` with its meaning. The submit-expense refusal cites that id.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a result refusal missing from its aggregate's refusal set, `record-invalid` for a refusal entry without `id` or `title`, and `code-placement-drift` or `record-placement-invalid` for a refusal and its exception declared under different homes: a refusal declared under an aggregate whose exception lives under another aggregate or outside `Domain/`, or an aggregate's exception whose refusal is declared at module level.
+**Checked by:** `litespec check` reports `reference-unknown` for a result refusal missing from its aggregate's refusal set, `record-invalid` for a refusal entry without `id` or `title`, and `code-placement-drift` or `record-placement-invalid` for a refusal and its exception declared under different homes: a refusal declared under an aggregate whose exception lives under another aggregate or outside `Domain/`, or an aggregate's exception whose refusal is declared at module level.
 
 ### Declare Each Module's Refusals Once
 
@@ -752,7 +752,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The spending module declares a module-wide refusal with its meaning. With a `problemTypeBase` of `https://claimwick.example/problems/`, its problem type is the base followed by the code part after the module, and without a base it is the short name, the part after the module.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a result refusal missing from its module's refusal set, `record-placement-invalid` for a module-level refusal raised by exactly one aggregate, and `code-placement-drift` for a module-level refusal carried outside `Domain/` or directly in `Domain/`.
+**Checked by:** `litespec check` reports `reference-unknown` for a result refusal missing from its module's refusal set, `record-placement-invalid` for a module-level refusal raised by exactly one aggregate, and `code-placement-drift` for a module-level refusal carried outside `Domain/` or directly in `Domain/`.
 
 ### End Every Use Case in Named Results
 
@@ -768,7 +768,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense command declares `reimbursed`, with the refusal results citing `refusal/spending.not-approved` and `refusal/spending.already-reimbursed`.
 
-**Checked by:** `litespec model check` reports `use-case-success-missing` for a use case with no success result; each refusal result on the use-case page carries its `refusal`.
+**Checked by:** `litespec check` reports `use-case-success-missing` for a use case with no success result; each refusal result on the use-case page carries its `refusal`.
 
 ### Derive Generic Refusals Instead of Writing Them
 
@@ -784,7 +784,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The library takes `rule/library.unknown-copy` on the id input of each use case loading a copy. Each use case derives `result/<use-case>.not-found` carrying `refusal/library.unknown-copy`, so a handler throwing `library.unknown-copy` is declared with no written result.
 
-**Checked by:** `litespec model check` reports `refusal-generic-written` for a use case writing a generic refusal as a record.
+**Checked by:** `litespec check` reports `refusal-generic-written` for a use case writing a generic refusal as a record.
 
 ### Name Only a Provided Way Out in Each Refusal Sentence
 
@@ -800,7 +800,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick's closed-report refusal carries "This expense falls in a closed report. Reopen the report and submit again." only where the reopen use case exists; otherwise it carries "This expense falls in a closed report, so it cannot be submitted."
 
-**Checked by:** `litespec model check` reports `refusal-next-step-unknown` (level G) for a refusal sentence naming a `use-case/`, `screen/`, or `setting/` id no record holds, or carrying `instead`, `alternatively`, `you can also`, or `or you can`.
+**Checked by:** `litespec check` reports `refusal-next-step-unknown` (level G) for a refusal sentence naming a `use-case/`, `screen/`, or `setting/` id no record holds, or carrying `instead`, `alternatively`, `you can also`, or `or you can`.
 
 ### Name the Result Each Scenario Ends In
 
@@ -814,7 +814,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Rationale:** A scenario without a named result reads well and proves nothing: it illustrates behavior without asserting an ending. Naming the result ties each example to the ending it walks toward, so each test knows what to assert.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a scenario entry without `result`, and `reference-unknown` for a scenario ending in another use case's result. `litespec model check` reports `scenario-result-unknown` for a result id no record declares.
+**Checked by:** `litespec check` reports `record-invalid` for a scenario entry without `result`, and `reference-unknown` for a scenario ending in another use case's result. `litespec check` reports `scenario-result-unknown` for a result id no record declares.
 
 ### Declare the Result a Scenario Ends In
 
@@ -830,7 +830,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** A Claimwick scenario for `use-case/spending.reimburse-expense` ending in `result/reimburse-expense.already-reimbursed` needs a written result with that id. Ending in `result/reimburse-expense.not-found` needs none, because the model derives that refusal.
 
-**Checked by:** `litespec model check` reports `scenario-result-unknown` (level G) for a scenario ending in a result id that no result record declares and that is not a derived generic refusal.
+**Checked by:** `litespec check` reports `scenario-result-unknown` (level G) for a scenario ending in a result id that no result record declares and that is not a derived generic refusal.
 
 ### Prove Every Written Result with a Scenario
 
@@ -846,7 +846,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The reimburse-expense command declares the `already-reimbursed` refusal. A scenario walks an approved expense claimed twice to that refusal.
 
-**Checked by:** `litespec model check` reports `result-scenario-missing` (level G) for a written result no scenario shows.
+**Checked by:** `litespec check` reports `result-scenario-missing` (level G) for a written result no scenario shows.
 
 ### Write Every Scenario in Given When Then
 
@@ -874,7 +874,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 }
 ```
 
-**Checked by:** `litespec model check` reports `record-invalid` for a scenario entry without `given`, `when`, or `then`, and `example-keys-drift` for example rows of one scenario with differing keys.
+**Checked by:** `litespec check` reports `record-invalid` for a scenario entry without `given`, `when`, or `then`, and `example-keys-drift` for example rows of one scenario with differing keys.
 
 ### Exercise Rules from Scenarios
 
@@ -890,7 +890,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** In the library product, a scenario walking a second hold on one copy names `rule/lending.one-hold-per-copy` in `exercises`.
 
-**Checked by:** `litespec model check` reports `scenario-rule-unexercised` for a refusal scenario whose result's rule is not in `exercises`, or an input rule no scenario of the use case exercises, and `exercises-uncited` (level G) for a scenario exercising a rule its use case cites nowhere in its steps, inputs, or results.
+**Checked by:** `litespec check` reports `scenario-rule-unexercised` for a refusal scenario whose result's rule is not in `exercises`, or an input rule no scenario of the use case exercises, and `exercises-uncited` (level G) for a scenario exercising a rule its use case cites nowhere in its steps, inputs, or results.
 
 ### Keep Each Scenario Inside Its Operation
 
@@ -938,7 +938,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Each approval scenario states that the employee holds a session and one submitted expense awaits approval. No shared `background` holds it once.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a use case carrying `background`.
+**Checked by:** `litespec check` reports `record-invalid` for a use case carrying `background`.
 
 ### Summarize Every Use Case, Actor, Role, and External System
 
@@ -954,7 +954,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The submit-expense summary states that an employee files a work expense for approval. Its `steps` list validation, storage, and the approver notice in order, and its Flow section restates them.
 
-**Checked by:** `litespec model review` reports `prose-missing` (level R) for a use case, actor, role, or external system without `summary`.
+**Checked by:** `litespec check --review` reports `prose-missing` (level R) for a use case, actor, role, or external system without `summary`.
 
 ### Tie Every Setting Default to a Requirement
 
@@ -970,7 +970,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The approval-reminder delay declares a duration with an operator-set default of `PT72H`, citing the requirement that each expense is decided within five days.
 
-**Checked by:** `litespec model check` reports `setting-requirement-missing` for a setting default with no cited requirement.
+**Checked by:** `litespec check` reports `setting-requirement-missing` for a setting default with no cited requirement.
 
 ### Name the Settings Each Use Case Reads
 
@@ -986,7 +986,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The send-approver-reminders reaction names `setting/spending.approval-reminder-delay` in `reads`. A move of the delay then meets the reaction reading it.
 
-**Checked by:** `litespec model check` reports `setting-unused` for a setting no record `reads`.
+**Checked by:** `litespec check` reports `setting-unused` for a setting no record `reads`.
 
 ### Name the Configuration Key of Every Operator Setting
 
@@ -1002,7 +1002,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick's `setting/spending.approval-reminder-delay` is set by the operator. It carries `configurationPath` `Spending:ApprovalReminderDelay`.
 
-**Checked by:** `litespec model check` reports `setting-key-missing` (level G) for a setting with `setBy: operator` and no `configurationPath`.
+**Checked by:** `litespec check` reports `setting-key-missing` (level G) for a setting with `setBy: operator` and no `configurationPath`.
 
 ### Give Every Tenant Setting a Change Use Case
 
@@ -1018,7 +1018,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick's `setting/spending.claim-approval-limit` is set by the tenant, and `use-case/spending.change-claim-approval-limit` names it in `reads`. A tenant setting with no such use case is reported.
 
-**Checked by:** `litespec model check` reports `tenant-setting-change-missing` (level G) for a setting with `setBy: tenant` that no `change-*` use case names in `reads`.
+**Checked by:** `litespec check` reports `tenant-setting-change-missing` (level G) for a setting with `setBy: tenant` that no `change-*` use case names in `reads`.
 
 ### Bind Every Keyed Setting in One Marked Element
 
@@ -1034,7 +1034,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** Claimwick's approval-reminder-delay setting carries `configurationPath` `Spending:ApprovalReminderDelay`. One element carries an `implements` mark naming `setting/spending.approval-reminder-delay`, and its name spells the path.
 
-**Checked by:** `litespec model check` reports `setting-unimplemented` (level S) for a keyed setting no marked element implements, and `setting-key-drift` (level S) for a marked element whose name does not spell the setting's `configurationPath`.
+**Checked by:** `litespec check` reports `setting-unimplemented` (level S) for a keyed setting no marked element implements, and `setting-key-drift` (level S) for a marked element whose name does not spell the setting's `configurationPath`.
 
 ### State the Unit of Every Quantity Setting
 
@@ -1050,7 +1050,7 @@ An actor or role `summary` states in plain sentences who the party is and what t
 
 **Example:** The retry backoff declares `unit: seconds`. A timeout with `value.type: duration` and no unit is reported.
 
-**Checked by:** `litespec model check` reports `setting-unit-missing` for a numeric or duration setting declaring no `unit`.
+**Checked by:** `litespec check` reports `setting-unit-missing` for a numeric or duration setting declaring no `unit`.
 
 ## Conventions
 

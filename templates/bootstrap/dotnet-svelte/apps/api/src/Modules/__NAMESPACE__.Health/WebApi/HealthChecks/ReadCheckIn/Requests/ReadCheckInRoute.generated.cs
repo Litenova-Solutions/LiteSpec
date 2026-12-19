@@ -10,5 +10,5 @@ namespace __NAMESPACE__.Health.WebApi.HealthChecks.ReadCheckIn.Requests;
 /// <summary>Read Check-in route values over HTTP.</summary>
 /// <param name="CheckInId">The check-in to read.</param>
 /// <implements>use-case/health.read-check-in#route</implements>
-internal sealed partial record ReadCheckInRoute(
+internal sealed record ReadCheckInRoute(
     [FromRoute] HealthCheckId CheckInId);

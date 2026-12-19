@@ -17,12 +17,12 @@ Each row of the jobs table is one CI job, and each job gates the pull request: w
 | test-backend | Domain, integration, plumbing, and HTTP contract suites pass. | Backend or contract change. | `dotnet test <solution>`. | Runs the tiers the project keeps. | Runs all tiers. |
 | test-frontend | Lint, type-check, and route suite pass. | Frontend change. | `pnpm lint`, `pnpm type-check`, and the route suite. | Runs. | Runs. |
 | measure | Each measured check the change names passes. | Backend, frontend, or measured-requirement change. | k6 thresholds, Lighthouse CI assert, and the ZAP baseline; results feed the model. | Runs. | Runs. |
-| check | Model check, page contract, configuration, prose, and each check reading the in-memory model. | Every pull request. | `litespec model check --record-proof`. | Runs. | Runs. |
+| check | Check, page contract, configuration, prose, and each check reading the in-memory model. | Every pull request. | `litespec check --record-proof`. | Runs. | Runs. |
 | contract | Published document and clients unchanged. | API or contract change. | Regenerate, then `git diff --exit-code`. | Runs. | Runs. |
 
 Projects that select the [Delivery extension](../ext/delivery.md) add its mutation, supply-chain, and release jobs, selected and promoted the same way.
 
-The check job runs `litespec model check --record-proof` after the test run in the same job. That command blocks on the planned-Intent findings and each link finding in each run, on a developer machine and in the pull-request check alike. Only that command writes `.litespec/proof/proofs.json`, from the run on the pull request head, so a merged pull request carries fresh proofs. Exit 3 means a reader was missing; in CI the check job fails on exit 3, so an incomplete inspection blocks the pull request instead of reporting without blocking.
+The check job runs `litespec check --record-proof` after the test run in the same job. That command blocks on the planned-Intent findings and each link finding in each run, on a developer machine and in the pull-request check alike. Only that command writes `.litespec/proof/proofs.json`, from the run on the pull request head, so a merged pull request carries fresh proofs. Exit 3 means a reader was missing; in CI the check job fails on exit 3, so an incomplete inspection blocks the pull request instead of reporting without blocking.
 
 ### Measured Checks by Kind
 
@@ -68,7 +68,7 @@ The committed OpenAPI document and the API types mirror the source: regeneration
 
 **Rationale:** Documentation breaks come in small forms: a record with a missing field, a rejected term, a misconfigured path, a page outside its page contract. Each one is trivial to fix in the pull request that introduced it and hard to trace once later pages build on it. Running the check job on each pull request catches each break where it started.
 
-**Checked by:** `litespec model check` reports `project-invalid` (level G) for a page or configuration that breaks its contract, `litespec model review` reports `page-section-missing`, `page-heading-invalid`, and `prose-missing` (level R) for a page missing a section or heading, or a record that lacks its prose field, and the CI check job fails on exit 3 when a reader is missing.
+**Checked by:** `litespec check` reports `project-invalid` (level G) for a page or configuration that breaks its contract, `litespec check --review` reports `page-section-missing`, `page-heading-invalid`, and `prose-missing` (level R) for a page missing a section or heading, or a record that lacks its prose field, and the CI check job fails on exit 3 when a reader is missing.
 
 ### Run Measured Checks on Every Pull Request
 
@@ -80,7 +80,7 @@ The committed OpenAPI document and the API types mirror the source: regeneration
 
 **Rationale:** Each kind of measure has one tool, and the measured-checks table maps them: k6 for API latency and errors, Lighthouse CI assert for frontend performance and weight, axe in the route suite for accessibility, OpenTelemetry signals for availability and latency objectives, and an ASVS 5.0 level with the ZAP baseline, free static analysis, OSV-Scanner matching the locked dependencies against OSV.dev advisories, and Gitleaks scanning tracked content for leaked secrets, for security. The tools write their result files under `TestResults/`, the builder reads them the way it reads test runs, and the check reports each measured requirement with no check or no passing run.
 
-**Checked by:** `litespec model check` reports `requirement-measure-missing` for a measured requirement with no check or no passing run.
+**Checked by:** `litespec check` reports `requirement-measure-missing` for a measured requirement with no check or no passing run.
 
 ## Conventions
 

@@ -10,9 +10,9 @@ A product release is the verified behavior a team ships as one immutable artifac
 
 ### The Release Gate
 
-A release passes its gate when its blocking checks are green, its scenarios are verified, and every waiver it relies on is live. Whether a finding blocks follows its level: a G finding blocks, an S finding blocks where the reader producing it is qualified, and an R finding blocks nothing. There is no advisory level: `litespec model check` prints findings that block, and `litespec model review` reports the prose quality a person weighs.
+A release passes its gate when its blocking checks are green, its scenarios are verified, and every waiver it relies on is live. Whether a finding blocks follows its level: a G finding blocks, an S finding blocks where the reader producing it is qualified, and an R finding blocks nothing. There is no advisory level: `litespec check` prints findings that block, and `litespec check --review` reports the prose quality a person weighs.
 
-`litespec model check --release` makes `reader-missing` block for a claimed layer, so running that command applies the gate. Under `--release`, a claimed layer whose reader is missing or failing blocks, since the gate judges no evidence a reader it trusts failed to read. A project selecting the [Delivery extension](../ext/delivery.md) adds its formal readiness gate, deployment, and rollback rules on top of this gate.
+`litespec check --release` makes `reader-missing` block for a claimed layer, so running that command applies the gate. Under `--release`, a claimed layer whose reader is missing or failing blocks, since the gate judges no evidence a reader it trusts failed to read. A project selecting the [Delivery extension](../ext/delivery.md) adds its formal readiness gate, deployment, and rollback rules on top of this gate.
 
 Completion is computed from proof: code exists, tests exist, and scenarios pass. The builder computes it on every run, nobody types it, and the book leads with it.
 
@@ -92,7 +92,7 @@ The [access page](access.md) states actors, roles, permissions, and entry points
 
 A module holds one business capability with its domain, its use cases, its infrastructure, and its entry points. A split moves whole aggregates with their use cases, reactions, jobs, read models, and contracts together, and leaves no shared table behind. The [backend architecture page](backend-architecture.md) states the module layout the split preserves. A split moving half an aggregate leaves shared tables and private calls across the new boundary, and the two modules then change together.
 
-The split runs as a sequence the team reviews: declare the new module, move the records and code with their marks intact, point cross-module reads at the new public query or decision port, move the stored documents with a storage migration, and retire the old paths. Claimwick splits payouts out of spending by moving the payout aggregate with its issue and reimburse use cases, its contracts, and its jobs into the new module, while spending reads payout state through the new public query alone. Each step keeps `model check` green, so the split lands as no large unverified move.
+The split runs as a sequence the team reviews: declare the new module, move the records and code with their marks intact, point cross-module reads at the new public query or decision port, move the stored documents with a storage migration, and retire the old paths. Claimwick splits payouts out of spending by moving the payout aggregate with its issue and reimburse use cases, its contracts, and its jobs into the new module, while spending reads payout state through the new public query alone. Each step keeps `litespec check` green, so the split lands as no large unverified move.
 
 ### Operating Records
 
@@ -118,7 +118,7 @@ Hosts read and write trace context as W3C Trace Context `traceparent` and `trace
 
 Each host exposes `/health/live` with no dependency checks and `/health/ready` with its critical dependencies. When a required dependency fails, readiness fails so the orchestrator stops sending traffic, while liveness stays true so the orchestrator keeps a healthy process running. Each host that runs jobs or outbox processing publishes liveness, readiness, processing rate, failure count, retry count, oldest pending age, and shutdown behavior, so a growing queue shows before it turns into an incident.
 
-An external-system record can set `optional: true` and state `whenDisabled` to permit an unconfigured capability. A production readiness body lists that capability under `disabledCapabilities`; `litespec verify production-smoke` accepts it only when it matches an optional external system. A required unconfigured capability still fails readiness, and an entry under `stubAdapters` still fails with `stub-adapter-shown` even when the system is optional.
+An external-system record can set `optional: true` and state `whenDisabled` to permit an unconfigured capability. A production readiness body lists that capability under `disabledCapabilities`; `litespec verify --production` accepts it only when it matches an optional external system. A required unconfigured capability still fails readiness, and an entry under `stubAdapters` still fails with `stub-adapter-shown` even when the system is optional.
 
 Network calls declare an explicit timeout and a cancellation path. Retries stay bounded and cover idempotent operations only, since a repeated call that acted repeats the act. Each HTTP client registration carries its resilience policy.
 
@@ -166,9 +166,9 @@ Some consumers ship on their own schedule: public clients, partner clients, mobi
 
 **Statement:** An Intent or Behavior change MUST pass the G checks with the book.
 
-**Rationale:** G checks read records alone: shape, references, links, reachability, coverage, and the Behavior rules the check list names. Without them, a renamed record or a moved file silently breaks the references other pages rely on, and the book renders a graph that no longer holds. The command `litespec model check --since <ref>` blocks on findings about records and code changed since `<ref>` and reports the rest, so an adopting project clears new findings first.
+**Rationale:** G checks read records alone: shape, references, links, reachability, coverage, and the Behavior rules the check list names. Without them, a renamed record or a moved file silently breaks the references other pages rely on, and the book renders a graph that no longer holds. The command `litespec check --since <ref>` blocks on findings about records and code changed since `<ref>` and reports the rest, so an adopting project clears new findings first.
 
-**Checked by:** `litespec model check` exits zero when it reports no G finding, such as `record-invalid`, and the inspection was complete.
+**Checked by:** `litespec check` exits zero when it reports no G finding, such as `record-invalid`, and the inspection was complete.
 
 ### Run One LiteSpec Build
 
@@ -184,7 +184,7 @@ Some consumers ship on their own schedule: public clients, partner clients, mobi
 
 **Example:** The Claimwick expense product pins `LiteSpec.Cli` 7.0.0 in `.config/dotnet-tools.json`, references `LiteSpec.Analyzers` 7.0.0 from its central package file, and runs the checks with the 7.0.0 CLI.
 
-**Checked by:** `litespec model check` reports `toolchain-drift` when any two of the three name different builds.
+**Checked by:** `litespec check` reports `toolchain-drift` when any two of the three name different builds.
 
 ### Regenerate Application Contracts
 
@@ -258,7 +258,7 @@ Some consumers ship on their own schedule: public clients, partner clients, mobi
 
 **Example:** Before the Claimwick release, the team boots the production compose file with the example environment file, migrates the empty database, and sees the readiness path answer and the expense API answer behind the proxy, with no stub mail sender bound.
 
-**Checked by:** `litespec verify production-smoke` reports `production-readiness-failed`, `path-failed` and `stub-adapter-shown` for the project that names a production block in `verify`.
+**Checked by:** `litespec verify --production` reports `production-readiness-failed`, `path-failed` and `stub-adapter-shown` for the project that names a production block in `verify`.
 
 ### Keep Old Routes Redirecting After a Move
 
@@ -338,7 +338,7 @@ Some consumers ship on their own schedule: public clients, partner clients, mobi
 
 **Example:** A Claimwick host answers `/health/live` with no checks and `/health/ready` only while its database answers.
 
-**Checked by:** `litespec verify production-smoke` reports `production-readiness-failed` for the project that names a production block in `verify`.
+**Checked by:** `litespec verify --production` reports `production-readiness-failed` for the project that names a production block in `verify`.
 
 ### Publish Processing Signals for Jobs and Outbox Work
 

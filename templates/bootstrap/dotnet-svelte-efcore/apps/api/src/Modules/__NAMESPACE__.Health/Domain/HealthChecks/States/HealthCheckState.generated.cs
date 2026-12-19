@@ -8,7 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace __NAMESPACE__.Health.Domain.HealthChecks.States;
 
 /// <summary>The lifecycle states of one health-check.</summary>
-internal abstract partial record HealthCheckState
+internal abstract record HealthCheckState
 {
     /// <summary>The stable code the store carries for the state.</summary>
     public abstract string Code { get; }
@@ -42,7 +42,7 @@ internal abstract partial record HealthCheckState
 }
 
 /// <summary>The check-in is stored with its time and note.</summary>
-internal sealed partial record HealthCheckRecordedState : HealthCheckState
+internal sealed record HealthCheckRecordedState : HealthCheckState
 {
     /// <inheritdoc />
     public override string Code => RecordedCode;

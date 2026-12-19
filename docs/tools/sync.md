@@ -2,74 +2,88 @@
 
 ## Name
 
-`litespec sync` writes the sealed generated files the records determine for the selected stacks: the .NET module, domain, application, persistence, transport, and test files, the TypeScript client tables and screen contracts of each Svelte frontend, and the Svelte slice, form, shell, and browser harness files.
+`litespec sync` formats the record files, renders the derived artifacts, writes the sealed generated files the records determine for the selected stacks, writes the thin `AGENTS.md` block with `.agents/rules/` and the harness hooks, and, with `--scaffold <id>`, writes the starter hand-owned files of one record.
 
 ## Synopsis
 
 ```bash
 litespec sync [--root <consumer>] [--check] [--clients] [--help]
+litespec sync --scaffold <id> [--root <consumer>] [--diff] [--no-tests]
 ```
 
 ## Description
 
-The command reads the built project model and writes every convention-derived target by convention from `project.name`, the selected stacks, the closed persistence pair under `stackConfig.dotnet.persistence`, the selected extensions, and the declared frontends, as [Project File](../reference/project-file.md#convention-derived-sync-targets) states. The project file holds no target list and no per-target style choices, so two consumers that select the same stacks and persistence pair derive the same targets:
+The command reads the built project model and derives every target by convention from `project.name`, the selected stacks, the closed persistence pair under `stackConfig.dotnet.persistence`, the selected extensions, and the declared frontends, as [Project File](../reference/project-file.md#convention-derived-sync-targets) states. The project file holds no target list and no per-target style choices, so two consumers that select the same stacks and persistence pair derive the same targets.
 
-- Module-level targets write one or more `*.generated.cs` files into each module `Generated` folder: `refusal-codes` writes `RefusalCodes.generated.cs` with one public constant per declared refusal, `permissions` writes `Permissions.generated.cs`, `event-decisions` writes `EventDecisions.generated.cs` with the `ignored`, `consumed`, or `missing` outcome the records derive for each domain event, `closed-sets` writes `ClosedSets.generated.cs`, `module-wiring` writes `{Module}ModuleWiring.generated.cs` and the sealed `{Module}Module.generated.cs` entry type, `outbox-wiring` writes `OutboxWiring.generated.cs` and one translator file per translated domain event, `telemetry-wiring` writes `TelemetryWiring.generated.cs`, `persistence-registry` writes `PersistenceRegistry.generated.cs`, and `aggregate-transitions` writes `AggregateTransitions.generated.cs`.
-- Domain targets write sealed `*.generated.cs` files beside the hand-written domain code: `typed-ids` writes one typed identifier struct per aggregate, `aggregate-states` writes the sealed state record hierarchy per stateful aggregate, `domain-events` and `domain-exceptions` write the sealed event records and refusal exceptions, `contract-events` writes the public contract event records, `rule-tables` writes the dated rule table data and lookup helpers, and `aggregate-transition-guards` writes the per-act state guards of each stateful aggregate.
-- Application targets write one sealed `*.generated.cs` file set per command or query use case in its slice folder: `use-case-messages` writes the message and result records, `pipeline-definitions` writes the authorization, audit, tenancy, idempotency, and hold definitions in hold order, `validators` writes the structural input checks, `parsers` writes the parsed input record and parser, `context-loaders` writes the per-slice `{UseCase}Context` record and `{UseCase}ContextLoader` class for every use case whose reads name an aggregate outside its writes, `command-handlers` and `query-handlers` write the partial handler files, and `settings-accessors` writes one typed accessor per setting record.
-- Persistence targets follow the closed persistence pair the project file selects, so a Marten project derives `marten-repositories` and `marten-configurations` and an EF Core project derives `efcore-repositories` and `efcore-configurations`, and both derive `read-models`, `read-model-projectors`, `cross-module-readers`, and `stored-contracts`, the last writing `StoredContractCatalog.generated.cs` so a renamed or missing aggregate type fails compilation.
-- Transport and adapter targets write `webapi-transport` endpoint, request, response, and contract files per HTTP-reachable use case, `external-systems` port, model, adapter, and registration files per external system, `notifications` notification, deduplication key, and dispatcher files per notification, and `mcp-tools` tool files per MCP-exposed use case when the `ai-mcp` extension is selected.
-- Reaction, job, and process targets write `reaction-dispatch` handlers, schedules, and job files, `process-dispatch` process state and orchestrator files, and `recurring-jobs` registration and batch source files from the reaction, job, and process records.
-- `cast` writes the typed cast data the records determine from `.litespec/cast.yaml`: `CastData.generated.cs` for a .NET stack and `cast.generated.ts` for a Svelte stack.
-- Test support targets write `calculation-examples` theory data per scenario holding an examples table, `scenario-harness` writes `ScenarioHarness.generated.cs` with the phase scopes and the outbox test harness contract, `scenario-tests` writes the generated scenario test classes, and `withheld-tests` writes `WithheldTests.generated.cs` from the held-back proof cases under `.litespec/proof/withheld/`.
-- Svelte targets write `use-case-hooks.generated.ts` per frontend, `screen-data-slices` writes `queries.generated.ts`, `commands.generated.ts`, and `prefetch.generated.ts` per screen, `screen-forms` writes `forms.generated.svelte.ts` per qualifying form, wizard, and settings screen, `screen-shells` writes the list, detail, form, and settings shells of each frontend once, and `browser-scenario-harness` writes `scenarios.generated.ts`. Slices and forms are generated by default whenever the frontend target exists and the screen qualifies, and a shell is emitted only for a CRUD screen whose required template facts are complete.
+The command first rewrites every record file under the record roots, and the glossary file, into canonical form. With `--check` it writes nothing and lists each file that would change. It then renders the derived artifacts: the fenced generated regions in explanation files and documents, `litespec-records.ts` in each Svelte frontend frame, and the sealed generated files listed below. When a record file does not parse, the command writes nothing, names each invalid file, and exits 2, so a synced file is never quietly short.
 
-Generated files are sealed: sync owns every `*.generated.*` file and a consumer never hand-edits one. A hand-written non-partial file that suppresses a generated file sync can render fails check with `sync-suppressed` at level S, and a hand-written partial companion beside a generated file outside the four sanctioned partial hook slots below fails check with `generated-partial-unauthorized` at level S. The four sanctioned slots are the aggregate root behavior hook (`{Root}.cs` or `{Root}.{UseCase}.cs` declaring `partial void {Act}Body`), the custom cross-field validation hook (`{UseCase}Validator.cs` declaring `partial void ValidateCrossFieldRules`), the custom non-declarative handler hook (`{UseCase}Handler.cs` declaring `partial Task ExecuteAsync`, used only when the use case states `customHandler: true`), and the custom module adapter wiring hook (`{Module}Module.cs` at the module root declaring `partial void ConfigureCustomAdapters`).
+The generated regions, each fenced by `<!-- generated:<name> -->` and `<!-- /generated:<name> -->`, are `alert-inventory`, `runbook-index`, and `operations-log` in explanation files and documents; `source-links` at the end of each research and constraint explanation that declares sources; `decision-index` in the README of a decisions folder; and `waiver-index` in the README of the product `governance/waivers/` folder. Rendering touches no text outside the fences.
 
-| Target Kind | Stack | Generated Files |
-|:---|:---|:---|
-| `refusal-codes`, `permissions`, `event-decisions`, `closed-sets`, `module-wiring`, `outbox-wiring`, `telemetry-wiring`, `persistence-registry`, `aggregate-transitions` | `dotnet` | `Generated/*.generated.cs` per module, including `RefusalCodes.generated.cs`, `Permissions.generated.cs`, `EventDecisions.generated.cs`, `ClosedSets.generated.cs`, `{Module}ModuleWiring.generated.cs`, `{Module}Module.generated.cs`, `OutboxWiring.generated.cs`, `TelemetryWiring.generated.cs`, `PersistenceRegistry.generated.cs`, and `AggregateTransitions.generated.cs` |
-| `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `contract-events`, `rule-tables`, `aggregate-transition-guards` | `dotnet` | Sealed `*.generated.cs` domain files beside the hand-written domain code |
-| `use-case-messages`, `pipeline-definitions`, `validators`, `parsers`, `context-loaders`, `command-handlers`, `query-handlers`, `settings-accessors` | `dotnet` | Sealed `*.generated.cs` files per use case slice folder, including `{UseCase}Context.generated.cs` and `{UseCase}ContextLoader.generated.cs` |
-| `marten-repositories` and `marten-configurations`, or `efcore-repositories` and `efcore-configurations` | `dotnet` | Sealed `*.generated.cs` repository and configuration files for the selected persistence pair |
-| `read-models`, `read-model-projectors`, `cross-module-readers`, `stored-contracts` | `dotnet` | Sealed `*.generated.cs` read model, projector, reader, and `StoredContractCatalog.generated.cs` files |
-| `webapi-transport`, `external-systems`, `notifications`, `reaction-dispatch`, `process-dispatch`, `recurring-jobs` | `dotnet` | Sealed `*.generated.cs` transport, adapter, notification, reaction, process, and job files |
-| `mcp-tools` | `dotnet` | Sealed `*.generated.cs` tool files, only when the `ai-mcp` extension is selected |
-| `cast`, `calculation-examples`, `scenario-harness`, `scenario-tests`, `withheld-tests` | `dotnet` | `CastData.generated.cs`, calculation example files, `ScenarioHarness.generated.cs`, scenario test files, and `WithheldTests.generated.cs` |
-| `svelte-use-case-hooks`, `screen-data-slices`, `screen-forms`, `screen-shells`, `browser-scenario-harness`, `cast` | `svelte` | `use-case-hooks.generated.ts`, per-screen slice and form files, `*ScreenShell.generated.svelte`, `scenarios.generated.ts`, and `cast.generated.ts` |
+The command then writes the agent files. The root `AGENTS.md` holds one single `<!-- generated:litespec -->` block, strictly under 60 lines and about 2 KB: the release version, the persistence and extensions line, the four MCP tools and the three core commands `sync`, `check`, and `verify`, and a pointer to the eight-slot Hand-Written Taxonomy. Every line outside that region is left byte for byte as it was. When `AGENTS.md` holds no region, the command inserts it after the first heading, or at the end when no heading exists; when the file is missing, it writes it from the project title. A consumer `AGENTS.md` over 120 total lines raises the blocking `agent-context-oversized` finding in `litespec check`.
 
-For each frontend the command also writes the shared TypeScript tables: `refusals.ts` holds every declared refusal code, its meanings map, and per-use-case refusal dictionaries, `permissions.ts` holds every declared permission id, and `capabilities.generated.ts` maps each screen route to the permissions its offered use cases need. Each browser frontend frame also holds `navigation.generated.ts`, built from its entry point navigation, and `screen-contracts.generated.ts`, with one typed contract object per screen binding its id, route, archetype, template, shell, transport, and search parameters, typed route-parameter href builders, per-offered-use-case operation ids and refusal unions, the permissions those use cases need, and the display states the screen declares.
+Each selected stack gets path-scoped rule files only under `.agents/rules/`, one file per stack area with one line per unchecked judgment provision of that area, plus the shared `spec-writing.md` and `ui-routes.md` files. The dotnet stack gets three layer rule files instead of one area file: `dotnet-domain`, `dotnet-application`, and `dotnet-infrastructure`, each under 40 lines with its layer paths. No rule tree is written under `.claude/rules/`, `.cursor/rules/`, or `.github/instructions/`.
 
-The `template` line of a screen contract holds the component name of the default page template of the screen archetype, read from the UI Registry in the release `registry/registry.json` where each page template item names its archetype. A screen that declares no archetype gets `PageFrame`, and the command stops with an error when no item serves the archetype. The `template` line is read by the task packet, by the screen scaffold, and by the route template rule.
+The command copies the litespec skill and, for the dotnet stack, the `litespec-domain-design` and `litespec-application-design` skills, and, for the svelte stack, the `litespec-svelte-design` skill, into `.agents/skills/`. It merges the hook block into `.claude/settings.json`: a `PostToolUse` entry on `Edit|Write` running `litespec hook post-edit` and a `Stop` entry running `litespec hook pre-stop`, keeping every existing entry it did not write. Stale generated files of the retired duplicate rule trees are deleted; a file without the sync marker is never deleted.
 
-A list screen contract also holds its columns and its list facts, a detail screen holds its detail facts, a form or wizard screen holds its form command and fields, a settings screen holds one section per offered command, a report screen holds its report query, parameters, columns, and exports, and a workbench screen holds its read facts and one decision per offered command. A screen whose contract cannot render is reported with its file and reason while every other file is still written, and the command exits 1.
+The generated code targets are:
 
-A target with no record holding its kind writes no files, and a TypeScript table with no entries writes no file. Rendering is deterministic: modules, files, and entries order by identifier, so two runs write byte-identical files. Every generated file opens with a header line saying `litespec sync` wrote it from the records and naming the command to rerun, followed by the auto-generated mark where the file kind carries one, and orphan generated files from an earlier run are deleted on the next run.
+- Module-level targets write one or more `*.generated.cs` files into each module `Generated` folder: `refusal-codes`, `permissions`, `event-decisions`, `closed-sets`, `module-wiring`, `outbox-wiring`, `telemetry-wiring`, `persistence-registry`, and `aggregate-transitions`, including `RefusalCodes.generated.cs`, `Permissions.generated.cs`, `EventDecisions.generated.cs`, `ClosedSets.generated.cs`, `{Module}ModuleWiring.generated.cs`, `{Module}Module.generated.cs`, `OutboxWiring.generated.cs`, `TelemetryWiring.generated.cs`, `PersistenceRegistry.generated.cs`, and `AggregateTransitions.generated.cs`.
+- Domain targets write sealed `*.generated.cs` files beside the hand-written domain code: `typed-ids`, `aggregate-states`, `domain-events`, `domain-exceptions`, `contract-events`, `rule-tables`, and `aggregate-transition-guards`.
+- Application targets write one sealed `*.generated.cs` file set per command or query use case in its slice folder: `use-case-messages`, `pipeline-definitions`, `validators`, `parsers`, `context-loaders`, `command-handlers`, `query-handlers`, and `settings-accessors`, including `{UseCase}Context.generated.cs` and `{UseCase}ContextLoader.generated.cs`.
+- Persistence targets follow the closed persistence pair the project file selects, so a Marten project derives `marten-repositories` and `marten-configurations` and an EF Core project derives `efcore-repositories` and `efcore-configurations`, and both derive `read-models`, `read-model-projectors`, `cross-module-readers`, and `stored-contracts`, the last writing `StoredContractCatalog.generated.cs`.
+- Transport and adapter targets write `webapi-transport`, `external-systems`, `notifications`, `reaction-dispatch`, `process-dispatch`, and `recurring-jobs` files, and `mcp-tools` tool files per MCP-exposed use case only when the `ai-mcp` extension is selected.
+- `cast` writes the typed cast data the records determine from `.litespec/cast.yaml`: `CastData.generated.cs` for a .NET stack and `cast.generated.ts` for a Svelte stack. Test support targets write `calculation-examples`, `scenario-harness`, `scenario-tests`, and `withheld-tests` files, including `ScenarioHarness.generated.cs` and `WithheldTests.generated.cs` from the held-back proof cases under `.litespec/proof/withheld/`.
+- Svelte targets write `use-case-hooks.generated.ts` per frontend, `screen-data-slices` files per screen, `screen-forms` files per qualifying form, wizard, and settings screen, `screen-shells` files per frontend once, and `browser-scenario-harness` `scenarios.generated.ts`. Slices and forms are generated by default whenever the frontend target exists and the screen qualifies, and a shell is emitted only for a CRUD screen whose required template facts are complete.
+
+For each frontend the command also writes the shared TypeScript tables: `refusals.ts`, `permissions.ts`, and `capabilities.generated.ts`, and each browser frontend frame also holds `navigation.generated.ts` and `screen-contracts.generated.ts`, with one typed contract object per screen binding its id, route, archetype, template, shell, transport, and search parameters. The `template` line of a screen contract holds the component name of the default page template of the screen archetype, read from the UI Registry in the release `registry/registry.json`. A screen that declares no archetype gets `PageFrame`, and the command stops with an error when no item serves the archetype. A screen whose contract cannot render is reported with its file and reason while every other file is still written, and the command exits 1.
+
+A target with no record holding its kind writes no files, and a TypeScript table with no entries writes no file. Rendering is deterministic: modules, files, and entries order by identifier, so two runs write byte-identical files. Every generated file opens with a header line saying `litespec sync` wrote it from the records and naming the command to rerun, and orphan generated files from an earlier run are deleted on the next run.
+
+Generated files are sealed: sync owns every `*.generated.*` file and a consumer never hand-edits one. A hand-written non-partial file that suppresses a generated file sync can render fails check with `sync-suppressed` at level S, and a hand-written partial companion beside a generated file outside the four sanctioned partial hook slots fails check with `generated-partial-unauthorized` at level S. The four sanctioned slots are the aggregate root behavior hook (`partial void {Act}Body`), the custom cross-field validation hook (`partial void ValidateCrossFieldRules`), the custom non-declarative handler hook (`partial Task ExecuteAsync`, only when the use case states `customHandler: true`), and the custom module adapter wiring hook (`partial void ConfigureCustomAdapters`).
 
 With `--check` the command writes nothing, lists each file it would write, rewrite, or delete, and exits 1 when any would change. With `--clients` the command also runs each configured client package OpenAPI export script and client regeneration step after writing the sync files, and `--clients` cannot combine with `--check` because regeneration writes files.
 
-When a record file does not parse, the command writes nothing, names each invalid file, and exits 2, so a synced file is never quietly short.
+### Scaffold One Record with Sync Scaffold
+
+With `--scaffold <id>`, the command writes the starter hand-owned files of one record instead of the generated files above. Existing files are never overwritten: they are skipped and listed, and the folder for each written file is created when it does not exist. `--scaffold` cannot combine with `--check` or `--clients`, and `--diff` and `--no-tests` require `--scaffold <id>`.
+
+For a use case id such as `use-case/books.post-entry`, the command writes normal single-file non-partial C# files named from the record id: `PostEntryCommand` in `Application/UseCases/{Aggregates}/PostEntry/Inputs/`, with its result in `Outputs/` and its pipeline definitions in `Definitions/`. A module-level use case takes the `Module` segment in `Application/UseCases/Module/{UseCase}/`.
+
+It writes the command or query message, its handler, a validator for a command with structural input rules, the result, and one definition file each for authorization, audit, tenancy, and idempotency, filled from the record; a concern the record does not state still gets its definition file, with an explicit exemption or none declaration. A message with more than six fields takes init properties instead of a wide positional record. When a web entry point reaches the use case, it also writes the endpoint with its request and response models.
+
+Unless `--no-tests` is passed, it also writes `{UseCase}ScenarioTests.cs` and, when a web entry point reaches the use case, `{UseCase}HttpTests.cs`, each holding `ScenarioRunner` steps, `AwesomeAssertions` assertions, `<proves>` marks, and one PascalCase scenario-slug method for every declared scenario. The handler bodies are minimal: a command handler loads the aggregate, calls the act named after the use case verb, and stages it, and the command prints the aggregate act it expects.
+
+With `reaction/<module>.<name>` or `job/<module>.<name>`, the command writes the test file of that reaction or job under the matching test project folder, unless `--no-tests` is passed. With `process/<module>.<name>`, it writes the orchestrator of one process under the driving module `Application/Processes/` folder, driving the record steps through the saga contract and sending the completion command last, plus its process test file unless `--no-tests` is passed. The driving module needs a declared module project; without one, or when a step, the completion, the trigger, or the correlation key names nothing the records hold, the command names the gap and writes nothing.
+
+With `screen/<id>`, or a bare id that names a screen record, the command writes the page template the screen archetype maps to, filled from the screen record, at `src/routes/<route>/+page.svelte`. The template is the `template` the screen contract names: `ListPage` for `list`, `FormPage` for `form`, and `PageFrame` for `custom` or for a screen with no archetype. The command prints the template name as `Template: <name>` and refuses a screen whose route it cannot draw, naming the gap and writing nothing. The data the page draws stays as typed empty constants, so the route holds no sample data. A Claimwick expense list therefore starts with `ListPage`, its six columns and its `Submit Expense` command, and an empty row list.
+
+With `--diff`, the scaffold form writes nothing and prints each file it would create with its full content, one `---` header line per file. When a record file does not parse, the scaffold form writes nothing, names each invalid file, and exits 2. When the id lists no use case, reaction, job, process, or screen, the command writes nothing and exits 1.
 
 ## Arguments
 
-None.
+| Argument | Required | Effect |
+|:---|:---|:---|
+| `<id>` value of `--scaffold` | only with `--scaffold` | The use case, reaction, job, process, or screen record to scaffold the starter files of. |
 
 ## Options
 
 | Option | Default | Effect |
 |:---|:---|:---|
 | `--root <consumer>` | the working directory | The folder to start from. The command uses the first folder at or above it that holds `.litespec/project.yaml`. |
-| `--check` | off | Writes nothing, lists each file that would change, and exits 1 when any would. |
+| `--check` | off | Writes nothing, lists each file that would change, and exits 1 when any would. Cannot combine with `--clients` or `--scaffold`. |
 | `--clients` | off | Runs each configured OpenAPI export and client regeneration step after writing sync files. |
+| `--scaffold <id>` | off | Writes the starter hand-owned files of one record id instead of the generated files, skipping existing files. |
+| `--diff` | off | With `--scaffold`, writes nothing and prints each file it would create with its full content. |
+| `--no-tests` | off | With `--scaffold`, skips generating test files for a use case, reaction, job, or process. |
 | `--help` | off | Prints the usage text and exits 0. |
 
 ## Exit Codes
 
 | Code | Meaning |
 |:--|:--|
-| `0` | The files are written, or `--check` found every file current. |
-| `1` | A file would change with `--check`, the records cannot be read, a file cannot be written, a derived target is invalid while the valid targets are still written, a screen contract cannot render, or a `--clients` step fails. |
-| `2` | The options are invalid, the root holds no project file, or a record file does not parse. |
+| `0` | The files are written, `--check` found every file current, or `--scaffold --diff` printed the files it would create. A second scaffold run skips every file and exits 0. |
+| `1` | A file would change with `--check`, the records cannot be read, a file cannot be written, a derived target is invalid while the valid targets are still written, a screen contract cannot render, a `--clients` step fails, or a scaffold id names no record or a screen that cannot be drawn. |
+| `2` | The options are invalid or combined wrongly, the root holds no project file, or a record file does not parse. |
 
 ## Examples
 
@@ -91,8 +105,19 @@ Write the files and regenerate each configured frontend client:
 litespec sync --root ../consumer --clients
 ```
 
-No target declaration appears in the consumer project file: the stacks, the closed persistence pair, the selected extensions, and the frontends the project file states determine every target, so the same three commands serve every consumer shape.
+Scaffold one use case from its record, and print the files a scaffold would create without writing:
+
+```bash
+litespec sync --scaffold use-case/lending.borrow-copy --root ../consumer
+litespec sync --scaffold use-case/lending.borrow-copy --root ../consumer --diff
+```
+
+Scaffold the starting route of one screen:
+
+```bash
+litespec sync --scaffold screen/claimwick-app.expense-decision --root ../consumer
+```
 
 ## Underneath
 
-The command opens the consumer through the same root walk `litespec model check` uses, builds the project model, derives every applicable target by convention, and renders every target, every frontend client table, and every generated contract and app file in memory. `litespec model check` renders the same plan and reports each missing, differing, or suppressed file as a `sync-drift` or `sync-suppressed` finding, so the check fails exactly when `sync` would write or when a hand-written file suppresses a generated file. Nothing beneath this command is separately runnable.
+The command opens the consumer through the consumer root walk, builds the project model, formats the record files, derives every applicable target by convention, and renders every target, every frontend client table, every generated region, and every agent file in memory before writing. `litespec check` renders the same plan and reports each missing, differing, or suppressed file as a `sync-drift` or `sync-suppressed` finding, so the check fails exactly when `sync` would write or when a hand-written file suppresses a generated file. Nothing beneath this command is separately runnable.

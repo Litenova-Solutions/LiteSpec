@@ -19,8 +19,8 @@ Tier 1 does not replace Tier 2: a route can type-check and still leak raw keys, 
 The instant static gates are:
 
 - `svelte-check`, with strict TypeScript and typed `screen-contracts.generated.ts`.
-- `dotnet litespec model check`.
-- `dotnet litespec sync --check`.
+- `litespec check`.
+- `litespec sync --check`.
 - `knip`, reporting no unused files, dead exports, or orphaned module exports.
 - `eslint`, with the twenty-two `@litespec` rules in the recommended config, each scoped to the files it governs: `no-raw-color` on `src/**/*.{svelte,ts}` except `app.css`; `route-imports` on `src/routes/**`; `no-non-const-assertions` on `src/routes/**`, `src/lib/modules/**`, and `src/lib/components/product/**` except generated files and `src/lib/app/api/**`; `no-style-element` on `src/routes/**`, `src/lib/components/blocks/**`, and `src/lib/components/product/**/*.svelte`; `no-unpaired-overflow-x` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`, passing `overflow-x-auto` paired with `overflow-y-hidden` on the same element or on a `role="region"` element with `tabindex="0"`; `no-sm-container-in-blocks` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`; `no-iso-date-constructor` on `src/**/*.{svelte,ts}`; `block-imports`, `no-block-outer-margin`, and `block-chrome` on `src/lib/components/blocks/**`; `logical-direction` on `src/lib/components/blocks/**` and `src/lib/components/product/**/*.svelte`; `route-layout-vocabulary` on `src/routes/**/*.svelte`; `route-template` on `src/routes/**/+page.svelte`; `no-raw-fetch` on `src/**/*.svelte` and `src/**/*.ts` except `src/lib/app/api/**` and `**/*.generated.ts`; `no-manual-query-keys` on `src/routes/**`, `src/lib/screens/**`, and `src/lib/modules/**` except generated files; `no-legacy-svelte-stores` on `src/**/*.svelte` and `src/**/*.ts`; `no-state-sync-effect` on `src/**/*.svelte` and `src/**/*.svelte.ts`; `module-entry-imports` on `src/lib/modules/**` and `src/lib/screens/**`; `use-shared-form-creator` on route, screen, and module components; `exhaustive-refusal-handling` on `src/routes/**`, `src/lib/screens/**`, and `src/lib/modules/**`; `route-permission-gate` on route and screen components; and `thin-route-script` on `src/routes/**/+page.svelte`.
 
@@ -118,7 +118,7 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 | `ui.breadcrumbs.includeActiveTab` | `true`, `false` | `true` |
 | `ui.limits.offers` | A number | `4` |
 
-`model check` enforces `ui.limits.offers`.
+`litespec check` enforces `ui.limits.offers`.
 
 ## Standards
 
@@ -130,13 +130,13 @@ A project can tune copy casing, breadcrumbs, and screen composition limits. How 
 
 **Applies to:** artifact: any; when: project
 
-**Statement:** Every frontend change MUST pass `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `knip`, and `eslint`, which runs every `@litespec` rule in the recommended configuration of `@litespec/eslint-plugin`, with `no-raw-color` exempting `app.css`.
+**Statement:** Every frontend change MUST pass `svelte-check`, `litespec check`, `litespec sync --check`, `knip`, and `eslint`, which runs every `@litespec` rule in the recommended configuration of `@litespec/eslint-plugin`, with `no-raw-color` exempting `app.css`.
 
 **Rationale:** Static checks catch type drift, stale generated contracts, model drift, dead exports, and forbidden styling or import patterns before a slower browser run.
 
 **Example:** Claimwick changes a screen record, runs generated sync, and fails `svelte-check` until a generated route parameter is supplied; `knip` then reports a dead module export left by an old table component.
 
-**Checked by:** `svelte-check`, `dotnet litespec model check`, `dotnet litespec sync --check`, `knip`, and `eslint` exit zero on the changed project.
+**Checked by:** `svelte-check`, `litespec check`, `litespec sync --check`, `knip`, and `eslint` exit zero on the changed project.
 
 ### Run Route Health on Every Route
 
@@ -274,4 +274,4 @@ None.
 
 This informative example demonstrates `litespec/core/ui-verification#run-instant-static-gates`, `litespec/core/ui-verification#run-route-health-on-every-route`, `litespec/core/ui-verification#render-cast-seeded-html-filmstrip`, `litespec/core/ui-verification#run-end-to-end-flow-journeys`, and `litespec/core/ui-verification#render-shared-components-with-stress-content`.
 
-Claimwick adds a mileage claim route from the sitemap row for "Claim mileage for one trip." The route uses generated screen-contract types, composes shared components, passes `svelte-check`, `knip`, `eslint`, model checks, and generated sync checks, passes `route-health.spec.ts` in light and dark modes at `1440x900` and `390x844`, in `390px` and `768px` containers, under reduced-motion rendering and `TZ=America/New_York`, and in English and Dutch, renders a Cast-seeded filmstrip, runs a real interactive expense journey, and checks its shared fact list with stress content.
+Claimwick adds a mileage claim route from the sitemap row for "Claim mileage for one trip." The route uses generated screen-contract types, composes shared components, passes `svelte-check`, `knip`, `eslint`, `litespec check`, and generated sync checks, passes `route-health.spec.ts` in light and dark modes at `1440x900` and `390x844`, in `390px` and `768px` containers, under reduced-motion rendering and `TZ=America/New_York`, and in English and Dutch, renders a Cast-seeded filmstrip, runs a real interactive expense journey, and checks its shared fact list with stress content.

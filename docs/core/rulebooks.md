@@ -95,7 +95,7 @@ Values written as code travel with the release, compile with the model, and need
 
 **Example:** Claimwick's `travel` area has the `Claimwick.Travel` model and a set for each country its rates cover, while its approval-target table, varying by nothing, stays in the model.
 
-**Checked by:** `litespec model check` reports `variant-set-missing` for a variant an area names with no set, and `rulebook-variation-undeclared` for rows that differ by variant without a declared dimension.
+**Checked by:** `litespec check` reports `variant-set-missing` for a variant an area names with no set, and `rulebook-variation-undeclared` for rows that differ by variant without a declared dimension.
 
 ### Read Each Rulebook Through Its Model
 
@@ -159,7 +159,7 @@ Values written as code travel with the release, compile with the model, and need
 
 **Example:** Claimwick's `rule-table/spending.decision-target` lists `requiredRoles: [standard]`, and both its rows play `standard`, so the approval rules read the standard target without naming a row.
 
-**Checked by:** `litespec model check` reports `rule-table-role-missing` (level G) for a required role played by no row.
+**Checked by:** `litespec check` reports `rule-table-role-missing` (level G) for a required role played by no row.
 
 ### Validate Rule Tables Before Serving
 
@@ -175,7 +175,7 @@ Values written as code travel with the release, compile with the model, and need
 
 **Example:** A Claimwick row referring to `rule-table/spending.decision-target#target-2030` is reported, naming the file and row, before the product serves the table.
 
-**Checked by:** `litespec model check` reports `rule-table-key-unknown`, `rule-table-value-invalid`, and `rule-table-role-missing` (level G) for a cross-reference to a missing key, a value outside `choices`, and a required role played by no row.
+**Checked by:** `litespec check` reports `rule-table-key-unknown`, `rule-table-value-invalid`, and `rule-table-role-missing` (level G) for a cross-reference to a missing key, a value outside `choices`, and a required role played by no row.
 
 ### Refuse a Missing Rule with a Reason
 
@@ -223,7 +223,7 @@ Values written as code travel with the release, compile with the model, and need
 
 **Example:** Claimwick's travel per-diem table is read by a screen on claimwick-app (languages: [en, nl]), so each explained row carries both en and nl text alongside its statutory citation and sourceUrl.
 
-**Checked by:** `litespec model check` reports `rule-table-explanation-language-missing` (level G) for a row with explanations missing a declared entry-point language.
+**Checked by:** `litespec check` reports `rule-table-explanation-language-missing` (level G) for a row with explanations missing a declared entry-point language.
 
 ## Conventions
 

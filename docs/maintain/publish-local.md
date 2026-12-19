@@ -32,7 +32,7 @@ The restore needs the GitHub Packages source. The consumer's CI adds it in a CI-
   <packageSources>
     <clear />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-    <add key="litespec-ci" value="https://nuget.pkg.github.com/Litenova-Solutions/index.json" />
+    <add key="litespec-ci" value="https://nuget.pkg.github.com/<owner>/index.json" />
   </packageSources>
   <packageSourceCredentials>
     <litespec-ci>

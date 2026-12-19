@@ -6,8 +6,10 @@ using static LiteSpec.Cli.Model.Checks.ProseText;
 namespace LiteSpec.Cli.Model.Checks.Governance;
 
 /// <summary>
-///     The agent protocol checks: the project's <c>AGENTS.md</c> holds the <c>agent-protocol</c>
-///     region, and the region matches what <c>model render</c> writes for the carried release.
+///     The agent protocol checks: the project's <c>AGENTS.md</c> holds the single
+///     <c>generated:litespec</c> region, the region matches what <c>litespec sync</c>
+///     writes for the carried release, and the skill copy under <c>.agents/skills/</c>
+///     matches what the carried release generates.
 /// </summary>
 /// <follows>litespec/core/agent#keep-the-agent-protocol-current</follows>
 internal static class AgentProtocolChecks
@@ -21,8 +23,47 @@ internal static class AgentProtocolChecks
     /// <summary>The finding code for a project skill copy that differs from the generated one.</summary>
     internal const string SkillDriftCode = "skill-drift";
 
-    /// <summary>The finding code for a <c>CLAUDE.md</c> that does not import <c>AGENTS.md</c>.</summary>
-    internal const string UnreachedCode = "agent-protocol-unreached";
+    /// <summary>The finding code for an <c>AGENTS.md</c> exceeding the 120-line budget.</summary>
+    internal const string OversizedCode = "agent-context-oversized";
+
+    /// <summary>The maximum total line count allowed for a consumer <c>AGENTS.md</c>.</summary>
+    internal const int MaxAgentsLines = 120;
+
+    /// <summary>Reports agent-context-oversized when <c>AGENTS.md</c> exceeds 120 total lines.</summary>
+    /// <param name="model">The loaded project model.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void RunOversized(ProjectModel model, List<Finding> findings)
+    {
+        var file = Path.Combine(model.Config.Root, AgentProtocol.FileName);
+
+        if (!File.Exists(file))
+        {
+            return;
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        var lineCount = text.Length == 0 ? 0 : text.Replace("\r\n", "\n", StringComparison.Ordinal).TrimEnd('\n').Split('\n').Length;
+
+        if (lineCount > MaxAgentsLines)
+        {
+            findings.Add(new Finding(
+                OversizedCode,
+                $"AGENTS.md holds {lineCount} lines, exceeding the {MaxAgentsLines}-line limit; trim hand-written prose and keep path-scoped rules in .agents/rules/.",
+                file,
+                MaxAgentsLines + 1,
+                null));
+        }
+    }
 
     /// <summary>Reports agent-protocol-missing and agent-protocol-drift for the project's <c>AGENTS.md</c>.</summary>
     /// <param name="model">The loaded project model that holds every record and the project configuration.</param>
@@ -52,7 +93,7 @@ internal static class AgentProtocolChecks
 
         if (match is null)
         {
-            findings.Add(new Finding(MissingCode, "AGENTS.md holds no agent-protocol generated region.", file, 1, null));
+            findings.Add(new Finding(MissingCode, "AGENTS.md holds no generated:litespec region.", file, 1, null));
             return;
         }
 
@@ -68,11 +109,11 @@ internal static class AgentProtocolChecks
 
         if (actual.Length != wanted.Length || actual.Where((line, index) => !LineMatches(line, wanted[index])).Any())
         {
-            findings.Add(new Finding(DriftCode, "The agent-protocol region in AGENTS.md differs from what model render writes.", file, LineOf(LineStarts(text), match.Index), null));
+            findings.Add(new Finding(DriftCode, "The generated:litespec region in AGENTS.md differs from what litespec sync writes.", file, LineOf(LineStarts(text), match.Index), null));
         }
     }
 
-    /// <summary>Reports skill-drift for each project-scope skill copy that differs from what the carried release generates.</summary>
+    /// <summary>Reports skill-drift for the project-scope skill copy under <c>.agents/skills/litespec</c> when it differs from what the carried release generates. Copies under the retired agent skill folders are not scanned.</summary>
     /// <param name="model">The loaded project model that holds every record and the project configuration.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void RunSkill(ProjectModel model, List<Finding> findings)
@@ -82,54 +123,20 @@ internal static class AgentProtocolChecks
             return;
         }
 
-        foreach (var agent in AgentProtocol.SkillAgents)
-        {
-            var folder = SkillFiles.ProjectFolder(model.Config.Root, agent);
+        var folder = SkillFiles.ProjectFolder(model.Config.Root);
 
-            if (!Directory.Exists(folder) || !SkillFiles.CarriesMarker(folder))
-            {
-                continue;
-            }
-
-            if (!AgentProtocol.SkillDrifted(folder, expected))
-            {
-                continue;
-            }
-
-            var entry = Path.Combine(folder, SkillFiles.FileName);
-            findings.Add(new Finding(SkillDriftCode, $"The project-scope skill copy for '{agent}' differs from what the carried release generates.", entry, 1, null));
-        }
-    }
-
-    /// <summary>Reports agent-protocol-unreached for a <c>CLAUDE.md</c> that does not import <c>AGENTS.md</c>.</summary>
-    /// <param name="model">The loaded project model that holds every record and the project configuration.</param>
-    /// <param name="findings">The list that receives each finding this check raises.</param>
-    internal static void RunUnreached(ProjectModel model, List<Finding> findings)
-    {
-        var file = Path.Combine(model.Config.Root, AgentProtocol.ClaudeFileName);
-
-        if (!File.Exists(file))
+        if (!Directory.Exists(folder) || !SkillFiles.CarriesMarker(folder))
         {
             return;
         }
 
-        string text;
-
-        try
-        {
-            text = File.ReadAllText(file);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        if (!AgentProtocol.SkillDrifted(folder, expected))
         {
             return;
         }
 
-        if (AgentProtocol.ImportsAgents(text))
-        {
-            return;
-        }
-
-        findings.Add(new Finding(UnreachedCode, "CLAUDE.md does not import AGENTS.md, so Claude Code never reads the agent protocol.", file, 1, null));
+        var entry = Path.Combine(folder, SkillFiles.FileName);
+        findings.Add(new Finding(SkillDriftCode, "The project-scope skill copy under '.agents/skills/litespec' differs from what the carried release generates.", entry, 1, null));
     }
 
     /// <summary>

@@ -14,10 +14,10 @@ public sealed class InitCommandTests
     const string RegionTemplate = """
         # <Project> Agent Context
 
-        <!-- generated:agent-protocol -->
+        <!-- generated:litespec -->
         When __LITESPEC_COMMAND__ disagrees, the tool wins.
         Release __LITESPEC_VERSION__ size __SIZE__ shape __SHAPE__ stacks __STACKS__ extensions __EXTENSIONS__ layers __LAYERS__ docs __LITESPEC_DOCS__ command __LITESPEC_COMMAND__.
-        <!-- /generated:agent-protocol -->
+        <!-- /generated:litespec -->
 
         ## Project Commands
 
@@ -92,13 +92,13 @@ public sealed class InitCommandTests
         Assert.False(project.ContainsKey("ui"));
         Assert.False(paths.ContainsKey("uiPatterns"));
         var agents = File.ReadAllText(Path.Combine(consumer.Path, "AGENTS.md"));
-        Assert.Contains("<!-- generated:agent-protocol -->", agents, StringComparison.Ordinal);
-        Assert.Contains("<!-- /generated:agent-protocol -->", agents, StringComparison.Ordinal);
-        Assert.Contains(
-            "When this file disagrees with `dotnet litespec rules`, `dotnet litespec model query` or a record, the tool output and the record win; this file only points to them.",
-            agents,
-            StringComparison.Ordinal);
+        Assert.Contains("<!-- generated:litespec -->", agents, StringComparison.Ordinal);
+        Assert.Contains("<!-- /generated:litespec -->", agents, StringComparison.Ordinal);
+        Assert.Contains("`dotnet litespec sync`", agents, StringComparison.Ordinal);
+        Assert.Contains("`dotnet litespec check`", agents, StringComparison.Ordinal);
+        Assert.Contains("Persistence and extensions: extensions none.", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__STACKS__", agents, StringComparison.Ordinal);
+        Assert.DoesNotContain("__PERSISTENCE_EXTENSIONS__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LITESPEC_DOCS__", agents, StringComparison.Ordinal);
     }
 
@@ -171,7 +171,7 @@ public sealed class InitCommandTests
         var agents = Path.Combine(consumer.Path, "AGENTS.md");
         var glossary = Path.Combine(consumer.Path, ".litespec", "glossary.yaml");
         var cast = Path.Combine(consumer.Path, ".litespec", "cast.yaml");
-        Assert.Contains(".litespec/project.yaml", File.ReadAllText(agents), StringComparison.Ordinal);
+        Assert.Contains("This project follows LiteSpec", File.ReadAllText(agents), StringComparison.Ordinal);
         Assert.Contains("glossary.schema.yaml", File.ReadAllText(glossary), StringComparison.Ordinal);
         Assert.Contains("type: cast", File.ReadAllText(cast), StringComparison.Ordinal);
         Assert.Contains($"Wrote {agents}.", result.Stdout, StringComparison.Ordinal);
@@ -217,13 +217,11 @@ public sealed class InitCommandTests
 
         Assert.Equal(0, result.Status);
         var agents = File.ReadAllText(Path.Combine(consumer.Path, "AGENTS.md"));
-        Assert.Contains(
-            "When this file disagrees with `dotnet litespec rules`, `dotnet litespec model query` or a record, the tool output and the record win; this file only points to them.",
-            agents,
-            StringComparison.Ordinal);
+        Assert.Contains("`dotnet litespec sync`", agents, StringComparison.Ordinal);
+        Assert.Contains("`dotnet litespec check`", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LITESPEC_COMMAND__", agents, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(consumer.Path, ".config", "dotnet-tools.json")));
-        Assert.Contains("Next step: dotnet litespec model check", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Next step: dotnet litespec check", result.Stdout, StringComparison.Ordinal);
     }
 
     /// <summary>Init for a standalone install writes no tool manifest and names the binary in the agent context.</summary>
@@ -241,14 +239,12 @@ public sealed class InitCommandTests
 
         Assert.Equal(0, result.Status);
         var agents = File.ReadAllText(Path.Combine(consumer.Path, "AGENTS.md"));
-        Assert.Contains(
-            "When this file disagrees with `litespec rules`, `litespec model query` or a record, the tool output and the record win; this file only points to them.",
-            agents,
-            StringComparison.Ordinal);
+        Assert.Contains("`litespec sync`", agents, StringComparison.Ordinal);
+        Assert.Contains("`litespec check`", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("dotnet litespec", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LITESPEC_COMMAND__", agents, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(consumer.Path, ".config", "dotnet-tools.json")));
-        Assert.Contains("Next step: litespec model check", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Next step: litespec check", result.Stdout, StringComparison.Ordinal);
 
         var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec", "project.yaml"))!;
         Assert.Equal(ReleaseVersion.PackageOf(FixtureVersion), project["reviewedLiteSpecVersion"]!.GetValue<string>());
@@ -290,11 +286,11 @@ public sealed class InitCommandTests
         Assert.Contains($"'{tools}' already exists; left alone.", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Init fills the agent-protocol region of a fresh agent context.</summary>
+    /// <summary>Init fills the generated region of a fresh agent context.</summary>
     /// <proves>litespec/core/scope#select-a-size-a-shape-and-stacks</proves>
     /// <proves>litespec/core/authoring#record-the-reviewed-litespec-release</proves>
-    [Fact(DisplayName = "init fills the agent-protocol region of a fresh agent context")]
-    public void FillsTheAgentProtocolRegion()
+    [Fact(DisplayName = "init fills the generated region of a fresh agent context")]
+    public void FillsTheGeneratedRegion()
     {
         using var home = TestCli.Temp("init-home");
         using var consumer = TestCli.Temp("init-consumer");
@@ -306,18 +302,17 @@ public sealed class InitCommandTests
 
         Assert.Equal(0, result.Status);
         var agents = File.ReadAllText(Path.Combine(consumer.Path, "AGENTS.md"));
-        Assert.Contains("<!-- generated:agent-protocol -->", agents, StringComparison.Ordinal);
-        Assert.Contains("<!-- /generated:agent-protocol -->", agents, StringComparison.Ordinal);
-        Assert.Contains(
-            "When this file disagrees with `dotnet litespec rules`, `dotnet litespec model query` or a record, the tool output and the record win; this file only points to them.",
-            agents,
-            StringComparison.Ordinal);
+        Assert.Contains("<!-- generated:litespec -->", agents, StringComparison.Ordinal);
+        Assert.Contains("<!-- /generated:litespec -->", agents, StringComparison.Ordinal);
+        Assert.Contains("`dotnet litespec sync`", agents, StringComparison.Ordinal);
+        Assert.Contains("Persistence and extensions: postgresql with marten; extensions none.", agents, StringComparison.Ordinal);
         Assert.Contains(FixtureVersion, agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LITESPEC_VERSION__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__SIZE__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__SHAPE__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__STACKS__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__EXTENSIONS__", agents, StringComparison.Ordinal);
+        Assert.DoesNotContain("__PERSISTENCE_EXTENSIONS__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LAYERS__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LITESPEC_DOCS__", agents, StringComparison.Ordinal);
         Assert.DoesNotContain("__LITESPEC_COMMAND__", agents, StringComparison.Ordinal);
@@ -343,8 +338,8 @@ public sealed class InitCommandTests
         var text = File.ReadAllText(agents);
         Assert.Contains("# Ours\n", text, StringComparison.Ordinal);
         Assert.Contains("Our notes.\n", text, StringComparison.Ordinal);
-        Assert.Contains("<!-- generated:agent-protocol -->", text, StringComparison.Ordinal);
-        Assert.Contains("<!-- /generated:agent-protocol -->", text, StringComparison.Ordinal);
+        Assert.Contains("<!-- generated:litespec -->", text, StringComparison.Ordinal);
+        Assert.Contains("<!-- /generated:litespec -->", text, StringComparison.Ordinal);
         Assert.Contains($"Updated {agents}.", result.Stdout, StringComparison.Ordinal);
         Assert.True(File.Exists(Path.Combine(consumer.Path, ".litespec", "glossary.yaml")));
     }
@@ -359,7 +354,7 @@ public sealed class InitCommandTests
         FixtureHome(home.Path);
 
         var agents = Path.Combine(consumer.Path, "AGENTS.md");
-        var existing = "# Ours\n\n<!-- generated:agent-protocol -->\nstale\n<!-- /generated:agent-protocol -->\n";
+        var existing = "# Ours\n\n<!-- generated:litespec -->\nstale\n<!-- /generated:litespec -->\n";
         File.WriteAllText(agents, existing);
 
         var result = TestCli.Run(
@@ -436,10 +431,10 @@ public sealed class InitCommandTests
         Assert.Equal(0, result.Status);
         Assert.Equal(
             "# Ours\n\n"
-            + "<!-- generated:agent-protocol -->\n"
+            + "<!-- generated:litespec -->\n"
             + "When dotnet litespec disagrees, the tool wins.\n"
             + $"Release 9.9.9 size small shape server stacks none extensions none layers intent and behavior: litespec docs {AgentProtocol.DocsFor(Path.Combine(home.Path, "docs"), consumer.Path)} command dotnet litespec.\n"
-            + "<!-- /generated:agent-protocol -->\n"
+            + "<!-- /generated:litespec -->\n"
             + "\nOur notes.\n",
             File.ReadAllText(agents));
     }
@@ -463,7 +458,7 @@ public sealed class InitCommandTests
 
         Assert.Equal(0, result.Status);
         var text = File.ReadAllText(agents);
-        Assert.StartsWith("Our notes without a heading.\n\n<!-- generated:agent-protocol -->\n", text, StringComparison.Ordinal);
+        Assert.StartsWith("Our notes without a heading.\n\n<!-- generated:litespec -->\n", text, StringComparison.Ordinal);
         Assert.Contains("stacks none extensions none layers intent and behavior: litespec", text, StringComparison.Ordinal);
     }
 
@@ -512,7 +507,7 @@ public sealed class InitCommandTests
         Assert.Equal(0, result.Status);
         var target = Path.Combine(consumer.Path, ".litespec", "project.yaml");
         Assert.Contains(target, result.Stdout);
-        Assert.Contains("litespec model check", result.Stdout);
+        Assert.Contains("dotnet litespec check", result.Stdout);
 
         var project = RecordText.Read(target)!.AsObject();
         Assert.Equal(shape, project["shape"]!.GetValue<string>());
@@ -652,30 +647,23 @@ public sealed class InitCommandTests
         Assert.Contains("Usage: litespec init", result.Stdout);
     }
 
-    /// <summary>Init refused by a skill folder this tool did not write exits 1 before writing anything, and the same command succeeds once the folder is gone.</summary>
+    /// <summary>Init with the retired skill option is a usage error and writes nothing; init without it writes the project file, and sync owns the skill copy.</summary>
     /// <proves>litespec/core/agent#keep-the-agent-protocol-current</proves>
-    [Fact(DisplayName = "init refused by a skill folder writes no project file and retries cleanly")]
-    public void RefusedSkillFolderLeavesNoProjectFile()
+    [Fact(DisplayName = "init with the retired skill option is a usage error")]
+    public void RetiredSkillOptionIsAUsageError()
     {
-        using var consumer = TestCli.Temp("init-refused-skill");
-        var folder = Path.Combine(consumer.Path, ".agents", "skills", "litespec");
-        Directory.CreateDirectory(folder);
-        var mine = "---\nname: litespec\ndescription: Mine.\n---\n\n# Mine\n";
-        File.WriteAllText(Path.Combine(folder, "SKILL.md"), mine);
+        using var consumer = TestCli.Temp("init-retired-skill");
 
         var refused = TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path, "--skill", "agents");
 
-        Assert.Equal(1, refused.Status);
-        Assert.Contains("holds a skill this tool did not write", refused.Stderr, StringComparison.Ordinal);
+        Assert.Equal(2, refused.Status);
         Assert.False(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")), "a refused init writes no project file");
         Assert.False(File.Exists(Path.Combine(consumer.Path, "AGENTS.md")), "a refused init writes no scaffold file");
-        Assert.Equal(mine, File.ReadAllText(Path.Combine(folder, "SKILL.md")));
 
-        Directory.Delete(folder, recursive: true);
-        var retried = TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path, "--skill", "agents");
+        var retried = TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path);
 
         Assert.Equal(0, retried.Status);
-        Assert.True(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")), "the retried init writes the project file");
+        Assert.True(File.Exists(Path.Combine(consumer.Path, ".litespec", "project.yaml")), "init without the retired option writes the project file");
     }
 
     /// <summary>Init whose scaffold target is a folder exits 1 before writing the project file.</summary>

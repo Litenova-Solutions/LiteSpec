@@ -12,13 +12,20 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     Implements <c>litespec_trace</c>: computes shortest cross-layer paths from a
-///     record across records, code, OpenAPI contracts, screens, and tests, with
-///     optional depth, facet, and proof-plane filters.
+///     Supplies the trace context section of <c>litespec_task_packet</c>: the
+///     shortest cross-layer paths from a record across records, code, OpenAPI
+///     contracts, screens, and tests, with optional depth, facet, and
+///     proof-plane filters.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
 static class ServeTraceTools
 {
+    /// <summary>The most characters of JSON trace context one task packet carries, leaving room for record fields inside <see cref="ServeTools.PacketCap"/>.</summary>
+    internal const int PacketTraceCap = 24000;
+
+    /// <summary>The most characters of text trace context one task packet carries before record fields.</summary>
+    internal const int TextPacketTraceCap = 12000;
+
     /// <summary>Default maximum BFS hop depth when none is requested.</summary>
     internal const int DefaultDepth = 4;
 
@@ -45,7 +52,7 @@ static class ServeTraceTools
 
         if (normalizedFormat is not ("text" or "json"))
         {
-            return ($"Unknown format '{format}': {ServeTools.TraceName} supports text and json.", true);
+            return ($"Unknown format '{format}': {ServeTools.TaskPacketName} supports text and json.", true);
         }
 
         var model = state.Model;
@@ -83,8 +90,8 @@ static class ServeTraceTools
         var paths = ShortestPaths(graph, startKey, resolvedDepth, normalizedFacet, normalizedPlane);
 
         return normalizedFormat == "json"
-            ? (RenderJson(startRecord.Id, resolvedDepth, normalizedFacet, normalizedPlane, paths), false)
-            : (RenderText(startRecord, resolvedDepth, normalizedFacet, normalizedPlane, paths), false);
+            ? (RenderJson(startRecord.Id, resolvedDepth, normalizedFacet, normalizedPlane, paths, PacketTraceCap), false)
+            : (RenderText(startRecord, resolvedDepth, normalizedFacet, normalizedPlane, paths, TextPacketTraceCap), false);
     }
 
     /// <summary>Builds the cross-layer adjacency graph over records, code, OpenAPI, screens, and tests.</summary>
@@ -461,14 +468,15 @@ static class ServeTraceTools
             .ToList();
     }
 
-    /// <summary>Renders the shortest cross-layer paths as JSON inside <see cref="ServeTools.OutputCap"/>.</summary>
+    /// <summary>Renders the shortest cross-layer paths as JSON inside the stated cap.</summary>
     /// <param name="recordId">The starting record id.</param>
     /// <param name="depth">The maximum hop depth.</param>
     /// <param name="facet">Optional facet filter.</param>
     /// <param name="plane">Optional plane filter.</param>
     /// <param name="paths">The computed shortest paths.</param>
+    /// <param name="cap">The most characters the rendered JSON carries.</param>
     /// <returns>The serialized JSON string.</returns>
-    static string RenderJson(string recordId, int depth, string? facet, string? plane, List<TracePath> paths)
+    static string RenderJson(string recordId, int depth, string? facet, string? plane, List<TracePath> paths, int cap)
     {
         var kept = paths.ToList();
         var truncated = false;
@@ -548,7 +556,7 @@ static class ServeTraceTools
 
         var json = Build(kept);
 
-        if (json.Length > ServeTools.OutputCap && kept.Count > 0)
+        if (json.Length > cap && kept.Count > 0)
         {
             truncated = true;
             var protectedSet = new HashSet<TracePath>();
@@ -559,7 +567,7 @@ static class ServeTraceTools
                 protectedSet.Add(group.First());
             }
 
-            while (json.Length > ServeTools.OutputCap && kept.Count > 0)
+            while (json.Length > cap && kept.Count > 0)
             {
                 var unprotectedIndices = new List<int>();
 
@@ -593,14 +601,15 @@ static class ServeTraceTools
         return json;
     }
 
-    /// <summary>Renders the shortest cross-layer paths as human-readable text capped at <see cref="ServeTools.OutputCap"/>.</summary>
+    /// <summary>Renders the shortest cross-layer paths as human-readable text capped at the stated cap.</summary>
     /// <param name="startRecord">The starting record.</param>
     /// <param name="depth">The maximum hop depth.</param>
     /// <param name="facet">Optional facet filter.</param>
     /// <param name="plane">Optional plane filter.</param>
     /// <param name="paths">The computed shortest paths.</param>
+    /// <param name="cap">The most characters the rendered text carries.</param>
     /// <returns>The rendered text.</returns>
-    static string RenderText(Record startRecord, int depth, string? facet, string? plane, List<TracePath> paths)
+    static string RenderText(Record startRecord, int depth, string? facet, string? plane, List<TracePath> paths, int cap)
     {
         var header = new[]
         {
@@ -647,7 +656,7 @@ static class ServeTraceTools
         }
 
         var headerChars = header.Sum(l => l.Length + 1);
-        var remainingBudget = Math.Max(1024, ServeTools.OutputCap - headerChars);
+        var remainingBudget = Math.Max(1024, cap - headerChars);
         var keptByIndex = new List<string>[sections.Count];
         var orderBySize = Enumerable.Range(0, sections.Count)
             .OrderBy(i => sections[i].TotalChars)
@@ -698,7 +707,7 @@ static class ServeTraceTools
             allLines.AddRange(keptByIndex[i]);
         }
 
-        return ServeTools.CapItems(allLines);
+        return ServeTools.CapItems(allLines, cap);
     }
 
     /// <summary>Collects distinct OpenAPI contract file paths configured on the consumer or its frontends.</summary>

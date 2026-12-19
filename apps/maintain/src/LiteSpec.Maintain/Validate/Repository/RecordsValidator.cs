@@ -372,7 +372,7 @@ internal sealed partial class RecordsValidator
                 continue;
             }
 
-            foreach (var field in new[] { "basedOn" })
+            foreach (var field in new[] { "basedOn", "supersedes" })
             {
                 if (obj[field] is not JsonArray list)
                 {

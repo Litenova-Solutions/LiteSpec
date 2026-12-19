@@ -138,7 +138,7 @@ A Claimwick check nobody runs goes away with its command. Small tools cover appr
 
 ### Work in Progress
 
-Each link between records holds in each run: `litespec model check` blocks on reachability locally and in the pull-request check alike. Work in progress that leaves a record unreached carries a gap waiver with `expiresOn` and `closedBy`, which parks reachability for that record until the waiver expires.
+Each link between records holds in each run: `litespec check` blocks on reachability locally and in the pull-request check alike. Work in progress that leaves a record unreached carries a gap waiver with `expiresOn` and `closedBy`, which parks reachability for that record until the waiver expires.
 
 A Claimwick use case with no endpoint yet stays on its branch until the endpoint lands or a gap waiver parks it. Parking covers reachability only, and excuses no broken link elsewhere.
 
@@ -214,7 +214,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Rationale:** A cycle with no end condition runs until something outside the records stops it, so no reader says when the work finishes. Routing each cycle through a domain event with a stated end condition names the loop and its exit in the records the graph checks.
 
-**Checked by:** `litespec model check` reports no `effect-loop-invalid` finding on the changed records.
+**Checked by:** `litespec check` reports no `effect-loop-invalid` finding on the changed records.
 
 ### Share No Transaction Across an Edge
 
@@ -230,7 +230,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Example:** Claimwick's reimbursement commits the expense and raises its reimbursed fact, and a reaction in the reporting module answers the published fact in its own transaction.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an effect entry that names `sharesTransaction` or a use case that `runs` another use case; `dotnet build` reports `LS2021` for a command or event mediator held outside an endpoint, event handler, or job, and `LS2022` for an event published by user code.
+**Checked by:** `litespec check` reports `record-invalid` for an effect entry that names `sharesTransaction` or a use case that `runs` another use case; `dotnet build` reports `LS2021` for a command or event mediator held outside an endpoint, event handler, or job, and `LS2022` for an event published by user code.
 
 ### Confine Atomic Consistency to One Use Case
 
@@ -274,7 +274,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Rationale:** The manifest is the version authority for the stacks the standards select, so each consumer resolves the same tested combination. A version pinned in prose or remembered by an agent drifts from that authority with the next manifest change. Consumer dependencies still live in package manifests and lockfiles: only the standards-selected stack versions resolve from `litespec.manifest.yaml`.
 
-**Checked by:** `litespec model check` reports `dependency-version-drift` for a package whose version differs from its manifest pin, and `stack-invalid` for a named stack the manifest does not ship.
+**Checked by:** `litespec check` reports `dependency-version-drift` for a package whose version differs from its manifest pin, and `stack-invalid` for a named stack the manifest does not ship.
 
 ### Compute Completion from Code and Tests
 
@@ -320,7 +320,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Example:** A Claimwick use case with no endpoint stays on its branch until the endpoint lands, or until a gap waiver with `expiresOn` and `closedBy` parks it.
 
-**Checked by:** `litespec model check` blocks on unreached records, such as `intent-unreached` and `constraint-unreached`, in every run, locally and in the pull-request check alike.
+**Checked by:** `litespec check` blocks on unreached records, such as `intent-unreached` and `constraint-unreached`, in every run, locally and in the pull-request check alike.
 
 ### Add New Machinery Only for a Current Requirement
 
@@ -350,7 +350,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Example:** Claimwick weighs `direction/contractor-expenses` when modeling expenses and stores `SubmittedBy` as a `PersonId` instead of an employee number, while adding no contractor onboarding flow until a requirement cites that direction.
 
-**Reviewed for:** Does any new or changed core aggregate, stored document, contract, rulebook, or decision introduce an assumption that breaks a declared direction without a decision naming that direction in `basedOn`? Compare the change against the `Directions:` list printed by `litespec rules`.
+**Reviewed for:** Does any new or changed core aggregate, stored document, contract, rulebook, or decision introduce an assumption that breaks a declared direction without a decision naming that direction in `basedOn`? Compare the change against the `Directions:` list printed by `litespec record rules`.
 
 ### Keep Varying Facts in Data, Not Hardcoded Assumptions
 
@@ -414,7 +414,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Example:** Claimwick proves submit-expense through the real handler and repository with one outbox drain, asserts the stored expense and staged event, and probes the submit route with its declared mutating method. The library proves the loan fine from its scenario examples table and the borrow screen refusal from the rendered page.
 
-**Checked by:** `litespec model check` reports `probe-assertion-vague` for a success proof that asserts only HTTP status, and `dotnet build` reports `LS4001` for a test with no real assertion.
+**Checked by:** `litespec check` reports `probe-assertion-vague` for a success proof that asserts only HTTP status, and `dotnet build` reports `LS4001` for a test with no real assertion.
 
 ### Run an Agentic-Driven Software Factory
 

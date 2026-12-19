@@ -26,7 +26,7 @@ internal sealed partial class ProvisionValidator
 
     /// <summary>Gets the shipped litespec command names.</summary>
     private static readonly HashSet<string> LiteSpecCommands = new(
-        ["model", "book", "init", "new", "rename", "rules", "ui", "verify", "audit"],
+        ["init", "record", "sync", "check", "verify", "ui", "book", "serve", "hook"],
         StringComparer.Ordinal);
 
     /// <summary>Gets the shipped litespec-maintain command names.</summary>
@@ -45,10 +45,10 @@ internal sealed partial class ProvisionValidator
     /// <summary>Gets the set of stable diagnostic codes.</summary>
     private static HashSet<string> StableCodeSet => StableCodeSetLazy.Value;
 
-    // The finding codes the `litespec ui audit` browser pass ships. Some hold a row in the
+    // The finding codes the `litespec verify --ui` browser pass ships. Some hold a row in the
     // finding code table; the rest ship only from the audit script and the browser pass, so
     // a citation of any of them is recognized beside the table.
-    /// <summary>Gets the finding codes the <c>litespec ui audit</c> browser pass ships.</summary>
+    /// <summary>Gets the finding codes the <c>litespec verify --ui</c> browser pass ships.</summary>
     private static readonly HashSet<string> UiAuditCodes = new(
         [
             "card-nesting-invalid", "card-row-height", "chrome-doubled", "command-missing",
@@ -62,7 +62,7 @@ internal sealed partial class ProvisionValidator
         ],
         StringComparer.Ordinal);
 
-    /// <summary>Reports whether a span names a finding code a check emits: a code in the finding code table, or a code the <c>litespec ui audit</c> browser pass ships.</summary>
+    /// <summary>Reports whether a span names a finding code a check emits: a code in the finding code table, or a code the <c>litespec verify --ui</c> browser pass ships.</summary>
     /// <param name="span">The span to read.</param>
     /// <returns>True when the span names a shipped finding code.</returns>
     internal static bool IsRecognizedFindingCode(string span) =>
@@ -490,7 +490,7 @@ internal sealed partial class ProvisionValidator
         var pageLayer = Provisions.PageLayer(relative, ScopeValues(page, "concern"));
 
         // On a page where one provision names the kind of file it governs, every provision
-        // names one, so litespec rules can match each provision to its files.
+        // names one, so `litespec record rules` can match each provision to its files.
         var artifactNamed = provisions
             .Select(provision => (provision, named: provision.Body
                 .Where(item => PageReader.TryParseAppliesToLine(item.Line, out _))
@@ -908,12 +908,12 @@ internal sealed partial class ProvisionValidator
             }
         }
 
-        // The model check reports findings, so its Checked by line names the finding code it
+        // The check command reports findings, so its Checked by line names the finding code it
         // reports. A line that names the command with no code states no check that a reader can read.
-        if (command.Groups[1].Value.Contains("litespec model check", StringComparison.Ordinal)
+        if (command.Groups[1].Value.Contains("litespec check", StringComparison.Ordinal)
             && !InlineCodes(evidence).Any(span => FindingCodes.IsKnown(span)))
         {
-            add(relative, line, MaintainerDiagnostics.Codes.CheckedByFindingMissing, $"Verification for '{id}' names 'litespec model check' but no finding code");
+            add(relative, line, MaintainerDiagnostics.Codes.CheckedByFindingMissing, $"Verification for '{id}' names 'litespec check' but no finding code");
         }
     }
 

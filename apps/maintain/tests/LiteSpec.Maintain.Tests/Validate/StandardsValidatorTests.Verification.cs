@@ -73,7 +73,7 @@ public sealed partial class StandardsValidatorTests
     /// <proves>litespec/core/authoring#name-observable-evidence-in-verification-lines</proves>
     [Fact(DisplayName = "checkable evidence naming an unknown finding code")]
     public void CheckableEvidenceUnknownFindingCode() => Check(
-        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `topic-cites-missing` for a topic naming no reason.")),
+        root => StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports `topic-cites-missing` for a topic naming no reason.")),
         [MaintainerDiagnostics.Codes.CheckedByUnknown]);
 
     /// <summary>Checkable evidence naming an unknown maintainer code.</summary>
@@ -101,7 +101,7 @@ public sealed partial class StandardsValidatorTests
     public void CheckableEvidenceKnownCodes() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `record-invalid` for a record outside its home."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports `record-invalid` for a record outside its home."));
             StandardsFixture.RebuildIndex(root);
         },
         []);
@@ -112,7 +112,7 @@ public sealed partial class StandardsValidatorTests
     public void CheckableEvidenceRetiredGlossaryCode() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports no `GLOSSARY_REJECTED_SYNONYM` finding."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports no `GLOSSARY_REJECTED_SYNONYM` finding."));
             StandardsFixture.RebuildIndex(root);
         },
         [MaintainerDiagnostics.Codes.CheckedByUnknown]);
@@ -123,7 +123,7 @@ public sealed partial class StandardsValidatorTests
     public void CheckableEvidenceRulesCommand() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec rules` lists the provisions for the changed file."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec record rules` lists the provisions for the changed file."));
             StandardsFixture.RebuildIndex(root);
         },
         []);

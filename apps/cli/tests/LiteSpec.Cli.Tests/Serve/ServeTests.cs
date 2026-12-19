@@ -104,9 +104,9 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Equal("litespec-serve", result["serverInfo"]!["name"]!.GetValue<string>());
     }
 
-    /// <summary>Tools/list names the eight MCP tools.</summary>
+    /// <summary>Tools/list names the four MCP tools.</summary>
     [Fact]
-    public void ToolsListNamesSevenTools()
+    public void ToolsListNamesFourTools()
     {
         var result = ResultOf(Serve(Request(1, "tools/list")));
         var tools = Assert.IsType<JsonArray>(result["tools"]);
@@ -117,10 +117,6 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
                 "litespec_check",
                 "litespec_impact",
                 "litespec_verify_slice",
-                "litespec_plan_waves",
-                "litespec_trace",
-                "litespec_screen_gaps",
-                "litespec_design_review",
             ],
             tools.Select(tool => tool!["name"]!.GetValue<string>()));
     }
@@ -138,18 +134,18 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Equal([], RequiredOf(tools["litespec_check"]));
         Assert.Equal(["record_id"], RequiredOf(tools["litespec_impact"]));
         Assert.Equal(["use_case_id"], RequiredOf(tools["litespec_verify_slice"]));
-        Assert.Equal([], RequiredOf(tools["litespec_plan_waves"]));
-        Assert.Equal(["record_id"], RequiredOf(tools["litespec_trace"]));
-        Assert.Equal(["screen_id"], RequiredOf(tools["litespec_screen_gaps"]));
+        var taskProps = Assert.IsType<JsonObject>(tools["litespec_task_packet"]["inputSchema"]!["properties"]);
+        Assert.True(taskProps.ContainsKey("depth"));
+        Assert.True(taskProps.ContainsKey("facet"));
+        Assert.True(taskProps.ContainsKey("plane"));
+        Assert.True(taskProps.ContainsKey("format"));
 
-        var traceProps = Assert.IsType<JsonObject>(tools["litespec_trace"]["inputSchema"]!["properties"]);
-        Assert.True(traceProps.ContainsKey("depth"));
-        Assert.True(traceProps.ContainsKey("facet"));
-        Assert.True(traceProps.ContainsKey("plane"));
-        Assert.True(traceProps.ContainsKey("format"));
+        var checkProps = Assert.IsType<JsonObject>(tools["litespec_check"]["inputSchema"]!["properties"]);
+        Assert.True(checkProps.ContainsKey("strict"));
 
-        var planWavesProps = Assert.IsType<JsonObject>(tools["litespec_plan_waves"]["inputSchema"]!["properties"]);
-        Assert.True(planWavesProps.ContainsKey("diff"));
+        var impactProps = Assert.IsType<JsonObject>(tools["litespec_impact"]["inputSchema"]!["properties"]);
+        Assert.True(impactProps.ContainsKey("diff"));
+        Assert.True(impactProps.ContainsKey("format"));
 
         static IReadOnlyList<string> RequiredOf(JsonObject tool) =>
             Assert.IsType<JsonArray>(tool["inputSchema"]!["required"]!).Select(node => node!.GetValue<string>()).ToList();
@@ -179,16 +175,18 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.StartsWith(new string('x', ServeTools.PacketCap - 100), capped, StringComparison.Ordinal);
     }
 
-    /// <summary>The check answers the open findings from the warm model.</summary>
+    /// <summary>The check answers the open findings, the design smells, and the screen gaps from the warm model.</summary>
     [Fact]
     public void CheckAnswersOpenFindings()
     {
         var text = CallTool("litespec_check", "{}");
 
         Assert.Contains("open findings", text, StringComparison.Ordinal);
+        Assert.Contains("Design smells", text, StringComparison.Ordinal);
+        Assert.Contains("Screen gaps", text, StringComparison.Ordinal);
     }
 
-    /// <summary>The impact answers the record links in both directions.</summary>
+    /// <summary>The impact answers the record links in both directions with the wave partitioning.</summary>
     [Fact]
     public void ImpactAnswersBothDirections()
     {
@@ -199,6 +197,8 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
         Assert.Contains("Incoming links", text, StringComparison.Ordinal);
         Assert.Contains("Code", text, StringComparison.Ordinal);
         Assert.Contains("Tests", text, StringComparison.Ordinal);
+        Assert.Contains("Wave partitioning:", text, StringComparison.Ordinal);
+        Assert.Contains("aggregate/lending.loan (wave ", text, StringComparison.Ordinal);
     }
 
     /// <summary>The verify slice answers the findings, scenarios with proof, code and tests.</summary>
@@ -223,6 +223,21 @@ public sealed class ServeTests : IClassFixture<ServeTests.ServeFixture>
 
         Assert.Equal(-32601, error["code"]!.GetValue<int>());
         Assert.Contains("Unknown tool", error["message"]!.GetValue<string>(), StringComparison.Ordinal);
+    }
+
+    /// <summary>The four retired tool names return a JSON-RPC unknown tool error.</summary>
+    [Fact]
+    public void RemovedToolsReturnUnknownToolError()
+    {
+        foreach (var name in new[] { "litespec_plan_waves", "litespec_trace", "litespec_screen_gaps", "litespec_design_review" })
+        {
+            var requestJson = """{"name":"litespec_missing","arguments":{}}""".Replace("litespec_missing", name, StringComparison.Ordinal);
+            var response = Assert.Single(Serve(Request(1, "tools/call", requestJson)));
+            var error = Assert.IsType<JsonObject>(JsonNode.Parse(response)!["error"]);
+
+            Assert.Equal(-32601, error["code"]!.GetValue<int>());
+            Assert.Contains($"Unknown tool '{name}'", error["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        }
     }
 
     /// <summary>A tools/call with a missing or empty tool name returns JSON-RPC error -32602.</summary>

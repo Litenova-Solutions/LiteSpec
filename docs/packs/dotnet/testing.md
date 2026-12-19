@@ -223,7 +223,7 @@ A project adds an optional capability only where its stated activation holds, an
 
 The stack excludes six library choices, each for a stated reason:
 
-1. **`Verify` and snapshot approval libraries stay out.** An approval step lets a run accept a new snapshot as correct, so an agent can accept a buggy snapshot and the suite passes on its own word. That breaks the separation between the code author and the oracle that states the expected value. Persistence compatibility stays with `litespec verify persistence-compat`, which reads earlier snapshots through the product serializer.
+1. **`Verify` and snapshot approval libraries stay out.** An approval step lets a run accept a new snapshot as correct, so an agent can accept a buggy snapshot and the suite passes on its own word. That breaks the separation between the code author and the oracle that states the expected value. Persistence compatibility stays with `litespec verify --persistence`, which reads earlier snapshots through the product serializer.
 2. **`AutoFixture` and random `Bogus` generators stay out.** Random object generation hides the business edge cases a scenario exists to prove, varies between runs, and leaves a cold reader unable to reconstruct the input from the test text. A world builder that states each value in words keeps the input readable and repeatable.
 3. **`FluentAssertions` 8.x and `Shouldly` stay out.** `FluentAssertions` 8.x carries a commercial license, and a second assertion dialect splits one suite into two reading styles. The single assertion dialect is `AwesomeAssertions` 9.x, so a reader learns one assertion vocabulary for every test project.
 4. **`Respawn` stays out.** Resetting one shared database between tests serializes the suite and couples tests to a reset order. Per-class template database cloning gives each class its own rows, keeps lock-free parallelism, and drops the clone when its owner finishes.
@@ -268,7 +268,7 @@ Every .NET test project runs xUnit v3 4.x (`xunit.v3`) on `Microsoft.Testing.Pla
 
 A .NET consumer proves its stored documents still read by keeping one snapshot per release and a small console project that reads and writes them. On record the harness serializes one canonical instance of each stored aggregate root and outbox envelope through the product serializer and writes the snapshots; on check it deserializes every snapshot and prints one JSON object per line with the snapshot file, whether it reads, and why not.
 
-In Claimwick, the harness holds one submitted expense and one payout outbox envelope. After the team changes how the expense stores its amount, the check run prints a failed line for the earlier release, and `litespec verify persistence-compat` reports the snapshot as incompatible until the team adds the converter that reads the earlier shape. The harness prints only the JSON lines, one object per line, such as `{"file": ".litespec/proof/persistence-snapshots/v1/expense.json", "status": "ok", "message": ""}`. It serializes through the product serializer, not a test copy, and it holds one canonical instance of each stored document, so a passing check proves the current code reads what the earlier release stored.
+In Claimwick, the harness holds one submitted expense and one payout outbox envelope. After the team changes how the expense stores its amount, the check run prints a failed line for the earlier release, and `litespec verify --persistence` reports the snapshot as incompatible until the team adds the converter that reads the earlier shape. The harness prints only the JSON lines, one object per line, such as `{"file": ".litespec/proof/persistence-snapshots/v1/expense.json", "status": "ok", "message": ""}`. It serializes through the product serializer, not a test copy, and it holds one canonical instance of each stored document, so a passing check proves the current code reads what the earlier release stored.
 
 ### Synced Calculation Examples, Aggregate Transitions, and Scenario Tests
 
@@ -278,7 +278,7 @@ Declaring an `aggregate-transitions` sync target emits `<Module>AggregateTransit
 
 ### LiteBus Testing Host and Test Results
 
-A .NET test project that needs the mediator pipeline references `LiteBus.Testing.Hosting` at `8.3.0` or later, and the `proves-unreached` finding reports a scenario that no test reaches. Unified test-support exemptions cover `Support/`, `*Fixture`, `*Harness`, `*WorldBuilder`, `*Factory`, `PlumbingTests`, `ParityTests`, and `ConcurrencyTests`. When `TestResults/` holds no `.trx` files, `model check` emits one summary `test-results-missing` finding instead of one finding per scenario.
+A .NET test project that needs the mediator pipeline references `LiteBus.Testing.Hosting` at `8.3.0` or later, and the `proves-unreached` finding reports a scenario that no test reaches. Unified test-support exemptions cover `Support/`, `*Fixture`, `*Harness`, `*WorldBuilder`, `*Factory`, `PlumbingTests`, `ParityTests`, and `ConcurrencyTests`. When `TestResults/` holds no `.trx` files, `litespec check` emits one summary `test-results-missing` finding instead of one finding per scenario.
 
 ## Standards
 
@@ -294,7 +294,7 @@ A .NET test project that needs the mediator pipeline references `LiteBus.Testing
 
 **Example:** In Claimwick, the expense approval tests live under the spending module folder, the schedule payout reaction tests live under `Reactions/OnExpenseApproved/`, and a cross-module deposit proof lives under the seam folder that names its producer and consumer. A payout test filed at the project root sits outside every listed folder.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` (level S) for unlisted test folders or misplaced trigger, flow, seam, adapter, generated, or withheld files, and `folder-ungrouped` (level S) when a `Support/` folder exceeds 12 files directly; `litespec model review` reports `test-class-oversized` (level R) when a non-generated test file exceeds 500 lines or proves multiple triggers or use cases outside `Flows/` and `Seams/`.
+**Checked by:** `litespec check` reports `code-placement-drift` (level S) for unlisted test folders or misplaced trigger, flow, seam, adapter, generated, or withheld files, and `folder-ungrouped` (level S) when a `Support/` folder exceeds 12 files directly; `litespec check --review` reports `test-class-oversized` (level R) when a non-generated test file exceeds 500 lines or proves multiple triggers or use cases outside `Flows/` and `Seams/`.
 
 ### Keep Support Folders Free of Tests
 
@@ -322,7 +322,7 @@ A .NET test project that needs the mediator pipeline references `LiteBus.Testing
 
 **Example:** In the library product, a loan test class carries the test role suffix its table assigns and matches its file name, and the catalog world builder carries its support suffix in `Support/World/`. A class named with `Part1` or `Helpers` draws a build error even when its tests pass.
 
-**Checked by:** `dotnet build` reports `LS4009` for a test or support type violating the closed role suffixes, banned name fragments, or file-name parity, and `litespec model check` reports `code-placement-drift` (level S) for test or support files with banned or non-canonical names.
+**Checked by:** `dotnet build` reports `LS4009` for a test or support type violating the closed role suffixes, banned name fragments, or file-name parity, and `litespec check` reports `code-placement-drift` (level S) for test or support files with banned or non-canonical names.
 
 ### Mark Arrange, Act, and Assert in Every Test
 

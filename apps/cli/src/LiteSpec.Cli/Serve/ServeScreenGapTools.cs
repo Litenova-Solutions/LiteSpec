@@ -18,9 +18,9 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     Implements <c>litespec_screen_gaps</c>: computes structured file+line fix packets
-///     for a screen record using <c>fe-reader</c> facts, OpenAPI metadata, and model
-///     screen checks.
+///     Supplies the screen gaps section of <c>litespec_check</c>: structured
+///     file+line fix packets for a screen record using <c>fe-reader</c> facts,
+///     OpenAPI metadata, and model screen checks.
 /// </summary>
 /// <follows>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</follows>
 static class ServeScreenGapTools
@@ -56,7 +56,7 @@ static class ServeScreenGapTools
 
         if (normalizedFormat is not ("text" or "json"))
         {
-            return ($"Unknown format '{format}': {ServeTools.ScreenGapsName} supports text and json.", true);
+            return ($"Unknown format '{format}': {ServeTools.CheckName} supports text and json.", true);
         }
 
         var model = state.Model;

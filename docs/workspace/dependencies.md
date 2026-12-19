@@ -67,7 +67,7 @@ Assertion, substitution, host, container, and architecture-test packages exist t
 
 **Example:** The Claimwick `decision/0005-render-receipts-as-pdf` decision chooses a PDF library over an HTML-to-browser print and admits `nuget:PdfSharp` with layer `Infrastructure`, license `MIT`, location `in-process`, account owner `none`, failure behavior "the receipt download fails and the expense stays readable", and operating cost `none`.
 
-**Checked by:** `litespec model check` reports `dependency-undeclared` (level S) for a direct package in the bill of materials that the manifest does not pin and no decision admits, and `admission-invalid` (level G) for an `admits` entry missing any of its six facts.
+**Checked by:** `litespec check` reports `dependency-undeclared` (level S) for a direct package in the bill of materials that the manifest does not pin and no decision admits, and `admission-invalid` (level G) for an `admits` entry missing any of its six facts.
 
 ## Conventions
 

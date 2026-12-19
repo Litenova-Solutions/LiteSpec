@@ -8,8 +8,9 @@ namespace LiteSpec.Maintain.Validate.Repository;
 /// <summary>
 ///     The analyzer metadata checks: every diagnostic ID declared in
 ///     <c>Descriptors.cs</c> and <c>GeneratorDiagnostics.cs</c> matches
-///     <c>AnalyzerReleases.Shipped.md</c> in ID, category, and exact severity, and
-///     matches the analyzer README table in ID, class name, and stated severity.
+///     <c>AnalyzerReleases.Shipped.md</c> in ID, category, and exact severity, matches
+///     the analyzer README table in ID, class name, and stated severity, and holds one
+///     page under <c>docs/analyzers/rules/</c> stating the same category and severity.
 /// </summary>
 /// <follows>litespec/core/authoring#run-repeatable-authoring-checks</follows>
 internal sealed class AnalyzerMetadataValidator
@@ -31,6 +32,9 @@ internal sealed class AnalyzerMetadataValidator
 
     /// <summary>The analyzer source root, relative to the repository root.</summary>
     private const string AnalyzersRootRelative = "apps/analyzers/src/LiteSpec.Analyzers";
+
+    /// <summary>The folder holding one page per diagnostic ID, relative to the repository root.</summary>
+    private const string RulePagesRelative = "docs/analyzers/rules";
 
     /// <summary>The pattern that captures a category constant declaration.</summary>
     private static readonly Regex CategoryConstantPattern = new(@"private const string (\w+) = ""([^""]+)"";", RegexOptions.Compiled);
@@ -62,6 +66,21 @@ internal sealed class AnalyzerMetadataValidator
     /// <summary>The pattern that captures a descriptor reference in analyzer source.</summary>
     private static readonly Regex DescriptorReferencePattern = new(@"Descriptors\.(LS\d{4})\b", RegexOptions.Compiled);
 
+    /// <summary>The pattern that captures the category a rule page states for its diagnostic.</summary>
+    private static readonly Regex PageCategoryPattern = new(@"Its category is `([^`]+)`", RegexOptions.Compiled);
+
+    /// <summary>The pattern that captures the severity a rule page states for its diagnostic.</summary>
+    private static readonly Regex PageSeverityPattern = new(@"reports at (\w+) severity", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>The pattern that matches one rule page file name.</summary>
+    private static readonly Regex RulePageFilePattern = new(@"^ls\d{4}\.md$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+    /// <summary>The pattern that matches a markdown link target in the rule pages index.</summary>
+    private static readonly Regex RuleIndexLinkPattern = new(@"\]\(([^)\s]+)\)", RegexOptions.Compiled);
+
+    /// <summary>The pattern that matches one whole diagnostic ID cell or link stem.</summary>
+    private static readonly Regex RuleIdCellPattern = new(@"^LS\d{4}$", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     /// <summary>Initializes a new instance of the <see cref="AnalyzerMetadataValidator"/> class.</summary>
     /// <param name="context">The shared validation context.</param>
     public AnalyzerMetadataValidator(ValidationContext context)
@@ -78,6 +97,13 @@ internal sealed class AnalyzerMetadataValidator
         var descriptorsFile = JoinRoot(Context.Root, DescriptorsRelative);
         if (!File.Exists(descriptorsFile))
         {
+            // A repository that holds the analyzers tree and loses its descriptor
+            // source fails loud; a repository with no analyzers tree stands aside.
+            if (Directory.Exists(JoinRoot(Context.Root, AnalyzersRootRelative)))
+            {
+                Context.Add(DescriptorsRelative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, "the analyzer descriptor source is missing");
+            }
+
             return;
         }
 
@@ -86,6 +112,7 @@ internal sealed class AnalyzerMetadataValidator
         ReadGeneratorDiagnostics(declared);
         CheckShippedList(declared);
         CheckReadmes(declared);
+        CheckRulePages(declared);
     }
 
     /// <summary>One declared diagnostic: its ID, category, severity, and defining file and line.</summary>
@@ -299,6 +326,145 @@ internal sealed class AnalyzerMetadataValidator
         CheckSeverityClaims(DocsReadmeRelative, declared);
     }
 
+    /// <summary>
+    ///     Checks exact parity between the declared diagnostics and the rule pages:
+    ///     every declared ID holds one page stating its category and severity, no rule
+    ///     page names an undeclared ID, and the rule pages index lists each declared ID
+    ///     through a link to its page or a table entry. A missing rule pages folder is
+    ///     reported instead of skipped.
+    /// </summary>
+    /// <param name="declared">The declared diagnostics, keyed by ID.</param>
+    private void CheckRulePages(Dictionary<string, DescriptorFact> declared)
+    {
+        var folder = JoinRoot(Context.Root, RulePagesRelative);
+        if (!Directory.Exists(folder))
+        {
+            Context.Add(RulePagesRelative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, "the analyzer rule pages folder is missing");
+            return;
+        }
+
+        var add = Context.Add;
+        foreach (var (id, fact) in declared)
+        {
+            var relative = $"{RulePagesRelative}/{id.ToLowerInvariant()}.md";
+            var file = JoinRoot(Context.Root, relative);
+            if (!File.Exists(file))
+            {
+                add(fact.Relative, fact.Line, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' has no page under docs/analyzers/rules/");
+                continue;
+            }
+
+            var text = FileText.ReadText(file);
+            var lines = PageText.SplitLines(text);
+            if (lines.Length == 0 || !lines[0].StartsWith($"# {id}:", StringComparison.Ordinal))
+            {
+                add(relative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' page title does not name '{id}'");
+            }
+
+            var category = PageCategoryPattern.Match(text);
+            if (!category.Success)
+            {
+                add(relative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' page states no category");
+            }
+            else if (!string.Equals(category.Groups[1].Value, fact.Category, StringComparison.Ordinal))
+            {
+                add(relative, PageText.LineNumber(text, category.Index), MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' states category '{category.Groups[1].Value}' but its descriptor reports category '{fact.Category}'");
+            }
+
+            var severity = PageSeverityPattern.Match(text);
+            if (!severity.Success)
+            {
+                if (!string.Equals(fact.Severity, "Error", StringComparison.Ordinal))
+                {
+                    add(relative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' page states no severity");
+                }
+            }
+            else
+            {
+                var stated = NormalizeSeverity(severity.Groups[1].Value);
+                if (!string.Equals(stated, fact.Severity, StringComparison.Ordinal))
+                {
+                    add(relative, PageText.LineNumber(text, severity.Index), MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' is stated at severity '{stated}' but its descriptor reports at '{fact.Severity}'");
+                }
+            }
+        }
+
+        foreach (var file in Directory.GetFiles(folder, "*", SearchOption.TopDirectoryOnly))
+        {
+            var name = Path.GetFileName(file);
+            if (string.Equals(name, "README.md", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!RulePageFilePattern.IsMatch(name))
+            {
+                add($"{RulePagesRelative}/{name}", 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{name}' is not a rule page file name under docs/analyzers/rules/");
+                continue;
+            }
+
+            var id = Path.GetFileNameWithoutExtension(name).ToUpperInvariant();
+            if (!declared.ContainsKey(id))
+            {
+                add($"{RulePagesRelative}/{name}", 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' has a rule page but no descriptor declares it");
+            }
+        }
+
+        var readmeRelative = $"{RulePagesRelative}/README.md";
+        var readmeFile = JoinRoot(Context.Root, readmeRelative);
+        if (!File.Exists(readmeFile))
+        {
+            add(readmeRelative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, "the rule pages index is missing");
+        }
+        else
+        {
+            var listed = RuleIndexIdsOf(FileText.ReadText(readmeFile));
+            foreach (var id in declared.Keys)
+            {
+                if (!listed.Contains(id))
+                {
+                    add(readmeRelative, 1, MaintainerDiagnostics.Codes.AnalyzerMetadataDrift, $"'{id}' is not listed in the rule pages index");
+                }
+            }
+        }
+    }
+
+    /// <summary>Reads the diagnostic IDs the rule pages index lists through a link to its page or a table entry. A bare mention in prose lists nothing.</summary>
+    /// <param name="text">The rule pages index text.</param>
+    /// <returns>The listed diagnostic IDs.</returns>
+    private static HashSet<string> RuleIndexIdsOf(string text)
+    {
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (Match link in RuleIndexLinkPattern.Matches(text))
+        {
+            var target = link.Groups[1].Value.Split('#')[0];
+            var stem = Path.GetFileNameWithoutExtension(target).ToUpperInvariant();
+            if (RuleIdCellPattern.IsMatch(stem))
+            {
+                ids.Add(stem);
+            }
+        }
+
+        foreach (var line in PageText.SplitLines(text))
+        {
+            if (!line.TrimStart().StartsWith('|'))
+            {
+                continue;
+            }
+
+            foreach (var cell in line.Split('|'))
+            {
+                var value = cell.Trim().Trim('`');
+                if (RuleIdCellPattern.IsMatch(value))
+                {
+                    ids.Add(value.ToUpperInvariant());
+                }
+            }
+        }
+
+        return ids;
+    }
+
     /// <summary>Checks that one README states the severity of every non-error diagnostic and no other.</summary>
     /// <param name="relative">The README path, relative to the repository root.</param>
     /// <param name="declared">The declared diagnostics, keyed by ID.</param>
@@ -390,7 +556,9 @@ internal sealed class AnalyzerMetadataValidator
     /// <param name="word">The stated severity word.</param>
     /// <returns>The normalized severity.</returns>
     private static string NormalizeSeverity(string word) =>
-        string.Equals(word, "info", StringComparison.OrdinalIgnoreCase) ? "Info" : "Warning";
+        string.Equals(word, "info", StringComparison.OrdinalIgnoreCase) ? "Info"
+        : string.Equals(word, "error", StringComparison.OrdinalIgnoreCase) ? "Error"
+        : "Warning";
 
     /// <summary>Maps each diagnostic ID whose reporting class the source settles to that class name.</summary>
     /// <param name="declared">The declared diagnostics, keyed by ID.</param>

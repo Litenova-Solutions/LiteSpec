@@ -1,45 +1,33 @@
-using LiteBus.Commands.Abstractions;
-using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outputs;
-using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 using LiteBus.Messaging.Abstractions;
+using System.Collections.Generic;
+using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 using __NAMESPACE__.Platform.Messaging;
 
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
 
 /// <summary>
-/// Structural checks for recording a check-in: the identifier and the recorded
-/// moment are present, and the note holds at most 500 characters. The unknown
-/// identifier and the business rules stay in the repository and the domain.
+/// Cross-field checks for recording a check-in: the note holds at most 500
+/// characters. The required identifier and recorded moment stay in the
+/// generated structural checks, and the unknown identifier stays in the
+/// repository.
 /// </summary>
 /// <implements>use-case/health.record-check-in#validation</implements>
-internal sealed class RecordCheckInCommandValidator : ICommandValidator<RecordCheckInCommand>
+internal sealed partial class RecordCheckInCommandValidator
 {
     /// <summary>The longest note the sample stores.</summary>
     private const int MaxNoteLength = 500;
 
-    /// <inheritdoc />
-    public Task<Validity> ValidateAsync(RecordCheckInCommand command, CancellationToken cancellationToken = default)
+    /// <summary>Appends the note length failure when the note is longer than the sample allows.</summary>
+    /// <param name="command">The command under validation.</param>
+    /// <param name="failures">The failure list to append to.</param>
+    partial void ValidateCrossFieldRules(RecordCheckInCommand command, List<ValidationFailure> failures)
     {
         ArgumentNullException.ThrowIfNull(command);
-        var failures = new List<ValidationFailure>();
-        if (command.CheckInId.Value == Guid.Empty)
-        {
-            failures.Add(new ValidationFailure(
-                "The check-in needs an identifier.", nameof(command.CheckInId), ValidationCodes.Required));
-        }
-
-        if (command.RecordedAt == default)
-        {
-            failures.Add(new ValidationFailure(
-                "The check-in needs the moment it was recorded.", nameof(command.RecordedAt), ValidationCodes.Required));
-        }
-
+        ArgumentNullException.ThrowIfNull(failures);
         if (command.Note is { Length: > MaxNoteLength })
         {
             failures.Add(new ValidationFailure(
                 "The note holds at most 500 characters.", nameof(command.Note), ValidationCodes.TooLong));
         }
-
-        return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));
     }
 }

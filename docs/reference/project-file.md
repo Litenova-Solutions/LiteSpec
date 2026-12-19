@@ -4,7 +4,7 @@
 
 ## Reference
 
-The [supported scope](../core/scope.md) page lists which sizes, shapes, stacks, and extensions a project selects from. The [stacks](../core/stacks.md) page shows what selecting a stack applies. The [init](../tools/init.md) page shows how a new file is written, and the [model](../tools/model.md) page shows how the file is validated and how paths feed the project model. Terms such as stack, shape, size, extension, and preset follow the [glossary](glossary.md).
+The [supported scope](../core/scope.md) page lists which sizes, shapes, stacks, and extensions a project selects from. The [stacks](../core/stacks.md) page shows what selecting a stack applies. The [init](../tools/init.md) page shows how a new file is written, and the [check](../tools/check.md) page shows how the file is validated and how paths feed the project model. Terms such as stack, shape, size, extension, and preset follow the [glossary](glossary.md).
 
 ### File Location and Schema
 

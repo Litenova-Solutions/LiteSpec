@@ -12,17 +12,16 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Serve;
 
 /// <summary>
-///     The swarm orchestration tools of the serve session: the conflict-free wave
-///     plan of <c>litespec_plan_waves</c> and the enriched task packet sections
-///     (upstream intent and decisions, owned implementation and tests, synced
-///     generated files, and the structured JSON packet) that
+///     The wave partitioning section of <c>litespec_impact</c> and the enriched
+///     task packet sections (upstream intent and decisions, owned implementation
+///     and tests, synced generated files, and the structured JSON packet) that
 ///     <c>litespec_task_packet</c> appends before the raw record fields.
 /// </summary>
 /// <follows>litespec/core/agent#select-task-context</follows>
 #pragma warning disable SA1402 // The partial serve tools hooks live beside the swarm tools in this file by the wave contract.
 static partial class ServeTools
 {
-    /// <summary>Collects the rendered <c>litespec_plan_waves</c> output: the conflict-free wave plan as JSON or text, optionally scoped to a git diff base.</summary>
+    /// <summary>Collects the rendered wave partitioning output: the conflict-free wave plan as JSON or text, optionally scoped to a git diff base.</summary>
     /// <param name="state">The warm model the wave plan reads.</param>
     /// <param name="format">The requested output format: json (the default) or text.</param>
     /// <param name="diff">Optional git base revision for transitive impact filtering.</param>
@@ -39,7 +38,7 @@ static partial class ServeTools
 
         if (normalized is not ("json" or "text"))
         {
-            text = $"Unknown format '{format}': {PlanWavesName} supports json and text.";
+            text = $"Unknown format '{format}': {ImpactName} supports json and text.";
             isError = true;
             return;
         }
@@ -80,9 +79,10 @@ static partial class ServeTools
     /// <param name="records">The resolved target records.</param>
     /// <param name="target">The requested file path or record id.</param>
     /// <param name="format">The requested output format: text (the default) or json.</param>
+    /// <param name="traceJson">The rendered trace context as JSON, or null for a text packet.</param>
     /// <param name="lines">The text packet builder to append sections to.</param>
     /// <param name="jsonOverride">When non-null after the hook returns, replaces the text packet with structured JSON.</param>
-    static partial void AppendSwarmPacketContext(ServeModel state, List<Record> records, string target, string format, StringBuilder lines, ref string? jsonOverride)
+    static partial void AppendSwarmPacketContext(ServeModel state, List<Record> records, string target, string format, string? traceJson, StringBuilder lines, ref string? jsonOverride)
     {
         var model = state.Model;
         var upstream = UpstreamIntent(model, records);
@@ -92,7 +92,7 @@ static partial class ServeTools
 
         if (format.Trim().Equals("json", StringComparison.OrdinalIgnoreCase))
         {
-            jsonOverride = PacketJson(state, records, target, upstream, implementation, tests, synced);
+            jsonOverride = PacketJson(state, records, target, upstream, implementation, tests, synced, traceJson);
             return;
         }
 
@@ -535,6 +535,7 @@ static partial class ServeTools
     /// <param name="implementation">The owned implementation paths.</param>
     /// <param name="tests">The owned test paths.</param>
     /// <param name="synced">The matching synced generated paths.</param>
+    /// <param name="traceJson">The rendered trace context as JSON, or null for a text packet.</param>
     /// <returns>The JSON packet text, inside the packet cap with the raw record fields dropped first when it overflows.</returns>
     static string PacketJson(
         ServeModel state,
@@ -543,12 +544,14 @@ static partial class ServeTools
         List<(string Field, string Id, Record? Linked)> upstream,
         List<string> implementation,
         List<string> tests,
-        List<string> synced)
+        List<string> synced,
+        string? traceJson)
     {
         var matches = JudgmentFor(state, target);
         var judgment = matches.Where(match => !match.IsChecked).ToList();
         var checkedCount = matches.Count - judgment.Count;
         var neighbours = Neighbours(state.Config, records, target);
+        var traceContext = traceJson is null ? null : JsonNode.Parse(traceJson);
 
         // The packet renders inside PacketCap or not at all: the raw record
         // fields go first, then the neighbours, then the tail of each kept
@@ -561,6 +564,7 @@ static partial class ServeTools
         var testsKept = tests.ToList();
         var syncedKept = synced.ToList();
         var includeFields = true;
+        var includeTrace = true;
         var includeNeighbours = true;
         var includeDetails = true;
         var truncated = false;
@@ -610,6 +614,7 @@ static partial class ServeTools
                     ["reasons"] = CliJson.Strings(match.Reasons),
                 })]),
                 ["checkedProvisionsOmitted"] = checkedCount,
+                ["traceContext"] = includeTrace ? traceContext?.DeepClone() : null,
                 ["recordFields"] = includeFields
                     ? new JsonArray([.. records.Select(record => (JsonNode?)new JsonObject
                     {
@@ -630,14 +635,6 @@ static partial class ServeTools
         }
 
         truncated = true;
-        includeFields = false;
-        rendered = Render();
-
-        if (rendered.Length <= PacketCap)
-        {
-            return rendered;
-        }
-
         includeNeighbours = false;
         rendered = Render();
 
@@ -655,6 +652,22 @@ static partial class ServeTools
             {
                 return rendered;
             }
+        }
+
+        includeFields = false;
+        rendered = Render();
+
+        if (rendered.Length <= PacketCap)
+        {
+            return rendered;
+        }
+
+        includeTrace = false;
+        rendered = Render();
+
+        if (rendered.Length <= PacketCap)
+        {
+            return rendered;
         }
 
         while (syncedKept.Count > 0)

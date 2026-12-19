@@ -295,7 +295,7 @@ public sealed partial class StandardsValidatorTests
     public void CheckedByWrongLevel() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `record-invalid` (level S) for a topic outside its boundary."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports `record-invalid` (level S) for a topic outside its boundary."));
             StandardsFixture.RebuildIndex(root);
         },
         [MaintainerDiagnostics.Codes.CheckedByUnknown]);
@@ -306,34 +306,34 @@ public sealed partial class StandardsValidatorTests
     public void CheckedByRightLevel() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `record-invalid` (level G) for a topic outside its boundary."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports `record-invalid` (level G) for a topic outside its boundary."));
             StandardsFixture.RebuildIndex(root);
         },
         []);
 
-    /// <summary>A Checked by line for the model check names a limit-suffix code the table lacks.</summary>
+    /// <summary>A Checked by line for the check command names a limit-suffix code the table lacks.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "a Checked by line names a limit-suffix code the table lacks")]
     public void CheckedByGhostSuffixCode() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec model check` reports `route-line-limit` for a long route."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec check` reports `route-line-limit` for a long route."));
             StandardsFixture.RebuildIndex(root);
         },
         [MaintainerDiagnostics.Codes.CheckedByUnknown, MaintainerDiagnostics.Codes.CheckedByFindingMissing]);
 
-    /// <summary>A Checked by line for the ui audit names a finding code the finding code table lacks.</summary>
+    /// <summary>A Checked by line for the verify ui lane names a finding code the finding code table lacks.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
-    [Fact(DisplayName = "a Checked by line for the ui audit names a code the table lacks")]
+    [Fact(DisplayName = "a Checked by line for the verify ui lane names a code the table lacks")]
     public void CheckedByUiAuditCodeKnown() => Check(
         root =>
         {
-            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec ui audit` reports `default-locale-mismatch` when a fresh anonymous load names another locale."));
+            StandardsFixture.Write(root, "docs/core/topic.md", StandardsFixture.ReplaceFirst(StandardsFixture.TopicPage, "`litespec-maintain validate` confirms the topic stays inside its declared boundary.", "`litespec verify --ui` reports `default-locale-mismatch` when a fresh anonymous load names another locale."));
             StandardsFixture.RebuildIndex(root);
         },
         []);
 
-    /// <summary>A Checked by line names an overlay ui audit finding code the finding code table lacks.</summary>
+    /// <summary>A Checked by line names an overlay verify ui finding code the finding code table lacks.</summary>
     /// <proves>litespec/core/authoring#run-repeatable-authoring-checks</proves>
     [Fact(DisplayName = "a Checked by line names an overlay code the table lacks")]
     public void CheckedByUiAuditOverlayCodeKnown() => Check(

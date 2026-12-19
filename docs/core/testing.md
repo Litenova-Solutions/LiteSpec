@@ -18,11 +18,11 @@ A test belongs to the tier whose boundary it proves, and proof belongs at the na
 | Module and Slice Integration | Use-case commands and queries, plus one-hop reaction and job effects | The real mediator and the real database provider, with background processors off and one synchronous outbox drain |
 | Outbox and Persistence Plumbing | Provider persistence, EF Core and Marten serialization, migration and schema parity, the audit chain, and duplicate-delivery idempotency | The selected PostgreSQL or SQLite provider with its migrations applied |
 | Thin HTTP Contract | Authentication, Problem Details, resource authorization, validation, and rate limiting | The real WebApi host with the real configuration |
-| Live Verification and Browser Proof | Scenario probes, adversarial replays, route health, and browser journeys against the running product | `litespec verify`, `litespec verify --adversarial`, `litespec ui audit`, and Playwright |
+| Live Verification and Browser Proof | Scenario probes, adversarial replays, route health, and browser journeys against the running product | `litespec verify`, `litespec verify --adversarial`, `litespec verify --ui`, and Playwright |
 
 A small project keeps the Domain and Module and Slice Integration tiers, and adds the plumbing and HTTP contract tiers for the boundaries it ships. A large project keeps every tier, and each use case carries at least one scenario with a passing proof at the narrowest fitting tier. At either size, each recorded scenario needs a passing proof at its tier.
 
-Structural rules that no analyzer or `model check` finding covers stay as static checks over compiled code beside the pyramid, in flat files with no production folder counterpart.
+Structural rules that no analyzer or `litespec check` finding covers stay as static checks over compiled code beside the pyramid, in flat files with no production folder counterpart.
 
 Domain behavior is deterministic: the same explicit inputs produce the same new state or the same refusal. A database, host, container, clock, or mock in a Domain test hides nondeterminism behind the call, so the same test passes and fails with no code change. The tier covers factories, every lifecycle state, allowed and rejected transitions, invariants, value equality, collections, money rules, exceptions, and raised events.
 
@@ -126,7 +126,7 @@ Static checks/
 
 The same module names appear in every test tree, apart from the exempt harness files and adapter tests.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a test folder under `{Module}/{Aggregates}/` naming no declared aggregate or use case, and `use-case-unimplemented` for a use case with scenarios and no `Application/` folder.
+**Checked by:** `litespec check` reports `code-placement-drift` for a test folder under `{Module}/{Aggregates}/` naming no declared aggregate or use case, and `use-case-unimplemented` for a use case with scenarios and no `Application/` folder.
 
 ## Conventions
 

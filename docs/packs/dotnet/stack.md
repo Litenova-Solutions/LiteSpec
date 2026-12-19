@@ -78,7 +78,7 @@ Each closed host is therefore a source root of the read. A host project outside 
 
 **Example:** Claimwick serves member requests from its WebApi host and approver-reminder jobs from its Worker host, so the reader reads the endpoints of the first and the jobs of the second.
 
-**Checked by:** `litespec model check` reports `reader-missing` (level S) for the closed WebApi host folder when it does not exist, and reads the handlers, endpoints and jobs of each closed host folder that exists.
+**Checked by:** `litespec check` reports `reader-missing` (level S) for the closed WebApi host folder when it does not exist, and reads the handlers, endpoints and jobs of each closed host folder that exists.
 
 ### Report a Stack Root That Matches No Folder
 
@@ -92,7 +92,7 @@ Each closed host is therefore a source root of the read. A host project outside 
 
 **Example:** A library project with no `apps/api/src/Modules/` folder reports `reader-missing` for that closed modules root instead of reporting every aggregate and use case as unimplemented.
 
-**Checked by:** `litespec model check` reports `reader-missing` (level S) naming the closed root and the folder that does not exist.
+**Checked by:** `litespec check` reports `reader-missing` (level S) naming the closed root and the folder that does not exist.
 
 ### Generate Runtime Values from the Records
 
@@ -116,7 +116,7 @@ internal sealed record ExpenseSubmittedDomainEvent(ExpenseId ExpenseId, Money Am
 }
 ```
 
-**Checked by:** `litespec model check` reports `runtime-value-drift` (level S) when the generated `Classification` or `Code` differs from its record, and `dotnet build` reports `LS5005` for the same value.
+**Checked by:** `litespec check` reports `runtime-value-drift` (level S) when the generated `Classification` or `Code` differs from its record, and `dotnet build` reports `LS5005` for the same value.
 
 ### Generate the Registry, Permissions, and Roles from the Records
 

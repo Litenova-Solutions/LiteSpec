@@ -63,6 +63,7 @@ public sealed class ProvisionsCommandTests
         Assert.Contains("## Checked Share by Page", index);
         Assert.Contains("| Page | Rules | Checked | Checked Share |", index);
         Assert.Contains("| [core/topic](../core/topic.md) | 1 | 1 | 100% |", index);
+        Assert.Contains("| [core/scopes](../core/scopes.md) | 0 | 0 | - |", index);
         Assert.Contains("| [ext/sample](../ext/sample.md) | 1 | 1 | 100% |", index);
         Assert.Contains("| [packs/sample/stack](../packs/sample/stack.md) | 1 | 1 | 100% |", index);
         Assert.Contains("litespec/core/topic#keep-the-topic-bounded", index);

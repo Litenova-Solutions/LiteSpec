@@ -8,10 +8,19 @@ using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Audit;
 
-/// <summary>The <c>litespec ui audit</c> command: audits the rendered pages in a browser.</summary>
+/// <summary>The <c>litespec verify --ui</c> lane: audits the rendered pages in a browser.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
 static class AuditCommand
 {
+    /// <summary>The usage text for the browser UI audit lane.</summary>
+    public const string Usage = """
+        Usage: litespec verify --ui --base-url <url> [--root <folder>] [--routes <file>] [--widths <list>] [--schemes <list>] [--states <list>] [--storage-state <file>] [--out <dir>] [--fail-on blocking|none] [--browser <path>] [--concurrency <count>] [--help]
+
+        Audits the rendered pages in a browser: visits each route at each width in each scheme,
+        runs the health script after load, and writes screenshots with audit.json.
+
+        Exit codes: 0 no finding or --fail-on none, 1 a finding with --fail-on blocking, no browser, or unreadable page, 2 invalid options or missing project file.
+        """;
     /// <summary>Runs the audit: collects the routes, visits each in a browser, and writes the report.</summary>
     /// <param name="args">The command arguments after the subcommand.</param>
     /// <returns>The exit code: 0 for no findings, 1 for findings with --fail-on blocking, 2 for a usage error.</returns>
@@ -31,20 +40,20 @@ static class AuditCommand
 
         if (parsed.Help)
         {
-            CliHost.Out.WriteLine(UiCommand.Usage);
+            CliHost.Out.WriteLine(Usage);
             return 0;
         }
 
         if (parsed.Error is { } error)
         {
-            return CommandFailure.UsageError(error, UiCommand.Usage, json: false);
+            return CommandFailure.UsageError(error, Usage, json: false);
         }
 
         var (options, optionsError) = AuditOptions.Parse(parsed);
 
         if (options is null)
         {
-            return CommandFailure.UsageError(optionsError!, UiCommand.Usage, json: false);
+            return CommandFailure.UsageError(optionsError!, Usage, json: false);
         }
 
         var config = ConsumerRoot.Open(options.Root, json: false, out var openExit);
@@ -77,7 +86,7 @@ static class AuditCommand
 
             if (!File.Exists(storageFull))
             {
-                return CommandFailure.UsageError($"Storage state file '{storageOption}' does not exist.", UiCommand.Usage, json: false);
+                return CommandFailure.UsageError($"Storage state file '{storageOption}' does not exist.", Usage, json: false);
             }
         }
 
@@ -89,7 +98,7 @@ static class AuditCommand
 
             if (!File.Exists(browserFull))
             {
-                return CommandFailure.UsageError($"Browser '{browserOption}' does not exist.", UiCommand.Usage, json: false);
+                return CommandFailure.UsageError($"Browser '{browserOption}' does not exist.", Usage, json: false);
             }
         }
 
@@ -208,7 +217,7 @@ static class AuditCommand
 
             if (!File.Exists(routesPath))
             {
-                exitCode = CommandFailure.UsageError($"Routes file '{routesOption}' does not exist.", UiCommand.Usage, json: false);
+                exitCode = CommandFailure.UsageError($"Routes file '{routesOption}' does not exist.", Usage, json: false);
                 return null;
             }
 
@@ -216,7 +225,7 @@ static class AuditCommand
 
             if (fromFile is null)
             {
-                exitCode = CommandFailure.UsageError(routesError!, UiCommand.Usage, json: false);
+                exitCode = CommandFailure.UsageError(routesError!, Usage, json: false);
                 return null;
             }
 

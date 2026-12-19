@@ -178,7 +178,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Rationale:** Without a stated action, a published fact reads both ways: an outbound notice is answered as an order, and an inbound claim is taken as authoritative. The action, the CloudEvents identity, the typed payload, the trust level, and the entry point or external system in `via` state what the fact is, how far readers follow it, and what it travels through. Each payload field carries the field types use-case inputs use, and a money field carries an amount with an ISO 4217 currency. An event names the `dataschema` URL its payload follows where one exists. An inbound event also declares its `correlation` and its arrival, while an outbound event declares its translated domain event and its optional `requires`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an integration event without action, CloudEvents identity, typed payload, trust, or `via`.
+**Checked by:** `litespec check` reports `record-invalid` for an integration event without action, CloudEvents identity, typed payload, trust, or `via`.
 
 ### Publish Every Outbound Integration Event from the Event It Translates
 
@@ -194,7 +194,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick's `integration-event/expense-submitted` translates `domain-event/expense.submitted`, so `use-case/spending.submit-expense`, raising that event, publishes it, and its handler publishes nothing.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an outbound integration event without `translates`, `event-field-uncarried` (level G) for a payload field its translated domain event does not carry, and `effect-undeclared` for an event a handler, event handler or job publishes itself; `dotnet build` reports `LS2022` for an event published by user code.
+**Checked by:** `litespec check` reports `record-invalid` for an outbound integration event without `translates`, `event-field-uncarried` (level G) for a payload field its translated domain event does not carry, and `effect-undeclared` for an event a handler, event handler or job publishes itself; `dotnet build` reports `LS2022` for an event published by user code.
 
 ### Name Published Events in the Domain's Words
 
@@ -210,7 +210,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick names its event `expense-reimbursement-requested` for the requested reimbursement, while `expense-reimbursement-staged` names the staging step and is reported.
 
-**Checked by:** `litespec model check` reports `integration-event-name-invalid` (level G) for an outbound event named with an internal word.
+**Checked by:** `litespec check` reports `integration-event-name-invalid` (level G) for an outbound event named with an internal word.
 
 ### Name How Every Inbound Integration Event Arrives
 
@@ -226,7 +226,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick's receipt-scan-available event names the scanning provider webhook entry point in `via`, and the payout-settled event names the payout bank stream the spending module subscribes to.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an inbound integration event without `via` naming a webhook entry point or a subscribed external system.
+**Checked by:** `litespec check` reports `record-invalid` for an inbound integration event without `via` naming a webhook entry point or a subscribed external system.
 
 ### Describe Every Notification with Audience Channel and Consent
 
@@ -240,7 +240,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Rationale:** A message without a declared audience and consent reaches the wrong actors, ignores consent, and repeats without control. Declaring the template with its parameters and locale, the audience, the channel, the consent rule, the frequency, the deduplication key, and the delivering system puts the message beside its promise. A notification is a message to a person. A webhook to a system is an outbound integration event.
 
-**Checked by:** `litespec model check` reports `notification-effect-missing` for a notification no use case, reaction, or job sends, and fails a notification without its declared fields.
+**Checked by:** `litespec check` reports `notification-effect-missing` for a notification no use case, reaction, or job sends, and fails a notification without its declared fields.
 
 ### Match Notification Templates to the Template Store
 
@@ -256,7 +256,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick's `notification/spending.receipt-reminder` declares `template: receipt-reminder-manager`, which the template store holds.
 
-**Checked by:** `litespec model check` reports `template-unimplemented` (level S) for a declared key the store the stack page names lacks, and `template-unrecorded` (level S) for a stored key no notification declares, in a project whose stack configuration names a template store.
+**Checked by:** `litespec check` reports `template-unimplemented` (level S) for a declared key the store the stack page names lacks, and `template-unrecorded` (level S) for a stored key no notification declares, in a project whose stack configuration names a template store.
 
 ### Use Every Declared Template Parameter
 
@@ -272,7 +272,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick's `notification/spending.receipt-reminder` declares the parameter `submitterName`, and the `receipt-reminder-manager` template renders it as `{{SubmitterName}}`.
 
-**Checked by:** `litespec model check` reports `template-param-drift` (level S) for a declared parameter whose placeholder, in the case the stack page states, appears in none of its template's texts.
+**Checked by:** `litespec check` reports `template-param-drift` (level S) for a declared parameter whose placeholder, in the case the stack page states, appears in none of its template's texts.
 
 ### Name Each Template for Its Subject, Event and Audience
 
@@ -288,7 +288,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick's `receipt-reminder-manager` names the receipt, the reminder, and the manager audience, while `email-change-confirmation` lists no audience and is reported.
 
-**Checked by:** `litespec model check` reports `template-key-invalid` (level G) for a template key ending in no name the notification declares in `audience`.
+**Checked by:** `litespec check` reports `template-key-invalid` (level G) for a template key ending in no name the notification declares in `audience`.
 
 ### Give Each Entry Point a Kind
 
@@ -302,7 +302,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Rationale:** An entry point with no kind is entered any way: a webhook is called as a page, and a device as a browser. Declaring the kind, one of `browser`, `api`, `webhook`, `device`, `cli`, or `mcp`, together with its `authentication`, states how callers arrive and how they prove themselves.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an entry point without `kind` or `authentication`.
+**Checked by:** `litespec check` reports `record-invalid` for an entry point without `kind` or `authentication`.
 
 ### State the Density and Voice of Each Entry Point
 
@@ -318,7 +318,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** The Claimwick employee app entry point states `application-balanced` in `density`, with the `voice` "Claimwick addresses the employee plainly and names the next step on every screen."
 
-**Checked by:** `litespec model check` reports `record-invalid` for a browser or device entry point without `density` or `voice`, and `record-invalid` for a `density` outside public-light, application-balanced, and admin-dense.
+**Checked by:** `litespec check` reports `record-invalid` for a browser or device entry point without `density` or `voice`, and `record-invalid` for a `density` outside public-light, application-balanced, and admin-dense.
 
 ### Name Each External System for Its Role
 
@@ -334,7 +334,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** `external-system/identity-provider` names the role, with the vendor in `vendor`. `external-system/kinde` names the vendor and is reported.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an external system whose name equals its vendor, ignoring case and separators.
+**Checked by:** `litespec check` reports `record-invalid` for an external system whose name equals its vendor, ignoring case and separators.
 
 ### State the Vendor of Each External System
 
@@ -350,7 +350,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** `external-system/identity-provider` carries its provider in `vendor`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an external system without `vendor`.
+**Checked by:** `litespec check` reports `record-invalid` for an external system without `vendor`.
 
 ### Name the Actor Each External System Represents
 
@@ -362,11 +362,11 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Statement:** Each external system MUST name the actor it represents in `represents`.
 
-**Rationale:** An outside system acting in a flow is an actor of kind `system`. Every link points from the later record to the earlier one, so the Behavior system record names its Intent actor in `represents` instead of the flow naming the system. The reverse view is gathered for `model query` and the book, stored nowhere.
+**Rationale:** An outside system acting in a flow is an actor of kind `system`. Every link points from the later record to the earlier one, so the Behavior system record names its Intent actor in `represents` instead of the flow naming the system. The reverse view is gathered for `litespec record query` and the book, stored nowhere.
 
 **Example:** The text gateway record names the text gateway actor in `represents`, and the flow step sending the overdue notice names that actor in `actor`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an external system without `represents`, and `reference-unknown` for a `represents` naming no written actor.
+**Checked by:** `litespec check` reports `record-invalid` for an external system without `represents`, and `reference-unknown` for a `represents` naming no written actor.
 
 ### Describe Every External System Operation
 
@@ -380,7 +380,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Rationale:** Without a declared shape, an outside call fails unpredictably: timeouts hang, retries double-charge, and responses fail to parse. Describing each operation with its action of `send` or `receive`, its timeout with its timeout handling, its response, and its cache states the coupling beside the system. The `retries` prose states the retry behavior in words beside `onTimeout`, while the retry count lives on the calling edge in `onFailure.retry.maxAttempts`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an external system operation without action, timeout, timeout handling, response, or cache.
+**Checked by:** `litespec check` reports `record-invalid` for an external system operation without action, timeout, timeout handling, response, or cache.
 
 ### State the Outcome of Every Outside Call
 
@@ -396,7 +396,7 @@ Spreadsheet imports treat formula-leading values at the boundary, as the provisi
 
 **Example:** Claimwick's payout-bank charge operation names `rejected` for a refused charge, `accepted` for a queued payout, and `unknown` with `onUnknown: dedupe-key` for a timeout retried with the provider key.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an external-system operation without separated `rejected`, `accepted`, and `unknown` outcomes or with an `unknown` case naming no `onUnknown` handling.
+**Checked by:** `litespec check` reports `record-invalid` for an external-system operation without separated `rejected`, `accepted`, and `unknown` outcomes or with an `unknown` case naming no `onUnknown` handling.
 
 ### Protect Non-Idempotent Calls
 

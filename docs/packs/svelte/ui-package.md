@@ -869,7 +869,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Statement:** The UI Registry MUST name the default page template of each of the twelve screen archetypes in the `defaultTemplateFor` field of the `meta` of exactly one UI Registry item.
 
-**Rationale:** `litespec sync`, `litespec scaffold`, the task packet and the route template rule each need the same answer to which template draws a screen. One field on the item holds it, so no tool keeps a copy that can drift, and an archetype with no template or with two leaves every tool to guess.
+**Rationale:** `litespec sync`, `litespec sync --scaffold <id>`, the task packet and the route template rule each need the same answer to which template draws a screen. One field on the item holds it, so no tool keeps a copy that can drift, and an archetype with no template or with two leaves every tool to guess.
 
 **Example:** `litespec-list-page` carries `defaultTemplateFor: "list"` and `litespec-page-frame` carries `defaultTemplateFor: "custom"`, so `litespec sync` writes `template: "ListPage"` for the Claimwick expense list and `template: "PageFrame"` for a `custom` screen, reading both from the registry.
 
@@ -883,7 +883,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Applies to:** artifact: route
 
-**Statement:** `litespec scaffold screen/<id>` MUST write a route that renders the page template named in the screen's contract, filled from that contract and the records it names, with no placeholder text and no sample data.
+**Statement:** `litespec sync --scaffold screen/<id>` MUST write a route that renders the page template named in the screen's contract, filled from that contract and the records it names, with no placeholder text and no sample data.
 
 **Rationale:** A scaffold that writes an empty frame leaves each author to compose the page from parts, which is where layout drift starts. A scaffold that writes the template leaves only the data to fill. When a record cannot fill the template, such as a list whose query returns no row identity, the scaffold writes nothing and names the missing record fact, so the gap is fixed in the record and not hidden in the route.
 
@@ -1177,7 +1177,7 @@ The `TableToolbar` item ships its `FacetPopover`, `ActiveFilterChips`, and `Pagi
 
 **Example:** Claimwick's expense list composes `ListScreenShell.generated.svelte` with custom `cells` and `rowActions` snippets, while its flagged-expense review workbench, mileage wizard, and spending report compose `WorkbenchPage`, `WizardPage`, and `ReportPage` directly.
 
-**Checked by:** `litespec model check` reports `sync-drift` (level S) when a generated shell serves a non-CRUD archetype, a non-`page` placement, or a screen missing required template facts, and `pnpm eslint` reports `@litespec/route-template` when a route omits the component matching its contract `template` or non-null `shell`.
+**Checked by:** `litespec check` reports `sync-drift` (level S) when a generated shell serves a non-CRUD archetype, a non-`page` placement, or a screen missing required template facts, and `pnpm eslint` reports `@litespec/route-template` when a route omits the component matching its contract `template` or non-null `shell`.
 
 ### Hide Chrome When Each Page Template Prints
 

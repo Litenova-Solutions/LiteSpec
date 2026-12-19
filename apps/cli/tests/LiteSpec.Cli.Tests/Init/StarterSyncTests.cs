@@ -26,9 +26,9 @@ public sealed class StarterSyncTests
         Assert.True(check.Status == 0, check.Output);
     }
 
-    /// <summary>A fresh dotnet-svelte starter passes the model check: its records carry no blocking finding, so a new project starts with nothing to explain.</summary>
+    /// <summary>A fresh dotnet-svelte starter passes the check: its records carry no blocking finding, so a new project starts with nothing to explain.</summary>
     /// <proves>litespec/core/model#report-unverified-use-cases</proves>
-    [Fact(DisplayName = "a fresh dotnet-svelte starter passes the model check")]
+    [Fact(DisplayName = "a fresh dotnet-svelte starter passes the check")]
     public void FreshDotnetSvelteStarterPassesTheModelCheck()
     {
         using var consumer = TestCli.Temp("starter-model-check");
@@ -38,7 +38,7 @@ public sealed class StarterSyncTests
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = TestCli.Repository });
         Assert.True(init.Status == 0, init.Output);
 
-        var check = TestCli.Run("model", "check", "--root", consumer.Path);
+        var check = TestCli.Run("check", "--root", consumer.Path);
 
         Assert.True(check.Status == 0, check.Output);
     }

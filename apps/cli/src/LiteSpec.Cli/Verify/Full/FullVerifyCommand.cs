@@ -557,7 +557,6 @@ namespace LiteSpec.Cli.Verify.Full
 
             var args = new List<string>
             {
-                "explore",
                 "--base-url", baseUrl,
                 "--out", Path.Combine(config.Root, ".litespec", "explore"),
             };
@@ -569,7 +568,7 @@ namespace LiteSpec.Cli.Verify.Full
 
             var exit = RunSubcommand(
                 config.Root,
-                () => ApiCommand.Run(args.ToArray()),
+                () => ExploreCommand.Run(args.ToArray()),
                 json);
 
             return exit switch

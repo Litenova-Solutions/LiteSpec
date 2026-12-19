@@ -521,25 +521,29 @@ static class StandardsFixture
         RebuildIndex(root);
     }
 
-    /// <summary>Writes the complete Marten bootstrap project file, so a case that writes starter files under the bootstrap folder stays clean.</summary>
+    /// <summary>Writes a complete clean bootstrap surface for each template, so a case that writes starter files under a bootstrap folder stays clean.</summary>
     /// <param name="root">The temporary repository root folder.</param>
     public static void WriteBootstrapProject(string root)
     {
-        var kinds = new[]
+        foreach (var (template, provider, orm) in new[]
         {
-            "refusal-codes", "permissions", "event-decisions", "closed-sets", "module-wiring",
-            "typed-ids", "aggregate-states", "domain-events", "domain-exceptions", "marten-repositories",
-            "marten-configurations", "pipeline-definitions", "use-case-messages", "webapi-transport",
-            "calculation-examples", "aggregate-transitions", "scenario-harness", "read-models",
-            "contract-events", "rule-tables",
-        };
-        var yaml = "sync:\n- kind: cast\n  stack: dotnet\n- kind: cast\n  stack: svelte\n- kind: svelte-use-case-hooks\n  stack: svelte\n";
-        foreach (var kind in kinds)
+            ("dotnet-svelte", "postgresql", "marten"),
+            ("dotnet-svelte-efcore", "sqlite", "efcore"),
+        })
         {
-            yaml += $"- kind: {kind}\n  stack: dotnet\n";
+            var prefix = $"templates/bootstrap/{template}";
+            Write(root, $"{prefix}/.litespec/project.bootstrap.yaml",
+                $"schemaVersion: 2\nstackConfig:\n  dotnet:\n    persistence:\n      provider: {provider}\n      orm: {orm}\n");
+            Write(root, $"{prefix}/AGENTS.md", "# Agent Protocol\n\nStart here.\n");
+            Write(root, $"{prefix}/.agents/rules/topic.md", "# Topic\n\nOne rule.\n");
+            Write(root, $"{prefix}/apps/api/src/Modules/Sample.Health/Generated/HealthPermissions.generated.cs", "public static class HealthPermissions { }\n");
+            Write(root, $"{prefix}/apps/api/src/Modules/Sample.Health/Generated/HealthModule.generated.cs", "public partial class HealthModule { }\n");
+            foreach (var suffix in new[] { "UnitTests", "IntegrationTests", "AcceptanceTests", "ArchitectureTests" })
+            {
+                Write(root, $"{prefix}/apps/api/tests/Sample.Health.{suffix}/Sample.Health.{suffix}.csproj.template",
+                    "<Project Sdk=\"Microsoft.NET.Sdk\">\n  <ItemGroup>\n    <PackageReference Include=\"xunit.v3\" />\n    <PackageReference Include=\"AwesomeAssertions\" />\n  </ItemGroup>\n</Project>\n");
+            }
         }
-
-        Write(root, "templates/bootstrap/dotnet-svelte/.litespec/project.bootstrap.yaml", yaml);
     }
 
     /// <summary>Replaces the first occurrence of one substring with another.</summary>

@@ -7,7 +7,7 @@ audience:
 - actor/health-visitor
 channels:
 - email
-via: external-system/check-in-mailer
+via: external-system/check-in-sender
 frequency: once
 deduplicationKey: check-in-recorded-{checkInId}
 parameters:

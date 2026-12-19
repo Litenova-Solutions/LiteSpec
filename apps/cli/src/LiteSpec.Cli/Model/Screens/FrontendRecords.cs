@@ -21,11 +21,12 @@ static class FrontendRecords
 
     /// <summary>
     ///     Writes <c>litespec-records.ts</c> into every Svelte frontend's
-    ///     frame, returning the written paths relative to the root.
+    ///     frame, returning the written (or drifted) paths relative to the root.
     /// </summary>
     /// <param name="model">The built project model holding the records and frontends.</param>
-    /// <returns>The written records file paths, relative to the project root.</returns>
-    public static IReadOnlyList<string> Write(ProjectModel model)
+    /// <param name="check">When true, reports files that would change without writing to disk.</param>
+    /// <returns>The written (or drifted) records file paths, relative to the project root.</returns>
+    public static IReadOnlyList<string> Write(ProjectModel model, bool check = false)
     {
         var written = new List<string>();
 
@@ -39,12 +40,23 @@ static class FrontendRecords
             var useCaseIds = UseCaseIds(model, frontend);
             var screenIds = ScreenIds(model, frontend);
             var path = Path.Combine(frontend.FrameRoot, "litespec-records.ts");
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, Render(
+            var rendered = Render(
                 useCaseIds,
                 screenIds,
                 ProofTargetIds(model, frontend),
-                Facets(model, useCaseIds, screenIds)));
+                Facets(model, useCaseIds, screenIds));
+
+            if (File.Exists(path) && File.ReadAllText(path) == rendered)
+            {
+                continue;
+            }
+
+            if (!check)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                File.WriteAllText(path, rendered);
+            }
+
             written.Add(PathText.Relative(model.Config.Root, path));
         }
 

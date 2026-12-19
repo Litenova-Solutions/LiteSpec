@@ -28,64 +28,64 @@ Start with:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Command or query handler, sealed generated, or partial hook with `customHandler: true` | The `Application/{Aggregates}/{UseCase}/` folder | `implements` naming `use-case/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Command or query handler, sealed generated, or partial hook with `customHandler: true` | The `Application/{Aggregates}/{UseCase}/` folder | `implements` naming `use-case/<module>.<name>` | See the [finding table](../tools/check.md) |
    | Command or query message, sealed generated | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | `implements` naming `use-case/<module>.<name>#inputs` | Review the message name beside the use case name |
    | Validator, sealed generated with the `ValidateCrossFieldRules` partial hook | The `Application/{Aggregates}/{UseCase}/` folder beside its message | `implements` naming `use-case/<module>.<name>#validation` | Review the validator body |
-   | Result type, sealed generated | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | `implements` naming `use-case/<module>.<name>#outputs` | See the [finding table](../tools/model.md) |
+   | Result type, sealed generated | The `Application/{Aggregates}/{UseCase}/` folder beside its handler | `implements` naming `use-case/<module>.<name>#outputs` | See the [finding table](../tools/check.md) |
 
    Place the aggregate, its state-changing method, and its events beside it:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Aggregate root, generated partial with hand-written `{Root}.cs` hook | The module `Domain/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>` | See the [finding table](../tools/model.md) |
-   | Root method that changes state | On the aggregate root | `implements` naming `use-case/<module>.<name>`, at least one per state-changing method | See the [finding table](../tools/model.md) |
-   | Domain event, sealed generated, flat with nested payload records | The `Events/` folder of the module `Domain/{Aggregates}/` folder | `implements` naming `domain-event/<aggregate>.<fact>` | See the [finding table](../tools/model.md) |
+   | Aggregate root, generated partial with hand-written `{Root}.cs` hook | The module `Domain/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>` | See the [finding table](../tools/check.md) |
+   | Root method that changes state | On the aggregate root | `implements` naming `use-case/<module>.<name>`, at least one per state-changing method | See the [finding table](../tools/check.md) |
+   | Domain event, sealed generated, flat with nested payload records | The `Events/` folder of the module `Domain/{Aggregates}/` folder | `implements` naming `domain-event/<aggregate>.<fact>` | See the [finding table](../tools/check.md) |
 
    Place the refusal, the repository, and its store beside the aggregate:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Refusal type, sealed generated carrying its code directly | The `Exceptions/` folder of the module `Domain/{Aggregates}/` folder | `implements` naming `rule/<home>.<name>` | See the [finding table](../tools/model.md) |
-   | Repository interface, sealed generated | The module `Domain/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>#repository` | See the [finding table](../tools/model.md) |
-   | Repository implementation, sealed generated | The module `Infrastructure/Persistence/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>#repository`, or derived from the interface | See the [finding table](../tools/model.md) |
+   | Refusal type, sealed generated carrying its code directly | The `Exceptions/` folder of the module `Domain/{Aggregates}/` folder | `implements` naming `rule/<home>.<name>` | See the [finding table](../tools/check.md) |
+   | Repository interface, sealed generated | The module `Domain/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>#repository` | See the [finding table](../tools/check.md) |
+   | Repository implementation, sealed generated | The module `Infrastructure/Persistence/{Aggregates}/` folder | `implements` naming `aggregate/<module>.<name>#repository`, or derived from the interface | See the [finding table](../tools/check.md) |
 
    Place the endpoint and the contracts the module publishes:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Endpoint, sealed generated | The `WebApi/{Aggregates}/{UseCase}/` folder, or the host for a host-only endpoint | `implements` naming `use-case/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Endpoint, sealed generated | The `WebApi/{Aggregates}/{UseCase}/` folder, or the host for a host-only endpoint | `implements` naming `use-case/<module>.<name>` | See the [finding table](../tools/check.md) |
    | Request and response models, sealed generated | The `WebApi/{Aggregates}/{UseCase}/` folder beside the endpoint | `implements` naming `use-case/<module>.<name>#request` or `#response`; the route pattern and query string carry `#route` and `#query-string` | Review the transport models |
-   | Integration event, sealed generated | The `Contracts/{Aggregates}/Events/` folder of the owning module's Contracts project | `implements` naming `integration-event/<name>` | See the [finding table](../tools/model.md) |
-   | Module event, sealed generated | The `Contracts/{Aggregates}/Events/` folder of the owning module's Contracts project | `implements` naming `module-event/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Integration event, sealed generated | The `Contracts/{Aggregates}/Events/` folder of the owning module's Contracts project | `implements` naming `integration-event/<name>` | See the [finding table](../tools/check.md) |
+   | Module event, sealed generated | The `Contracts/{Aggregates}/Events/` folder of the owning module's Contracts project | `implements` naming `module-event/<module>.<name>` | See the [finding table](../tools/check.md) |
 
    Place the reactions and jobs with the work they run:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Reaction handler class, sealed generated | The `Application/Reactions/` folder | `implements` naming `reaction/<module>.<name>` | See the [finding table](../tools/model.md) |
-   | Scheduled job, sealed generated | The `Application/{Aggregates}/{UseCase}/` folder of the use case the job runs | `implements` naming `job/<module>.<name>` | See the [finding table](../tools/model.md) |
+   | Reaction handler class, sealed generated | The `Application/Reactions/` folder | `implements` naming `reaction/<module>.<name>` | See the [finding table](../tools/check.md) |
+   | Scheduled job, sealed generated | The `Application/{Aggregates}/{UseCase}/` folder of the use case the job runs | `implements` naming `job/<module>.<name>` | See the [finding table](../tools/check.md) |
 
    Place the published contract messages and the ports with their adapters:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Public query message and result, sealed generated | The `Contracts/{Aggregates}/{UseCase}/` folder of the owning module's Contracts project | None; the handler folder places them | See the [finding table](../tools/model.md) |
-   | Public command message and result, sealed generated | The `Contracts/{Aggregates}/{UseCase}/` folder of the owning module's Contracts project | None; the handler folder places them | See the [finding table](../tools/model.md) |
-   | External-system port, sealed generated interface with DTOs in `Models/` | The module `Ports/{Port}/` folder; the port name ends in `Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider` | `implements` naming `external-system/<name>` | See the [finding table](../tools/model.md) |
-   | Port adapter, hand-written | The module `Infrastructure/{Port}/` folder | `implements` naming `external-system/<name>` | See the [finding table](../tools/model.md) |
+   | Public query message and result, sealed generated | The `Contracts/{Aggregates}/{UseCase}/` folder of the owning module's Contracts project | None; the handler folder places them | See the [finding table](../tools/check.md) |
+   | Public command message and result, sealed generated | The `Contracts/{Aggregates}/{UseCase}/` folder of the owning module's Contracts project | None; the handler folder places them | See the [finding table](../tools/check.md) |
+   | External-system port, sealed generated interface with DTOs in `Models/` | The module `Ports/{Port}/` folder; the port name ends in `Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider` | `implements` naming `external-system/<name>` | See the [finding table](../tools/check.md) |
+   | Port adapter, hand-written | The module `Infrastructure/{Port}/` folder | `implements` naming `external-system/<name>` | See the [finding table](../tools/check.md) |
 
    Place the sent cross-module messages, the read model, and the test:
 
    | Element | Goes In | Mark | Checked By |
    |:---|:---|:---|:---|
-   | Public query sent to another module | The handler, reaction, or job that sends it | None; the `queries` edge on the sending record places it | See the [finding table](../tools/model.md) |
-   | Public command sent to another module | The reaction or job that sends it | None; the `commands` edge on the sending record places it | See the [finding table](../tools/model.md) |
-   | Read-model document, sealed generated; projection and SQL reader hand-written | The generated document in `ReadModels/<ReadModelPlural>/`, the projection in `ReadModels/<ReadModelPlural>/Projections/`, and the reader in `Infrastructure/Persistence/ReadModelMappings/<ReadModelPlural>/` | `implements` naming `read-model/<module>.<name>` bare on the document; its reader, projection, key, and persistence parts carry `#reader`, `#projection`, `#key`, and `#persistence` | See the [finding table](../tools/model.md) |
-   | Test, in a closed test project with a closed role suffix such as `ScenarioTests` | The test suite for its boundary, mirroring the module tree | `proves` naming `scenario/<use-case>.<name>` | See the [finding table](../tools/model.md) |
+   | Public query sent to another module | The handler, reaction, or job that sends it | None; the `queries` edge on the sending record places it | See the [finding table](../tools/check.md) |
+   | Public command sent to another module | The reaction or job that sends it | None; the `commands` edge on the sending record places it | See the [finding table](../tools/check.md) |
+   | Read-model document, sealed generated; projection and SQL reader hand-written | The generated document in `ReadModels/<ReadModelPlural>/`, the projection in `ReadModels/<ReadModelPlural>/Projections/`, and the reader in `Infrastructure/Persistence/ReadModelMappings/<ReadModelPlural>/` | `implements` naming `read-model/<module>.<name>` bare on the document; its reader, projection, key, and persistence parts carry `#reader`, `#projection`, `#key`, and `#persistence` | See the [finding table](../tools/check.md) |
+   | Test, in a closed test project with a closed role suffix such as `ScenarioTests` | The test suite for its boundary, mirroring the module tree | `proves` naming `scenario/<use-case>.<name>` | See the [finding table](../tools/check.md) |
 
    The table lists no screens: whether a browser reaches a use case depends on the deployment.
 
-   Where the Checked By cell names a review, a reviewer reads the row. Every other row is checked by a finding that the [check command](../tools/model.md) reports.
+   Where the Checked By cell names a review, a reviewer reads the row. Every other row is checked by a finding that the [check command](../tools/check.md) reports.
 
    Two code checks hold the marks to their records. A reaction handler subscribes only to the events its reaction names in `triggeredBy`. A handler subscribed to another event reports `reaction-subscription-drift`, and a declared trigger no handler answers reports `reaction-trigger-unhandled`. For example, the Claimwick reminder reaction answers only its own expense event and no other. This satisfies `litespec/packs/dotnet/application#subscribe-each-reaction-handler-to-its-declared-triggers`. Each refusal code is thrown only from its own module and by one exception type, so two rules that a boundary maps to one response still keep two codes. For example, the receipt rule of the spending module throws its own refusal from the spending module alone. This satisfies `litespec/packs/dotnet/domain#throw-only-refusal-codes-the-module-owns`.
 3. Point each mark at its record. Write every `implements` or `proves` mark with the identifier the table names. The [Project Model](../core/model.md) states the mark rules, [System](../core/system.md) requires each mark, and each stack page states the written form its language takes. For example, the submit handler carries `<implements>use-case/spending.submit-expense</implements>`, and its scenario test carries `<proves>scenario/submit-expense.receipt-required</proves>`.

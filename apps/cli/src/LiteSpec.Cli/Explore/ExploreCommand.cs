@@ -6,10 +6,20 @@ using LiteSpec.CommandLine;
 
 namespace LiteSpec.Cli.Explore;
 
-/// <summary>The <c>litespec api explore</c> command: walks a running API from its OpenAPI document and reports server faults.</summary>
+/// <summary>The <c>litespec verify --explore</c> lane: walks a running API from its OpenAPI document and reports server faults.</summary>
 /// <follows>litespec/core/release#report-verification-exactly</follows>
 static class ExploreCommand
 {
+    /// <summary>The usage text for the API explore verification lane.</summary>
+    public const string Usage = """
+        Usage: litespec verify --explore --base-url <url> [--openapi <path-or-url>] [--steps <n>] [--seed <n>] [--header "Name: value"]... [--cookie-file <file>] [--deny <method> <path-pattern>]... [--out <dir>] [--allow-delete] [--allow-remote] [--help]
+
+        Walks a running API from its OpenAPI document and reports every 5xx, every 4xx outside
+        problem details, and every timeout, with explore.md and explore.json reports.
+
+        Exit codes: 0 no 5xx found, 1 a 5xx found or the walk could not run, 2 invalid options or missing file.
+        """;
+
     /// <summary>How long one call may take before the walk reports it as a timeout.</summary>
     static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 
@@ -27,25 +37,25 @@ static class ExploreCommand
 
         if (splitError is not null)
         {
-            return CommandFailure.UsageError(splitError, ApiCommand.Usage, json: false);
+            return CommandFailure.UsageError(splitError, Usage, json: false);
         }
 
         if (parsed.Help)
         {
-            CliHost.Out.WriteLine(ApiCommand.Usage);
+            CliHost.Out.WriteLine(Usage);
             return 0;
         }
 
         if (parsed.Error is { } error)
         {
-            return CommandFailure.UsageError(error, ApiCommand.Usage, json: false);
+            return CommandFailure.UsageError(error, Usage, json: false);
         }
 
         var (options, optionsError) = ExploreOptions.Parse(parsed, headersRaw, deniesRaw);
 
         if (options is null)
         {
-            return CommandFailure.UsageError(optionsError!, ApiCommand.Usage, json: false);
+            return CommandFailure.UsageError(optionsError!, Usage, json: false);
         }
 
         string? cookieHeader = null;
@@ -56,14 +66,14 @@ static class ExploreCommand
 
             if (!File.Exists(cookieFull))
             {
-                return CommandFailure.UsageError($"Cookie file '{cookieOption}' does not exist.", ApiCommand.Usage, json: false);
+                return CommandFailure.UsageError($"Cookie file '{cookieOption}' does not exist.", Usage, json: false);
             }
 
             var (header, cookieError) = ExploreCookies.ReadFile(cookieFull, cookieOption);
 
             if (header is null)
             {
-                return CommandFailure.UsageError(cookieError!, ApiCommand.Usage, json: false);
+                return CommandFailure.UsageError(cookieError!, Usage, json: false);
             }
 
             cookieHeader = header;

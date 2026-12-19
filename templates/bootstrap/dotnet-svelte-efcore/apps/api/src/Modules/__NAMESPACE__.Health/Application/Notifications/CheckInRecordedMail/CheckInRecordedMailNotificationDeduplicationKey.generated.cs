@@ -8,7 +8,7 @@ namespace __NAMESPACE__.Health.Application.Notifications.CheckInRecordedMail;
 
 /// <summary>The deduplication key builder of CheckInRecordedMailNotification.</summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal static partial class CheckInRecordedMailNotificationDeduplicationKey
+internal static class CheckInRecordedMailNotificationDeduplicationKey
 {
     /// <summary>Builds the deduplication key of the notification from its validated parameters.</summary>
     /// <param name="notification">The CheckInRecordedMailNotification whose parameters the key interpolates.</param>

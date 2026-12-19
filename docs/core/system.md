@@ -38,9 +38,9 @@ The system holds one delivery approach and one operating model:
 |:---|:---|:---|
 | LiteSpec | The complete product specification: standards, records, implementation, verification, and the operating behavior the application performs. | The repository structure, provision IDs, templates, tests, runbooks, and release records. |
 | Record-Driven Engineering | Typed specification records select work and define completion. | `use-case/spending.submit-expense` defines behavior before its handler, endpoint, and tests are accepted. |
-| Compiled Structural Seams | Deterministic compilation of fixed boundaries and locked UI shells from the records. | `litespec sync` generates the Claimwick submit-expense pipeline definitions, typed identifiers, refusal codes, and transport models, and `litespec scaffold` writes its locked handler and screen shells. |
+| Compiled Structural Seams | Deterministic compilation of fixed boundaries and locked UI shells from the records. | `litespec sync` generates the Claimwick submit-expense pipeline definitions, typed identifiers, refusal codes, and transport models, and `litespec sync --scaffold <id>` writes its locked handler and screen shells. |
 | Agent-Driven Delivery | Parallel agents execute bounded vertical slices inside stated scope and report decisions needing an accountable person. | An agent loads the submission record, implements it, runs its checks, and reports an unknown access rule. |
-| Automated Proof Gates | Mechanical static, runtime, and visual proof for each slice. | `litespec model check` blocks on missing marks and broken links, `litespec verify` probes the running Claimwick API, and the route health sweep renders the filmstrip for visual review. |
+| Automated Proof Gates | Mechanical static, runtime, and visual proof for each slice. | `litespec check` blocks on missing marks and broken links, `litespec verify` probes the running Claimwick API, and the route health sweep renders the filmstrip for visual review. |
 
 `Record-Driven Engineering` means work starts from a typed record and completion is judged against that record. `Compiled Structural Seams` means deterministic commands generate the fixed boundaries and locked UI shells every slice shares. `Agent-Driven Delivery` means parallel agents execute bounded vertical slices inside stated scope, and `Automated Proof Gates` means static checks, runtime probes, and visual review prove each slice before it ships. A record outlives one agent session in the workspace, which makes it more than a prompt, and it transfers no business decision authority to the agent because accountable people decide outcomes, terms, policies, and criteria.
 
@@ -88,7 +88,7 @@ The closed facet vocabulary is `#inputs`, `#outputs`, `#validation`, `#parser`, 
 
 **Example:** The reimburse-expense handler carries a mark naming `use-case/spending.reimburse-expense`, the `Reimburse` method on the expense root carries the same mark, and the reminder event handler carries a mark naming `reaction/spending.send-approver-reminder-on-expense-submitted`.
 
-**Checked by:** `litespec model check` reports `mark-missing`, `mark-unknown`, and `mark-count-invalid` (check level S) for a code element with no mark, a mark naming no record of the type its element takes, or a handler marking other than one record.
+**Checked by:** `litespec check` reports `mark-missing`, `mark-unknown`, and `mark-count-invalid` (check level S) for a code element with no mark, a mark naming no record of the type its element takes, or a handler marking other than one record.
 
 ### Point Every Technical Class up to Its Record or Choice
 
@@ -106,7 +106,7 @@ The named target is the reason for the shape the class carries, so review judges
 
 **Example:** The Claimwick submit-expense validator carries `/// <implements>use-case/spending.submit-expense#validation</implements>`. The receipt PDF renderer carries `/// <follows>decision/0005-render-receipts-as-pdf</follows>`, and the command pipeline's commit step carries `/// <follows>litespec/core/backend-persistence#commit-each-command-pipeline-once</follows>`. The payout bank port carries `/// <follows>claimwick/conventions#confirm-large-payouts</follows>`.
 
-**Checked by:** `litespec model check` reports `mark-missing` and `mark-unknown` (check level S) for a technical class with no mark, an `implements` mark naming no Behavior record, or a `follows` mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project's stacks do not apply.
+**Checked by:** `litespec check` reports `mark-missing` and `mark-unknown` (check level S) for a technical class with no mark, an `implements` mark naming no Behavior record, or a `follows` mark naming no provision of the carried release, no decision, waiver, or project convention, or a provision on a page the project's stacks do not apply.
 
 ### Declare Every Edge Between Records
 
@@ -120,7 +120,7 @@ The named target is the reason for the shape the class carries, so review judges
 
 **Rationale:** The declared edges form the effect graph the checks verify, and an undeclared edge is the defect, not the mechanism carrying it. Cycles in the graph end in a domain event with a stated end condition. No edge shares a transaction: a use case commits its own writes, a reaction or job alone runs a use case, and an outbound integration event follows from the domain event it translates. The [behavior page](behavior.md) states the edge fields, and the [layers page](layers.md) states how Implementation is checked against them.
 
-**Checked by:** `litespec model check` emits no `effect-undeclared` or `effect-loop-invalid` finding across use cases, reactions, jobs, notifications, and integration events, and reports `effect-unimplemented` (check level S) for a declared edge no code takes.
+**Checked by:** `litespec check` emits no `effect-undeclared` or `effect-loop-invalid` finding across use cases, reactions, jobs, notifications, and integration events, and reports `effect-unimplemented` (check level S) for a declared edge no code takes.
 
 ### Deliver One Complete Use Case
 

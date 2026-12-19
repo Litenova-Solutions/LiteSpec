@@ -12,7 +12,7 @@ namespace __NAMESPACE__.Health.Application.Notifications.CheckInRecordedMail;
 
 /// <summary>Ava receives a mail message that her check-in was recorded.</summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal sealed partial record CheckInRecordedMailNotification(
+internal sealed record CheckInRecordedMailNotification(
     HealthCheckId CheckInId,
     DateTimeOffset RecordedAt,
     string? Note,

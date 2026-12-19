@@ -3343,66 +3343,12 @@
       "path": "tools/README",
       "style": "index",
       "area": "tools",
-      "title": "Overview",
+      "title": "Tools Overview",
       "intent": "",
       "sections": [
         "Install the CLI",
         "Run the CLI",
         "Consumer Repository"
-      ]
-    },
-    {
-      "file": "docs/tools/agent-sync.md",
-      "path": "tools/agent-sync",
-      "style": "command",
-      "area": "tools",
-      "title": "Agent Sync",
-      "intent": "\u0060litespec agent sync\u0060 writes the thin root agent context, the path-scoped rule files, and the hook settings from the project\u0027s stacks and selected extensions only.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/api-explore.md",
-      "path": "tools/api-explore",
-      "style": "command",
-      "area": "tools",
-      "title": "API Explore",
-      "intent": "\u0060litespec api explore\u0060 walks a running API from its OpenAPI document and reports server faults.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/audit-semantic.md",
-      "path": "tools/audit-semantic",
-      "style": "command",
-      "area": "tools",
-      "title": "Audit Semantic",
-      "intent": "\u0060litespec audit semantic\u0060 maps the files changed since a revision to the use cases they touch and writes one review packet per use case.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
       ]
     },
     {
@@ -3424,48 +3370,12 @@
       ]
     },
     {
-      "file": "docs/tools/context.md",
-      "path": "tools/context",
+      "file": "docs/tools/check.md",
+      "path": "tools/check",
       "style": "command",
       "area": "tools",
-      "title": "Context",
-      "intent": "\u0060litespec context\u0060 writes the consumer\u0027s records as one compact plain-text file for an AI chat.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/design.md",
-      "path": "tools/design",
-      "style": "command",
-      "area": "tools",
-      "title": "Design Check",
-      "intent": "\u0060litespec design check\u0060 runs the pre-code design gate over the consumer\u0027s records: sixteen specification-smell checks, split-candidate recommendations, and projected sync readiness.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/docs.md",
-      "path": "tools/docs",
-      "style": "command",
-      "area": "tools",
-      "title": "Docs Review and Render",
-      "intent": "\u0060litespec docs review\u0060 runs the prose lints on the Markdown and record files changed since a revision and writes a review packet an independent reviewer answers. \u0060litespec docs render --changed\u0060 re-renders the book pages of only the records whose content hash changed since the last render.",
+      "title": "Check",
+      "intent": "\u0060litespec check\u0060 runs the full closed-world static gate over a consumer: schema, graph, placement whitelists, design smells, sync freshness, waivers, and semantic review. With \u0060--review\u0060 it reports the prose findings a person weighs. With \u0060--design\u0060 it runs the pre-code design gate over the records only. With \u0060--semantic\u0060 it writes one semantic review packet per changed use case.",
       "sections": [
         "Name",
         "Synopsis",
@@ -3514,102 +3424,12 @@
       ]
     },
     {
-      "file": "docs/tools/model.md",
-      "path": "tools/model",
+      "file": "docs/tools/record.md",
+      "path": "tools/record",
       "style": "command",
       "area": "tools",
-      "title": "Model Builder",
-      "intent": "\u0060litespec model\u0060 checks the project model, reviews its prose, formats record files, renders generated outputs, answers record queries, and reports module edges.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/new.md",
-      "path": "tools/new",
-      "style": "command",
-      "area": "tools",
-      "title": "Scaffold Record",
-      "intent": "\u0060litespec new\u0060 scaffolds a record file, including a requirement\u0027s folder, and reserves its identifier. It also appends a result or scenario entry to a use-case file, or a permission entry to its module\u0027s permission file.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/plan-waves.md",
-      "path": "tools/plan-waves",
-      "style": "command",
-      "area": "tools",
-      "title": "Plan Waves",
-      "intent": "\u0060litespec plan-waves\u0060 prints the conflict-free parallel slices of the consumer, one per aggregate use-case set, with the waves in dependency order.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/rename.md",
-      "path": "tools/rename",
-      "style": "command",
-      "area": "tools",
-      "title": "Rename Record",
-      "intent": "\u0060litespec rename\u0060 renames a record identifier and rewrites every link to it.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/rules.md",
-      "path": "tools/rules",
-      "style": "command",
-      "area": "tools",
-      "title": "Rules Query",
-      "intent": "\u0060litespec rules\u0060 lists the provisions that govern a path, a record identifier, a change set, or one provision or page identifier, at the record layers the project claims in [layers](../core/scope.md#layer-claims).",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/scaffold.md",
-      "path": "tools/scaffold",
-      "style": "command",
-      "area": "tools",
-      "title": "Scaffold",
-      "intent": "\u0060litespec scaffold\u0060 writes the code files of one use case from its record, into the folders the .NET pack states, the test files for a use case, reaction, job, or process, the orchestrator of one process from its record, or the starting route of one screen from its record.",
+      "title": "Record Commands",
+      "intent": "\u0060litespec record\u0060 works with the record files of a consumer: \u0060record new\u0060 scaffolds a record file and reserves its identifier, \u0060record rename\u0060 renames an identifier and rewrites every link to it, \u0060record query\u0060 prints a record or lists records, \u0060record edges\u0060 prints the links between modules, and \u0060record rules\u0060 lists the provisions that govern a path or record.",
       "sections": [
         "Name",
         "Synopsis",
@@ -3627,25 +3447,7 @@
       "style": "command",
       "area": "tools",
       "title": "Serve",
-      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the eight MCP tools agents use instead of shelling out to \u0060model check\u0060, \u0060design check\u0060, and \u0060rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/skill.md",
-      "path": "tools/skill",
-      "style": "command",
-      "area": "tools",
-      "title": "Skill",
-      "intent": "\u0060litespec skill\u0060 installs or removes the litespec skill: the folder of guidance a coding agent loads when its description matches the task.",
+      "intent": "\u0060litespec serve\u0060 runs a stdio MCP server over the warm project model: it loads the model once, keeps it warm, and answers the four MCP tools agents use instead of shelling out to \u0060litespec check\u0060 and \u0060litespec record rules\u0060 on every question. It also listens on a local socket for the hook commands and for \u0060litespec serve call\u0060, so several workers query one warm model at the same time without rebuilding it.",
       "sections": [
         "Name",
         "Synopsis",
@@ -3663,7 +3465,7 @@
       "style": "command",
       "area": "tools",
       "title": "Sync",
-      "intent": "\u0060litespec sync\u0060 writes the sealed generated files the records determine for the selected stacks: the .NET module, domain, application, persistence, transport, and test files, the TypeScript client tables and screen contracts of each Svelte frontend, and the Svelte slice, form, shell, and browser harness files.",
+      "intent": "\u0060litespec sync\u0060 formats the record files, renders the derived artifacts, writes the sealed generated files the records determine for the selected stacks, writes the thin \u0060AGENTS.md\u0060 block with \u0060.agents/rules/\u0060 and the harness hooks, and, with \u0060--scaffold \u003Cid\u003E\u0060, writes the starter hand-owned files of one record.",
       "sections": [
         "Name",
         "Synopsis",
@@ -3676,48 +3478,12 @@
       ]
     },
     {
-      "file": "docs/tools/ui-audit.md",
-      "path": "tools/ui-audit",
+      "file": "docs/tools/ui.md",
+      "path": "tools/ui",
       "style": "command",
       "area": "tools",
-      "title": "UI Audit",
-      "intent": "\u0060litespec ui audit\u0060 runs the runtime health sweep over each route of a running application in a browser and reports the defects the rendered pages show.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/verify-persistence-compat.md",
-      "path": "tools/verify-persistence-compat",
-      "style": "command",
-      "area": "tools",
-      "title": "Verify Persistence Compat",
-      "intent": "\u0060litespec verify persistence-compat\u0060 checks that every stored persistence snapshot still reads through the current serializer.",
-      "sections": [
-        "Name",
-        "Synopsis",
-        "Description",
-        "Arguments",
-        "Options",
-        "Exit Codes",
-        "Examples",
-        "Underneath"
-      ]
-    },
-    {
-      "file": "docs/tools/verify-production-smoke.md",
-      "path": "tools/verify-production-smoke",
-      "style": "command",
-      "area": "tools",
-      "title": "Verify Production Smoke",
-      "intent": "\u0060litespec verify production-smoke\u0060 boots the production containers and probes them. With \u0060--base-url\u0060 it probes an already-running host and boots nothing.",
+      "title": "UI Registry Commands",
+      "intent": "\u0060litespec ui registry\u0060 lists, shows, adds, diffs, and upgrades UI Registry items offline: \u0060list\u0060 names every item, \u0060show \u003Cname\u003E\u0060 prints one item page, \u0060add \u003Cname\u003E\u0060 copies the named item and every item it depends on into the consumer project, \u0060diff [\u003Cname\u003E]\u0060 compares the copied files with the copies this release carries, and \u0060upgrade [\u003Cname\u003E]\u0060 fast-forwards copied files that carry no local edits.",
       "sections": [
         "Name",
         "Synopsis",
@@ -3735,7 +3501,7 @@
       "style": "command",
       "area": "tools",
       "title": "Verify",
-      "intent": "\u0060litespec verify\u0060 runs every scenario probe against the running product and reports each failed expectation. With \u0060--full\u0060 it runs the whole verification chain in stage order and writes one report for the run. With \u0060--release\u0060 it runs the release sign-off: the full factory verification, then the persistence compatibility check, the production smoke, and the API explore walk.",
+      "intent": "\u0060litespec verify\u0060 runs the full factory verification by default and writes one report for the run. With \u0060--probes\u0060 it runs only the scenario probes, with \u0060--adversarial\u0060 it replays the probes through the access, race, and input matrices, with \u0060--persistence\u0060 it checks stored snapshots, with \u0060--production\u0060 it probes the production containers, with \u0060--ui\u0060 it audits the routes of the running web UI in a browser, and with \u0060--explore\u0060 it walks a running API from its OpenAPI document. No \u0060--skip-*\u0060 flag exists.",
       "sections": [
         "Name",
         "Synopsis",

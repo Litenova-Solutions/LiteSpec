@@ -113,7 +113,7 @@ The manifest pins the providers' packages, and `.litespec/project.yaml` records 
 
 **Example:** The submit-expense handler stages the new expense through the expense repository, without touching the session or issuing a store call of its own.
 
-**Checked by:** `litespec model check` reports `repository-unimplemented` for an aggregate a use case changes that has no Infrastructure repository implementing its domain repository, and `code-placement-drift` for a repository implementation outside its aggregate's `Persistence/` folder.
+**Checked by:** `litespec check` reports `repository-unimplemented` for an aggregate a use case changes that has no Infrastructure repository implementing its domain repository, and `code-placement-drift` for a repository implementation outside its aggregate's `Persistence/` folder.
 
 ### Query Through the Read Session
 
@@ -197,7 +197,7 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Example:** The list-expenses query passes its employee scope and page to the repository. A handler that filters a full list in memory is reported.
 
-**Checked by:** `litespec model check` reports `query-filter-invalid` (level S) for a query handler filtering a repository list in memory.
+**Checked by:** `litespec check` reports `query-filter-invalid` (level S) for a query handler filtering a repository list in memory.
 
 ### Assign Document Numbers from a Sequence
 
@@ -229,7 +229,7 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Example:** In the Claimwick product, each payout carries a legal document number that is unique per spending owner. The store holds a unique index over the owner and number pair, so two concurrent reimbursements collide on the index and the loser ends with the use case conflict refusal instead of sharing one number. In the library product, each book barcode is unique across books: two clerks registering the same barcode at once collide on the barcode unique index, and the second commit refuses with `book-barcode-taken`.
 
-**Checked by:** `litespec model check` reports `uniqueness-index-missing` (level S) for a uniqueness rule with no matching unique index in the Marten or EF Core configuration, and `conflict-map-drift` (level S) for a declared unique index with no entry in the platform unique-constraint-to-refusal map. Whether any uniqueness rule indexes a denormalized field is reviewed: look at the store configuration for each rule.
+**Checked by:** `litespec check` reports `uniqueness-index-missing` (level S) for a uniqueness rule with no matching unique index in the Marten or EF Core configuration, and `conflict-map-drift` (level S) for a declared unique index with no entry in the platform unique-constraint-to-refusal map. Whether any uniqueness rule indexes a denormalized field is reviewed: look at the store configuration for each rule.
 
 ### Keep Uniqueness Out of Handlers
 
@@ -293,7 +293,7 @@ An additive change is the only kind that needs no transformation. It counts as a
 
 **Example:** Claimwick's approve-expense command states `conflicts` with `subject` naming a second approval of the same expense, `winner: first-write`, and `refusal` naming the refusal id the late approval gets.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a `conflicts` entry that names no `subject`, no `winner`, or no `refusal`, or a `winner` outside `first-write`, `last-write`, and `merge`.
+**Checked by:** `litespec check` reports `record-invalid` for a `conflicts` entry that names no `subject`, no `winner`, or no `refusal`, or a `winner` outside `first-write`, `last-write`, and `merge`.
 
 ### Compare Caller and Stored Versions in One Transaction
 
@@ -425,7 +425,7 @@ The module folders follow `litespec/core/backend-architecture#organize-code-by-m
 
 Aggregate-specific configuration sits beside its aggregate's repository. Session and commit plumbing sit under the product store root.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a repository implementation outside its aggregate's `Persistence/` folder, for a use-case model or adapter file in `Persistence/`, and for any other file directly in `Persistence/` outside module-wide store setup.
+**Checked by:** `litespec check` reports `code-placement-drift` for a repository implementation outside its aggregate's `Persistence/` folder, for a use-case model or adapter file in `Persistence/`, and for any other file directly in `Persistence/` outside module-wide store setup.
 
 ### Use One Session per Command
 

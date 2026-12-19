@@ -16,7 +16,7 @@ The tool references `Microsoft.CodeAnalysis.CSharp` for the code readers, `apps/
 
 Each command's user-facing contract lives in `docs/tools/`. Read the relevant pages before you change behavior:
 
-- [Initialize Consumer](../../docs/tools/init.md), [Scaffold Record](../../docs/tools/new.md), [Rename Record](../../docs/tools/rename.md), [Model Builder](../../docs/tools/model.md), [Book](../../docs/tools/book.md), and [Rules Query](../../docs/tools/rules.md) for the consumer commands.
+- [Initialize Consumer](../../docs/tools/init.md), [Record Commands](../../docs/tools/record.md), [Check](../../docs/tools/check.md), and [Book](../../docs/tools/book.md) for the consumer commands.
 - [CLI overview](../../docs/tools/README.md) for running the CLI from this repository and from a consumer, and for the `LITESPEC_HOME` environment variable.
 
 ## Quick Start
@@ -201,4 +201,4 @@ A consumer installs `LiteSpec.Cli`, and the SDK picks the package for the machin
 
 The CLI reads text and JSON and writes text, JSON, HTML, and SVG. It runs no server, migrates no data, and publishes no package for you. The consumer pass validates the declared contract and scans no route, environment, naming, secret, storage, or HTML sink outside the controlled UI boundary.
 
-The `model` command builds from the declared roots and the latest TRX or JUnit files; it never executes tests. The `book` command renders the model it builds in memory. Generated regions belong to their owning tool: `model render` rewrites only the text between `<!-- generated:<name> -->` fences for the region names the [model command page](../../docs/tools/model.md) lists, and authoring checks skip those regions.
+The `model` command builds from the declared roots and the latest TRX or JUnit files; it never executes tests. The `book` command renders the model it builds in memory. Generated regions belong to their owning tool: `sync` rewrites only the text between `<!-- generated:<name> -->` fences for the region names the [sync command page](../../docs/tools/sync.md) lists, and authoring checks skip those regions.

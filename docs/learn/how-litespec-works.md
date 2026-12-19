@@ -102,11 +102,11 @@ Claimwick lets employees submit work expenses with receipts. The use case record
 
 The handler sits in the module's own project, in a folder ordered by module, `Application/`, aggregate, and use case, beside its command, validator, result, and definitions. `litespec sync` emits the handler as a sealed generated file for a declarative use case; when the use-case record sets `customHandler: true`, the generated handler exposes a partial hook and the hand-written handler implements it. Either form carries the mark `<implements>use-case/spending.submit-expense</implements>`, which names the record it serves.
 
-From the project root, `dotnet litespec check` reports each gap as a finding, and `dotnet litespec record query use-case/spending.submit-expense` shows the record with its links. To narrow the work, `record query --search <text>` finds records by words, and `record query --list <type>` lists every record of a type.
+From the project root, `dotnet litespec check` reports each gap as a finding, and `dotnet litespec record query use-case/spending.submit-expense` shows the record with its links. To narrow the work, `litespec record query --search <text>` finds records by words, and `litespec record query --list <type>` lists every record of a type.
 
 The model computes one completion stage for the use case from the marks: `coded` when the handler exists, `verified` only when every scenario has a passing proof.
 
-Each finding carries a level. Level G findings read records only and always block. Level S findings read code through a stack reader and block where the reader is qualified, and level R findings are prose quality a person weighs through `litespec check --review`, which never blocks. A finding about a missing, unknown, or unused link always blocks: level G on records, level S on code. The [Check](../tools/model.md) page states the levels.
+Each finding carries a level. Level G findings read records only and always block. Level S findings read code through a stack reader and block where the reader is qualified, and level R findings are prose quality a person weighs through `litespec check --review`, which never blocks. A finding about a missing, unknown, or unused link always blocks: level G on records, level S on code. The [Check](../tools/check.md) page states the levels.
 
 ## How to Read a Specification
 

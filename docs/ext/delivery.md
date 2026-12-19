@@ -27,7 +27,7 @@ A project that selects `delivery` documents operational configuration and recove
 
 ### Release Gates and Evidence
 
-Each release carries three kinds of proof: green G checks for the record graph, verified scenarios for behavior through the public boundary, and green S checks where a qualified reader exists. `litespec model check --release` turns a missing reader into a blocking finding, so the gate runs the same way each release.
+Each release carries three kinds of proof: green G checks for the record graph, verified scenarios for behavior through the public boundary, and green S checks where a qualified reader exists. `litespec check --release` turns a missing reader into a blocking finding, so the gate runs the same way each release.
 
 Before the first production release, the team keeps a readiness record with dated rehearsals, green gates, and a rehearsal owner. The release record then lists one result per evidence kind, from build through rollback, plus operating limits, alerts, runbooks, known conditions, and skipped checks. Each persistence change publishes a schema artifact, the Marten plan or relational migration with its SQL, listing each destructive operation with its reason.
 
@@ -69,11 +69,11 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Statement:** A release MUST show green G checks, verified scenarios, and green S checks where the reader is qualified.
 
-**Rationale:** A release carries three risks: a graph break nobody recorded, a behavior nobody verified, and code the records left undescribed. Green G checks close the first, verified scenarios close the second, and green S checks close the third where a qualified reader exists. `litespec model check --release` turns a missing reader into a blocking finding, so the gate runs the same way each release.
+**Rationale:** A release carries three risks: a graph break nobody recorded, a behavior nobody verified, and code the records left undescribed. Green G checks close the first, verified scenarios close the second, and green S checks close the third where a qualified reader exists. `litespec check --release` turns a missing reader into a blocking finding, so the gate runs the same way each release.
 
 **Example:** Claimwick's reimbursement release shows green G checks, every scenario verified, and green S checks on the .NET reader.
 
-**Checked by:** `litespec model check` blocks on `use-case-unverified` (level S).
+**Checked by:** `litespec check` blocks on `use-case-unverified` (level S).
 
 ### Tie Alert Thresholds to Requirement Measures
 
@@ -89,7 +89,7 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Example:** Claimwick's `requirement/approval-reminders.month-end-submission` measures "at least 99 percent within two seconds", and its alert's expression compares the 0.99 quantile against 2.
 
-**Checked by:** `litespec model check` reports `alert-threshold-drift` (level G) for an alert rule whose own text carries none of the decimal numbers its requirement's `measure` names.
+**Checked by:** `litespec check` reports `alert-threshold-drift` (level G) for an alert rule whose own text carries none of the decimal numbers its requirement's `measure` names.
 
 ### Record Each Drill Run as a Check Result
 
@@ -117,11 +117,11 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Statement:** Every alert rule MUST carry a `requirement` label naming the quality requirement it measures and a `runbook` label naming the runbook that answers it, both as record identifiers.
 
-**Rationale:** An alert fires when a promised measure breaks, and the runbook tells the receiver what to do next. Record identifiers in the alert's own labels keep that link in the file the alert lives in, in the syntax its tool already reads. The model check then follows both ends, confirming the requirement still exists and the runbook still exists.
+**Rationale:** An alert fires when a promised measure breaks, and the runbook tells the receiver what to do next. Record identifiers in the alert's own labels keep that link in the file the alert lives in, in the syntax its tool already reads. The check then follows both ends, confirming the requirement still exists and the runbook still exists.
 
 **Example:** Claimwick's alert rule `submission-acknowledgement-slow` carries `requirement: requirement/approval-reminders.month-end-submission` and `runbook: runbook/slow-submissions` in its labels.
 
-**Checked by:** `litespec model check` reports `alert-link-missing` (level S) for an alert rule in the files `paths.alerts` names whose `requirement` label is missing or names no quality requirement, or whose `runbook` label is missing or names no runbook.
+**Checked by:** `litespec check` reports `alert-link-missing` (level S) for an alert rule in the files `paths.alerts` names whose `requirement` label is missing or names no quality requirement, or whose `runbook` label is missing or names no runbook.
 
 ### Cover Every Quality Requirement with an Alert or a Check
 
@@ -137,7 +137,7 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Example:** Claimwick's `requirement/approval-reminders.month-end-submission` is named by the alert `submission-acknowledgement-slow` and by the k6 result its `check` names.
 
-**Checked by:** `litespec model check` reports `quality-alert-missing` (level G) for a quality requirement that no alert rule names in its `requirement` label, whose `check` matches no measured-check or check result the model read, and that no waiver covering `quality-alert-missing` lists in its `appliesTo`.
+**Checked by:** `litespec check` reports `quality-alert-missing` (level G) for a quality requirement that no alert rule names in its `requirement` label, whose `check` matches no measured-check or check result the model read, and that no waiver covering `quality-alert-missing` lists in its `appliesTo`.
 
 ### Declare Each Baseline Alert with Owner Threshold and Runbook
 
@@ -201,7 +201,7 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Example:** Claimwick's `deploy/Caddyfile` opens with `# <follows>decision/0004-serve-receipts-behind-one-proxy</follows>`.
 
-**Checked by:** `litespec model check` reports `mark-missing` (level S) for a file in `paths.operations` with no `follows` mark and `mark-unknown` (level S) for a mark naming no decision, waiver, or provision, and counts the file toward `decision-unimplemented`.
+**Checked by:** `litespec check` reports `mark-missing` (level S) for a file in `paths.operations` with no `follows` mark and `mark-unknown` (level S) for a mark naming no decision, waiver, or provision, and counts the file toward `decision-unimplemented`.
 
 ### Link Every Runbook to Its Caller
 
@@ -217,7 +217,7 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Example:** Claimwick's job `send-event-change-notices` names `runbook/clear-stuck-notices` in its `runbook` field, so the procedure is reachable from the work that needs it.
 
-**Checked by:** `litespec model check` reports `runbook-unused` (level G) for a runbook record that no alert label, job, reaction or failure policy names.
+**Checked by:** `litespec check` reports `runbook-unused` (level G) for a runbook record that no alert label, job, reaction or failure policy names.
 
 ### Match Every Shipped Package to Its Pin
 
@@ -233,7 +233,7 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Example:** Claimwick's bill of materials sits at `.litespec/proof/sbom/api.spdx.json`, the project file names that folder in `paths.sbom`, and a direct `pkg:nuget/Marten` at 10.0.0 is reported because the manifest pins `9.x`.
 
-**Checked by:** `litespec model check` reports `dependency-version-drift` (level S) for a direct package whose version is outside its manifest pin.
+**Checked by:** `litespec check` reports `dependency-version-drift` (level S) for a direct package whose version is outside its manifest pin.
 
 ### Accept Every Shipped Package License Explicitly
 
@@ -249,7 +249,7 @@ Each release image carries OCI source, revision, version, and created-time label
 
 **Example:** Claimwick accepts `MIT`, `Apache-2.0`, and `BSD-3-Clause` in `dependencies.licenses`, so a direct package under `AGPL-3.0-only` that no decision admits is reported.
 
-**Checked by:** `litespec model check` reports `dependency-license-unknown` (level S) for a direct package whose license the project does not accept and no `admits` entry names.
+**Checked by:** `litespec check` reports `dependency-license-unknown` (level S) for a direct package whose license the project does not accept and no `admits` entry names.
 
 ## Conventions
 

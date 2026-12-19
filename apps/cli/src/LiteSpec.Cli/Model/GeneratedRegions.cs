@@ -18,8 +18,9 @@ static partial class GeneratedRegions
 {
     /// <summary>Renders every generated region the builder writes, returning the changed files.</summary>
     /// <param name="model">The built project model the regions render from.</param>
-    /// <returns>The pages rewritten, relative to the root, in read order.</returns>
-    public static IReadOnlyList<string> Render(ProjectModel model)
+    /// <param name="check">When true, reports files that would change without writing to disk.</param>
+    /// <returns>The pages rewritten (or that would change), relative to the root, in read order.</returns>
+    public static IReadOnlyList<string> Render(ProjectModel model, bool check = false)
     {
         var changed = new List<string>();
         var sourced = model.Records
@@ -56,7 +57,11 @@ static partial class GeneratedRegions
 
                 if (rewritten != original)
                 {
-                    File.WriteAllText(file, rewritten);
+                    if (!check)
+                    {
+                        File.WriteAllText(file, rewritten);
+                    }
+
                     changed.Add(PathText.Relative(model.Config.Root, file));
                 }
             }

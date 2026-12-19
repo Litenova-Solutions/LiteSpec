@@ -35,7 +35,7 @@ Under `apps/web/src/lib/`, only five top-level folders exist: `app`, `components
 
 ### How the Frame Groups Its Values
 
-The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. Three generated files sit in the frame (`litespec-records.ts` from `litespec model render`, plus `navigation.generated.ts` and `screen-contracts.generated.ts` from `litespec sync`), and when `paths.apiClient` is configured, shared `refusals.ts`, `permissions.ts`, and `use-case-hooks.generated.ts` sit once in `<apiClient>/src/litespec/` while each frontend frame holds its entry-point-scoped `capabilities.ts`. Each frontend's `litespec-records.ts` scopes `UseCaseId`, `ScreenId`, and `ProofTargetId` to that app's entry point and emits `LiteSpecFacets` and `LiteSpecFacetedMark<Id>` for compile-time facet checks.
+The frame groups cross-route values by capability: `session/` for the session read and permissions, `i18n/` for the language choice, `api/` for client configuration and API access, and `ui/` for formatting and shell data. Each grouping names the capability its values serve. Three generated files sit in the frame (`litespec-records.ts` from `litespec sync`, plus `navigation.generated.ts` and `screen-contracts.generated.ts` from `litespec sync`), and when `paths.apiClient` is configured, shared `refusals.ts`, `permissions.ts`, and `use-case-hooks.generated.ts` sit once in `<apiClient>/src/litespec/` while each frontend frame holds its entry-point-scoped `capabilities.ts`. Each frontend's `litespec-records.ts` scopes `UseCaseId`, `ScreenId`, and `ProofTargetId` to that app's entry point and emits `LiteSpecFacets` and `LiteSpecFacetedMark<Id>` for compile-time facet checks.
 
 A browser API reached from a use-case module lives in the frame as well. The module renders and reads data, while the frame holds the browser access beside the client configuration. The Claimwick web frontend holds its session read and permissions in `session/`, its dictionaries in `i18n/`, its client setup in `api/`, and its formatting and shell data in `ui/`.
 
@@ -95,7 +95,7 @@ A route mark carries only the screen facet it proves; facet-stripping removes an
 
 **Statement:** A frontend use-case folder MUST export one `litespec` constant whose `implements` names its use case, typed against the generated union of use-case identifiers.
 
-**Rationale:** A folder path shows a reader where to look, while a tool reads nothing from a path. A typed constant gives the tool the same link the reader sees. A mistyped identifier fails the type check against the generated union, and `litespec model check` reports it where no type check ran.
+**Rationale:** A folder path shows a reader where to look, while a tool reads nothing from a path. A typed constant gives the tool the same link the reader sees. A mistyped identifier fails the type check against the generated union, and `litespec check` reports it where no type check ran.
 
 **Example:** The list-expenses module in the Claimwick web frontend exports its mark. The snippet below shows the constant with the backend use case it serves.
 
@@ -106,7 +106,7 @@ import type { LiteSpecMark } from "#lib/app/litespec-records.ts";
 export const litespec = { implements: "use-case/spending.list-expenses" } as const satisfies LiteSpecMark;
 ```
 
-**Checked by:** `litespec model check` reports `mark-missing` (level S) for a use-case folder exporting no `litespec` constant, `mark-unknown` (level S) for one naming no written use case, and `code-placement-drift` (level S) for a folder whose path does not mirror its marked use case.
+**Checked by:** `litespec check` reports `mark-missing` (level S) for a use-case folder exporting no `litespec` constant, `mark-unknown` (level S) for one naming no written use case, and `code-placement-drift` (level S) for a folder whose path does not mirror its marked use case.
 
 ### Generate the Records File into the Frame
 
@@ -118,11 +118,11 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Statement:** A frontend's generated `litespec-records.ts` MUST sit in its frame folder and hold only the use cases and screens of that frontend's own entry points.
 
-**Rationale:** The records file is a cross-route value, so it sits with the other cross-route values in the frame. A union per frontend turns a cross-frontend mark into a type error. The render writes the file before any screen exists, so a new web app runs the render once at creation.
+**Rationale:** The records file is a cross-route value, so it sits with the other cross-route values in the frame. A union per frontend turns a cross-frontend mark into a type error. Sync writes the file before any screen exists, so a new web app runs `litespec sync` once at creation.
 
-**Example:** `litespec model render` writes `apps/web/src/lib/app/litespec-records.ts` for the Claimwick web frontend. Its `UseCaseId` holds the use cases its entry point reaches and nothing else.
+**Example:** `litespec sync` writes `apps/web/src/lib/app/litespec-records.ts` for the Claimwick web frontend. Its `UseCaseId` holds the use cases its entry point reaches and nothing else.
 
-**Checked by:** `litespec model render` writes each frontend's file into its frame from its own entry points, and `litespec model check` reports `mark-unknown` (level S) for a mark naming a use case or screen outside its frontend's entry points.
+**Checked by:** `litespec sync` writes each frontend's file into its frame from its own entry points, and `litespec check` reports `mark-unknown` (level S) for a mark naming a use case or screen outside its frontend's entry points.
 
 ### Check Locale Dictionaries Against Entry Points
 
@@ -134,11 +134,11 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Statement:** A frontend MUST pass `I18nDictionaryChecks` for its declared locales, dictionary keys, translation call sites, and message-key types.
 
-**Rationale:** A dictionary can look complete while a locale file is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One model check compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
+**Rationale:** A dictionary can look complete while a locale file is missing, one key is duplicated, or a call site names a key no locale declares. A widened message-key type hides the same defect from TypeScript. One `litespec check` compares every locale and call site with the entry point's `languages` before a missing translation reaches a reader.
 
-**Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in the flat `en.ts` and `nl.ts` files under `src/lib/app/i18n/`, and uses literal key types so an unknown key fails the model check.
+**Example:** The Claimwick web frontend declares English and Dutch, keeps the same expense keys in the flat `en.ts` and `nl.ts` files under `src/lib/app/i18n/`, and uses literal key types so an unknown key fails `litespec check`.
 
-**Checked by:** `litespec model check` runs `I18nDictionaryChecks` and reports `ui-i18n-locale-missing`, `ui-i18n-key-missing`, `ui-i18n-key-duplicate`, `ui-i18n-key-unknown`, and `ui-i18n-key-wide` (all level G) for missing locale files, missing or extra keys, duplicate keys, unknown call-site keys, and widened message-key types.
+**Checked by:** `litespec check` runs `I18nDictionaryChecks` and reports `ui-i18n-locale-missing`, `ui-i18n-key-missing`, `ui-i18n-key-duplicate`, `ui-i18n-key-unknown`, and `ui-i18n-key-wide` (all level G) for missing locale files, missing or extra keys, duplicate keys, unknown call-site keys, and widened message-key types.
 
 ### Refuse Stack-Specific Folder Names
 
@@ -186,7 +186,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick web frontend holds its session read and permissions in `session/`, its language dictionaries in `i18n/`, its API client setup in `api/`, and its formatting and shell data in `ui/`. Each value sits under the capability it serves.
 
-**Checked by:** `litespec model check` reports `folder-ungrouped` for a frame folder that holds a folder outside `session/`, `i18n/`, `api/`, and `ui/`.
+**Checked by:** `litespec check` reports `folder-ungrouped` for a frame folder that holds a folder outside `session/`, `i18n/`, `api/`, and `ui/`.
 
 ### Use the Stack File Extension
 
@@ -266,7 +266,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick `spending/expenses/submit-expense/` slice holds `command.ts`, `types.ts`, and `litespec.ts`, and the `src/lib/screens/expense-list/` slice holds `commands.ts`, `queries.ts`, `view.ts`, and `row-cell.svelte`, with no `*-screen/` folder under `spending/expenses/` and no `expense-list-` prefix on its files.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, and for a `*-screen/` folder under a module aggregate folder.
+**Checked by:** `litespec check` reports `code-placement-drift` for `action.ts`, `queries.ts`, singular `*-command.ts` or `*-query.ts`, and for a `*-screen/` folder under a module aggregate folder.
 
 ### Expose One Public Entry Point per Module
 
@@ -346,7 +346,7 @@ export const litespec = { implements: "use-case/spending.list-expenses" } as con
 
 **Example:** The Claimwick web app, the starter, and the UI Registry Preview each set the four listed flags, so an unchecked index read fails the build beside the line that reads it.
 
-**Checked by:** `litespec model check` reports `tsconfig-strictness-drift` (level S) for a declared frontend `tsconfig.json` that omits a required strict compiler flag.
+**Checked by:** `litespec check` reports `tsconfig-strictness-drift` (level S) for a declared frontend `tsconfig.json` that omits a required strict compiler flag.
 
 ### Name Route Variables Apart from Rune Names
 

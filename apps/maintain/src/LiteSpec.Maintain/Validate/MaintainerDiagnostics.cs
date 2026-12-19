@@ -128,6 +128,8 @@ internal static class MaintainerDiagnostics
         Codes.AnalyzerMetadataDrift,
         Codes.SkillSurfaceDrift,
         Codes.BootstrapContractDrift,
+        Codes.ProvisionPageUnlisted,
+        Codes.ExampleProductUnknown,
     ];
 
     /// <summary>Gets the diagnostic codes reported as warnings, in declaration order: the sentence, modal, casing, and wording findings that print but do not fail validation.</summary>
@@ -483,7 +485,7 @@ internal static class MaintainerDiagnostics
         /// <summary>A missing or invalid Strength line.</summary>
         public const string StrengthLine = "STRENGTH_LINE";
 
-        /// <summary>A Checked by line for the model check that names no finding code.</summary>
+        /// <summary>A Checked by line for the check command that names no finding code.</summary>
         public const string CheckedByFindingMissing = "CHECKED_BY_FINDING_MISSING";
 
         /// <summary>A command page that shows an option its command does not parse, or names a LiteSpec command the source does not declare.</summary>
@@ -516,7 +518,13 @@ internal static class MaintainerDiagnostics
         /// <summary>A serve tool name, tool count, or packet cap that differs between the serve source and the skill surface.</summary>
         public const string SkillSurfaceDrift = "SKILL_SURFACE_DRIFT";
 
-        /// <summary>A bootstrap template that misses a required sync target, disagrees on an operation ID, carries a stale placeholder token, or duplicates a typed identifier.</summary>
+        /// <summary>A bootstrap template whose project shape, generated layout, agent context, or test layout differs from the v7 contract, that disagrees on an operation ID, carries a stale placeholder token, or duplicates a typed identifier.</summary>
         public const string BootstrapContractDrift = "BOOTSTRAP_CONTRACT_DRIFT";
+
+        /// <summary>A standards page that holds no row in the checked-share table of the provision index.</summary>
+        public const string ProvisionPageUnlisted = "PROVISION_PAGE_UNLISTED";
+
+        /// <summary>A named product example outside the Claimwick and library product examples.</summary>
+        public const string ExampleProductUnknown = "EXAMPLE_PRODUCT_UNKNOWN";
     }
 }

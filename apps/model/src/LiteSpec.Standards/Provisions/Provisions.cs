@@ -395,12 +395,18 @@ public static class Provisions
     /// <summary>Builds the provision index text with <c>\n</c> line ends, without a trailing newline.</summary>
     /// <param name="root">The repository root.</param>
     /// <returns>The provision index text.</returns>
-    public static string BuildIndex(string root) => BuildIndex(Collect(root));
+    public static string BuildIndex(string root) => BuildIndex(Collect(root), DeclaringPages(root));
 
     /// <summary>Builds the provision index text from collected rows, with <c>\n</c> line ends and no trailing newline.</summary>
     /// <param name="rows">The provision rows, sorted by identifier.</param>
     /// <returns>The provision index text.</returns>
-    public static string BuildIndex(IReadOnlyList<ProvisionRow> rows)
+    public static string BuildIndex(IReadOnlyList<ProvisionRow> rows) => BuildIndex(rows, []);
+
+    /// <summary>Builds the provision index text from collected rows and the pages that declare Standards or Conventions sections, with <c>\n</c> line ends and no trailing newline. A declaring page with no provision still holds a checked-share row.</summary>
+    /// <param name="rows">The provision rows, sorted by identifier.</param>
+    /// <param name="declaringPages">The repository-relative pages that declare Standards or Conventions sections.</param>
+    /// <returns>The provision index text.</returns>
+    public static string BuildIndex(IReadOnlyList<ProvisionRow> rows, IReadOnlyList<string> declaringPages)
     {
         var areas = new Dictionary<string, List<ProvisionRow>>(StringComparer.Ordinal);
 
@@ -431,14 +437,23 @@ public static class Provisions
             "|:---|:---|:---|:---|",
         };
 
-        foreach (var pageRows in rows.GroupBy(row => row.Page, StringComparer.Ordinal).OrderBy(pageGroup => pageGroup.Key, StringComparer.Ordinal))
+        // Every declaring page holds a checked-share row, so a page that declares
+        // Standards or Conventions sections and holds no provision still appears
+        // with zero rules, zero checked, and no share.
+        var rowsByPage = rows
+            .GroupBy(row => row.Page, StringComparer.Ordinal)
+            .ToDictionary(pageGroup => pageGroup.Key, pageGroup => pageGroup.ToList(), StringComparer.Ordinal);
+        var sharePages = new SortedSet<string>(rowsByPage.Keys, StringComparer.Ordinal);
+        sharePages.UnionWith(declaringPages);
+        foreach (var relative in sharePages)
         {
+            var pageRows = rowsByPage.TryGetValue(relative, out var found) ? found : [];
             var rules = pageRows.Where(row => row.Strength == "required").ToList();
             var checkedCount = rules.Count(row => row.Mark == "checkable");
             var share = rules.Count == 0
                 ? "-"
                 : ((int)Math.Round(100.0 * checkedCount / rules.Count)).ToString(CultureInfo.InvariantCulture) + "%";
-            var page = PagePath(pageRows.Key);
+            var page = PagePath(relative);
             lines.Add($"| [{page}](../{page}.md) | {rules.Count} | {checkedCount} | {share} |");
         }
 
@@ -478,6 +493,41 @@ public static class Provisions
 
         return string.Join("\n", lines);
     }
+
+    /// <summary>Lists the provision pages under the repository root that declare Standards or Conventions sections, including pages that hold no provision.</summary>
+    /// <param name="root">The repository root.</param>
+    /// <returns>The repository-relative declaring pages, in walk order.</returns>
+    public static List<string> DeclaringPages(string root)
+    {
+        var pages = new List<string>();
+        foreach (var file in Walk(Path.Combine(root, "docs")))
+        {
+            var relative = PathText.Relative(root, file);
+            if (IsProvisionPage(relative) && DeclaresProvisions(PageReader.Parse(File.ReadAllText(file))))
+            {
+                pages.Add(relative);
+            }
+        }
+
+        return pages;
+    }
+
+    /// <summary>Lists the given pages that are provision pages declaring Standards or Conventions sections, including pages that hold no provision.</summary>
+    /// <param name="pagesByRelative">The read pages, by repository-relative path.</param>
+    /// <returns>The repository-relative declaring pages.</returns>
+    public static List<string> DeclaringPages(IReadOnlyDictionary<string, PageReader> pagesByRelative) =>
+        pagesByRelative.Keys
+            .Where(relative => IsProvisionPage(relative) && DeclaresProvisions(pagesByRelative[relative]))
+            .ToList();
+
+    /// <summary>Reports whether a page declares a Standards or Conventions section.</summary>
+    /// <param name="reader">The page read.</param>
+    /// <returns>True when the page holds a second-level Standards or Conventions heading.</returns>
+    static bool DeclaresProvisions(PageReader reader) =>
+        reader.Headings.Any(heading =>
+            heading.Level == 2
+            && (PageReader.StripAnchorSuffix(heading.Text).Trim() == "Standards"
+                || PageReader.StripAnchorSuffix(heading.Text).Trim() == "Conventions"));
 
     /// <summary>Builds the provision data text with <c>\n</c> line ends, without a trailing newline.</summary>
     /// <param name="root">The repository root.</param>

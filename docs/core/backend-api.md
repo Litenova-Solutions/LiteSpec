@@ -145,7 +145,7 @@ The endpoint catches no failure.
 
 ![A domain failure or a validation failure reaches the global handler, which no endpoint preempts. The handler selects the HTTP status and returns a Problem Details body carrying the stable code, the trace identifier, and one entry per field failure.](../assets/diagrams/backend-error-flow.svg)
 
-**Checked by:** `litespec model check` reports `refusal-status-drift` (level S) for a module refusal catalog that omits a declared refusal code or maps a status that disagrees with the refusal category. Whether every error response carries the stable code, the traceId, and one errors entry per field failure is reviewed: look at the error responses at the API boundary.
+**Checked by:** `litespec check` reports `refusal-status-drift` (level S) for a module refusal catalog that omits a declared refusal code or maps a status that disagrees with the refusal category. Whether every error response carries the stable code, the traceId, and one errors entry per field failure is reviewed: look at the error responses at the API boundary.
 
 ### Bound Every File Upload
 
@@ -282,7 +282,7 @@ The endpoint catches no failure.
 
 **Example:** The Claimwick operation `SubmitExpense` carries `"x-litespec-use-case": "use-case/spending.submit-expense"`.
 
-**Checked by:** `litespec model check` reports `operation-use-case-drift` (level S) for an operation in the committed contract whose `x-litespec-use-case` is missing or differs from the use case its endpoint's mark names.
+**Checked by:** `litespec check` reports `operation-use-case-drift` (level S) for an operation in the committed contract whose `x-litespec-use-case` is missing or differs from the use case its endpoint's mark names.
 
 ### Keep One Name for a Use Case Across Layers
 

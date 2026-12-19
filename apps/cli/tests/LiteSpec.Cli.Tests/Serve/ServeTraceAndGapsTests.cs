@@ -14,14 +14,15 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Serve;
 
 /// <summary>
-///     Proves <c>litespec_trace</c>, <c>litespec_screen_gaps</c>, and <c>litespec_plan_waves</c>
-///     with <c>--diff</c> across records, code, OpenAPI metadata, screens, and tests.
+///     Proves the trace context section of the task packet, the screen gaps
+///     section of the check, and the wave partitioning section of the impact
+///     with a git diff, across records, code, OpenAPI metadata, screens, and tests.
 /// </summary>
 public sealed class ServeTraceAndGapsTests
 {
     const string BorrowId = "use-case/lending.borrow-copy";
 
-    /// <summary>litespec_trace traverses records, code facets, OpenAPI operations, screens, and test proof planes.</summary>
+    /// <summary>The task packet trace context traverses records, code facets, OpenAPI operations, screens, and test proof planes in text and JSON.</summary>
     [Fact]
     public void TraceReturnsShortestCrossLayerPathsInJsonAndText()
     {
@@ -73,9 +74,9 @@ public sealed class ServeTraceAndGapsTests
             Calls = [new ScreenCall("BorrowCopy", BorrowId)],
         });
 
-        var (jsonText, jsonError) = ServeTools.TraceText(state, BorrowId, depth: 3, format: "json");
+        var (jsonText, jsonError) = ServeTools.TaskPacketText(state, BorrowId, "json", depth: 3);
         Assert.False(jsonError);
-        var payload = Assert.IsType<JsonObject>(JsonNode.Parse(jsonText));
+        var payload = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(jsonText))["traceContext"]);
         Assert.Equal(BorrowId, payload["recordId"]!.GetValue<string>());
         var layers = Assert.IsType<JsonObject>(payload["layers"]);
         Assert.NotEmpty(Assert.IsType<JsonArray>(layers["record"]));
@@ -90,56 +91,57 @@ public sealed class ServeTraceAndGapsTests
             .ToList();
         Assert.Contains("POST /api/lending/loans", openApiTargets);
 
-        var (facetText, facetError) = ServeTools.TraceText(state, BorrowId, depth: 2, facet: "mutation", format: "json");
+        var (facetText, facetError) = ServeTools.TaskPacketText(state, BorrowId, "json", depth: 2, facet: "mutation");
         Assert.False(facetError);
-        var facetPayload = Assert.IsType<JsonObject>(JsonNode.Parse(facetText));
+        var facetPayload = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(facetText))["traceContext"]);
         var facetCode = Assert.IsType<JsonArray>(facetPayload["layers"]!["code"]).OfType<JsonObject>().ToList();
         Assert.Single(facetCode);
         Assert.Contains("#mutation", facetCode[0]["id"]!.GetValue<string>(), StringComparison.Ordinal);
 
-        var (planeText, planeError) = ServeTools.TraceText(state, BorrowId, depth: 3, plane: "http", format: "json");
+        var (planeText, planeError) = ServeTools.TaskPacketText(state, BorrowId, "json", depth: 3, plane: "http");
         Assert.False(planeError);
-        var planePayload = Assert.IsType<JsonObject>(JsonNode.Parse(planeText));
+        var planePayload = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(planeText))["traceContext"]);
         var planeTests = Assert.IsType<JsonArray>(planePayload["layers"]!["test"]).OfType<JsonObject>().ToList();
         Assert.NotEmpty(planeTests);
         Assert.All(planeTests, t => Assert.Contains("#http", t["id"]!.GetValue<string>(), StringComparison.Ordinal));
 
-        var (humanText, humanError) = ServeTools.TraceText(state, BorrowId, depth: 3, format: "text");
+        var (humanText, humanError) = ServeTools.TaskPacketText(state, BorrowId, "text", depth: 3);
         Assert.False(humanError);
+        Assert.Contains("Trace context:", humanText, StringComparison.Ordinal);
         Assert.Contains($"Trace for {BorrowId}", humanText, StringComparison.Ordinal);
         Assert.Contains("OpenAPI (", humanText, StringComparison.Ordinal);
         Assert.Contains("POST /api/lending/loans", humanText, StringComparison.Ordinal);
     }
 
-    /// <summary>litespec_trace rejects unknown record ids, non-positive depth, invalid facets, invalid planes, and unknown formats.</summary>
+    /// <summary>The task packet rejects an unknown target, a non-positive trace depth, an invalid facet, an invalid plane, and an unknown format.</summary>
     [Fact]
     public void TraceRejectsInvalidArguments()
     {
         using var prepared = ModelFixture.Prepare("small");
         using var state = new ServeModel(ConsumerConfig.Load(prepared.Path));
 
-        var (missingText, missingErr) = ServeTools.TraceText(state, "use-case/lending.missing");
+        var (missingText, missingErr) = ServeTools.TaskPacketText(state, "use-case/lending.missing");
         Assert.True(missingErr);
-        Assert.Contains("No record with id", missingText, StringComparison.Ordinal);
+        Assert.Contains("No record or implements link names target", missingText, StringComparison.Ordinal);
 
-        var (depthText, depthErr) = ServeTools.TraceText(state, BorrowId, depth: 0);
+        var (depthText, depthErr) = ServeTools.TaskPacketText(state, BorrowId, "text", depth: 0);
         Assert.True(depthErr);
         Assert.Contains("positive integer", depthText, StringComparison.Ordinal);
 
-        var (facetText, facetErr) = ServeTools.TraceText(state, BorrowId, facet: "BadFacet!");
+        var (facetText, facetErr) = ServeTools.TaskPacketText(state, BorrowId, "text", facet: "BadFacet!");
         Assert.True(facetErr);
         Assert.Contains("Invalid facet", facetText, StringComparison.Ordinal);
 
-        var (planeText, planeErr) = ServeTools.TraceText(state, BorrowId, plane: "quantum");
+        var (planeText, planeErr) = ServeTools.TaskPacketText(state, BorrowId, "text", plane: "quantum");
         Assert.True(planeErr);
         Assert.Contains("Invalid plane", planeText, StringComparison.Ordinal);
 
-        var (formatText, formatErr) = ServeTools.TraceText(state, BorrowId, format: "yaml");
+        var (formatText, formatErr) = ServeTools.TaskPacketText(state, BorrowId, "yaml");
         Assert.True(formatErr);
         Assert.Contains("Unknown format", formatText, StringComparison.Ordinal);
     }
 
-    /// <summary>litespec_screen_gaps reports all six structured gap kinds with file+line fix packets.</summary>
+    /// <summary>The screen gaps computation reports all six structured gap kinds with file+line fix packets.</summary>
     [Fact]
     public void ScreenGapsReportsAllSixGapKindsWithFileAndLine()
     {
@@ -257,7 +259,7 @@ public sealed class ServeTraceAndGapsTests
         Assert.Contains("[uncaught-prefetch]", humanText, StringComparison.Ordinal);
     }
 
-    /// <summary>litespec_screen_gaps returns zero gaps when calls, permissions, refusals, invalidations, and prefetches are satisfied, and errors on unknown screen.</summary>
+    /// <summary>The screen gaps computation returns zero gaps when calls, permissions, refusals, invalidations, and prefetches are satisfied, and errors on unknown screen and unknown format.</summary>
     [Fact]
     public void ScreenGapsPassesWhenSatisfiedAndRejectsUnknownScreen()
     {
@@ -304,18 +306,18 @@ public sealed class ServeTraceAndGapsTests
         var payload = Assert.IsType<JsonObject>(JsonNode.Parse(jsonText));
         Assert.Equal(0, payload["gapCount"]!.GetValue<int>());
 
-        var (missingText, missingErr) = ServeTools.ScreenGapsText(state, "screen/library.missing");
+        var (missingText, missingErr) = ServeScreenGapTools.ScreenGapsText(state, "screen/library.missing", "text");
         Assert.True(missingErr);
         Assert.Contains("No screen record", missingText, StringComparison.Ordinal);
 
-        var (fmtText, fmtErr) = ServeTools.ScreenGapsText(state, "screen/library.kiosk", "xml");
+        var (fmtText, fmtErr) = ServeScreenGapTools.ScreenGapsText(state, "screen/library.kiosk", "xml");
         Assert.True(fmtErr);
         Assert.Contains("Unknown format", fmtText, StringComparison.Ordinal);
     }
 
-    /// <summary>litespec_plan_waves diff filters to changed-record transitive impact slices and plan-waves --diff rejects invalid refs.</summary>
+    /// <summary>The impact wave partitioning diff filters to changed-record transitive impact slices and an invalid diff ref is an error.</summary>
     [Fact]
-    public void PlanWavesDiffFiltersToTransitivelyImpactedSlices()
+    public void ImpactWavePartitioningDiffFiltersToTransitivelyImpactedSlices()
     {
         using var prepared = ModelFixture.Prepare("small");
         InitGitRepo(prepared.Path);
@@ -326,21 +328,15 @@ public sealed class ServeTraceAndGapsTests
 
         using (var state = new ServeModel(ConsumerConfig.Load(prepared.Path)))
         {
-            var (loanText, loanErr) = ServeTools.PlanWavesText(state, "json", "HEAD");
+            var (loanText, loanErr) = ServeTools.ImpactText(state, BorrowId, "json", "HEAD");
             Assert.False(loanErr);
-            var loanReport = Assert.IsType<JsonObject>(JsonNode.Parse(loanText));
+            var loanReport = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(loanText))["waves"]);
             Assert.Equal("HEAD", loanReport["diff"]!.GetValue<string>());
             var loanSlices = Assert.IsType<JsonArray>(loanReport["slices"]).OfType<JsonObject>().Select(s => s["id"]!.GetValue<string>()).ToList();
             Assert.Equal(["aggregate/lending.loan"], loanSlices);
 
-            // Also verify CLI plan-waves --diff HEAD --format json works.
-            var cliExit = TestCli.Run("plan-waves", "--root", prepared.Path, "--format", "json", "--diff", "HEAD");
-            Assert.Equal(0, cliExit.Status);
-            var cliJson = Assert.IsType<JsonObject>(JsonNode.Parse(cliExit.Stdout));
-            Assert.Equal(["aggregate/lending.loan"], Assert.IsType<JsonArray>(cliJson["slices"]).OfType<JsonObject>().Select(s => s["id"]!.GetValue<string>()).ToList());
-
             // Invalid git ref reports an error.
-            var (badText, badErr) = ServeTools.PlanWavesText(state, "json", "nonexistent-ref-xyz");
+            var (badText, badErr) = ServeTools.ImpactText(state, BorrowId, "json", "nonexistent-ref-xyz");
             Assert.True(badErr);
             Assert.Contains("Cannot read changes", badText, StringComparison.Ordinal);
         }
@@ -352,9 +348,9 @@ public sealed class ServeTraceAndGapsTests
 
         using (var state = new ServeModel(ConsumerConfig.Load(prepared.Path)))
         {
-            var (copyText, copyErr) = ServeTools.PlanWavesText(state, "json", "HEAD");
+            var (copyText, copyErr) = ServeTools.ImpactText(state, BorrowId, "json", "HEAD");
             Assert.False(copyErr);
-            var copyReport = Assert.IsType<JsonObject>(JsonNode.Parse(copyText));
+            var copyReport = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(copyText))["waves"]);
             var copySlices = Assert.IsType<JsonArray>(copyReport["slices"]).OfType<JsonObject>().Select(s => s["id"]!.GetValue<string>()).ToList();
             Assert.Contains("aggregate/lending.copy", copySlices);
             Assert.Contains("aggregate/lending.loan", copySlices);
@@ -484,7 +480,7 @@ public sealed class ServeTraceAndGapsTests
         Assert.DoesNotContain(anchoredGaps, g => g["kind"]!.GetValue<string>() == "missing-permission-gate");
     }
 
-    /// <summary>litespec_trace preserves faceted branches even when a shorter un-faceted path reaches the same intermediate node first, and combines facet and plane filters.</summary>
+    /// <summary>The task packet trace context preserves faceted branches even when a shorter un-faceted path reaches the same intermediate node first, and combines facet and plane filters.</summary>
     [Fact]
     public void TraceFacetPreservesBranchesBeyondUnfacetedShortcutAndCombinesWithPlane()
     {
@@ -497,9 +493,9 @@ public sealed class ServeTraceAndGapsTests
         model.Implements.Add(new ImplementsLink("apps/web/src/lib/modules/lending/bridge.ts", "aggregate/lending.copy", "frontend-part", "mutation"));
         model.Proves.Add(new ProvesLink("Library.Tests.BorrowHttpTests.BorrowSucceeds", "scenario/borrow-copy.borrowing-an-available-copy-succeeds", true, true, false, "http"));
 
-        var (facetText, facetErr) = ServeTools.TraceText(state, BorrowId, depth: 3, facet: "mutation", format: "json");
+        var (facetText, facetErr) = ServeTools.TaskPacketText(state, BorrowId, "json", depth: 3, facet: "mutation");
         Assert.False(facetErr);
-        var facetPayload = Assert.IsType<JsonObject>(JsonNode.Parse(facetText));
+        var facetPayload = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(facetText))["traceContext"]);
         var recordTargets = Assert.IsType<JsonArray>(facetPayload["layers"]!["record"])
             .OfType<JsonObject>()
             .Select(item => item["id"]!.GetValue<string>())
@@ -507,11 +503,70 @@ public sealed class ServeTraceAndGapsTests
         Assert.Contains("aggregate/lending.copy", recordTargets);
         Assert.Contains("rule/lending.copy-barcode-unique", recordTargets);
 
-        var (combinedText, combinedErr) = ServeTools.TraceText(state, BorrowId, depth: 3, facet: "mutation", plane: "http", format: "json");
+        var (combinedText, combinedErr) = ServeTools.TaskPacketText(state, BorrowId, "json", depth: 3, facet: "mutation", plane: "http");
         Assert.False(combinedErr);
-        var combinedLayers = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(combinedText))["layers"]);
+        var combinedLayers = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(combinedText))["traceContext"])["layers"]);
         Assert.NotEmpty(Assert.IsType<JsonArray>(combinedLayers["code"]));
         Assert.NotEmpty(Assert.IsType<JsonArray>(combinedLayers["test"]));
+    }
+
+    /// <summary>The check screen gaps section reports the gaps of the screen on a touched route path and omits screens off the touched paths.</summary>
+    [Fact]
+    public void CheckIncludesScreenGapsForTouchedScreenPath()
+    {
+        using var prepared = ModelFixture.Prepare("large");
+        var frontend = Assert.Single(ConsumerConfig.Load(prepared.Path).Frontends);
+        var routeRel = "src/routes/kiosk/+page.svelte";
+        var routeAbs = Path.Combine(frontend.Path, "src", "routes", "kiosk", "+page.svelte");
+        Directory.CreateDirectory(Path.GetDirectoryName(routeAbs)!);
+        File.WriteAllText(routeAbs, "<!-- <implements>screen/library.kiosk</implements> -->\n<div>Kiosk</div>\n");
+
+        var screenYaml = Path.Combine(prepared.Path, ".litespec", "behavior", "entry-points", "library-app", "screens", "kiosk", "kiosk.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(screenYaml)!);
+        File.WriteAllText(
+            screenYaml,
+            """
+            type: screen
+            id: screen/library.kiosk
+            title: Kiosk
+            owner: lending-team
+            status: approved
+            entryPoint: entry-point/library-app
+            route: /kiosk
+            permissions:
+              - permission/lending.borrow
+            offers:
+              - use-case/lending.borrow-copy
+              - use-case/lending.list-loans
+            """);
+        File.WriteAllText(Path.ChangeExtension(screenYaml, ".md"), "# Kiosk\n\nKiosk screen.\n");
+
+        var listLoansYaml = Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "list-loans", "list-loans.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(listLoansYaml)!);
+        File.WriteAllText(
+            listLoansYaml,
+            """
+            type: use-case
+            id: use-case/lending.list-loans
+            title: List loans
+            owner: lending-team
+            status: approved
+            kind: query
+            """);
+        File.WriteAllText(Path.ChangeExtension(listLoansYaml, ".md"), "# List loans\n\nLists loans.\n");
+
+        using var state = new ServeModel(ConsumerConfig.Load(prepared.Path));
+        state.Model.Screens.Add(new CodeScreen(frontend.Name, "/kiosk", routeRel, [], [], ScreenId: "screen/library.kiosk", Line: 1));
+
+        var (touchedText, touchedErr) = ServeTools.CheckText(state, [routeAbs]);
+        Assert.False(touchedErr);
+        Assert.Contains("Screen gaps for screen/library.kiosk:", touchedText, StringComparison.Ordinal);
+        Assert.Contains("missing-query-call", touchedText, StringComparison.Ordinal);
+        Assert.Contains("missing-mutation-call", touchedText, StringComparison.Ordinal);
+
+        var (untouchedText, untouchedErr) = ServeTools.CheckText(state, [Path.Combine(prepared.Path, "apps", "api")]);
+        Assert.False(untouchedErr);
+        Assert.DoesNotContain("Screen gaps for screen/library.kiosk:", untouchedText, StringComparison.Ordinal);
     }
 
     static void InitGitRepo(string root)

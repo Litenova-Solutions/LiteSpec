@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using LiteSpec.Cli.Agent;
 using LiteSpec.Cli.Skill;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -6,126 +7,17 @@ using LiteSpec.Standards;
 namespace LiteSpec.Cli.Model;
 
 /// <summary>
-///     Renders the agent-protocol generated region in a consumer's AGENTS.md from the release template and the project file.
+///     The generated region in a consumer's AGENTS.md, owned by <c>litespec sync</c>: the region the sync writes, the
+///     template fill <c>litespec init</c> starts from, and the expected skill copy the checks compare against.
 /// </summary>
 /// <follows>litespec/core/agent#keep-the-agent-protocol-current</follows>
 static partial class AgentProtocol
 {
-    /// <summary>The region name inside its fences.</summary>
-    internal const string RegionName = "agent-protocol";
+    /// <summary>The region name inside its fences: the single generated region <c>litespec sync</c> owns.</summary>
+    internal const string RegionName = "litespec";
 
     /// <summary>The agent context file name at the consumer root.</summary>
     internal const string FileName = "AGENTS.md";
-
-    /// <summary>The entry file a Claude Code project holds beside the agent context.</summary>
-    internal const string ClaudeFileName = "CLAUDE.md";
-
-    /// <summary>The agents a project-scope skill copy is checked for, in name order.</summary>
-    internal static readonly string[] SkillAgents = ["agents", "claude", "opencode"];
-
-    /// <summary>
-    ///     Writes the agent-protocol region: it rewrites the region in an AGENTS.md that holds one, inserts the region
-    ///     into one that holds none, and writes a fresh AGENTS.md from the template when the file is missing.
-    /// </summary>
-    /// <param name="model">The built project model the region renders from.</param>
-    /// <returns>The rewritten AGENTS.md path, relative to the root, or nothing when the file is current or the release carries no template.</returns>
-    public static IReadOnlyList<string> Write(ProjectModel model)
-    {
-        if (ReleaseTemplate() is not { } release)
-        {
-            return [];
-        }
-
-        var config = model.Config;
-        var file = Path.Combine(config.Root, FileName);
-
-        if (!File.Exists(file))
-        {
-            var fresh = Fill(
-                release.Template,
-                release.Release,
-                release.Package,
-                config.Size,
-                config.Shape,
-                FormatStacks(config.Stacks),
-                FormatExtensions(config.Extensions),
-                FormatLayers(config.Layers),
-                DocsFor(release.Docs, config.Root),
-                CommandFor(config.Root));
-            File.WriteAllText(file, fresh);
-
-            return [PathText.Relative(config.Root, file)];
-        }
-
-        if (TemplateBody(release.Template) is not { } body)
-        {
-            return [];
-        }
-
-        var text = File.ReadAllText(file);
-        var newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
-        var filled = Fill(
-            body,
-            release.Release,
-            release.Package,
-            config.Size,
-            config.Shape,
-            FormatStacks(config.Stacks),
-            FormatExtensions(config.Extensions),
-            FormatLayers(config.Layers),
-            DocsFor(release.Docs, config.Root),
-            CommandFor(config.Root));
-        var expected = BuildRegion(filled, newline);
-
-        // The region keeps the page's own line ending, so a CRLF page never gains LF lines.
-        var rewritten = FindRegion(text) is not null
-            ? Region().Replace(text, _ => expected)
-            : Insert(text, expected, newline);
-
-        if (rewritten == text)
-        {
-            return [];
-        }
-
-        File.WriteAllText(file, rewritten);
-
-        return [PathText.Relative(config.Root, file)];
-    }
-
-    /// <summary>Rewrites every marked project-scope skill copy that differs from what the carried release generates.</summary>
-    /// <param name="model">The built project model the copies render from.</param>
-    /// <returns>The rewritten skill files, relative to the root, or nothing when every copy is current or the release carries no skill.</returns>
-    public static IReadOnlyList<string> WriteSkills(ProjectModel model)
-    {
-        if (ExpectedSkills() is not { } expected)
-        {
-            return [];
-        }
-
-        var changed = new List<string>();
-
-        foreach (var agent in SkillAgents)
-        {
-            var folder = SkillFiles.ProjectFolder(model.Config.Root, agent);
-
-            if (!Directory.Exists(folder) || !SkillFiles.CarriesMarker(folder) || !SkillDrifted(folder, expected))
-            {
-                continue;
-            }
-
-            Directory.Delete(folder, recursive: true);
-
-            foreach (var (relative, text) in expected)
-            {
-                var target = Path.Combine(folder, relative.Replace('/', Path.DirectorySeparatorChar));
-                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-                File.WriteAllText(target, text);
-                changed.Add(PathText.Relative(model.Config.Root, target));
-            }
-        }
-
-        return changed;
-    }
 
     /// <summary>The expected project-scope skill files from the carried release, or null when the release carries none.</summary>
     /// <returns>Every file of the copy with its forward-slash path and text, or null.</returns>
@@ -210,42 +102,13 @@ static partial class AgentProtocol
         return false;
     }
 
-    /// <summary>Whether a CLAUDE.md text imports the agent context.</summary>
-    /// <param name="text">The CLAUDE.md text.</param>
-    /// <returns>True when the text names @AGENTS.md.</returns>
-    internal static bool ImportsAgents(string text) =>
-        text.Contains("@AGENTS.md", StringComparison.Ordinal);
-
-    /// <summary>The region text the check compares against: the template region filled for the project, with LF line endings.</summary>
+    /// <summary>The region text the check compares against: the region <c>litespec sync</c> writes for the project, with LF line endings.</summary>
     /// <param name="model">The built project model the region renders from.</param>
-    /// <returns>The expected region including its fences, or null when the release carries no readable template.</returns>
-    internal static string? ExpectedRegion(ProjectModel model)
-    {
-        if (ReleaseTemplate() is not { } release)
-        {
-            return null;
-        }
-
-        if (TemplateBody(release.Template) is not { } body)
-        {
-            return null;
-        }
-
-        var config = model.Config;
-        var filled = Fill(
-            body,
-            release.Release,
-            release.Package,
-            config.Size,
-            config.Shape,
-            FormatStacks(config.Stacks),
-            FormatExtensions(config.Extensions),
-            FormatLayers(config.Layers),
-            DocsFor(release.Docs, config.Root),
-            CommandFor(config.Root));
-
-        return BuildRegion(filled, "\n");
-    }
+    /// <returns>The expected region including its fences, or null when the carried release names no version.</returns>
+    internal static string? ExpectedRegion(ProjectModel model) =>
+        LiteSpecHome.Version is { } version
+            ? BuildRegion(AgentSyncCommand.RegionBody(model.Config, version), "\n")
+            : null;
 
     /// <summary>The marker that stands for the package version in <see cref="ExpectedRegionPattern" />.</summary>
     internal const string PackageMarker = "{{litespec-package-version}}";
@@ -254,62 +117,24 @@ static partial class AgentProtocol
     internal const string DocsMarker = "{{litespec-docs}}";
 
     /// <summary>
-    ///     The region the check compares against, with the package version and the docs folder left as markers: both
-    ///     depend on where the CLI runs (a repository build, a packed tool, a NuGet cache path), so a region rendered by
-    ///     one install never drifts from another install of the same release.
+    ///     The region the check compares against, with the release version left as a marker: the version a region names
+    ///     depends on where the CLI runs (a repository build, a packed tool, a NuGet cache path), so a region rendered by
+    ///     one install never drifts from another install of the same release. The body is the one <c>litespec sync</c>
+    ///     writes, so the check and the sync can never disagree about the region text.
     /// </summary>
     /// <param name="model">The built project model the region renders from.</param>
-    /// <returns>The expected region with markers, or null when the release carries no readable template.</returns>
+    /// <returns>The expected region with the version marker, or null when the carried release names no version.</returns>
     internal static string? ExpectedRegionPattern(ProjectModel model)
     {
-        if (ReleaseTemplate() is not { } release || TemplateBody(release.Template) is not { } body)
+        if (LiteSpecHome.Version is not { } version)
         {
             return null;
         }
 
-        var config = model.Config;
-        var filled = Fill(
-            body,
-            release.Release,
-            PackageMarker,
-            config.Size,
-            config.Shape,
-            FormatStacks(config.Stacks),
-            FormatExtensions(config.Extensions),
-            FormatLayers(config.Layers),
-            DocsMarker,
-            CommandFor(config.Root));
+        var body = AgentSyncCommand.RegionBody(model.Config, version)
+            .Replace(version, PackageMarker, StringComparison.Ordinal);
 
-        return BuildRegion(filled, "\n");
-    }
-
-    /// <summary>The release version, the package version, the docs folder and the agent context template text, or null when the release carries no readable template.</summary>
-    /// <returns>The release, the package version, the docs folder and the template text, or null.</returns>
-    private static (string Release, string Package, string Docs, string Template)? ReleaseTemplate()
-    {
-        var home = LiteSpecHome.Root;
-        var release = LiteSpecHome.Version;
-
-        if (home is null || release is null)
-        {
-            return null;
-        }
-
-        var templatePath = Path.Combine(home, "templates", "consumer", "project-agents.md");
-
-        if (!File.Exists(templatePath))
-        {
-            return null;
-        }
-
-        try
-        {
-            return (release, ReleaseVersion.PackageOf(release), Path.Combine(home, "docs"), File.ReadAllText(templatePath));
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        return BuildRegion(body, "\n");
     }
 
     /// <summary>The template's region body without its fences and surrounding newlines, or null when the template holds no region.</summary>
@@ -325,7 +150,7 @@ static partial class AgentProtocol
     internal static string BuildRegion(string body, string newline) =>
         $"<!-- generated:{RegionName} -->{newline}{body.ReplaceLineEndings(newline)}{newline}<!-- /generated:{RegionName} -->";
 
-    /// <summary>The region match in a text, or null when the text holds no agent-protocol region.</summary>
+    /// <summary>The region match in a text, or null when the text holds no generated region. The retired agent-sync and agent-protocol regions match too, so a legacy region is replaced or reported instead of duplicated.</summary>
     /// <param name="text">The text to search.</param>
     /// <returns>The region match, or null.</returns>
     internal static Match? FindRegion(string text)
@@ -335,7 +160,7 @@ static partial class AgentProtocol
         return match.Success ? match : null;
     }
 
-    /// <summary>Whether a text holds the agent-protocol region.</summary>
+    /// <summary>Whether a text holds a generated region, current or retired.</summary>
     /// <param name="text">The text to search.</param>
     /// <returns>True when the text holds the region.</returns>
     internal static bool ContainsRegion(string text) => FindRegion(text) is not null;
@@ -434,10 +259,20 @@ static partial class AgentProtocol
             .Replace("__SIZE__", size, StringComparison.Ordinal)
             .Replace("__SHAPE__", shape, StringComparison.Ordinal)
             .Replace("__STACKS__", stacks, StringComparison.Ordinal)
+            .Replace("__PERSISTENCE_EXTENSIONS__", PersistenceExtensions(stacks, extensions), StringComparison.Ordinal)
             .Replace("__EXTENSIONS__", extensions, StringComparison.Ordinal)
             .Replace("__LAYERS__", layers, StringComparison.Ordinal)
             .Replace("__LITESPEC_DOCS__", docs, StringComparison.Ordinal)
             .Replace("__LITESPEC_COMMAND__", command, StringComparison.Ordinal);
+
+    /// <summary>The persistence and extensions segment as the region names it at template fill time. The fill carries no persistence pairing, so a dotnet selection takes the default pairing and <c>litespec sync</c> writes the pairing the project file declares.</summary>
+    /// <param name="stacks">The selected stack keys, comma and space separated, or none.</param>
+    /// <param name="extensions">The selected extension keys, comma and space separated, or none.</param>
+    /// <returns>The segment without the line prefix.</returns>
+    static string PersistenceExtensions(string stacks, string extensions) =>
+        stacks.Split(',').Any(stack => string.Equals(stack.Trim(), "dotnet", StringComparison.OrdinalIgnoreCase))
+            ? $"postgresql with marten; extensions {extensions}"
+            : $"extensions {extensions}";
 
     /// <summary>The stacks as the region names them: none, or the keys comma and space separated.</summary>
     /// <param name="stacks">The stack keys in list order.</param>
@@ -554,6 +389,6 @@ static partial class AgentProtocol
     internal static string CommandFor(string root) =>
         File.Exists(Path.Combine(root, ".config", "dotnet-tools.json")) ? "dotnet litespec" : "litespec";
 
-    [GeneratedRegex("<!-- generated:agent-protocol -->(?<body>.*?)<!-- /generated:agent-protocol -->", RegexOptions.Singleline)]
+    [GeneratedRegex("<!-- generated:(?<name>litespec|agent-sync|agent-protocol) -->(?<body>.*?)<!-- /generated:(?:litespec|agent-sync|agent-protocol) -->", RegexOptions.Singleline)]
     private static partial Regex Region();
 }

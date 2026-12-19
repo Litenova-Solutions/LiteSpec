@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Serve;
 
-/// <summary>Proves the serve session answers the wave plan tool and enriches the task packet with upstream intent, owned files and synced files.</summary>
+/// <summary>Proves the serve session reports the wave partitioning inside the impact tool and enriches the task packet with upstream intent, owned files and synced files.</summary>
 /// <proves>litespec/core/agent#select-task-context</proves>
 public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.SwarmFixture>
 {
@@ -112,16 +112,18 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
             Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
             "\nnotes: " + new string('x', 50000) + "\n");
 
-    /// <summary>Plan waves JSON reports each slice with its wave, depends, owns globs and the frozen shared paths.</summary>
+    /// <summary>Impact JSON reports each slice with its wave, depends, owns globs and the frozen shared paths under waves.</summary>
     [Fact]
-    public void PlanWavesJsonReportsWaveDependsOwnsAndFrozen()
+    public void ImpactJsonReportsWaveDependsOwnsAndFrozen()
     {
         var state = smallState;
 
-        var (text, isError) = ServeTools.PlanWavesText(state, "json");
+        var (text, isError) = ServeTools.ImpactText(state, BorrowId, "json", null);
 
         Assert.False(isError);
-        var report = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        var impact = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        Assert.Equal(BorrowId, impact["recordId"]!.GetValue<string>());
+        var report = Assert.IsType<JsonObject>(impact["waves"]);
         var slices = Assert.IsType<JsonArray>(report["slices"]).OfType<JsonObject>().ToList();
         Assert.Equal(3, slices.Count);
 
@@ -152,15 +154,16 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         Assert.Contains(StringsOf(report["frozen"]), path => path.Contains("Library.Kernel", StringComparison.Ordinal));
     }
 
-    /// <summary>Plan waves text reports each slice with its wave, depends and owns globs, then the frozen paths.</summary>
+    /// <summary>Impact text reports each slice with its wave, depends and owns globs in the wave partitioning, then the frozen paths.</summary>
     [Fact]
-    public void PlanWavesTextReportsWaveDependsOwnsAndFrozen()
+    public void ImpactTextReportsWavePartitioning()
     {
         var state = smallState;
 
-        var (text, isError) = ServeTools.PlanWavesText(state, "text");
+        var (text, isError) = ServeTools.ImpactText(state, BorrowId);
 
         Assert.False(isError);
+        Assert.Contains("Wave partitioning:", text, StringComparison.Ordinal);
         Assert.Contains("aggregate/lending.loan (wave ", text, StringComparison.Ordinal);
         Assert.Contains("depends aggregate/lending.copy", text, StringComparison.Ordinal);
         Assert.Contains("aggregate/lending.copy (wave 1): depends none", text, StringComparison.Ordinal);
@@ -168,60 +171,61 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Loans/**", text, StringComparison.Ordinal);
         Assert.Contains("Frozen:", text, StringComparison.Ordinal);
         Assert.Contains("Library.Kernel", text, StringComparison.Ordinal);
-        Assert.True(text.Length <= ServeTools.PacketCap);
+        Assert.True(text.Length <= ServeTools.OutputCap);
     }
 
-    /// <summary>An empty plan waves format defaults to JSON, and the format name ignores case.</summary>
+    /// <summary>An empty impact format defaults to text, and the format name ignores case.</summary>
     [Fact]
-    public void PlanWavesEmptyFormatDefaultsToJson()
+    public void ImpactEmptyFormatDefaultsToTextAndFormatIgnoresCase()
     {
         var state = smallState;
 
-        var (emptyText, emptyError) = ServeTools.PlanWavesText(state, "");
-        var (upperText, upperError) = ServeTools.PlanWavesText(state, "JSON");
+        var (emptyText, emptyError) = ServeTools.ImpactText(state, BorrowId, "", null);
+        var (upperText, upperError) = ServeTools.ImpactText(state, BorrowId, "JSON", null);
 
         Assert.False(emptyError);
         Assert.False(upperError);
-        Assert.IsType<JsonObject>(JsonNode.Parse(emptyText));
-        Assert.IsType<JsonObject>(JsonNode.Parse(upperText));
+        Assert.Contains($"Impact for {BorrowId}", emptyText, StringComparison.Ordinal);
+        var upper = Assert.IsType<JsonObject>(JsonNode.Parse(upperText));
+        Assert.IsType<JsonObject>(upper["waves"]);
     }
 
-    /// <summary>An unknown plan waves format is an error naming the supported formats.</summary>
+    /// <summary>An unknown impact format is an error naming the supported formats.</summary>
     [Fact]
-    public void PlanWavesUnknownFormatIsError()
+    public void ImpactUnknownFormatIsError()
     {
         var state = smallState;
 
-        var (text, isError) = ServeTools.PlanWavesText(state, "yaml");
+        var (text, isError) = ServeTools.ImpactText(state, BorrowId, "yaml", null);
 
         Assert.True(isError);
         Assert.Contains("json", text, StringComparison.Ordinal);
         Assert.Contains("text", text, StringComparison.Ordinal);
     }
 
-    /// <summary>Tools/list names the wave plan tool beside the four session tools.</summary>
+    /// <summary>Tools/list names the four core tools.</summary>
     [Fact]
-    public void ToolsListNamesPlanWavesTool()
+    public void ToolsListNamesFourCoreTools()
     {
         var responses = Serve(Request(1, "tools/list"));
         var response = Assert.Single(responses);
         var result = Assert.IsType<JsonObject>(JsonNode.Parse(response)!["result"]);
         var tools = Assert.IsType<JsonArray>(result["tools"]);
 
-        Assert.Contains(
-            tools.Select(tool => tool!["name"]!.GetValue<string>()),
-            name => name == "litespec_plan_waves");
+        Assert.Equal(
+            ["litespec_task_packet", "litespec_check", "litespec_impact", "litespec_verify_slice"],
+            tools.Select(tool => tool!["name"]!.GetValue<string>()));
     }
 
-    /// <summary>A wave plan call with no format argument answers the JSON wave plan.</summary>
+    /// <summary>An impact call with no format argument answers the text impact with its wave partitioning.</summary>
     [Fact]
-    public void PlanWavesCallDefaultsToJson()
+    public void ImpactCallDefaultsToTextWithWavePartitioning()
     {
-        var text = CallText(Serve(Request(1, "tools/call", """{"name":"litespec_plan_waves","arguments":{}}""")));
+        var text = CallText(Serve(Request(1, "tools/call", """{"name":"litespec_impact","arguments":{"record_id":"use-case/lending.borrow-copy"}}""")));
 
-        var report = Assert.IsType<JsonObject>(JsonNode.Parse(text));
-        Assert.True(Assert.IsType<JsonArray>(report["slices"]).Count > 0);
-        Assert.IsType<JsonArray>(report["frozen"]);
+        Assert.Contains("Impact for use-case/lending.borrow-copy", text, StringComparison.Ordinal);
+        Assert.Contains("Wave partitioning:", text, StringComparison.Ordinal);
+        Assert.Contains("aggregate/lending.loan (wave ", text, StringComparison.Ordinal);
     }
 
     /// <summary>The text packet lists the direct upstream intent a requirement links through basedOn.</summary>
@@ -246,7 +250,8 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
         Assert.False(isError);
-        Assert.Contains("Owned implementation and tests (6 implementation, 0 tests, 0 synced):", text, StringComparison.Ordinal);
+        Assert.Contains("Owned implementation and tests (6 implementation, 0 tests,", text, StringComparison.Ordinal);
+        Assert.Contains("- synced: ", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.cs", text, StringComparison.Ordinal);
@@ -307,7 +312,8 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
             StringsOf(owned["implementation"]),
             path => path.EndsWith("BorrowCopyCommandHandler.cs", StringComparison.Ordinal));
         Assert.Empty(StringsOf(owned["tests"]));
-        Assert.Empty(StringsOf(owned["synced"]));
+        Assert.NotEmpty(StringsOf(owned["synced"]));
+        Assert.Contains(StringsOf(owned["synced"]), path => path.Contains("BorrowCopy", StringComparison.Ordinal));
 
         var recordFields = Assert.IsType<JsonArray>(packet["recordFields"]).OfType<JsonObject>().ToList();
         Assert.Equal(BorrowId, Assert.Single(recordFields)["id"]!.GetValue<string>());
@@ -453,9 +459,9 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
     }
 
-    /// <summary>A slice member that references a module depends on every slice in that module, module slice included.</summary>
+    /// <summary>A slice member that references a module depends on every slice in that module, module slice included, in the impact waves.</summary>
     [Fact]
-    public void PlanWavesModuleReferenceExpandsToEverySliceInModule()
+    public void ImpactJsonModuleReferenceExpandsToEverySliceInModule()
     {
         using var prepared = Model.ModelFixture.Prepare("large");
         File.AppendAllText(
@@ -463,10 +469,10 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
             "\ndependsOn:\n- module/lending\n");
         using var state = OpenState(prepared);
 
-        var (text, isError) = ServeTools.PlanWavesText(state, "json");
+        var (text, isError) = ServeTools.ImpactText(state, BorrowId, "json", null);
 
         Assert.False(isError);
-        var report = Assert.IsType<JsonObject>(JsonNode.Parse(text));
+        var report = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(text))["waves"]);
         var slices = Assert.IsType<JsonArray>(report["slices"]).OfType<JsonObject>().ToList();
         var loan = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.loan");
         var depends = StringsOf(loan["depends"]);

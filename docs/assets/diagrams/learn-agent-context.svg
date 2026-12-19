@@ -43,8 +43,8 @@
   </g>
   <g style="fill: var(--muted-fg, #77706a)" font-size="12" text-anchor="middle">
     <text x="210" y="60">AGENTS.md and .litespec/project.yaml</text>
-    <text x="210" y="132">litespec model query &lt;id&gt;</text>
-    <text x="210" y="204">litespec rules &lt;path&gt;</text>
+    <text x="210" y="132">litespec record query &lt;id&gt;</text>
+    <text x="210" y="204">litespec record rules &lt;path&gt;</text>
     <text x="210" y="276">the pages rules cites</text>
     <text x="210" y="348">only inside their boundary</text>
     <text x="210" y="420">follow a complying pattern</text>

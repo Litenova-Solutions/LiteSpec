@@ -196,7 +196,7 @@ The model carries no `fulfilledBy`: a use case keeps `fulfills` pointing up to t
 
 Module dependencies form a directed acyclic graph over Contracts references, `queries` edges, `runs` edges to public commands, and reactions to facts, beside the `dependsOn` links; a `module-dependency-invalid` finding reports a cycle.
 
-Decision numbers come from one sequence across every home, allocated by `litespec new decision`, which takes the next free number. A repeated number is a `record-key-duplicate` finding.
+Decision numbers come from one sequence across every home, allocated by `litespec record new decision`, which takes the next free number. A repeated number is a `record-key-duplicate` finding.
 
 Implementation content that is not a record, and Proof content left by a run, sit in fixed folders:
 
@@ -267,7 +267,7 @@ The cast page also holds `today`, the ISO date every example shares as now, and 
 
 Each identifier takes the grammar `party/<name>`, `person/<name>`, `occasion/<name>`, `figure/<name>`, or `cast/<name>`, where the name is lowercase words joined by hyphens. The links are `actor`, `party`, `involves`, and `term`, and the Links table reads each one's phrase from the record schema.
 
-The model checks the cast in four ways. A malformed cast is a `record-invalid` finding. A person's `email` on a domain that no reserved test domain covers is a `cast-identity-unreserved` finding, at level G. A cast entry that no record field, explanation file, or seeds mark cites, by its identifier or, for a person or party, by its exact name, is a `cast-entry-unused` finding, at level R reported by `litespec model review`. A seeds mark without a cast entry behind it is a `mark-unknown` finding. The [book](#the-book) lists each entry with the records, explanation files, and code marks that cite it, computed from those citations.
+The model checks the cast in four ways. A malformed cast is a `record-invalid` finding. A person's `email` on a domain that no reserved test domain covers is a `cast-identity-unreserved` finding, at level G. A cast entry that no record field, explanation file, or seeds mark cites, by its identifier or, for a person or party, by its exact name, is a `cast-entry-unused` finding, at level R reported by `litespec check --review`. A seeds mark without a cast entry behind it is a `mark-unknown` finding. The [book](#the-book) lists each entry with the records, explanation files, and code marks that cite it, computed from those citations.
 
 ### Record Files
 
@@ -288,7 +288,7 @@ An explanation file is the `<name>.md` beside its record file, with the same nam
 
 It restates the record in the same specification for people, elaborating each field in plain words with context and an example. One explanation file serves one page; entries have no file of their own, and the page explanation cites them by identifier.
 
-Inside Intent and Behavior records, a generated region derives from other records only. The YAML records hold the full specification, and `litespec book` renders the human views from them. An explanation file is an optional human note that restates its record for people. No setting requires one: `litespec new` writes one only for the article types `research` and `decision`, and any record may carry one beside its record file when a person writes it.
+Inside Intent and Behavior records, a generated region derives from other records only. The YAML records hold the full specification, and `litespec book` renders the human views from them. An explanation file is an optional human note that restates its record for people. No setting requires one: `litespec record new` writes one only for the article types `research` and `decision`, and any record may carry one beside its record file when a person writes it.
 
 ### Documents
 
@@ -321,11 +321,11 @@ Scalars resolve by the YAML 1.2 core schema; a number the core schema reads that
 
 ### Canonical Form
 
-Canonical form is the one layout every record file shares, owned by the tool. `litespec model format` rewrites every record file into it: block mappings and sequences with two-space indentation, sequences indented under their key, keys in schema order, multi-line text in `|` block scalars, plain scalars where they read back as the same string and double quotes otherwise, and one line end at the end of the file. One layout keeps diffs on content: a change shows the moved fact, with no reflowed prose or reordered keys.
+Canonical form is the one layout every record file shares, owned by the tool. `litespec sync` rewrites every record file into it: block mappings and sequences with two-space indentation, sequences indented under their key, keys in schema order, multi-line text in `|` block scalars, plain scalars where they read back as the same string and double quotes otherwise, and one line end at the end of the file. One layout keeps diffs on content: a change shows the moved fact, with no reflowed prose or reordered keys.
 
 Keys open with `type`, `id`, and `title`, continue with the type's own fields in schema order, then `terms` where the type carries it, and close with `records`; any other key keeps its written order after these. Only a permission carries `risk`. An object without a record `type` keeps its written key order.
 
-`litespec model format --check` lists each file that differs without writing; the [model command page](../tools/model.md) lists the exit codes. A record file that differs from its canonical text is a `format-drift` finding.
+`litespec sync --check` lists each file that differs without writing; the [sync command page](../tools/sync.md) lists the exit codes. A record file that differs from its canonical text is a `format-drift` finding.
 
 ### Identifiers
 
@@ -399,7 +399,7 @@ Every written record carries the shared fields in this table, in its record file
 |:---|:---|:---|
 | `type` | always | The record type in kebab case |
 | `id` | always | The identifier |
-| `title` | always | The display title; a change keeps the identifier name as a word subsequence of the title, or the identifier is renamed with `litespec rename` |
+| `title` | always | The display title; a change keeps the identifier name as a word subsequence of the title, or the identifier is renamed with `litespec record rename` |
 | `terms` | when used | The term identifiers the record uses |
 | `records` | on a page with entries | The entries the page holds |
 
@@ -537,7 +537,7 @@ The table below is generated from the schema's `x-reads-as` and `x-read-back-as`
 
 Every link points up: from the lower or later record to the higher or earlier one. Intent links point up: `serves`, `solves`, `fulfills`, `basedOn`, `advances`, `grantedTo` and `represents` connect Behavior to Intent or Intent to the promise above it. A flow carries no use case name, and a requirement carries no rule name.
 
-Effect and structure links follow the effect graph within Behavior: `runs`, `sends`, `calls`, `queries`, `triggeredBy`, `translates`, `raises`, `offers`, `host`, `refusal`, `movedBy` and the read-model sources. An effect entry states one `timing`: `inline` runs inside the handling before the commit, `after-commit` runs after the commit, and `async` runs outside the handling. A command use case `sends` or `calls` effect with `timing: inline` carries a `compensation` naming the compensating action or reconciliation path that repairs the effect when the commit does not follow; without one, `litespec model check` reports `effect-timing-invalid` and `effect-compensation-missing`.
+Effect and structure links follow the effect graph within Behavior: `runs`, `sends`, `calls`, `queries`, `triggeredBy`, `translates`, `raises`, `offers`, `host`, `refusal`, `movedBy` and the read-model sources. An effect entry states one `timing`: `inline` runs inside the handling before the commit, `after-commit` runs after the commit, and `async` runs outside the handling. A command use case `sends` or `calls` effect with `timing: inline` carries a `compensation` naming the compensating action or reconciliation path that repairs the effect when the commit does not follow; without one, `litespec check` reports `effect-timing-invalid` and `effect-compensation-missing`.
 
 `holds` stays: actor and role are both Intent, so an actor stating its roles leaves the layering unchanged. The reverse views are gathered, with no stored copy: `model query` and the book read a role's permissions from the permissions stating it in `grantedTo`, a decision's settled records from the records stating it in `basedOn`, and a system actor's outside system from the external system stating it in `represents`.
 
@@ -742,7 +742,7 @@ A missing gallery folder captures nothing and fails nothing. A gallery inside a 
 
 ### The Model Builder
 
-The model builder is the tool that turns records, code, and test runs into one model. It reads record files, explanation files, documents, code, routes, tests, and test runs. It holds the model in memory, runs the model checks, and renders generated regions. The [model command page](../tools/model.md) lists the subcommands and finding codes.
+The model builder is the tool that turns records, code, and test runs into one model. It reads record files, explanation files, documents, code, routes, tests, and test runs. It holds the model in memory, runs the model checks, and renders generated regions. The [check command page](../tools/check.md) lists the finding codes.
 
 When running in `litespec serve` and the live book (`litespec book`), one unified warm snapshot service watches the workspace and publishes per-record freshness deltas over SSE. Agents query that warm model through `litespec serve` tools including `litespec_trace` (`record_id`, `depth`, `facet`, `plane`, `format` for shortest cross-layer paths across records, code, OpenAPI, screens, and tests), `litespec_screen_gaps` (`screen_id`, `format` for file-and-line fix packets across `missing-query-call`, `missing-mutation-call`, `missing-permission-gate`, `missing-refusal-case`, `missing-invalidation`, and `uncaught-prefetch`), and `litespec_plan_waves` with `--diff` (`diff` base git ref filtering waves to slices transitively impacted by changed records).
 
@@ -754,7 +754,7 @@ A finding that a live waiver covers is reported as covered and exits zero. A wai
 
 Proof state lives in `.litespec/proof/proofs.json`, committed, holding for each scenario the run commit and the outcome at the last passing run. A proof is fresh when its run commit is HEAD, or when every path that changed between the run commit and the working tree, committed and uncommitted, is a record or documentation path: a path under the project's LiteSpec folder (`.litespec/` by default) or a Markdown file.
 
-Otherwise the proof is `stale` and reads "last passed at <short commit>, <N> commits ago". When git is unavailable or the run commit is unknown to the repository, the proof is `stale` with the reason. Only `litespec model check --record-proof` writes `proofs.json`; CI runs it on the pull request head, so a merged pull request carries fresh proofs.
+Otherwise the proof is `stale` and reads "last passed at <short commit>, <N> commits ago". When git is unavailable or the run commit is unknown to the repository, the proof is `stale` with the reason. Only `litespec check --record-proof` writes `proofs.json`; CI runs it on the pull request head, so a merged pull request carries fresh proofs.
 
 ### Check Levels
 
@@ -764,9 +764,9 @@ Every check has a level, and the level states what a finding rests on: records o
 |:--|:--|
 | G | Rests on records only. Every missing required link is G. |
 | S | Rests on code read through a stack reader. |
-| R | Rests on prose quality a person weighs. Reported only by `litespec model review`; never blocks. |
+| R | Rests on prose quality a person weighs. Reported only by `litespec check --review`; never blocks. |
 
-Whether a finding blocks follows its level: a G finding blocks, an S finding blocks where the reader that produced it is qualified, and an R finding blocks nothing. A waiver parks a blocking finding; it leaves the level unchanged. There is no advisory level: `litespec model check` prints only findings that block.
+Whether a finding blocks follows its level: a G finding blocks, an S finding blocks where the reader that produced it is qualified, and an R finding blocks nothing. A waiver parks a blocking finding; it leaves the level unchanged. There is no advisory level: `litespec check` prints only findings that block.
 
 Qualification is per reader, with no global scope: a finding takes the qualification of the reader that produced its facts. A reader qualifies when it ran and its handshake matched. A finding no reader produced, a record finding, is qualified. A level S finding from an unqualified reader reports without blocking even when another reader in the same project is qualified.
 
@@ -779,20 +779,20 @@ A missing or failing reader produces `reader-missing` (level S) for that fronten
 
 Each names the file or path, and the model is built from what could be read.
 
-`litespec model check` prints a last line when any reader was missing: `inspection incomplete: reader for <frontend> missing, <N> findings not blocking`, with one clause per frontend. It exits with code 3 when no finding blocks but the inspection was incomplete. Exit codes are 0 for pass, 1 for a blocking finding or a missing record, 2 for a usage error, and 3 for a pass with incomplete inspection.
+`litespec check` prints a last line when any reader was missing: `inspection incomplete: reader for <frontend> missing, <N> findings not blocking`, with one clause per frontend. It exits with code 3 when no finding blocks but the inspection was incomplete. Exit codes are 0 for pass, 1 for a blocking finding or a missing record, 2 for a usage error, and 3 for a pass with incomplete inspection.
 
-`litespec model check` prints the level beside each finding.
+`litespec check` prints the level beside each finding.
 
-`litespec model check` runs only the findings of the layers the project claims in `layers`, as the [scope page](scope.md#layer-claims) states. With only `intent` and `behavior` claimed, no stack reader runs, and the check runs the record findings and the Intent coverage the builder computes from records alone. Claiming `implementation` or `proof` adds the stack readers and the mark and proof findings. Claiming `implementation: litespec` adds the layout group, `code-placement-drift` and `mark-folder-drift`, the findings about LiteSpec's own code layout, with the stack and analyzer findings.
+`litespec check` runs only the findings of the layers the project claims in `layers`, as the [scope page](scope.md#layer-claims) states. With only `intent` and `behavior` claimed, no stack reader runs, and the check runs the record findings and the Intent coverage the builder computes from records alone. Claiming `implementation` or `proof` adds the stack readers and the mark and proof findings. Claiming `implementation: litespec` adds the layout group, `code-placement-drift` and `mark-folder-drift`, the findings about LiteSpec's own code layout, with the stack and analyzer findings.
 
-The [model command page](../tools/model.md) lists every finding code with its level, its layer, its trace, and its meaning.
+The [check command page](../tools/check.md) lists every finding code with its level, its layer, its trace, and its meaning.
 
-`litespec model check` blocks on the planned-Intent findings in every run whenever the project claims Behavior, as the Reachability section states. A record slated to stay unreached carries a gap waiver with `expiresOn` and `closedBy`, which then parks the finding for that record until it expires.
+`litespec check` blocks on the planned-Intent findings in every run whenever the project claims Behavior, as the Reachability section states. A record slated to stay unreached carries a gap waiver with `expiresOn` and `closedBy`, which then parks the finding for that record until it expires.
 
 Two flags tune blocking without changing the levels:
 
-- `litespec model check --release` makes `reader-missing` block for a claimed layer, unless a gap waiver with `expiresOn` and `closedBy` parks it.
-- `litespec model check --since <ref>` checks the tree at `<ref>` and the working tree, and blocks every finding present now and absent at `<ref>`, so an adopting project clears new findings first. Findings match by code, subject identifier and message, with no match by line. When the base goes unbuilt or unchecked, every finding blocks and the output says why.
+- `litespec check --release` makes `reader-missing` block for a claimed layer, unless a gap waiver with `expiresOn` and `closedBy` parks it.
+- `litespec check --since <ref>` checks the tree at `<ref>` and the working tree, and blocks every finding present now and absent at `<ref>`, so an adopting project clears new findings first. Findings match by code, subject identifier and message, with no match by line. When the base goes unbuilt or unchecked, every finding blocks and the output says why.
 
 ### The Book
 
@@ -824,7 +824,7 @@ Authors run the fast check first, so each commit arrives with shape and link err
 
 ### How Findings Earn a Block
 
-A finding blocks when ignoring it breaks the run: a refused call, a crash, or a wrong result. The level states the evidence behind each finding, with G for records, S for code read through a stack reader, and R for prose quality. `litespec model check` blocks on G findings and on S findings from qualified readers, while `litespec model review` reports R findings without blocking.
+A finding blocks when ignoring it breaks the run: a refused call, a crash, or a wrong result. The level states the evidence behind each finding, with G for records, S for code read through a stack reader, and R for prose quality. `litespec check` blocks on G findings and on S findings from qualified readers, while `litespec check --review` reports R findings without blocking.
 
 Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-expense command states its replay behavior with the state it checks, so a repeat returns the first result instead of failing.
 
@@ -844,7 +844,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Example:** A feature's requirements sit in `features/approval/requirements/`, and an aggregate's use cases sit in `aggregates/expenses/use-cases/`, while a result stays in its use case file.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` for a child record outside its typed folder, and for a module subfolder that names no typed folder.
+**Checked by:** `litespec check` reports `record-placement-invalid` for a child record outside its typed folder, and for a module subfolder that names no typed folder.
 
 ### Write Every Record in Its Home
 
@@ -860,7 +860,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Example:** A decision lives at `.litespec/intent/decisions/0001-receipt-threshold/0001-receipt-threshold.yaml`.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` for a folder outside the closed set of its layer and level, `record-placement-invalid` for a `modules` folder naming no declared module, and `record-placement-invalid` for a record outside its home.
+**Checked by:** `litespec check` reports `record-placement-invalid` for a folder outside the closed set of its layer and level, `record-placement-invalid` for a `modules` folder naming no declared module, and `record-placement-invalid` for a record outside its home.
 
 ### State the Common Fields on Every Record
 
@@ -874,7 +874,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Rationale:** Type, identifier, and title are the fields every join needs. Without them on every record, the builder cannot connect decisions to requirements, scenarios to results, or records to terms, and the model falls apart into loose pages. A record adds `terms` when it uses glossary terms and `records` when it holds entries.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a record missing a common field.
+**Checked by:** `litespec check` reports `record-invalid` for a record missing a common field.
 
 ### Write Every Record in Its Record File
 
@@ -890,7 +890,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Example:** Claimwick keeps `use-case/spending.submit-expense` in `.litespec/behavior/modules/spending/aggregates/expenses/use-cases/submit-expense/submit-expense.yaml`, with its results and scenarios in `records`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a record file that does not parse or whose top level names no record type or container page style.
+**Checked by:** `litespec check` reports `record-invalid` for a record file that does not parse or whose top level names no record type or container page style.
 
 ### Explain Each Record Beside Its Record File
 
@@ -916,7 +916,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Applies to:** artifact: any
 
-**Statement:** Every YAML record MUST hold the full specification, and an explanation file beside a record is an optional human note that no check requires for any record type, that `litespec new` writes only for the article types `research` and `decision`, and that, when present, carries the fixed H2 sections of its record type in order and adds no fact beyond its record.
+**Statement:** Every YAML record MUST hold the full specification, and an explanation file beside a record is an optional human note that no check requires for any record type, that `litespec record new` writes only for the article types `research` and `decision`, and that, when present, carries the fixed H2 sections of its record type in order and adds no fact beyond its record.
 
 **Rationale:** `litespec book` renders the human views from the YAML records, so a reader gets the full specification without a second file per record. An explanation file that restates its record helps a person who did not write it, but a required file on every record repeats fields in prose that then drifts from them. The fixed sections keep a present explanation in one shape, and the article types keep the scaffolded file because their reasoning is the record's main content.
 
@@ -934,11 +934,11 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Statement:** Every record file MUST match the canonical text the record writer produces for it.
 
-**Rationale:** One layout for every record keeps diffs small and readers on content: a change shows the moved fact, never reflowed prose or reordered keys. The tool owns the layout, so `litespec model format` rewrites every record file into canonical form and the check reports any file that differs.
+**Rationale:** One layout for every record keeps diffs small and readers on content: a change shows the moved fact, never reflowed prose or reordered keys. The tool owns the layout, so `litespec sync` rewrites every record file into canonical form and the check reports any file that differs.
 
 **Example:** A use-case file opens with `type`, `id`, and `title`, holds its own fields in schema order, and closes with `records`.
 
-**Checked by:** `litespec model check` reports `format-drift` for a record file whose text differs from its canonical form.
+**Checked by:** `litespec check` reports `format-drift` for a record file whose text differs from its canonical form.
 
 ### Keep Shape Rules in the Schema
 
@@ -954,7 +954,7 @@ Prose quality stays at level R, where a person weighs it. Claimwick's reimburse-
 
 **Example:** A Claimwick research record with an empty `sources` list fails the schema in an editor and the model check alike, and a research record that names source name `benchmark-report` twice is reported as `record-key-duplicate`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a record that breaks a shape rule and `record-key-duplicate` for two entries of one record that share a key, and the parity test `RecordSchemaParityTests` fails when the schema and the model check disagree on a rule both carry.
+**Checked by:** `litespec check` reports `record-invalid` for a record that breaks a shape rule and `record-key-duplicate` for two entries of one record that share a key, and the parity test `RecordSchemaParityTests` fails when the schema and the model check disagree on a rule both carry.
 
 ### Give Every Record One Parent
 
@@ -972,7 +972,7 @@ A feature requirement sits under its feature in its own folder, and types at pro
 
 **Example:** In the Claimwick product, `requirement/approval-reminders.receipt-over-threshold` sits under `feature/approval-reminders` in `intent/problems/expenses-wait-weeks/features/approval-reminders/requirements/receipt-over-threshold/`; `use-case/spending.submit-expense` sits beside its aggregate; and `scenario/submit-expense.submitting-with-a-receipt-succeeds` sits in the file of `use-case/spending.submit-expense`.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` (level G) for a record whose required parent is missing.
+**Checked by:** `litespec check` reports `record-placement-invalid` (level G) for a record whose required parent is missing.
 
 ### Place a Record by Its Content and Link It by Its Reason
 
@@ -1006,7 +1006,7 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Example:** Claimwick moves `use-case/spending.submit-expense` from the spending module to the finance module, so the use case becomes `use-case/finance.submit-expense` and every citation changes in the same change.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` for an identifier whose home segment disagrees with its folder.
+**Checked by:** `litespec check` reports `record-placement-invalid` for an identifier whose home segment disagrees with its folder.
 
 ### Keep Each Name Unique in Its Record Type
 
@@ -1022,7 +1022,7 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Example:** Claimwick names one feature `approval-reminders`; a second feature with that name is reported even though the folders differ. An actor named `owner` and a role named `owner` coexist.
 
-**Checked by:** `litespec model check` reports `record-key-duplicate` for a name that occurs twice in one record type, and for a use case, reaction or job name that occurs in another of the three types.
+**Checked by:** `litespec check` reports `record-key-duplicate` for a name that occurs twice in one record type, and for a use case, reaction or job name that occurs in another of the three types.
 
 ### Take Decision Numbers from One Sequence
 
@@ -1034,11 +1034,11 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Statement:** A decision number MUST come from one sequence across every home, with each decision folder named `<four-digit number>-<name>/` holding its record file.
 
-**Rationale:** Product and technical decisions share one identifier space, so a number identifies one decision wherever it sits. `litespec new decision` takes the next free number, and no two decisions share it. Each decision folder is named `<four-digit number>-<name>/` and holds its record file `<four-digit number>-<name>.yaml`, with `decision/<four-digit number>-<name>` as its identifier. Numbers order decisions by when each choice was proposed, giving every record a short stable name a citation can carry. The number counts as a word, so digits never stand alone in the identifier.
+**Rationale:** Product and technical decisions share one identifier space, so a number identifies one decision wherever it sits. `litespec record new decision` takes the next free number, and no two decisions share it. Each decision folder is named `<four-digit number>-<name>/` and holds its record file `<four-digit number>-<name>.yaml`, with `decision/<four-digit number>-<name>` as its identifier. Numbers order decisions by when each choice was proposed, giving every record a short stable name a citation can carry. The number counts as a word, so digits never stand alone in the identifier.
 
 **Example:** `decision/0005-render-receipts-as-pdf` is the fifth decision, whether it sits under Intent or under Implementation.
 
-**Checked by:** `litespec model check` reports `record-key-duplicate` for two decisions sharing one number.
+**Checked by:** `litespec check` reports `record-key-duplicate` for two decisions sharing one number.
 
 ### Name Each Identifier from Its Title
 
@@ -1054,7 +1054,7 @@ The reason a record exists can change while its content stays the same, so a lin
 
 **Example:** Claimwick titles a requirement "Nobody Approves Their Own Expense", so the requirement is `requirement/approval.nobody-approves-own-expense` in `nobody-approves-own-expense/nobody-approves-own-expense.yaml`. The name `no-self-approval` holds words the title does not hold, so it is reported. Claimwick titles a step "Submit Expense", so the step is `step/submit-and-reimburse.submit-expense`.
 
-**Checked by:** `litespec model check` reports `identifier-title-invalid` for a page record whose identifier name is no word subsequence of its title, or whose record file is named for neither its identifier name nor the fixed file name of its type, and for a flow step whose act is no word subsequence of its title.
+**Checked by:** `litespec check` reports `identifier-title-invalid` for a page record whose identifier name is no word subsequence of its title, or whose record file is named for neither its identifier name nor the fixed file name of its type, and for a flow step whose act is no word subsequence of its title.
 
 ### State What a Reader Needs on the Record and Check Each Copy
 
@@ -1072,7 +1072,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Example:** The Claimwick submit-expense use case declares its entry points in `via`, and a check reports an entry point the explanation names that `via` lacks.
 
-**Checked by:** `litespec model check` reports `rule-governs-drift`, `classification-drift` and `data-class-fields-drift` for a stated copy that differs from its source.
+**Checked by:** `litespec check` reports `rule-governs-drift`, `classification-drift` and `data-class-fields-drift` for a stated copy that differs from its source.
 
 ### Keep the Whole Specification in the Records
 
@@ -1102,7 +1102,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Rationale:** One writing site keeps a link and its source in one edit: changing the source updates the link in the same change. Links written on the target instead would scatter each relationship across every page it touches. A record states the inverse only when a reader needs it there, and the agreement check holds the copy to its source, as `litespec/core/model#state-what-a-reader-needs-on-the-record-and-check-each-copy` states. The Links table states how each link reads in both directions.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a link whose target no record carries.
+**Checked by:** `litespec check` reports `reference-unknown` for a link whose target no record carries.
 
 ### Point Every Link Up
 
@@ -1118,7 +1118,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Example:** `permission/request-expense` names `role/employee` in `grantedTo`, and the book gathers the employee role's permissions from the permissions naming it.
 
-**Checked by:** `litespec model check` reports `link-direction-invalid` (level G) for a link from a higher layer to a lower one.
+**Checked by:** `litespec check` reports `link-direction-invalid` (level G) for a link from a higher layer to a lower one.
 
 ### Connect Every Behavior Record to Intent
 
@@ -1132,7 +1132,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 **Rationale:** A behavior record with no served flow step and no fulfilled requirement answers to nothing above it: no promise explains why it exists. Pointing up with `serves` or `fulfills` ties every behavior to the Intent that asks for it. A use case is background-only when a reaction or job runs it, so `use-case-flow-missing` skips it.
 
-**Checked by:** `litespec model check` reports `record-link-missing` for a use case, reaction, job, notification, or setting with neither `serves` nor `fulfills`, and `use-case-flow-missing` (level G) at large size for a use case that no reaction, job or other use case runs and that serves no flow step.
+**Checked by:** `litespec check` reports `record-link-missing` for a use case, reaction, job, notification, or setting with neither `serves` nor `fulfills`, and `use-case-flow-missing` (level G) at large size for a use case that no reaction, job or other use case runs and that serves no flow step.
 
 ### Serve Every Flow Step
 
@@ -1148,7 +1148,7 @@ Judgments stay computed and are never typed: completion, scope, proof status, co
 
 Three findings cover the three gaps: `step-use-case-missing` names a step no use case, reaction, or job serves, `step-screen-missing` names a step a browser or device use case serves that no screen serves, and `step-implementation-missing` names a step whose serving use cases have no implementing code.
 
-**Checked by:** `litespec model check` reports `step-use-case-missing` for a flow step with no serving use case, reaction, or job, beside `step-screen-missing` for a step a browser or device use case serves that no screen serves, and beside `step-implementation-missing` (level S) for a step whose serving use cases have no implementing code.
+**Checked by:** `litespec check` reports `step-use-case-missing` for a flow step with no serving use case, reaction, or job, beside `step-screen-missing` for a step a browser or device use case serves that no screen serves, and beside `step-implementation-missing` (level S) for a step whose serving use cases have no implementing code.
 
 ### Connect Across Modules Only Through Declared Dependencies
 
@@ -1166,7 +1166,7 @@ A queries edge to a public query that lists the consuming module names its own t
 
 **Example:** A spending rule resting on the finance module with no `dependsOn` tie and no module or integration event between them is reported; the rule moves to product level or the modules declare the tie. Reporting's reimbursement command declares a `queries` edge to spending's read-expense query, which lists `module/reporting` in `via`, so the edge passes with no `dependsOn` tie. Reporting's close-period job declares a `runs` edge in `effects.runs` to spending's close-expenses command, which lists `module/reporting` in `via`, so that edge passes the same way.
 
-**Checked by:** `litespec model check` reports `link-locality-invalid` for a record under a module that is linked from another module with no declared dependency, module event, or integration event. A queries edge to a public query that lists the consuming module passes, and so does a `runs` edge from a reaction or job to a public command that lists the sending module; a queries edge to a query use case whose `via` does not name the consuming module is reported as `query-target-invalid`, and a `runs` edge to a command use case whose `via` does not name the sending module is reported as `command-target-invalid`.
+**Checked by:** `litespec check` reports `link-locality-invalid` for a record under a module that is linked from another module with no declared dependency, module event, or integration event. A queries edge to a public query that lists the consuming module passes, and so does a `runs` edge from a reaction or job to a public command that lists the sending module; a queries edge to a query use case whose `via` does not name the consuming module is reported as `query-target-invalid`, and a `runs` edge to a command use case whose `via` does not name the sending module is reported as `command-target-invalid`.
 
 ### Declare Cross-Module References in DependsOn
 
@@ -1186,7 +1186,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Example:** In Claimwick, an input of `use-case/spending.reimburse-expense` names `aggregate/reporting.reimbursed-expense` in `identifies`. Module `spending` does not list `module/reporting` in `dependsOn`, so the entry is reported; the modules either declare the tie or the use case reads the value through a public query. When a reporting use case takes the expense identifier its row came from as an input it only stores and passes, the input states `held: opaque` and needs no `dependsOn` tie to spending. When the same use case also reads the expense aggregate or a step cites it, the input is reported like any other cross-module reference.
 
-**Checked by:** `litespec model check` reports `module-reference-undeclared` (level G) for an `input`, `output`, or `steps` entry that names another module's record with no declared dependency. A field stating `held: opaque` passes unless the use case also reads or writes the named record or a step cites it.
+**Checked by:** `litespec check` reports `module-reference-undeclared` (level G) for an `input`, `output`, or `steps` entry that names another module's record with no declared dependency. A field stating `held: opaque` passes unless the use case also reads or writes the named record or a step cites it.
 
 ### Keep Module Dependencies Free of Cycles
 
@@ -1202,7 +1202,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Example:** Spending depends on finance and finance depends on spending, so the cycle is reported naming both modules and the edges that close it.
 
-**Checked by:** `litespec model check` reports `module-dependency-invalid` for a module dependency cycle.
+**Checked by:** `litespec check` reports `module-dependency-invalid` for a module dependency cycle.
 
 ### Publish Each Integration Event from One Module
 
@@ -1218,7 +1218,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Example:** `integration-event/expense-submitted` translates `domain-event/expense.submitted`, which only spending use cases raise, so the spending module publishes it.
 
-**Checked by:** `litespec model check` reports `event-publisher-invalid` for an integration event with a second publishing module.
+**Checked by:** `litespec check` reports `event-publisher-invalid` for an integration event with a second publishing module.
 
 ### Hold Module Rules in Rule Folders
 
@@ -1234,7 +1234,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Example:** A spending rule lives in its own folder under `behavior/modules/spending/rules/`, as `reimbursed-once/reimbursed-once.yaml`; the same rule written into `module.yaml` is reported.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` for a rule in `module.yaml`.
+**Checked by:** `litespec check` reports `record-placement-invalid` for a rule in `module.yaml`.
 
 ### Follow the Authority Order
 
@@ -1262,7 +1262,7 @@ The field states `held: opaque` to record the carrying, and it still states how 
 
 **Rationale:** A decision that no settled record names governs nothing. Every link points from the lower or later record to the higher or earlier one, so the settled record names its decision in `basedOn` instead of the decision naming the record. A technical decision governs the code that follows it instead.
 
-**Checked by:** `litespec model check` reports `decision-decides-missing` for a product decision that no settled record names in `basedOn`.
+**Checked by:** `litespec check` reports `decision-decides-missing` for a product decision that no settled record names in `basedOn`.
 
 ### Keep One Record's Own Reason on That Record
 
@@ -1298,7 +1298,7 @@ Technical decisions sit under Implementation because they name technologies and 
 
 **Example:** Claimwick renders each receipt as a PDF file. `decision/0005-render-receipts-as-pdf` weighs a PDF library against an HTML-to-PDF browser, chooses the PDF library, and names what reopens the choice: receipts no longer needing a downloadable file. The decision carries `kind: package`. The receipt PDF renderer carries `/// <follows>decision/0005-render-receipts-as-pdf</follows>`.
 
-**Checked by:** `litespec model check` reports `decision-unimplemented` (level S) for a technical decision that no code element follows. It reports `decision-kind-missing` (level G) for a technical decision with no `kind`, `decision-scope-invalid` (level S) for a technical decision whose followers all sit in one module and each already carry an `implements` mark, and `decision-home-drift` (level S) for a technical decision kept at a level its followers do not match. The check runs in the CLI only, with no analyzer rule: whether any code follows a decision is known only across every project, and one compilation sees one project.
+**Checked by:** `litespec check` reports `decision-unimplemented` (level S) for a technical decision that no code element follows. It reports `decision-kind-missing` (level G) for a technical decision with no `kind`, `decision-scope-invalid` (level S) for a technical decision whose followers all sit in one module and each already carry an `implements` mark, and `decision-home-drift` (level S) for a technical decision kept at a level its followers do not match. The check runs in the CLI only, with no analyzer rule: whether any code follows a decision is known only across every project, and one compilation sees one project.
 
 ### Keep Rules and Targets Out of Technical Decisions
 
@@ -1316,7 +1316,7 @@ Kept in Intent, the rule and the target stand as the promises they are, the deci
 
 **Example:** Claimwick keeps each receipt for the tax file because `constraint/tax-receipt-retention` requires it, and answers submissions quickly because `requirement/approval-reminders.month-end-submission` sets the target. `decision/0005-render-receipts-as-pdf` names the constraint in `basedOn`, and `decision/0004-serve-receipts-behind-one-proxy` names the requirement in `basedOn`; neither the seven years nor the two seconds is written in a decision.
 
-**Checked by:** `litespec model check` reports `decision-basis-missing` (level G) for a technical decision whose `basedOn` names nothing, and counts a quality requirement as fulfilled when a technical decision names it in `basedOn`.
+**Checked by:** `litespec check` reports `decision-basis-missing` (level G) for a technical decision whose `basedOn` names nothing, and counts a quality requirement as fulfilled when a technical decision names it in `basedOn`.
 
 ### Resolve Every Page Link
 
@@ -1332,7 +1332,7 @@ Kept in Intent, the rule and the target stand as the promises they are, the deci
 
 **Example:** The Claimwick receipt rule is cited as `[the receipt rule](rule/expense.approver-is-not-submitter)`.
 
-**Checked by:** `litespec model check` reports `link-unknown` for a link that resolves to no file and no written record identifier.
+**Checked by:** `litespec check` reports `link-unknown` for a link that resolves to no file and no written record identifier.
 
 ### Name Records in Prose by Their Identifiers
 
@@ -1348,7 +1348,7 @@ Kept in Intent, the rule and the target stand as the promises they are, the deci
 
 **Example:** A waiver `exitWhen` reads "The gap closes when `decision/0005-render-receipts-as-pdf` lands." rather than "The gap closes when Decision 5 lands."
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a backticked identifier that names no written record and for a backticked provision the carried release does not ship.
+**Checked by:** `litespec check` reports `reference-unknown` for a backticked identifier that names no written record and for a backticked provision the carried release does not ship.
 
 ### Declare Size and Stacks
 
@@ -1364,7 +1364,7 @@ Kept in Intent, the rule and the target stand as the promises they are, the deci
 
 **Example:** The running Claimwick example declares large with a server shape and two stacks.
 
-**Checked by:** `litespec model check` reports `size-type-missing` and `record-invalid` for a project missing its declaration or a required type.
+**Checked by:** `litespec check` reports `size-type-missing` and `record-invalid` for a project missing its declaration or a required type.
 
 ### Compute Proof Statuses in the Builder
 
@@ -1386,7 +1386,7 @@ Nothing above Implementation is computed from code: derivation from code into an
 
 **Example:** A use case reads coded when its handler exists.
 
-**Checked by:** `litespec model check` reports `use-case-unimplemented`, `proves-unreached`, and `refusal-unimplemented` for a use case whose handler, proof, or refusal code is missing, and `proof-invalid` (level S) for a test that both passed and failed within the runs read.
+**Checked by:** `litespec check` reports `use-case-unimplemented`, `proves-unreached`, and `refusal-unimplemented` for a use case whose handler, proof, or refusal code is missing, and `proof-invalid` (level S) for a test that both passed and failed within the runs read.
 
 ### Report Unverified Use Cases
 
@@ -1400,9 +1400,9 @@ Nothing above Implementation is computed from code: derivation from code into an
 
 **Rationale:** An unverified use case is a promise with no proof, so the finding blocks until every scenario has a passing proof or a waiver parks the use case. The waiver keeps daily work loose where proof cannot land yet, and the release stays honest because no unverified use case passes the check unparked.
 
-**Example:** Claimwick adds `use-case/spending.export-expenses` with two scenarios and one passing proof: `litespec model check` reports `use-case-unverified` (level S) for it and exits 1, until a passing proof or a waiver covers it.
+**Example:** Claimwick adds `use-case/spending.export-expenses` with two scenarios and one passing proof: `litespec check` reports `use-case-unverified` (level S) for it and exits 1, until a passing proof or a waiver covers it.
 
-**Checked by:** `litespec model check` reports `use-case-unverified` (level S) for a use case whose scenarios are not all proved.
+**Checked by:** `litespec check` reports `use-case-unverified` (level S) for a use case whose scenarios are not all proved.
 
 ### Compute Completion in the Builder
 
@@ -1446,11 +1446,11 @@ With no test run, a coded record stays `coded` with proof `unknown`, with no fai
 
 **Applies to:** artifact: any
 
-**Statement:** Every check MUST carry one of the levels G, S or R, where `litespec model check` blocks on G findings and on S findings whose reader is qualified, and only `litespec model review` reports R findings, without blocking.
+**Statement:** Every check MUST carry one of the levels G, S or R, where `litespec check` blocks on G findings and on S findings whose reader is qualified, and only `litespec check --review` reports R findings, without blocking.
 
-**Rationale:** The level tells a reader what a finding rests on: G rests on records only, S rests on code read through a stack reader, and R rests on prose quality a person weighs. `litespec model check` prints the level beside each finding, so a reader tells what each finding rests on at a glance. A missing required link is level G.
+**Rationale:** The level tells a reader what a finding rests on: G rests on records only, S rests on code read through a stack reader, and R rests on prose quality a person weighs. `litespec check` prints the level beside each finding, so a reader tells what each finding rests on at a glance. A missing required link is level G.
 
-**Checked by:** `litespec model check` reports `reader-missing` (level S) for a frontend whose reader is missing or failing, prints the level beside each finding, prints `inspection incomplete: reader for <frontend> missing, <N> findings not blocking` as its last line when any reader was missing with one clause per frontend, and exits with code 3 when no finding blocks but the inspection was incomplete. `litespec model check --release` blocks on `reader-missing` for a claimed layer. `litespec model review` reports the level R findings and exits zero.
+**Checked by:** `litespec check` reports `reader-missing` (level S) for a frontend whose reader is missing or failing, prints the level beside each finding, prints `inspection incomplete: reader for <frontend> missing, <N> findings not blocking` as its last line when any reader was missing with one clause per frontend, and exits with code 3 when no finding blocks but the inspection was incomplete. `litespec check --release` blocks on `reader-missing` for a claimed layer. `litespec check --review` reports the level R findings and exits zero.
 
 ### Declare One Mark Style
 
@@ -1466,7 +1466,7 @@ With no test run, a coded record stays `coded` with proof `unknown`, with no fai
 
 **Example:** Claimwick's submit-expense handler carries an XML documentation tag naming `use-case/spending.submit-expense`, and a mark in any other form naming the same use case is reported. Its use-case module carries the same identifier as a typed constant, and its deployment file carries its `follows` mark as a comment.
 
-**Checked by:** `litespec model check` reports `mark-style-invalid` (level S) for a mark written in a form its language does not take.
+**Checked by:** `litespec check` reports `mark-style-invalid` (level S) for a mark written in a form its language does not take.
 
 ### Match Each Backend Mark to Its Folder
 
@@ -1482,7 +1482,7 @@ With no test run, a coded record stays `coded` with proof `unknown`, with no fai
 
 **Example:** A handler in `Booking/Holds/HoldRoom/` marked `use-case/booking.release-hold` is reported, because the folder holds `use-case/booking.hold-room`.
 
-**Checked by:** `litespec model check` reports `mark-folder-drift` (level S) for a handler, endpoint, event handler, job host or aggregate root whose mark names a record outside its module and folder, and `code-placement-drift` (level S) for a code element, test, or folder outside the code folder its record's placement names.
+**Checked by:** `litespec check` reports `mark-folder-drift` (level S) for a handler, endpoint, event handler, job host or aggregate root whose mark names a record outside its module and folder, and `code-placement-drift` (level S) for a code element, test, or folder outside the code folder its record's placement names.
 
 ### Name the Lowest Record Each Test Proves
 
@@ -1502,7 +1502,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Example:** In Claimwick, the submit-expense acceptance test proves `scenario/submit-expense.submitting-with-a-receipt-succeeds`; a load test of month-end submissions proves `requirement/approval-reminders.month-end-submission`; a receipt-rendering test proves `decision/0005-render-receipts-as-pdf`; and the layering test that Domain references no persistence package proves `litespec/core/backend-architecture#point-dependencies-inward`.
 
-**Checked by:** `litespec model check` reports `mark-missing` and `mark-unknown` (level S) for a test that names no record or a record of a kind a test does not take.
+**Checked by:** `litespec check` reports `mark-missing` and `mark-unknown` (level S) for a test that names no record or a record of a kind a test does not take.
 
 ### Implement Each Mapped Behavior Record Behind a Mark
 
@@ -1518,7 +1518,7 @@ Proof stays layered: only scenario and rule proofs verify a use case, and a pass
 
 **Example:** `reaction/spending.send-approver-reminder-on-expense-submitted` has no event handler carrying its mark, so the check reports `reaction-unimplemented` and blocks.
 
-**Checked by:** `litespec model check` reports `aggregate-unimplemented`, `reaction-unimplemented`, `job-unimplemented`, `external-system-unimplemented`, and `use-case-endpoint-missing` (level S) for a record no mark names, where `aggregate-unimplemented` fires only for an entity aggregate, and `use-case-unreached` (level S) for a browser use case no screen calls; a request pipeline handler carrying the use case mark serves as its endpoint and needs no screen call.
+**Checked by:** `litespec check` reports `aggregate-unimplemented`, `reaction-unimplemented`, `job-unimplemented`, `external-system-unimplemented`, and `use-case-endpoint-missing` (level S) for a record no mark names, where `aggregate-unimplemented` fires only for an entity aggregate, and `use-case-unreached` (level S) for a browser use case no screen calls; a request pipeline handler carrying the use case mark serves as its endpoint and needs no screen call.
 
 ### Organize the Book by the Record Layers
 
@@ -1636,7 +1636,7 @@ id: use-case/spending.submit-expense
 title: Submit Expense
 ```
 
-**Checked by:** `litespec model check` reports `record-invalid` for each record file and document frontmatter block that fails the record schema.
+**Checked by:** `litespec check` reports `record-invalid` for each record file and document frontmatter block that fails the record schema.
 
 ### Report One Shape in Schema Errors
 
@@ -1652,7 +1652,7 @@ title: Submit Expense
 
 **Example:** A rule record with a misspelled field reports that field under its rule shape, not under every other shape in the schema.
 
-**Checked by:** `litespec model check` reports `record-invalid` naming only the errors of the selected shape, and the full shape list with `--verbose`.
+**Checked by:** `litespec check` reports `record-invalid` naming only the errors of the selected shape, and the full shape list with `--verbose`.
 
 ### Name the Field to Use Instead in Schema Errors
 
@@ -1668,7 +1668,7 @@ title: Submit Expense
 
 **Example:** `heldBy` on a permission reports that the permission names its roles in `grantedTo`.
 
-**Checked by:** `litespec model check` reports `record-invalid` naming the field to use instead.
+**Checked by:** `litespec check` reports `record-invalid` naming the field to use instead.
 
 ### Classify Every Specification File
 
@@ -1728,13 +1728,13 @@ The figures below render from the retention schedule at build time.
 
 **Applies to:** artifact: any
 
-**Statement:** An author MUST scaffold a new page with `litespec new <type> <id>`, which reserves its identifier.
+**Statement:** An author MUST scaffold a new page with `litespec record new <type> <id>`, which reserves its identifier.
 
 **Rationale:** Two agents working in parallel mint the same identifier when each writes a file by hand, and the collision surfaces only at merge time. Scaffolding reserves the identifier before any prose exists, so the second author learns the clash at creation and picks another name. For an article type the command also writes the explanation file, and for a document style it writes the document.
 
-**Example:** `litespec new reaction spending.send-receipt-reminder-on-expense-submitted` creates the reaction record file with its reserved identifier.
+**Example:** `litespec record new reaction spending.send-receipt-reminder-on-expense-submitted` creates the reaction record file with its reserved identifier.
 
-**Reviewed for:** Does every new page carry a reserved identifier? Look for pages created without `litespec new`.
+**Reviewed for:** Does every new page carry a reserved identifier? Look for pages created without `litespec record new`.
 
 ### Rewrite Every Link on a Rename
 
@@ -1744,13 +1744,13 @@ The figures below render from the retention schedule at build time.
 
 **Applies to:** artifact: any
 
-**Statement:** An author MUST rename a record identifier with `litespec rename <old> <new>`, which rewrites every link and keeps the record at its level and in its owner's folder unless `--move` names another owner.
+**Statement:** An author MUST rename a record identifier with `litespec record rename <old> <new>`, which rewrites every link and keeps the record at its level and in its owner's folder unless `--move` names another owner.
 
 **Rationale:** An identifier rename touches the record file, its explanation file, and every record that points at it. Rewriting every link in the same command leaves no citation pointing at the old name, so the repository stays resolvable at every commit. When the file name follows the identifier, both files move together. A plain rename changes no owner, so a record never changes level by accident, and a move to another owner is an explicit choice.
 
-**Example:** `litespec rename use-case/spending.close-run use-case/spending.complete-run` updates the page and every citation together.
+**Example:** `litespec record rename use-case/spending.close-run use-case/spending.complete-run` updates the page and every citation together.
 
-**Checked by:** `litespec rename` leaves no citation of the old identifier, and `litespec-maintain validate` emits no `ID_UNKNOWN_REFERENCE` diagnostic.
+**Checked by:** `litespec record rename` leaves no citation of the old identifier, and `litespec-maintain validate` emits no `ID_UNKNOWN_REFERENCE` diagnostic.
 
 ### Sync Record-Determined Code from the Records
 
@@ -1766,7 +1766,7 @@ The figures below render from the retention schedule at build time.
 
 **Example:** The spending refusal codes live in a generated class, with one constant per refusal holding its code. When the receipt rule gains a refusal, the same change runs `litespec sync` and the exceptions read the new constant.
 
-**Checked by:** `litespec model check` reports `sync-drift` for each file `litespec sync` writes that is missing or differs from what the records render now.
+**Checked by:** `litespec check` reports `sync-drift` for each file `litespec sync` writes that is missing or differs from what the records render now.
 
 ### Split Record Fields from Explanation
 

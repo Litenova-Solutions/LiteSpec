@@ -11,11 +11,11 @@ This page states the operating rules for an agent working in a LiteSpec project.
 
 A consumer project describes itself with records of fixed types in four record layers. Intent states the promises, Behavior states how the system keeps them, Implementation carries code and technical decisions, and Proof shows the checks. Governance is a group of records beside the four record layers, not a fifth layer. The [model page](model.md) states the record types and their links.
 
-An agent queries that model for the records a task touches: `litespec model query <id>` prints one record with its links in both directions, such as a use case with its rules, results, and scenarios. The query output is the task context: the smallest record set covering the request, with the links the builder joined between records. Code, screens, and tests point up to the records they serve.
+An agent queries that model for the records a task touches: `litespec record query <id>` prints one record with its links in both directions, such as a use case with its rules, results, and scenarios. The query output is the task context: the smallest record set covering the request, with the links the builder joined between records. Code, screens, and tests point up to the records they serve.
 
 Reading the query output before editing starts the run from decided Intent instead of repository guesswork.
 
-Every task follows one order: query the model for the records, run `litespec rules <path>` for each file to edit, read the pages `rules` cites, then read neighboring code.
+Every task follows one order: query the model for the records, run `litespec record rules <path>` for each file to edit, read the pages `litespec record rules` cites, then read neighboring code.
 
 ### Extensions and Their Boundaries
 
@@ -49,9 +49,9 @@ A project grants wider authority in its `AGENTS.md` where it chooses to. The sid
 
 ### Ask the Tool Which Provisions Apply
 
-`litespec rules <path or record id>` prints the record's contract card first, then the provisions applying to a change, grouped by strength, with project conventions and waivers merged in. Checked provisions collapse into one summary line, since the tools already enforce them. `litespec rules <...> --all` lists each one, and `litespec rules <...> --full` adds rationale and example where a statement is short for the reader.
+`litespec record rules <path or record id>` prints the record's contract card first, then the provisions applying to a change, grouped by strength, with project conventions and waivers merged in. Checked provisions collapse into one summary line, since the tools already enforce them. `litespec record rules <...> --all` lists each one, and `litespec record rules <...> --full` adds rationale and example where a statement is short for the reader.
 
-An agent runs `litespec rules <path>` before editing and answers each judgment provision `litespec rules --since <base>` lists before reporting done, and the completion report names the provisions the agent judged and how.
+An agent runs `litespec record rules <path>` before editing and answers each judgment provision `litespec record rules --since <base>` lists before reporting done, and the completion report names the provisions the agent judged and how.
 
 A convention states a judgment rule. A list of words belongs in the glossary, where the checks read it.
 
@@ -61,7 +61,7 @@ The [principles page](principles.md) states git as the decision record. An agent
 
 ### Work in Progress
 
-Every link between records holds in every run, and `litespec model check` blocks on reachability locally and in the pull-request check alike.
+Every link between records holds in every run, and `litespec check` blocks on reachability locally and in the pull-request check alike.
 
 Work in progress leaving a record unreached carries a gap waiver with `expiresOn` and `closedBy`, parking reachability for that record until it expires.
 
@@ -69,14 +69,14 @@ Work in progress leaving a record unreached carries a gap waiver with `expiresOn
 
 A running project takes new Intent through one sequence. Other pages link to this sequence instead of stating their own order.
 
-1. Scaffold Intent. Load the records the change touches with `dotnet litespec model query <id>`. Add or confirm the problem and the feature, then the requirement and the flow step. Raise every undecided figure, such as a price, a term, a retention period, or a date-dependent default, to the owner with a recommendation, or place it on the backlog board, as `litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items` states.
-2. Specify Behavior. Scaffold the use case, its results, and its scenarios with `dotnet litespec new <type> <id>`, `dotnet litespec new result <use-case-id> <name> --outcome success` (or `--outcome refusal --code <module>.<reason>`), and `dotnet litespec new scenario <use-case-id> <name> --result <result-id>`. Name the rules, access, aggregates, consistency, and effects the use case carries.
-3. Validate the records. Run `dotnet litespec model check`. Fix every finding before code moves.
-4. Load provisions and choose patterns. Run `dotnet litespec rules <path>` for each path the change touches before editing it. Build the pattern Default and record it with `source: recommended`. Wait for an owner only where the route departs from the Default or no Default exists. Scaffold each screen with `dotnet litespec new screen <entry-point>.<name>`, naming one advisory archetype that matches its job, as `litespec/core/ui-page-types#select-one-screen-archetype` states.
+1. Scaffold Intent. Load the records the change touches with `dotnet litespec record query <id>`. Add or confirm the problem and the feature, then the requirement and the flow step. Raise every undecided figure, such as a price, a term, a retention period, or a date-dependent default, to the owner with a recommendation, or place it on the backlog board, as `litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items` states.
+2. Specify Behavior. Scaffold the use case, its results, and its scenarios with `dotnet litespec record new <type> <id>`, `dotnet litespec record new result <use-case-id> <name> --outcome success` (or `--outcome refusal --code <module>.<reason>`), and `dotnet litespec record new scenario <use-case-id> <name> --result <result-id>`. Name the rules, access, aggregates, consistency, and effects the use case carries.
+3. Validate the records. Run `dotnet litespec check`. Fix every finding before code moves.
+4. Load provisions and choose patterns. Run `dotnet litespec record rules <path>` for each path the change touches before editing it. Build the pattern Default and record it with `source: recommended`. Wait for an owner only where the route departs from the Default or no Default exists. Scaffold each screen with `dotnet litespec record new screen <entry-point>.<name>`, naming one advisory archetype that matches its job, as `litespec/core/ui-page-types#select-one-screen-archetype` states.
 5. Implement. Build the Domain change, the handler, the endpoint, the persistence, and the frontend, in that default layer order. Use `dotnet build` for the backend code. Approval gate: an explicit task instruction naming the action and its bounds approves before this step adds a package, a schema migration, an authentication change, a public API change, production data work, a release, spending, or an outside call changing state.
 6. Write proofs from Then. Write one test for each scenario through the public boundary, taking every expected value from the scenario Then, not from code runs. The scenario Then states the decided Intent, so the test checks the behavior instead of copying it. Refusals and calculations carrying the money risk also run against example rows held back from the agent writing the code, written by a different author and run in CI, as `litespec/core/agent#protect-proofs-from-implementation-edits` states. Other refusals and calculations verify against held-back rows as good practice. The suites in the next step run the proofs.
-7. Run the gates and the model commands in order. Run the boundary-selected gates and the test suites first, then `dotnet litespec model check`, then `dotnet litespec model render`.
-8. Check the change against its base and merge complete. Run `dotnet litespec model check --since <base>` for the owner review. In a consumer, `<base>` is the consumer default branch, such as `main`, unless it names a consumer folder or another git revision the review names. The report covers every breaking contract change since the base. A branch stays incomplete. What merges is complete. The check blocks on unreached records in every run, and a record staying unreached past a merge carries a gap waiver with `expiresOn` and `closedBy`.
+7. Run the gates and the LiteSpec commands in order. Run the boundary-selected gates and the test suites first, then `dotnet litespec check`, then `dotnet litespec sync`.
+8. Check the change against its base and merge complete. Run `dotnet litespec check --since <base>` for the owner review. In a consumer, `<base>` is the consumer default branch, such as `main`, unless it names a consumer folder or another git revision the review names. The report covers every breaking contract change since the base. A branch stays incomplete. What merges is complete. The check blocks on unreached records in every run, and a record staying unreached past a merge carries a gap waiver with `expiresOn` and `closedBy`.
 9. Write the release record. Create the release record for the immutable artifact. Pass the release gate: green checks, every scenario proven by a passing test, and a gap waiver with `expiresOn` and `closedBy` for each check held red.
 
 ### Findings Are Advice with Evidence
@@ -107,9 +107,9 @@ The handing-off agent re-runs the brief checks on the returned work and judges r
 
 A prose-only correction of an existing record needs no joined links: the record and its explanation file show the decided shape, and a query slows ordinary work without adding information.
 
-**Example:** `litespec model query use-case/spending.submit-expense` returns the use case with its rules, results, and scenarios. A spelling fix in a setting record reads the record and its explanation file, then edits without querying the model.
+**Example:** `litespec record query use-case/spending.submit-expense` returns the use case with its rules, results, and scenarios. A spelling fix in a setting record reads the record and its explanation file, then edits without querying the model.
 
-**Reviewed for:** Does the completion report name the model query that selected the cited records, or the prose-only correction and the record it read? Check the report beside the cited records.
+**Reviewed for:** Does the completion report name the record query that selected the cited records, or the prose-only correction and the record it read? Check the report beside the cited records.
 
 ### Load Applicable Extensions
 
@@ -135,13 +135,13 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Applies to:** artifact: any
 
-**Statement:** An agent MUST run `litespec rules <path>` before editing a file and answer each judgment provision `litespec rules --since <base>` lists before reporting done.
+**Statement:** An agent MUST run `litespec record rules <path>` before editing a file and answer each judgment provision `litespec record rules --since <base>` lists before reporting done.
 
-**Rationale:** Provisions stay usable only where retrieved by situation: the query prints the record's contract card first, then what governs the change, grouped by strength, with project conventions and waivers merged in. Checked provisions collapse into one summary line that `litespec rules <...> --all` expands, and `litespec rules <...> --full` adds rationale and example where a statement is short for the reader.
+**Rationale:** Provisions stay usable only where retrieved by situation: the query prints the record's contract card first, then what governs the change, grouped by strength, with project conventions and waivers merged in. Checked provisions collapse into one summary line that `litespec record rules <...> --all` expands, and `litespec record rules <...> --full` adds rationale and example where a statement is short for the reader.
 
-**Example:** `litespec rules use-case/spending.submit-expense` prints the use case's contract card first, then the provisions governing the change, grouped by strength.
+**Example:** `litespec record rules use-case/spending.submit-expense` prints the use case's contract card first, then the provisions governing the change, grouped by strength.
 
-**Reviewed for:** Does the completion report answer every judgment provision `litespec rules --since <base>` listed? Compare the rules output with the report.
+**Reviewed for:** Does the completion report answer every judgment provision `litespec record rules --since <base>` listed? Compare the `litespec record rules` output with the report.
 
 ### Keep the Agent Protocol Current
 
@@ -151,13 +151,13 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Applies to:** artifact: any
 
-**Statement:** A project MUST keep its agent protocol region and its project-scope skill copies equal to what its LiteSpec release generates.
+**Statement:** A project MUST keep the single `litespec` generated region in its `AGENTS.md` and the rules under its `.agents/rules/` folder equal to what `litespec sync` generates for its LiteSpec release.
 
-**Rationale:** The region carries the commands and rules every session loads first. A stale region points agents at an old release, an old selection, or commands that changed, while the tool output stays current. The project-scope skill copies carry the same procedure to tools loading skills on demand, and a stale copy points at the same old release.
+**Rationale:** The single `litespec` region carries the commands and rules every session loads first, and `litespec sync` owns that region. One region and the `.agents/rules/` folder only keep every tool reading the same current text, so a stale region cannot point agents at an old release, an old selection, or changed commands while the tool output stays current.
 
-**Example:** Claimwick upgrades its LiteSpec release and runs `litespec model render`. The region in its `AGENTS.md` and its project-scope skill copies match what the new release generates.
+**Example:** Claimwick upgrades its LiteSpec release and runs `litespec sync`. The `litespec` region in its `AGENTS.md` and the rules under its `.agents/rules/` folder match what the new release generates.
 
-**Checked by:** `litespec model check` reports `agent-protocol-drift` (level G) when the region differs from what `render` would write, `agent-protocol-missing` (level G) when `AGENTS.md` holds no region, and `skill-drift` (level G) when a project-scope skill copy differs from what the carried release generates.
+**Checked by:** `litespec check` reports `agent-context-oversized` (level G) when a consumer `AGENTS.md` exceeds 120 lines, `agent-protocol-drift` (level G) when the single `litespec` region differs from what `litespec sync` would write, and `agent-protocol-missing` (level G) when `AGENTS.md` holds no `litespec` region.
 
 ### Write Only Rules You Have Seen Hold
 
@@ -213,11 +213,11 @@ A prose-only correction of an existing record needs no joined links: the record 
 
 **Statement:** A project convention MUST state an Applies to that matches at least one file in the project tree or one record the project writes.
 
-**Rationale:** `rules` returns a convention only where its Applies to meets the queried path or record. A convention meeting nothing reaches no agent, so its rule stays unread while the project believes it is stated. One match keeps every stated convention live.
+**Rationale:** `litespec record rules` returns a convention only where its Applies to meets the queried path or record. A convention meeting nothing reaches no agent, so its rule stays unread while the project believes it is stated. One match keeps every stated convention live.
 
-**Example:** Claimwick records that every command handler logs its outcome, with `stack: dotnet; artifact: command-handler`. The convention meets each handler file, so `rules` returns it before an agent edits one.
+**Example:** Claimwick records that every command handler logs its outcome, with `stack: dotnet; artifact: command-handler`. The convention meets each handler file, so `litespec record rules` returns it before an agent edits one.
 
-**Checked by:** `litespec model check` reports `convention-unreached` (level G) for a project convention whose Applies to matches no file in the project tree and no record.
+**Checked by:** `litespec check` reports `convention-unreached` (level G) for a project convention whose Applies to matches no file in the project tree and no record.
 
 ### Stop on Unresolved Conflict
 
@@ -305,11 +305,11 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Statement:** An agent MUST NOT delete, skip, or weaken a test that proves a scenario, or change its expected values, unless the scenario changed in the same change; it reports a test it believes is wrong instead of editing it.
 
-**Rationale:** A proof changing with the implementation stops proving the decided behavior and starts restating the code. The proof ledger records each scenario's hash and the hash of each test proving it, so `model check --since` reports, as a blocking finding, each scenario whose proving test changed while the scenario stayed put.
+**Rationale:** A proof changing with the implementation stops proving the decided behavior and starts restating the code. The proof ledger records each scenario's hash and the hash of each test proving it, so `litespec check --since` reports, as a blocking finding, each scenario whose proving test changed while the scenario stayed put.
 
 **Example:** A handler change makes a proving test fail. The agent reports the failing test and the mismatch instead of changing the expected value to fit the new result.
 
-**Checked by:** `litespec model check --since <ref>` reports `proof-hash-drift` (level S) for each scenario whose proving test method changed since the base while the scenario did not.
+**Checked by:** `litespec check --since <ref>` reports `proof-hash-drift` (level S) for each scenario whose proving test method changed since the base while the scenario did not.
 
 ### Name Judged Provisions in the Completion Report
 
@@ -351,13 +351,13 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Applies to:** artifact: any
 
-**Statement:** Before reporting done, an agent, including a worker under another agent, MUST run the narrowest build and model check for the paths it changed, let the configured analyzers run in that build, exercise each behavior change once as `litespec/core/agent#exercise-changed-use-cases-through-the-running-stack` states, and report each command with its result.
+**Statement:** Before reporting done, an agent, including a worker under another agent, MUST run the narrowest build and `litespec check` for the paths it changed, let the configured analyzers run in that build, exercise each behavior change once as `litespec/core/agent#exercise-changed-use-cases-through-the-running-stack` states, and report each command with its result.
 
 **Rationale:** A worker handing back code without running its own narrow gates returns compile errors and failing checks for the caller to find. The caller then spends its review on mechanical failures instead of the change. Running the gates on the changed paths catches those failures where the context is freshest, and naming each command and result lets the caller see what actually ran.
 
-**Example:** After changing one Claimwick command handler, an agent builds the backend project, runs `litespec model check`, submits an expense through the seeded stack, and lists each command with its result in the completion report.
+**Example:** After changing one Claimwick command handler, an agent builds the backend project, runs `litespec check`, submits an expense through the seeded stack, and lists each command with its result in the completion report.
 
-**Reviewed for:** Does the completion report name the build, model check and analyzers run for the changed paths, each result, and the behavior the agent exercised? Check the report beside the changed paths and the commands it names.
+**Reviewed for:** Does the completion report name the build, `litespec check` and analyzers run for the changed paths, each result, and the behavior the agent exercised? Check the report beside the changed paths and the commands it names.
 
 ### Follow the Record, Not the Neighbour
 
@@ -385,13 +385,13 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Statement:** A change to a use case SHOULD get a semantic review by a reader other than its author, working from the use case packet that holds the record, its judgment provisions, its neighbours and the changed code.
 
-**Deviation:** A change that alters no rule, refusal, permission or calculated value, such as a renamed label, where the author's own model check covers the change.
+**Deviation:** A change that alters no rule, refusal, permission or calculated value, such as a renamed label, where the author's own `litespec check` covers the change.
 
 **Rationale:** The author of a change checks it against what the author meant, so a rule that never fires, a wrong unit, or a screen that skips a permission passes the author's own review. A second reader working from the record and the changed code alone sees the change as the specification states it.
 
-**Example:** After a change to Claimwick's submit-expense handler, `litespec audit semantic --since main` writes the submit-expense packet, and a second agent reads it and reports that the receipt threshold rule is never consulted for foreign-currency expenses.
+**Example:** After a change to Claimwick's submit-expense handler, `litespec check --semantic --since main` writes the submit-expense packet, and a second agent reads it and reports that the receipt threshold rule is never consulted for foreign-currency expenses.
 
-**Checked by:** `litespec audit semantic` writes the packet of each changed use case and reports `code-unimplemented` for a changed line outside the tests that still holds a stub marker.
+**Checked by:** `litespec check --semantic` writes the packet of each changed use case and reports `code-unimplemented` for a changed line outside the tests that still holds a stub marker.
 
 ### Inspect Rendered Screens Before a Sweep
 
@@ -435,11 +435,11 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Statement:** Every folder or file suffix outside the closed set its page allows MUST be declared in `.litespec/project.yaml` under `structure.extensions` with an explicit path pattern, a non-empty `reason`, and explicit file suffix patterns.
 
-**Rationale:** A closed set of folders and suffixes lets the model check report every unlisted placement as a blocking error at the author's own file. An undeclared extra folder passes one review and spreads by copy, so the declaration forces the reason into the open where the project can judge it. Extensions are additive only: they never disable or weaken a built-in folder or suffix rule, and they reject wildcards and vague bucket names.
+**Rationale:** A closed set of folders and suffixes lets `litespec check` report every unlisted placement as a blocking error at the author's own file. An undeclared extra folder passes one review and spreads by copy, so the declaration forces the reason into the open where the project can judge it. Extensions are additive only: they never disable or weaken a built-in folder or suffix rule, and they reject wildcards and vague bucket names.
 
 **Example:** Claimwick declares its rulebook sets under `structure.extensions` with the path pattern, the reason they sit outside modules, and the file suffixes they hold, instead of adding an unlisted folder beside the modules.
 
-**Checked by:** `litespec model check` reports `code-placement-drift` for a folder or file suffix outside the closed set that no declared extension covers.
+**Checked by:** `litespec check` reports `code-placement-drift` for a folder or file suffix outside the closed set that no declared extension covers.
 
 ### Restrict a Worker to Its Paths
 
@@ -467,7 +467,7 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Rationale:** A worker without a written brief guesses at scope, paths, and proof, and collides with parallel workers on one tree. The brief fixes the split before work starts. Re-running the checks, and judging refusal and calculation work against rows held back from the worker, keeps the verdict independent of the implementation.
 
-**Example:** Claimwick dispatches a worker to change one handler. The brief names the handler paths, the scenario proofs, and the narrow build and model check. The handing-off agent re-runs them and checks the receipt refusal against withheld rows.
+**Example:** Claimwick dispatches a worker to change one handler. The brief names the handler paths, the scenario proofs, and the narrow build and `litespec check`. The handing-off agent re-runs them and checks the receipt refusal against withheld rows.
 
 **Reviewed for:** Does each brief name its goal, context, sources, owned paths, expected output, and narrow checks, and did the handing-off agent re-run them on the returned work? Compare the brief and the returned work with the checks named.
 
@@ -539,18 +539,18 @@ Packages, migrations, authentication, a public API, production data, releases, s
 
 **Applies to:** artifact: any
 
-**Default:** Query `litespec rules` for the decision's subject, and where a provision makes the choice, follow that provision instead of recording a decision.
+**Default:** Query `litespec record rules` for the decision's subject, and where a provision makes the choice, follow that provision instead of recording a decision.
 
 **Replacement:** A consumer records a search-provisions convention naming the query each decision needs.
 
 **Rationale:** Many technical choices are already decided: a provision names the shape, the baseline, or the boundary the code follows. A decision restating such a choice splits authority between the provision and the record, and the two drift. Searching first keeps one home for each decided choice.
 
-**Example:** An agent about to record how Claimwick declares integration edges queries `litespec rules` for the subject. The provision declares every edge in a record, so the code follows it and no decision is recorded.
+**Example:** An agent about to record how Claimwick declares integration edges queries `litespec record rules` for the subject. The provision declares every edge in a record, so the code follows it and no decision is recorded.
 
-**Reviewed for:** Does any technical decision restate a choice a provision already makes? Compare each decision with the `rules` output for its subject.
+**Reviewed for:** Does any technical decision restate a choice a provision already makes? Compare each decision with the `litespec record rules` output for its subject.
 
 ## Reference Example
 
 This informative example demonstrates `litespec/core/agent#select-task-context`, `litespec/core/agent#load-applicable-provisions-before-editing`, `litespec/core/agent#load-applicable-extensions`, `litespec/core/layers#raise-open-needs-as-owner-questions-or-backlog-items`, and `litespec/core/agent#inspect-local-examples-after-standards`. It follows one handler change from query to completion report.
 
-A command-handler change for `use-case/spending.submit-expense` queries the model for its use case, reads the query output, runs `litespec rules` for the handler path, and loads the selected extensions whose boundary the change touches. It then reads the neighboring handler for local names and shapes. Open figures go to the owner with recommendations, and the completion report names each judged provision with its judgment. It leaves unrelated frontend and container guidance unread.
+A command-handler change for `use-case/spending.submit-expense` queries the model for its use case, reads the query output, runs `litespec record rules` for the handler path, and loads the selected extensions whose boundary the change touches. It then reads the neighboring handler for local names and shapes. Open figures go to the owner with recommendations, and the completion report names each judged provision with its judgment. It leaves unrelated frontend and container guidance unread.

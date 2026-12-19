@@ -186,7 +186,7 @@ An Intent record naming Behavior detail becomes a second specification, and it d
 
 The product lists what it leaves out in `excludes`, in plain sentences. Only an `excludes` entry sets a requirement aside; the summary is not read as one.
 
-**Checked by:** `litespec model check` reports no `product-count-invalid` finding, and `litespec model check` reports `record-invalid` for product fields outside the record schema.
+**Checked by:** `litespec check` reports no `product-count-invalid` finding, and `litespec check` reports `record-invalid` for product fields outside the record schema.
 
 ### State the Brand on the Product
 
@@ -202,7 +202,7 @@ The product lists what it leaves out in `excludes`, in plain sentences. Only an 
 
 **Example:** Claimwick states its reader as an employee submitting expenses from a phone, its accountability as showing what each expense waits for, `is` as calm, plain, and exact, `isNot` as playful, dense, and showy, and one `do` rule: every screen shows each amount with its currency code.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a product `brand` outside the record schema.
+**Checked by:** `litespec check` reports `record-invalid` for a product `brand` outside the record schema.
 
 ### Reach Every Intent Record with Behavior
 
@@ -218,7 +218,7 @@ The product lists what it leaves out in `excludes`, in plain sentences. Only an 
 
 A direction is the one exception: it states a way the product grows and promises nothing yet, so it reaches nothing by design. Every other kind has its stated path: a goal reaches a flow or a quality requirement, a problem reaches a feature, a citing requirement, or an answering flow, a feature or requirement reaches a use case, a flow, or a quality scenario, a constraint is answered by a requirement or a flow, research is cited by a record reaching Behavior, and a decision is named in `basedOn` by a record reaching Behavior.
 
-**Checked by:** `litespec model check` reports `intent-unreached` for a record that reaches no Behavior.
+**Checked by:** `litespec check` reports `intent-unreached` for a record that reaches no Behavior.
 
 ### State Each Goal with Its Measure
 
@@ -232,7 +232,7 @@ A direction is the one exception: it states a way the product grows and promises
 
 **Rationale:** Without a measure, nobody tells whether the product serves the goal, so the goal is a wish no check confirms. The four fields each do one job: `summary` states what the goal is in one paragraph, `statement` names the outcome and the consequence at stake, and `measure` with `target` names what is counted and the number aimed for. A goal explains why features exist; it carries no authority and settles no conflict.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a goal record file missing a required field.
+**Checked by:** `litespec check` reports `record-invalid` for a goal record file missing a required field.
 
 ### Move Every Goal with a Flow or a Quality Requirement
 
@@ -250,7 +250,7 @@ An outcome the system controls directly is a quality requirement, not a goal, an
 
 **Example:** The library goal of faster pickup is moved by the borrow-and-return flow serving it. A goal of higher membership sales is moved by no flow, so it is no product goal.
 
-**Checked by:** `litespec model check` reports `goal-mover-missing` for a goal moved by no flow and no quality requirement.
+**Checked by:** `litespec check` reports `goal-mover-missing` for a goal moved by no flow and no quality requirement.
 
 ### Record Goal Outcomes as Observations
 
@@ -282,7 +282,7 @@ An outcome the system controls directly is a quality requirement, not a goal, an
 
 **Example:** Claimwick's `direction/contractor-expenses` states "Contractors submit and track their work expenses in Claimwick as employees do." in `statement`, and its summary names the contractors invoicing their costs by hand today.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a direction record file missing `statement`, and `record-placement-invalid` for a direction outside `intent/directions/`.
+**Checked by:** `litespec check` reports `record-invalid` for a direction record file missing `statement`, and `record-placement-invalid` for a direction outside `intent/directions/`.
 
 ### Keep Dates and Priorities Out of Directions
 
@@ -350,7 +350,7 @@ Content that is no problem goes to its own record: a solution in disguise become
 
 **Example:** In the library product, readers losing track of due dates is a problem with the reader as primary sufferer. The library holding too few staff for the summer is an internal limit, not a problem.
 
-**Checked by:** `litespec model check` reports `problem-sufferer-invalid` for a problem whose primary sufferer is no person or organization outside the team; `litespec model check` reports `record-invalid` for a problem record file missing `affects`, `summary` or `statement`; `litespec model check` reports `record-invalid` for a problem record file missing `failureCases`, `workaround`, `cost`, or `resolutionCriteria`.
+**Checked by:** `litespec check` reports `problem-sufferer-invalid` for a problem whose primary sufferer is no person or organization outside the team; `litespec check` reports `record-invalid` for a problem record file missing `affects`, `summary` or `statement`; `litespec check` reports `record-invalid` for a problem record file missing `failureCases`, `workaround`, `cost`, or `resolutionCriteria`.
 
 ### Open Each Problem with Its Gap and Consequence
 
@@ -434,7 +434,7 @@ Time, money, and risk stay apart because each is judged in its own units; a tota
 
 **Example:** The library problem of readers losing due dates carries a reported entry from the desk log, read on its date, so its computed strength is reported.
 
-**Checked by:** `litespec model check` reports `problem-evidence-missing` for a problem with only assumed evidence or none. The builder writes `evidenceStrength` on each problem in the model.
+**Checked by:** `litespec check` reports `problem-evidence-missing` for a problem with only assumed evidence or none. The builder writes `evidenceStrength` on each problem in the model.
 
 ### Keep Feasibility Out of Problem Evidence
 
@@ -484,7 +484,7 @@ Criteria covering one failure let a solution end half the problem and look finis
 
 **Example:** The approval feature and the approval reminders feature both answer the expense wait problem, so both sit in `intent/problems/expenses-wait-weeks/features/`.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` for a feature outside a problem's `features/` folder.
+**Checked by:** `litespec check` reports `record-placement-invalid` for a feature outside a problem's `features/` folder.
 
 ### Explain Every Problem in Its Fixed Sections
 
@@ -582,7 +582,7 @@ The `responsibilities` state the acts the product holds the actor to. The `knowl
 
 **Example:** The library reader is an actor of kind person with `belongsToTeam` false. The text gateway standing in a flow step is an actor of kind system, named by its external-system record in `represents`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for an actor record file with a kind outside person, organization, and system, or with no `belongsToTeam`, `responsibilities`, or `knowledge`.
+**Checked by:** `litespec check` reports `record-invalid` for an actor record file with a kind outside person, organization, and system, or with no `belongsToTeam`, `responsibilities`, or `knowledge`.
 
 ### State What the Product Assumes Each Actor Knows
 
@@ -614,7 +614,7 @@ The `responsibilities` state the acts the product holds the actor to. The `knowl
 
 **Example:** The library reader is named by the borrow-and-return flow and by the due-date problem; the librarian is named by the holds of the librarian role; the text gateway actor is named by its external-system record in `represents`.
 
-**Checked by:** `litespec model check` reports `actor-unused` for an actor named by no flow, problem, access position, or external system.
+**Checked by:** `litespec check` reports `actor-unused` for an actor named by no flow, problem, access position, or external system.
 
 ### Define Each Recurring Capitalized Phrase
 
@@ -630,7 +630,7 @@ The `responsibilities` state the acts the product holds the actor to. The `knowl
 
 **Example:** A library phrase naming its first lending partners, used across goals and problems, takes a glossary term stating who those partners are, or the records stop using the phrase.
 
-**Checked by:** `litespec model check` reports `term-missing` (level R) for a capitalized phrase of two to four words named in three or more product records that no glossary term defines; research, constraints and decisions quote outside sources by their own names and are not read, and a phrase holding an acronym, a month, a currency code, a cast name or a sentence opener is no term. A phrase built from the words of a reaction title is not read, because a reaction title is assembled from its trigger and use case names.
+**Checked by:** `litespec check` reports `term-missing` (level R) for a capitalized phrase of two to four words named in three or more product records that no glossary term defines; research, constraints and decisions quote outside sources by their own names and are not read, and a phrase holding an acronym, a month, a currency code, a cast name or a sentence opener is no term. A phrase built from the words of a reaction title is not read, because a reaction title is assembled from its trigger and use case names.
 
 ### Answer Every Constraint
 
@@ -650,7 +650,7 @@ What It Requires lists the requirements resting on the constraint in `basedOn`, 
 
 A constraint states `effectiveFrom`, the date its rule starts to bind, and names in `basedOn` the research it rests on: a fact learned from the world, such as the payout bank lengthening its settlement window, first lands as research with its source and date, then as a constraint naming it in `basedOn`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a constraint record file missing a required field or holding no source, and `record-invalid` for a `basedOn` naming no research record; the builder generates What It Requires from citing requirements.
+**Checked by:** `litespec check` reports `record-invalid` for a constraint record file missing a required field or holding no source, and `record-invalid` for a `basedOn` naming no research record; the builder generates What It Requires from citing requirements.
 
 ### Cite a Source for Each Constraint Rule
 
@@ -664,9 +664,9 @@ A constraint states `effectiveFrom`, the date its rule starts to bind, and names
 
 **Rationale:** A reader checking an obligation needs the source beside it, and an obligation with two sources needs to show which one holds it. A law stating the rule on one public page is its own source, so the source sits on the constraint rather than in a research record of its own.
 
-`model render` writes each source link definition into the explanation file, so the link resolves in a plain Markdown preview and a reader needs no book. A hand edit to that region is drift, because the record file holds the source.
+`litespec sync` writes each source link definition into the explanation file, so the link resolves in a plain Markdown preview and a reader needs no book. A hand edit to that region is drift, because the record file holds the source.
 
-**Checked by:** `litespec model check` reports `constraint-obligation-source-unknown` for an `obligations` item naming a name the constraint's `sources` list does not hold, and `reference-unknown` for a name the constraint does not declare.
+**Checked by:** `litespec check` reports `constraint-obligation-source-unknown` for an `obligations` item naming a name the constraint's `sources` list does not hold, and `reference-unknown` for a name the constraint does not declare.
 
 ### State Each Constraint Rule with Its Condition
 
@@ -700,7 +700,7 @@ The `conclusion` states in one sentence what the sources establish, with the con
 
 The explanation file restates each of these fields in its fixed sections, citing a source with a reference link `[text][name]`; a bare URL, an unknown name, or an unused source is a finding. Observed provider behavior lands here too, cited and dated, before any constraint or requirement rests on it.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a research record file without `question`, `conclusion`, `findings`, or `sources`, and `reference-unknown` for an unknown name.
+**Checked by:** `litespec check` reports `record-invalid` for a research record file without `question`, `conclusion`, `findings`, or `sources`, and `reference-unknown` for an unknown name.
 
 ### State Each Research Finding with Its Source
 
@@ -716,7 +716,7 @@ The explanation file restates each of these fields in its fixed sections, citing
 
 The record question tests the findings: a finding answering another question belongs in another research record. A label such as high or medium confidence does not say what the source states, so the sentence says it instead.
 
-**Reviewed for:** Does any `findings` item state an inference as a source statement, drop a condition the source gives, or answer a question other than the record's `question`? Look at each `findings` item beside its source. `litespec model check` reports `research-finding-source-unknown` for a `findings` item naming a name the record's `sources` list does not hold, so this review covers the wording only.
+**Reviewed for:** Does any `findings` item state an inference as a source statement, drop a condition the source gives, or answer a question other than the record's `question`? Look at each `findings` item beside its source. `litespec check` reports `research-finding-source-unknown` for a `findings` item naming a name the record's `sources` list does not hold, so this review covers the wording only.
 
 ### State Each Decision with Context and Choice
 
@@ -732,7 +732,7 @@ The record question tests the findings: a finding answering another question bel
 
 The `reopenedWhen` condition names what reopens the choice, so the decision stays stable until the world actually changes instead of expiring on a date. The `basedOn` link names the constraints and research behind it, and requirements only on a technical decision. The model page requires each product decision to be named in `basedOn` by at least one record it settles.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a decision record file missing a required field.
+**Checked by:** `litespec check` reports `record-invalid` for a decision record file missing a required field.
 
 ### Record Each Decision Option with Pros and Cons
 
@@ -748,7 +748,7 @@ The `reopenedWhen` condition names what reopens the choice, so the decision stay
 
 **Example:** A Claimwick decision compares a receipt threshold of EUR 25 with EUR 50 on refusal rate and approver load.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a decision option missing `pros` or `cons`.
+**Checked by:** `litespec check` reports `record-invalid` for a decision option missing `pros` or `cons`.
 
 ### Identify Every Requirement
 
@@ -762,7 +762,7 @@ The `reopenedWhen` condition names what reopens the choice, so the decision stay
 
 **Rationale:** Without an identifier, no Behavior record states the commitment it fulfills, the model resolves no name, and a commitment written only as prose reaches code with no trace from Intent. The identifier names the parent so the link reads alone: a feature requirement folder sits inside its feature folder, and the feature segment names that same feature wherever the identifier is cited. A product requirement sits at product level and names only its own folder.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a requirement without identifier; `litespec model check` reports `identifier-invalid` for a feature segment differing from the feature whose folder holds it, or for a product requirement carrying a feature segment.
+**Checked by:** `litespec check` reports `record-invalid` for a requirement without identifier; `litespec check` reports `identifier-invalid` for a feature segment differing from the feature whose folder holds it, or for a product requirement carrying a feature segment.
 
 ### Place Product-Wide Commitments as Product Requirements
 
@@ -778,7 +778,7 @@ The `reopenedWhen` condition names what reopens the choice, so the decision stay
 
 **Example:** The library holds tenant isolation as `requirement/tenant-isolation` at product level, citing the constraint binding it.
 
-**Checked by:** `litespec model check` reports `record-placement-invalid` for a product requirement outside `intent/requirements/`, and `record-invalid` for a product requirement citing no constraint, goal or problem.
+**Checked by:** `litespec check` reports `record-placement-invalid` for a product requirement outside `intent/requirements/`, and `record-invalid` for a product requirement citing no constraint, goal or problem.
 
 ### State Each Requirement with Kind and Statement
 
@@ -792,7 +792,7 @@ The `reopenedWhen` condition names what reopens the choice, so the decision stay
 
 **Rationale:** The `kind` tells the reader what sort of commitment this is: functional for what the product does, quality for how well it does it, or policy for what the business holds. A policy requirement carries its `values` with effective dates, so a later reader sees which value held when. The `statement` states the commitment in one testable sentence.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a requirement without `kind` or `statement`, or a policy requirement without dated values.
+**Checked by:** `litespec check` reports `record-invalid` for a requirement without `kind` or `statement`, or a policy requirement without dated values.
 
 ### State One Testable Behavior in Each Requirement
 
@@ -844,7 +844,7 @@ A rationale adding a rule hides a second requirement where no check reads it. A 
 
 An outside rule the team acknowledged but no requirement answers is a rule the product breaks unknowingly. Citing each applying constraint from the requirements bound by it ties the rule to the commitments obeying it, and What It Requires lists those commitments back on the constraint. A constraint with `applies: true` that no requirement cites reports as `constraint-unreached` at check level G.
 
-**Checked by:** `litespec model check` reports `requirement-cites-missing` for a requirement naming no reason in `cites`, and `constraint-unreached` for a constraint with `applies: true` that no requirement cites.
+**Checked by:** `litespec check` reports `requirement-cites-missing` for a requirement naming no reason in `cites`, and `constraint-unreached` for a constraint with `applies: true` that no requirement cites.
 
 ### State the Measure on a Counted Requirement
 
@@ -856,9 +856,9 @@ An outside rule the team acknowledged but no requirement answers is a rule the p
 
 **Statement:** A quality requirement whose statement names a number MUST carry `measure`.
 
-**Rationale:** A number nobody defines is checked in no way: the team tells what is counted in no manner. The `measure` names what is counted, so a quality statement naming a number without one is unfinished. A number in a functional or policy requirement asks for no `measure`. A requirement carrying `measure` needs a `check` and a passing run, and a quality statement naming a number with no `measure` is reported by `litespec model review` at level R.
+**Rationale:** A number nobody defines is checked in no way: the team tells what is counted in no manner. The `measure` names what is counted, so a quality statement naming a number without one is unfinished. A number in a functional or policy requirement asks for no `measure`. A requirement carrying `measure` needs a `check` and a passing run, and a quality statement naming a number with no `measure` is reported by `litespec check --review` at level R.
 
-**Checked by:** `litespec model check` reports `requirement-measure-missing` for a requirement carrying `measure` without `check` or a passing run, and for a quality statement naming a number with no `measure`.
+**Checked by:** `litespec check` reports `requirement-measure-missing` for a requirement carrying `measure` without `check` or a passing run, and for a quality statement naming a number with no `measure`.
 
 ### State Each Quality Requirement as a Scenario
 
@@ -876,7 +876,7 @@ The `check` names the probe or test confirming the measure, and it is required w
 
 **Example:** `requirement/approval-reminders.month-end-submission` has `kind: quality`, `stimulus` "Five hundred employees submit expenses in the last hour of the month", `environment` "Normal operation, one application instance down", `response` "Each submission is stored and acknowledged", `measure` "Share of submissions acknowledged within two seconds: at least 99 percent", and `check` "month-end acknowledgement probe".
 
-**Checked by:** `litespec model check` reports `record-invalid` for a quality requirement missing `stimulus`, `environment`, `response`, `measure`, or `check`.
+**Checked by:** `litespec check` reports `record-invalid` for a quality requirement missing `stimulus`, `environment`, `response`, `measure`, or `check`.
 
 ### Restrict Requirement Fulfillment to Behavior
 
@@ -892,7 +892,7 @@ The `check` names the probe or test confirming the measure, and it is required w
 
 A flow names the requirements it shows in its steps `carries`, but it fulfills nothing: a flow alone clears no unfulfilled requirement. A quality requirement is fulfilled by a Behavior record, by a technical decision naming it in `basedOn`, by its `check`, or by a test proving it. Behavior points up to the promises it keeps, and each promise traces down to the behavior keeping it.
 
-**Checked by:** `litespec model check` reports `requirement-fulfillment-missing` for a requirement no Behavior record fulfills.
+**Checked by:** `litespec check` reports `requirement-fulfillment-missing` for a requirement no Behavior record fulfills.
 
 ### Lead Each Flow Toward the Record It Exists For
 
@@ -910,7 +910,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Example:** Claimwick held a 21-step flow with five actors, from filing an expense to closing the month. Split by reason, it is four flows: file an expense; approve an expense; reimburse the employee; close the month.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a flow record file missing its `actor`, `summary`, `startedWhen`, `finishedWhen`, or `steps`, for a flow with none of `serves`, `solves`, or `basedOn`, and for a flow with more than one of them.
+**Checked by:** `litespec check` reports `record-invalid` for a flow record file missing its `actor`, `summary`, `startedWhen`, `finishedWhen`, or `steps`, for a flow with none of `serves`, `solves`, or `basedOn`, and for a flow with more than one of them.
 
 ### Summarize Every Flow Before Its Steps
 
@@ -926,7 +926,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Example:** The library flow to borrow and return describes a reader holding a copy, starting at the shelf and ending with the copy back on its shelf, because a reader plans the next visit around the return.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a flow record file missing `summary`.
+**Checked by:** `litespec check` reports `record-invalid` for a flow record file missing `summary`.
 
 ### Perform Each Flow Step with an Actor
 
@@ -942,7 +942,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Example:** In the library flow, the step sending the overdue notice names the text gateway actor in `actor`; the steps the reader takes leave `actor` empty.
 
-**Checked by:** `litespec model check` reports `reference-unknown` for a flow step whose `actor` names no written actor, and `record-invalid` for a step naming a system actor no external system represents.
+**Checked by:** `litespec check` reports `reference-unknown` for a flow step whose `actor` names no written actor, and `record-invalid` for a step naming a system actor no external system represents.
 
 ### Treat Generated Research as Source Material
 
@@ -972,7 +972,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Example:** A reimbursed expense lands in the employee account, not more than they spent. Except when the payout bank settlement window has closed for that batch, with `fallback` naming the requirement having finance repay the employee by other means.
 
-**Checked by:** `litespec model check` reports no `except-fallback-missing` finding.
+**Checked by:** `litespec check` reports no `except-fallback-missing` finding.
 
 ### Write Flow Steps as Sentences with Ids
 
@@ -986,7 +986,7 @@ The order shows how the steps join toward the reason, so a step fitting nowhere 
 
 **Rationale:** A step written as a product sentence reads in flow detail with no Behavior knowledge: it states what a person experiences, not which handler runs. The sentence states one act of its performer and ends with the product observable response after the act where one applies, as in "Finance reimburses the approved expense, and Claimwick pays the amount into the employee account". How the product computes that response stays in the cited requirement, and a second act of a person is a second step. Numbers, limits, and conditions stay in the cited requirement; the step states the experience only.
 
-The `id` names the step act as a verb phrase in kebab case, scoped by its flow, as `step/submit-and-reimburse.submit-expense`: use cases, reactions, and jobs point up with `serves` to that id, and the citation reads without opening the flow. The `title` names the same act in Title Case, as `Submit Expense`, and the act is the title words in kebab case. The book, the trace, and `model query` show the title, while the `statement` keeps the full sentence.
+The `id` names the step act as a verb phrase in kebab case, scoped by its flow, as `step/submit-and-reimburse.submit-expense`: use cases, reactions, and jobs point up with `serves` to that id, and the citation reads without opening the flow. The `title` names the same act in Title Case, as `Submit Expense`, and the act is the title words in kebab case. The book, the trace, and `litespec record query` show the title, while the `statement` keeps the full sentence.
 
 A step naming its use case drags Behavior into Intent and breaks the flow detail every time Behavior renames. An act only numbering the step, such as `s3` or `step-2`, says nothing and breaks on every inserted step, so the act names what the performer does.
 
@@ -994,7 +994,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Example:** The step `step/submit-and-reimburse.reimburse-expense` carries `Reimburse Expense` in `title`, states `Finance reimburses the approved expense.` in `statement`, and leaves use cases out; `use-case/spending.reimburse-expense` names that id in `serves`.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a flow step missing `id`, `title`, or `statement`, or naming a use case; `litespec model check` reports `identifier-invalid` for a step id outside the `step/<flow>.<act>` form, for a `<flow>` segment naming another flow, or for a positional act; `litespec model check` reports `identifier-title-invalid` for a step whose act is no word subsequence of its title; `litespec model check` reports `reference-unknown` for a step citation naming no step.
+**Checked by:** `litespec check` reports `record-invalid` for a flow step missing `id`, `title`, or `statement`, or naming a use case; `litespec check` reports `identifier-invalid` for a step id outside the `step/<flow>.<act>` form, for a `<flow>` segment naming another flow, or for a positional act; `litespec check` reports `identifier-title-invalid` for a step whose act is no word subsequence of its title; `litespec check` reports `reference-unknown` for a step citation naming no step.
 
 ### State When Each Flow Starts
 
@@ -1010,7 +1010,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Example:** `startedWhen`: the employee has paid a work cost and has not yet submitted it.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a flow record file missing `startedWhen`.
+**Checked by:** `litespec check` reports `record-invalid` for a flow record file missing `startedWhen`.
 
 ### Branch a Flow Only Between Its Steps
 
@@ -1026,7 +1026,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Example:** The decide step carries a branch with `when` the manager rejects the expense and `ends` stating that the expense is rejected and no payout is made; the act of deciding stays the step.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a branch missing `when`, carrying both or neither of `then` and `ends`, joining two conditions with "or" in `when`, or continuing at a step of another flow, and `reference-unknown` for a `then` naming no step.
+**Checked by:** `litespec check` reports `record-invalid` for a branch missing `when`, carrying both or neither of `then` and `ends`, joining two conditions with "or" in `when`, or continuing at a step of another flow, and `reference-unknown` for a `then` naming no step.
 
 ### Reach Every Flow Step by a Path
 
@@ -1042,7 +1042,7 @@ The performer and the failure text are optional: a step names another actor only
 
 **Example:** The Claimwick reimburse step follows the decide step in order, so the order reaches it; a step following nothing and named by no branch is reported.
 
-**Checked by:** `litespec model check` reports `step-unreached` for a step that is not the first step, that no earlier step falls through to, and that no branch's `then` names.
+**Checked by:** `litespec check` reports `step-unreached` for a step that is not the first step, that no earlier step falls through to, and that no branch's `then` names.
 
 ### Reach Each Finish Condition Through a Step
 
@@ -1092,7 +1092,7 @@ The `failure` states what the person sees and can do next, not the rule behind i
 
 **Example:** `finishedWhen`: the employee holds the reimbursement.
 
-**Checked by:** `litespec model check` reports `record-invalid` for a flow record file missing `finishedWhen`.
+**Checked by:** `litespec check` reports `record-invalid` for a flow record file missing `finishedWhen`.
 
 ## Conventions
 

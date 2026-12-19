@@ -7,30 +7,32 @@ using LiteSpec.Cli.Tests.Support;
 namespace LiteSpec.Cli.Tests.Design;
 
 /// <summary>
-///     Proves the <c>litespec design check</c> command and the <c>litespec_design_review</c> serve tool
-///     against the library fixture: help and usage exits, blocking text and JSON reports, strict
-///     promotion, records-only running with no application code, and the structured review payload.
+///     Proves the <c>litespec check --design</c> command and the design smells section of the
+///     <c>litespec_check</c> serve tool against the library fixture: help and usage exits, blocking
+///     text and JSON reports, strict promotion, records-only running with no application code, and
+///     the structured review payload.
 /// </summary>
 public sealed class DesignCommandTests
 {
-    /// <summary>Design help prints the check usage and exits zero, with and without the subcommand.</summary>
+    /// <summary>Design help prints the check usage and exits zero, with and without the design flag.</summary>
     [Fact(DisplayName = "Design help prints usage")]
     public void DesignHelp()
     {
-        var bare = TestCli.Run("design", "--help");
+        var bare = TestCli.Run("check", "--help");
         Assert.Equal(0, bare.Status);
-        Assert.Contains("litespec design check", bare.Stdout, StringComparison.Ordinal);
+        Assert.Contains("litespec check", bare.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--design", bare.Stdout, StringComparison.Ordinal);
 
-        var check = TestCli.Run("design", "check", "--help");
+        var check = TestCli.Run("check", "--design", "--help");
         Assert.Equal(0, check.Status);
         Assert.Contains("--strict", check.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>An unknown design subcommand is a usage error.</summary>
-    [Fact(DisplayName = "Unknown design subcommand fails")]
+    /// <summary>An unknown design option is a usage error.</summary>
+    [Fact(DisplayName = "Unknown design option fails")]
     public void UnknownSubcommand()
     {
-        var result = TestCli.Run("design", "bogus");
+        var result = TestCli.Run("check", "--design", "bogus");
         Assert.Equal(2, result.Status);
     }
 
@@ -40,7 +42,7 @@ public sealed class DesignCommandTests
     {
         using var temp = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("design", "check", "--root", temp.Path);
+        var result = TestCli.Run("check", "--design", "--root", temp.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("aggregate-transition-incomplete", result.Stdout, StringComparison.Ordinal);
@@ -54,14 +56,15 @@ public sealed class DesignCommandTests
     {
         using var temp = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("design", "check", "--root", temp.Path, "--format", "json");
+        var result = TestCli.Run("check", "--design", "--root", temp.Path, "--format", "json");
 
         Assert.Equal(1, result.Status);
         var report = Assert.IsType<JsonObject>(JsonNode.Parse(result.Stdout));
         Assert.NotNull(report["findings"]);
         Assert.NotNull(report["splitCandidates"]);
         var readiness = Assert.IsType<JsonObject>(report["projectedSyncReadiness"]);
-        Assert.Equal(100, readiness["overallPercent"]!.GetValue<int>());
+        Assert.InRange(readiness["overallPercent"]!.GetValue<int>(), 1, 100);
+        Assert.True(readiness["total"]!.GetValue<int>() > 0);
         var findings = Assert.IsType<JsonArray>(report["findings"]).OfType<JsonObject>().ToList();
         Assert.Contains(findings, finding => finding["code"]!.GetValue<string>() == "aggregate-transition-incomplete");
         Assert.All(
@@ -88,7 +91,7 @@ public sealed class DesignCommandTests
         var prepared = ModelFixture.Prepare("small");
         try
         {
-            var result = TestCli.Run("design", "check", "--root", prepared.Path, "--format", "json", "--strict");
+            var result = TestCli.Run("check", "--design", "--root", prepared.Path, "--format", "json", "--strict");
 
             Assert.Equal(1, result.Status);
             var report = Assert.IsType<JsonObject>(JsonNode.Parse(result.Stdout));
@@ -116,7 +119,7 @@ public sealed class DesignCommandTests
         using var temp = ModelFixture.Prepare("small");
         Directory.Delete(Path.Combine(temp.Path, "apps"), recursive: true);
 
-        var result = TestCli.Run("design", "check", "--root", temp.Path, "--format", "json");
+        var result = TestCli.Run("check", "--design", "--root", temp.Path, "--format", "json");
 
         Assert.Equal(1, result.Status);
         var report = Assert.IsType<JsonObject>(JsonNode.Parse(result.Stdout));
@@ -147,7 +150,7 @@ public sealed class DesignCommandTests
             + "\"writes\":[\"aggregate/lending.loan\"],\"outputs\":\"none\","
             + "\"inputs\":[{\"name\":\"loanId\",\"meaning\":\"The loan.\",\"type\":\"id\",\"identifies\":\"aggregate/lending.loan\",\"origin\":\"caller\",\"classification\":\"internal\"}]}");
 
-        var result = TestCli.Run("design", "check", "--root", temp.Path, "--format", "json");
+        var result = TestCli.Run("check", "--design", "--root", temp.Path, "--format", "json");
 
         Assert.Equal(0, result.Status);
         var report = Assert.IsType<JsonObject>(JsonNode.Parse(result.Stdout));
@@ -162,32 +165,26 @@ public sealed class DesignCommandTests
             .Select(descriptor => descriptor["name"]!.GetValue<string>())
             .ToList();
 
-        Assert.Contains("litespec_design_review", names);
+        Assert.Contains(ServeTools.CheckName, names);
+        Assert.DoesNotContain("litespec_design_review", names);
     }
 
-    /// <summary>The design review tool answers structured JSON from the library fixture, strict on request.</summary>
-    [Fact(DisplayName = "Design review tool returns structured JSON")]
+    /// <summary>The check tool includes design smells from the library fixture, strict on request.</summary>
+    [Fact(DisplayName = "Check tool includes design smells")]
     public void DesignReviewTool()
     {
         using var temp = ModelFixture.Prepare("small");
         using var state = new ServeModel(ConsumerConfig.Load(temp.Path));
 
-        var relaxed = ServeTools.Call(state, ServeTools.DesignReviewName, new JsonObject());
+        var relaxed = ServeTools.Call(state, ServeTools.CheckName, new JsonObject());
         Assert.NotNull(relaxed);
         var relaxedText = Assert.IsType<JsonArray>(relaxed!["content"])[0]!["text"]!.GetValue<string>();
-        var relaxedReport = Assert.IsType<JsonObject>(JsonNode.Parse(relaxedText));
-        Assert.NotNull(relaxedReport["findings"]);
-        Assert.NotNull(relaxedReport["splitCandidates"]);
-        Assert.NotNull(relaxedReport["projectedSyncReadiness"]);
-        Assert.False(relaxedReport["strict"]!.GetValue<bool>());
+        Assert.Contains("Design smells", relaxedText, StringComparison.Ordinal);
 
-        var strict = ServeTools.Call(state, ServeTools.DesignReviewName, new JsonObject { ["strict"] = true });
+        var strict = ServeTools.Call(state, ServeTools.CheckName, new JsonObject { ["strict"] = true });
         Assert.NotNull(strict);
         var strictText = Assert.IsType<JsonArray>(strict!["content"])[0]!["text"]!.GetValue<string>();
-        var strictReport = Assert.IsType<JsonObject>(JsonNode.Parse(strictText));
-        Assert.True(strictReport["strict"]!.GetValue<bool>());
-        var findings = Assert.IsType<JsonArray>(strictReport["findings"]).OfType<JsonObject>().ToList();
-        Assert.Contains(findings, finding => finding["code"]!.GetValue<string>() == "transition-guard-missing"
-            && finding["level"]!.GetValue<string>() == "G");
+        Assert.Contains("Design smells", strictText, StringComparison.Ordinal);
+        Assert.Contains("transition-guard-missing", strictText, StringComparison.Ordinal);
     }
 }

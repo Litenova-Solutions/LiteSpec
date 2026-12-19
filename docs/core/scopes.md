@@ -224,9 +224,9 @@ These checks report scope defects belonging to no single provision. They are lis
 
 **Statement:** On a page where one provision names an `artifact`, every provision MUST name the kinds of file it governs, or `artifact: any` when it governs every file of its layer.
 
-**Rationale:** The `litespec rules` command matches a provision to a file by the kind of file the provision names. A provision naming none on a page of named kinds matches every file of the layer. A handler receives the validator and port provisions beside its own, and an agent reads provisions outside the file in front of it.
+**Rationale:** The `litespec record rules` command matches a provision to a file by the kind of file the provision names. A provision naming none on a page of named kinds matches every file of the layer. A handler receives the validator and port provisions beside its own, and an agent reads provisions outside the file in front of it.
 
-**Example:** On the application page, the provision for validators names `artifact: validator`. The provision for the whole application concern names `artifact: any`. Running `litespec rules` on a command handler returns the second and leaves out the first.
+**Example:** On the application page, the provision for validators names `artifact: validator`. The provision for the whole application concern names `artifact: any`. Running `litespec record rules` on a command handler returns the second and leaves out the first.
 
 **Checked by:** `litespec-maintain validate` emits no `SCOPE_ARTIFACT` diagnostic.
 

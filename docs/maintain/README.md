@@ -1,6 +1,6 @@
 # Overview
 
-The Maintain section documents the `litespec-maintain` command line: the four maintainer commands. A maintainer opens this index to find the command that checks the standard, rebuilds the provision index, compares releases, or hands a consumer the current build.
+The Maintain section documents the `litespec-maintain` command line: the four commands `validate`, `provisions`, `changelog`, and `publish-local`. A maintainer opens this index to find the command that checks the standard, rebuilds the provision index, compares releases, or hands a consumer the current build.
 
 On a command page, Name and Synopsis give the quick form; Description and Examples give the detail.
 

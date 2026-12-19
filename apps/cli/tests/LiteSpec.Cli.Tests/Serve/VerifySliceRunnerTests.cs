@@ -41,6 +41,21 @@ public sealed class VerifySliceRunnerTests
     internal static void AppendProjectYaml(string root, string text) =>
         File.AppendAllText(Path.Combine(root, ".litespec", "project.yaml"), text);
 
+    /// <summary>Clears the convention-derived sync targets of the warm model, so live execution reports no sync drift and a probe case judges the probes alone.</summary>
+    /// <param name="state">The warm model whose sync targets are cleared.</param>
+    internal static void ClearSyncTargets(ServeModel state) =>
+        ((List<SyncTarget>)state.Model.Config.Sync).Clear();
+
+    /// <summary>Replaces the convention-derived sync targets of the warm model with the stated targets, so a case judges the stated targets alone.</summary>
+    /// <param name="state">The warm model whose sync targets are replaced.</param>
+    /// <param name="targets">The sync targets the warm model carries next.</param>
+    internal static void ReplaceSyncTargets(ServeModel state, params SyncTarget[] targets)
+    {
+        var sync = (List<SyncTarget>)state.Model.Config.Sync;
+        sync.Clear();
+        sync.AddRange(targets);
+    }
+
     /// <summary>The probe report file of the prepared fixture root.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <returns>The report file path.</returns>
@@ -145,6 +160,7 @@ public sealed class VerifySliceRunnerTests
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
         using var state = OpenState(prepared);
+        ClearSyncTargets(state);
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
 
@@ -163,6 +179,7 @@ public sealed class VerifySliceRunnerTests
         AddAnonymousProbe(prepared.Path);
         AppendVerifyBaseUrl(prepared.Path, $"http://127.0.0.1:{FreePort()}");
         using var state = OpenState(prepared);
+        ClearSyncTargets(state);
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
 
@@ -186,6 +203,7 @@ public sealed class VerifySliceRunnerTests
         });
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
         using var state = OpenState(prepared);
+        ClearSyncTargets(state);
         var lines = new List<string>();
         var isError = false;
         var watch = Stopwatch.StartNew();
@@ -224,6 +242,7 @@ public sealed class VerifySliceRunnerTests
         });
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
         using var state = OpenState(prepared);
+        ClearSyncTargets(state);
         var watch = Stopwatch.StartNew();
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);

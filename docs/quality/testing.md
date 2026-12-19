@@ -43,7 +43,7 @@ Proofs stay protected from casual edits: an agent that changes code leaves each 
 
 Line and branch numbers serve as review input, with no value treated as sufficient. Mutation results on changed lines form the gate instead, as the standard below states.
 
-A scenario whose expectations changed beside implementation code with no Intent or decision change in the same change is `scenario-expectation-drift`, and `litespec model check` reports it instead of confirming the weakened proof. Restoring the expectation, or recording the specification change in Intent first, closes the finding.
+A scenario whose expectations changed beside implementation code with no Intent or decision change in the same change is `scenario-expectation-drift`, and `litespec check` reports it instead of confirming the weakened proof. Restoring the expectation, or recording the specification change in Intent first, closes the finding.
 
 ## Standards
 
@@ -87,7 +87,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Example:** Claimwick proves a submitted expense on the Integration plane by sending the command through the real handler and repository, draining the outbox once, and asserting the stored expense and staged event. A Claimwick proof that asserted only HTTP 200, stubbed the expense repository, or probed the submit route read-only would stay green while reimbursement broke, so the model treats each version as unproved.
 
-**Checked by:** `litespec model check` reports `then-assertion-vague` for a success proof asserting only a status code, `probe-verb-drift` and `probe-path-unknown` for a probe that does not invoke the declared use case on its declared route, and `scenario-expectation-drift` for expectations changed beside code with no Intent or decision change; `dotnet build` reports `LS4001` for a test with no real assertion, `LS4004` for direct handler or repository access, and `LS4007` for a tautological assertion.
+**Checked by:** `litespec check` reports `then-assertion-vague` for a success proof asserting only a status code, `probe-verb-drift` and `probe-path-unknown` for a probe that does not invoke the declared use case on its declared route, and `scenario-expectation-drift` for expectations changed beside code with no Intent or decision change; `dotnet build` reports `LS4001` for a test with no real assertion, `LS4004` for direct handler or repository access, and `LS4007` for a tautological assertion.
 
 ### Separate the Author from the Oracle
 
@@ -101,7 +101,7 @@ A scenario whose expectations changed beside implementation code with no Intent 
 
 **Example:** The library calculates a loan fine from the rulebook rate its scenario examples state. The test reads each expected amount from the synced examples table, so editing the fine formula without the examples fails the proof, and editing both together without a decision record reports `scenario-expectation-drift`.
 
-**Checked by:** `litespec model check` reports `scenario-expectation-drift` for expectations changed beside implementation code with no Intent or decision change, and `withheld-execution-missing` for money-risk rules with no configured withheld suite or structured cases; `dotnet build` reports `LS4007` for a tautological or negated refusal assertion.
+**Checked by:** `litespec check` reports `scenario-expectation-drift` for expectations changed beside implementation code with no Intent or decision change, and `withheld-execution-missing` for money-risk rules with no configured withheld suite or structured cases; `dotnet build` reports `LS4007` for a tautological or negated refusal assertion.
 
 ### Bound Proof Execution to the Host
 
