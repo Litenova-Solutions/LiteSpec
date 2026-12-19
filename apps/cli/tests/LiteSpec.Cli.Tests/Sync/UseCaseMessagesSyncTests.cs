@@ -1525,6 +1525,18 @@ public sealed class UseCaseMessagesSyncTests
         File.Delete(
             Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs"));
 
+    /// <summary>Deletes the hand-written BorrowCopy command handler the small fixture holds in the use-case folder, so context-loader tests render the generated context instead of skipping for a handler that loads its own data.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    private static void DeleteHandWrittenBorrowCopyHandler(string root)
+    {
+        var path = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "BorrowCopyCommandHandler.cs");
+
+        if (File.Exists(path))
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <summary>The per-slice context and context loader render as sealed non-partial shapes: the context records the read aggregate and the loader loads it by the identifying input at PreStage.ContextLoad.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -1564,6 +1576,7 @@ public sealed class UseCaseMessagesSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
         AppendContextLoadersTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
         var record = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
@@ -1590,6 +1603,7 @@ public sealed class UseCaseMessagesSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
         AppendContextLoadersTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
         var writesOnly = UseCaseMessagesRecord(
             temp.Path,
             """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.loan"], "inputs": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller"}], "outputs": "none"}""");
@@ -1618,6 +1632,7 @@ public sealed class UseCaseMessagesSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
         AppendContextLoadersTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
         var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         Directory.CreateDirectory(folder);
         File.WriteAllText(
@@ -1632,6 +1647,86 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A query reading an aggregate without an identifying input, and a query whose declared repository interface binds no loader from its inputs, each generate no context loader and record no error, because a list or collection query lists or scans the aggregate instead of loading one aggregate by its identity.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanSkipsContextLoaderForQueryWithoutIdentifyingInputOrBindableLoader()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var unidentified = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "query", "reads": ["aggregate/lending.copy"], "inputs": [{"name": "note", "meaning": "A note.", "type": "text", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var unidentifiedPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), unidentified), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(unidentifiedPlan.Errors);
+        Assert.DoesNotContain(unidentifiedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(unidentifiedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+
+        var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
+        Directory.CreateDirectory(domainDir);
+        File.WriteAllText(
+            Path.Combine(domainDir, "ICopyRepository.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Copies;
+
+            /// <summary>The copy store.</summary>
+            internal interface ICopyRepository
+            {
+                /// <summary>Loads one copy of one tenant by its identity, failing when absent.</summary>
+                Task<Copy> GetByIdAsync(TenantId tenantId, CopyId copyId, CancellationToken cancellationToken);
+            }
+            """);
+        var unbindable = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "query", "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var unbindablePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), unbindable), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(unbindablePlan.Errors);
+        Assert.DoesNotContain(unbindablePlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(unbindablePlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A command with a hand-written handler file that does not reference the generated context type generates no context or loader file and records no error, whether its read resolves from an identifying input or not, because the handler loads its own data.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlanSkipsContextLoaderForCommandWithHandWrittenHandlerWithoutContext()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendUseCaseMessagesTarget(temp.Path);
+        AppendContextLoadersTarget(temp.Path);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "BorrowCopyCommandHandler.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\n\ninternal sealed class BorrowCopyCommandHandler\n{\n}\n");
+        var resolvable = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var resolvablePlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), resolvable), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(resolvablePlan.Errors);
+        Assert.DoesNotContain(resolvablePlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(resolvablePlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
+
+        var unidentified = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "writes": ["aggregate/lending.loan"], "reads": ["aggregate/lending.copy"], "inputs": [{"name": "note", "meaning": "A note.", "type": "text", "required": true, "origin": "caller"}], "outputs": "none"}""");
+
+        var unidentifiedPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), unidentified), new SyncPlan.SyncBuildOptions(FilterKind: "context-loaders"));
+
+        Assert.Empty(unidentifiedPlan.Errors);
+        Assert.DoesNotContain(unidentifiedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContext.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(unidentifiedPlan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>The rendered context and loader compile against the LiteBus 8.3.0 <c>IMessageContextLoader&lt;TMessage, TContext&gt;</c> contract: one <c>LoadAsync(message, cancellationToken)</c> returning the context task, staged at <c>PreStage.ContextLoad</c>.</summary>
@@ -1716,6 +1811,7 @@ public sealed class UseCaseMessagesSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
         AppendContextLoadersTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
         var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
         Directory.CreateDirectory(domainDir);
         File.WriteAllText(
@@ -1752,6 +1848,7 @@ public sealed class UseCaseMessagesSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
         AppendContextLoadersTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
         var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
         Directory.CreateDirectory(domainDir);
         File.WriteAllText(
@@ -1790,6 +1887,7 @@ public sealed class UseCaseMessagesSyncTests
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
         AppendContextLoadersTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyHandler(temp.Path);
         var domainDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies");
         Directory.CreateDirectory(domainDir);
         File.WriteAllText(

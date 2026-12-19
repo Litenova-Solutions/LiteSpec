@@ -24,7 +24,10 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Application/Contexts/</c> folder is ever written. A command whose record sets
 ///     <c>customHandler: true</c> generates no context or loader file because the hand-written
 ///     handler owns its loading, and a hand-written context or loader type skips generation
-///     cleanly with no suppressed audit entry.
+///     cleanly with no suppressed audit entry. A hand-written message handler that does not
+///     reference the generated context type likewise skips generation, and a query that
+///     reads an aggregate without an identifying input or a bindable loader generates no
+///     context or loader file and records no error.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ContextLoadersRenderer
@@ -91,7 +94,8 @@ static class ContextLoadersRenderer
     ///     use case that reads an aggregate beyond the aggregate it writes, respecting
     ///     hand-written context or loader types and
     ///     <see cref="SyncPlan.SyncBuildOptions.DeletedPaths"/>. A <c>customHandler: true</c>
-    ///     record and a hand-written context or loader type skip cleanly with no suppressed
+    ///     record, a hand-written context or loader type, and a hand-written message handler
+    ///     that does not reference the generated context type skip cleanly with no suppressed
     ///     audit entry, even under <see cref="SyncPlan.SyncBuildOptions.BypassSuppression"/>.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
@@ -165,12 +169,19 @@ static class ContextLoadersRenderer
                 continue;
             }
 
+            // A hand-written message handler that does not reference the generated
+            // context type loads its own data, so generation skips it cleanly.
+            if (HasHandWrittenHandlerWithoutContext(useCaseFolder, messageName, contextTypeName))
+            {
+                continue;
+            }
+
             if (!SyncPlan.UseCaseMessageExists(model, record, module, moduleFolder, contractsFolder, messageName, includeGeneratedOnDisk: true))
             {
                 continue;
             }
 
-            var reads = ReadSpecsOf(model, target, record, module, errors, out var unresolved);
+            var reads = ReadSpecsOf(model, target, record, kind, module, errors, out var unresolved);
 
             if (unresolved || reads.Count == 0)
             {
@@ -402,10 +413,11 @@ static class ContextLoadersRenderer
     /// <returns>The constructor parameter name.</returns>
     private static string ParameterOf(ContextReadSpec read) => VariableOf(read) + "Repository";
 
-    /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input.</summary>
+    /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input. A query read with no identifying input or bindable loader resolves nothing and records no error, because a query that lists or scans an aggregate declares no single-aggregate identity.</summary>
     /// <param name="model">The built project model, resolving each read aggregate's module folder.</param>
     /// <param name="target">The validated <c>context-loaders</c> sync target.</param>
     /// <param name="record">The use case record.</param>
+    /// <param name="kind">The use case kind: <c>command</c> or <c>query</c>.</param>
     /// <param name="module">The owning module name in kebab-case.</param>
     /// <param name="errors">The error list receiving unresolvable read errors.</param>
     /// <param name="unresolved">True when one read cannot load and the use case emits no context.</param>
@@ -414,11 +426,13 @@ static class ContextLoadersRenderer
         ProjectModel model,
         SyncTarget target,
         Record record,
+        string kind,
         string module,
         List<string> errors,
         out bool unresolved)
     {
         unresolved = false;
+        var isQuery = string.Equals(kind, "query", StringComparison.Ordinal);
         var writes = new HashSet<string>(
             record.Ids(RecordFields.Writes).Select(id => SyncNaming.StripFragment(id)),
             StringComparer.Ordinal);
@@ -440,7 +454,13 @@ static class ContextLoadersRenderer
 
             if (identifyingInput is null)
             {
-                errors.Add($"Use case '{record.Id}' reads {baseId} without an identifying input; context-loaders cannot load its context.");
+                // A query that lists or scans the aggregate declares no single-aggregate
+                // identity, so it resolves no loader for this read and records no error.
+                if (!isQuery)
+                {
+                    errors.Add($"Use case '{record.Id}' reads {baseId} without an identifying input; context-loaders cannot load its context.");
+                }
+
                 unresolved = true;
                 continue;
             }
@@ -454,7 +474,7 @@ static class ContextLoadersRenderer
                 "Domain",
                 SyncNaming.PluralPascal(aggregateName));
             var (methodName, arguments, nullableReturn, loaderResolved) = ResolveLoaderCall(
-                domainFolder, rootName, record, identifyingInput.Value.Name, baseId, errors);
+                domainFolder, rootName, record, identifyingInput.Value.Name, baseId, isQuery, errors);
 
             if (!loaderResolved)
             {
@@ -477,12 +497,13 @@ static class ContextLoadersRenderer
         return reads;
     }
 
-    /// <summary>Resolves the repository loader call one read loads through: the <c>GetByIdAsync</c> or <c>FindByIdAsync</c> signature the declared <c>I{Root}Repository</c> interface in the aggregate Domain folder resolves against the use case inputs, preferring <c>GetByIdAsync</c> and then the plainest signature, or the plain <c>GetByIdAsync(id, cancellationToken)</c> convention when no interface stands on disk. A declared interface with no bindable loader records a sync error and resolves nothing.</summary>
+    /// <summary>Resolves the repository loader call one read loads through: the <c>GetByIdAsync</c> or <c>FindByIdAsync</c> signature the declared <c>I{Root}Repository</c> interface in the aggregate Domain folder resolves against the use case inputs, preferring <c>GetByIdAsync</c> and then the plainest signature, or the plain <c>GetByIdAsync(id, cancellationToken)</c> convention when no interface stands on disk. A declared interface with no bindable loader resolves nothing, recording a sync error for a command and no error for a query.</summary>
     /// <param name="domainFolder">The Domain folder of the read aggregate.</param>
     /// <param name="rootName">The aggregate root type name.</param>
     /// <param name="record">The use case record.</param>
     /// <param name="identifyingInputName">The identifying input name as written.</param>
     /// <param name="aggregateId">The read aggregate identifier.</param>
+    /// <param name="isQuery">Whether the use case is a query, whose read resolves nothing without an error when no loader binds.</param>
     /// <param name="errors">The error list receiving an unbindable loader refusal.</param>
     /// <returns>The loader method name, its call arguments or null for the plain convention, whether it returns nullable, and whether the read resolved.</returns>
     private static (string MethodName, IReadOnlyList<string>? Arguments, bool NullableReturn, bool Resolved) ResolveLoaderCall(
@@ -491,6 +512,7 @@ static class ContextLoadersRenderer
         Record record,
         string identifyingInputName,
         string aggregateId,
+        bool isQuery,
         List<string> errors)
     {
         var loaders = RepositoryLoaderMethodsOf(domainFolder, rootName, out var interfaceDeclared);
@@ -514,7 +536,12 @@ static class ContextLoadersRenderer
 
         if (bound.Arguments is null)
         {
-            errors.Add($"Use case '{record.Id}' reads {aggregateId} through I{rootName}Repository, which declares no GetByIdAsync or FindByIdAsync loader bindable from its inputs; context-loaders cannot load its context.");
+            // A query read with no bindable loader resolves nothing and records no error.
+            if (!isQuery)
+            {
+                errors.Add($"Use case '{record.Id}' reads {aggregateId} through I{rootName}Repository, which declares no GetByIdAsync or FindByIdAsync loader bindable from its inputs; context-loaders cannot load its context.");
+            }
+
             return ("GetByIdAsync", null, false, false);
         }
 
@@ -783,6 +810,36 @@ static class ContextLoadersRenderer
         }
 
         return null;
+    }
+
+    /// <summary>Whether a hand-written message handler in the use-case folder handles its own loading without the generated context type.</summary>
+    /// <param name="useCaseFolder">The absolute use-case folder path.</param>
+    /// <param name="messageName">The inbound message type name.</param>
+    /// <param name="contextTypeName">The expected generated context type name.</param>
+    /// <returns>True when a hand-written handler file stands in the folder and does not reference the context type.</returns>
+    private static bool HasHandWrittenHandlerWithoutContext(
+        string useCaseFolder,
+        string messageName,
+        string contextTypeName)
+    {
+        var handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.cs");
+
+        if (!File.Exists(handlerPath) || SyncPlan.IsDeletedPath(handlerPath))
+        {
+            return false;
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(handlerPath);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return !text.Contains(contextTypeName, StringComparison.Ordinal);
     }
 
     /// <summary>Trims a trailing <c>.Contracts</c> segment from a resolved module namespace pattern.</summary>

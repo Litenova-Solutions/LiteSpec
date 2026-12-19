@@ -169,6 +169,8 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("ExpenseSubmittedIntegrationEvent.From(domainEvent) with", translatorFile.Content);
         Assert.Contains("MessageId = domainEvent.EventId,", translatorFile.Content);
         Assert.DoesNotContain("Guid.CreateVersion7()", translatorFile.Content);
+        Assert.DoesNotContain("TranslateAdditional", translatorFile.Content);
+        Assert.DoesNotContain("partial class", translatorFile.Content);
 
         var wiringFile = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal));
         var wiring = wiringFile.Content;
@@ -629,8 +631,7 @@ public sealed class ModuleWiringSyncTests
             var kindPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: kind));
             Assert.Empty(kindPlan.Errors);
 
-            // The generated translator declares a TranslateAdditional partial hook inside a sealed non-partial class (CS0751); restore the partial modifier for the probe so the generated translation logic itself compiles and runs as emitted.
-            generatedSources.AddRange(kindPlan.Files.Select(file => file.Content.Replace("internal sealed class ExpenseSubmittedTranslator", "internal sealed partial class ExpenseSubmittedTranslator", StringComparison.Ordinal)));
+            generatedSources.AddRange(kindPlan.Files.Select(file => file.Content));
         }
 
         var supportSource = """
@@ -1541,6 +1542,8 @@ public sealed class ModuleWiringSyncTests
         var translator = Assert.Single(files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Application.Mappings;", translator);
         Assert.Contains("ExpenseSubmittedModuleEvent.From(domainEvent)", translator);
+        Assert.DoesNotContain("TranslateAdditional", translator);
+        Assert.DoesNotContain("partial class", translator);
     }
 
     /// <summary>
@@ -1660,6 +1663,8 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("SubmittedExpenseInternalNotice.From(domainEvent)", translator);
         Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", translator);
         Assert.DoesNotContain("ExpenseSubmittedModuleEvent", translator);
+        Assert.DoesNotContain("TranslateAdditional", translator);
+        Assert.DoesNotContain("partial class", translator);
 
         var supportSource = """
             #nullable enable
@@ -1788,8 +1793,7 @@ public sealed class ModuleWiringSyncTests
         };
         allSources.AddRange(contractPlan.Files.Select(file => file.Content));
 
-        // The generated translator declares a TranslateAdditional partial hook inside a sealed non-partial class (CS0751); restore the partial modifier for the probe so the generated translation logic itself compiles and runs as emitted.
-        allSources.AddRange(outboxPlan.Files.Select(file => file.Content.Replace("internal sealed class ExpenseSubmittedTranslator", "internal sealed partial class ExpenseSubmittedTranslator", StringComparison.Ordinal)));
+        allSources.AddRange(outboxPlan.Files.Select(file => file.Content));
         allSources.AddRange(domainPlan.Files.Select(file => file.Content));
         allSources.AddRange(refusalPlan.Files.Select(file => file.Content));
 
@@ -1907,6 +1911,8 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("internal sealed class ExpenseSubmittedTranslator : IDomainEventTranslator<ExpenseSubmittedEvent>", translator);
         Assert.Contains("ExpenseSubmittedEvent domainEvent,", translator);
         Assert.DoesNotContain("ExpenseSubmittedDomainEvent", translator);
+        Assert.DoesNotContain("TranslateAdditional", translator);
+        Assert.DoesNotContain("partial class", translator);
 
         var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Domain.Expense.Events;", wiring);

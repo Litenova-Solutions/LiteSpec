@@ -215,16 +215,9 @@ static class OutboxWiringRenderer
             }
         }
 
-        lines.Add("        TranslateAdditional(domainEvent, context, translated);");
         lines.Add("");
         lines.Add("        return ValueTask.FromResult<IReadOnlyList<object>>(translated);");
         lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Allows a hand-written partial companion to append or adjust translated contract events.</summary>");
-        lines.Add("    /// <param name=\"domainEvent\">The raised domain event.</param>");
-        lines.Add("    /// <param name=\"context\">The LiteBus translation context.</param>");
-        lines.Add("    /// <param name=\"translated\">The translated contract event list.</param>");
-        lines.Add($"    partial void TranslateAdditional({spec.DomainEventType} domainEvent, DomainEventTranslationContext context, List<object> translated);");
 
         if (needsDeterministicId)
         {

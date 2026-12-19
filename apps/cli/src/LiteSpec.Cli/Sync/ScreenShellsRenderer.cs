@@ -212,8 +212,9 @@ static class ScreenShellsRenderer
     {
         /// <summary>Creates default local starter imports under <paramref name="libAlias"/>.</summary>
         /// <param name="libAlias">The frontend library import alias, such as <c>#lib</c> or <c>$lib</c>.</param>
+        /// <param name="frontendPath">Optional absolute frontend directory used to detect the local class-name helper module.</param>
         /// <returns>The local starter import specifiers.</returns>
-        private static ShellImports LocalFor(string libAlias) => new(
+        private static ShellImports LocalFor(string libAlias, string? frontendPath = null) => new(
             $"{libAlias}/components/ui/alert/index.js",
             $"{libAlias}/components/ui/button/index.js",
             $"{libAlias}/components/blocks/ListPage.svelte",
@@ -229,7 +230,34 @@ static class ScreenShellsRenderer
             $"{libAlias}/components/blocks/table-helpers.js",
             $"{libAlias}/components/blocks/Combobox.svelte",
             $"{libAlias}/components/blocks/FormFields.svelte",
-            $"{libAlias}/utils.js");
+            ResolveLocalCnUtils(libAlias, frontendPath));
+
+        /// <summary>Resolves the local class-name utility module path, preferring closed-world <c>class-names</c> locations before falling back to <c>utils.js</c>.</summary>
+        /// <param name="libAlias">The configured library import alias without trailing slash.</param>
+        /// <param name="frontendPath">Optional absolute frontend directory to probe for local class-name helpers.</param>
+        /// <returns>The resolved import specifier for <c>cn</c>.</returns>
+        private static string ResolveLocalCnUtils(string libAlias, string? frontendPath)
+        {
+            if (LocalFileExists(frontendPath, "src/lib/app/class-names.ts")
+                || LocalFileExists(frontendPath, "src/lib/app/class-names.js"))
+            {
+                return $"{libAlias}/app/class-names.js";
+            }
+
+            if (LocalFileExists(frontendPath, "src/lib/app/ui/class-names.ts")
+                || LocalFileExists(frontendPath, "src/lib/app/ui/class-names.js"))
+            {
+                return $"{libAlias}/app/ui/class-names.js";
+            }
+
+            if (LocalFileExists(frontendPath, "src/lib/components/ui/class-names.ts")
+                || LocalFileExists(frontendPath, "src/lib/components/ui/class-names.js"))
+            {
+                return $"{libAlias}/components/ui/class-names.js";
+            }
+
+            return $"{libAlias}/utils.js";
+        }
 
         /// <summary>Resolves shell imports for an optional shared UI package declaration and frontend root.</summary>
         /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter imports.</param>
@@ -238,7 +266,7 @@ static class ScreenShellsRenderer
         public static ShellImports Resolve(UiPackageConfig? uiPackage, string? frontendPath = null)
         {
             var libAlias = ResolveLibAlias(frontendPath);
-            var localDefaults = LocalFor(libAlias);
+            var localDefaults = LocalFor(libAlias, frontendPath);
             if (uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name))
             {
                 return localDefaults;
@@ -286,7 +314,13 @@ static class ScreenShellsRenderer
             var hasLocalAlert = LocalDirOrFileExists(frontendPath, "src/lib/components/ui/alert");
             var hasLocalButton = LocalDirOrFileExists(frontendPath, "src/lib/components/ui/button");
             var hasLocalUtils =
-                LocalFileExists(frontendPath, "src/lib/utils.ts")
+                LocalFileExists(frontendPath, "src/lib/app/class-names.ts")
+                || LocalFileExists(frontendPath, "src/lib/app/class-names.js")
+                || LocalFileExists(frontendPath, "src/lib/app/ui/class-names.ts")
+                || LocalFileExists(frontendPath, "src/lib/app/ui/class-names.js")
+                || LocalFileExists(frontendPath, "src/lib/components/ui/class-names.ts")
+                || LocalFileExists(frontendPath, "src/lib/components/ui/class-names.js")
+                || LocalFileExists(frontendPath, "src/lib/utils.ts")
                 || LocalFileExists(frontendPath, "src/lib/utils.js");
 
             string Floorplan(bool isLocal, string localPath, string namedBlock) =>
