@@ -224,7 +224,7 @@ public sealed class DomainExceptionsSyncTests
         Assert.DoesNotContain("partial", file.Content, StringComparison.Ordinal);
     }
 
-    /// <summary>A hand-written exception of the exception name already in the Exceptions folder does not suppress generation.</summary>
+    /// <summary>A parameterless hand-written exception of the exception name already in the Exceptions folder does not suppress generation.</summary>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
     [Fact]
     public void CollectWritesExceptionBesideAHandWrittenException()
@@ -248,6 +248,104 @@ public sealed class DomainExceptionsSyncTests
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
+        Assert.EndsWith("LoanNotActiveDomainException.generated.cs", file.AbsolutePath);
+    }
+
+    /// <summary>A hand-written exception in a subfolder of the Exceptions folder suppresses its generated shell, while a sibling generated exception still emits.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectSkipsExceptionWithHandWrittenFileInExceptionsSubfolderAndWritesSibling()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-subfolder");
+        WriteProject(temp.Path);
+        var subfolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Exceptions", "Lifecycle");
+        Directory.CreateDirectory(subfolder);
+        File.WriteAllText(
+            Path.Combine(subfolder, "LoanNotActiveDomainException.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Exceptions;
+
+            /// <summary>The loan is already returned.</summary>
+            internal sealed class LoanNotActiveDomainException : DomainException
+            {
+                /// <summary>Creates the rejection from its reason.</summary>
+                /// <param name="reason">Why the loan was refused.</param>
+                public LoanNotActiveDomainException(string reason)
+                    : base("The loan is already returned.")
+                {
+                    Reason = reason;
+                }
+
+                /// <summary>Why the loan was refused.</summary>
+                public string Reason { get; }
+            }
+            """);
+        var model = Model(
+            temp.Path,
+            [
+                RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}"""),
+                RuleRecord(temp.Path, "rule/loan.copy-unavailable", """{"refusal": "refusal/lending.copy-not-available"}"""),
+            ],
+            [
+                new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans"),
+                new RefusalEntry("lending", "lending.copy-not-available", "The copy is on loan.", "refusals.yaml", "loans"),
+            ]);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions"));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.EndsWith(
+            Path.Combine("Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs"),
+            file.AbsolutePath);
+        Assert.Contains("/// <implements>rule/loan.copy-unavailable</implements>", file.Content);
+        Assert.DoesNotContain(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("LoanNotActiveDomainException.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written file in an Exceptions subfolder that declares the exception class under another file name suppresses its generated shell.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectSkipsExceptionDeclaredBySubfolderFileUnderAnotherName()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-subfolder-declared");
+        WriteProject(temp.Path);
+        var subfolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Exceptions", "Lifecycle");
+        Directory.CreateDirectory(subfolder);
+        File.WriteAllText(
+            Path.Combine(subfolder, "LoanLifecycleExceptions.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Exceptions;
+
+            /// <summary>The loan is already returned.</summary>
+            internal sealed class LoanNotActiveDomainException : DomainException
+            {
+                /// <summary>Creates the rejection from its reason.</summary>
+                /// <param name="reason">Why the loan was refused.</param>
+                public LoanNotActiveDomainException(string reason)
+                    : base("The loan is already returned.")
+                {
+                    Reason = reason;
+                }
+
+                /// <summary>Why the loan was refused.</summary>
+                public string Reason { get; }
+            }
+            """);
+        var model = Model(temp.Path,
+            [RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions", BypassSuppression: true));
+
+        Assert.Empty(bypassed.Errors);
+        var file = Assert.Single(bypassed.Files);
         Assert.EndsWith("LoanNotActiveDomainException.generated.cs", file.AbsolutePath);
     }
 

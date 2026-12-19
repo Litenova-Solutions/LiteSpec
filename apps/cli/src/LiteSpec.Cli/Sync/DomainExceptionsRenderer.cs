@@ -2,6 +2,8 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -500,6 +502,12 @@ static class DomainExceptionsRenderer
                 "Domain",
                 plural,
                 "Exceptions");
+            if (!SyncPlan.CurrentOptions.BypassSuppression
+                && HasHandWrittenException(folder, shell.ClassName))
+            {
+                continue;
+            }
+
             var @namespace = SyncNaming.ResolveModule(target.Namespace, module)
                 + ".Domain." + plural + ".Exceptions";
 
@@ -507,6 +515,66 @@ static class DomainExceptionsRenderer
                 Path.Combine(folder, $"{shell.ClassName}.generated.cs"),
                 RenderDotnet(shell, @namespace)));
         }
+    }
+
+    /// <summary>Whether a hand-written exception file anywhere under the aggregate Exceptions folder declares the exception class with a parameterized constructor (such as custom context arguments) that a generated parameterless shell cannot replace.</summary>
+    /// <param name="exceptionsFolder">The aggregate Exceptions folder the generated exception file would land in.</param>
+    /// <param name="exceptionName">The exception class name a generated shell would declare.</param>
+    /// <returns>True when a non-generated file under the folder declares the exception class with at least one constructor parameter; otherwise false.</returns>
+    private static bool HasHandWrittenException(string exceptionsFolder, string exceptionName)
+    {
+        if (!Directory.Exists(exceptionsFolder))
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(exceptionsFolder, "*.cs", SearchOption.AllDirectories)
+                .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, exceptionName, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    var hasParameterizedCtor = declaration.Members
+                        .OfType<ConstructorDeclarationSyntax>()
+                        .Any(ctor => ctor.ParameterList.Parameters.Count > 0)
+                        || (declaration.ParameterList is { Parameters.Count: > 0 });
+
+                    if (hasParameterizedCtor)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return false;
     }
 
 }

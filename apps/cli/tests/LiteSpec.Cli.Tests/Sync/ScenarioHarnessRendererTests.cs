@@ -852,6 +852,62 @@ public sealed class ScenarioHarnessRendererTests
         Assert.True(ModelBuilder.BrowserConfirm(model, withGeneratedFixture, "scenario/borrow-copy.copy-unavailable"));
     }
 
+    /// <summary>Scenarios belonging to reaction, job, and process records produce no sync error in the browser harness collection and are omitted from the generated browser operations.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanSkipsReactionJobAndProcessScenariosInBrowserHarnessWithoutError()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = BrowserScenarioModel(
+            temp.Path,
+            ProofRecord(RecordTypes.Reaction, "reaction/lending.send-due-notice", "lending", """{"triggeredBy": ["domain-event/loan.loan-borrowed"]}"""),
+            ProofRecord(RecordTypes.Job, "job/lending.sweep-expired-holds", "lending", """{"schedule": "daily"}"""),
+            ProofRecord(RecordTypes.Process, "process/lending.close-period", "lending", """{}"""),
+            ProofRecord(RecordTypes.Scenario, "scenario/send-due-notice.reminder-sends", "lending", """{"given": "A loan stands.", "when": "The loan becomes due.", "then": "The reader receives the reminder."}"""),
+            ProofRecord(RecordTypes.Scenario, "scenario/sweep-expired-holds.sweep-completes", "lending", """{"given": "A hold has expired.", "when": "The job runs.", "then": "The copy stands free."}"""),
+            ProofRecord(RecordTypes.Scenario, "scenario/close-period.period-closed", "lending", """{"given": "The period stands open.", "when": "The process runs.", "then": "The period stands closed."}"""));
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "browser-scenario-harness"));
+
+        Assert.DoesNotContain(plan.Errors, error => error.Contains("names no use case record", StringComparison.Ordinal));
+        var harness = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("scenarios.generated.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain("scenario/send-due-notice.reminder-sends", harness.Content);
+        Assert.DoesNotContain("scenario/sweep-expired-holds.sweep-completes", harness.Content);
+        Assert.DoesNotContain("scenario/close-period.period-closed", harness.Content);
+    }
+
+    /// <summary>A browser scenario whose synthesized use-case identifier names no use case, reaction, job, or process record still reports a sync error.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanReportsBrowserScenarioNamingNoUseCaseRecord()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = BrowserScenarioModel(
+            temp.Path,
+            ProofRecord(RecordTypes.Scenario, "scenario/no-such-use-case.broken-holds", "lending", """{"given": "A copy stands ready.", "when": "The reader acts.", "then": "The act holds."}"""));
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "browser-scenario-harness"));
+
+        Assert.Contains(plan.Errors, error => error.Contains("Scenario 'scenario/no-such-use-case.broken-holds' drives 'use-case/lending.no-such-use-case' which names no use case record.", StringComparison.Ordinal));
+        var harness = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("scenarios.generated.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain("scenario/no-such-use-case.broken-holds", harness.Content);
+    }
+
+    /// <summary>A model over one prepared fixture with the svelte stack and the web frontend declared, holding the given records.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="records">The records the model holds.</param>
+    /// <returns>The project model.</returns>
+    static ProjectModel BrowserScenarioModel(string root, params Record[] records)
+    {
+        SyncCommandTests.ReplaceFrontends(root);
+        var projectFile = Path.Combine(root, ".litespec", "project.yaml");
+        File.WriteAllText(
+            projectFile,
+            File.ReadAllText(projectFile).Replace("stacks:\n- dotnet", "stacks:\n- dotnet\n- svelte", StringComparison.Ordinal));
+
+        return TestModel.Model(TestModel.Config(root), records);
+    }
+
     /// <summary>The example rows of one JSON array text, cloned so the parsed document may go.</summary>
     /// <param name="json">The JSON array of row objects.</param>
     /// <returns>The row elements in declaration order.</returns>

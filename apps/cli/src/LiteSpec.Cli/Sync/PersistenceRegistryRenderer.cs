@@ -237,6 +237,7 @@ static class PersistenceRegistryRenderer
         {
             "Microsoft.EntityFrameworkCore",
             "System",
+            "System.CodeDom.Compiler",
             "System.Diagnostics.CodeAnalysis",
         };
 
@@ -342,7 +343,7 @@ static class PersistenceRegistryRenderer
         files.Add(new SyncPlan.SyncedFile(path, RenderDbContext(wiring, version)));
     }
 
-    /// <summary>Resolves the output path and wiring of the canonical sealed product DbContext, or null outside the EF Core binding or without stored entities.</summary>
+    /// <summary>Resolves the output path and wiring of the canonical sealed product DbContext, or null outside the EF Core binding, without stored entities, or when a hand-written product DbContext already stands under the Platform or Hosts folder.</summary>
     /// <param name="model">The built project model holding the aggregate and read-model records.</param>
     /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
     /// <returns>The absolute file path and DbContext wiring, or null.</returns>
@@ -413,10 +414,98 @@ static class PersistenceRegistryRenderer
             "Infrastructure",
             "Persistence");
         var typeName = root + "DbContext";
+
+        if (HasHandWrittenProductDbContext(model.Config.Root, root, typeName))
+        {
+            return null;
+        }
+
         var path = Path.Combine(folder, $"{typeName}.generated.cs");
         var wiring = new DbContextWiring(typeName, root + ".Platform.Persistence", ordered);
 
         return (path, wiring);
+    }
+
+    /// <summary>Whether a hand-written product DbContext already stands under the Platform or Hosts folder: a non-generated C# file named for the context type, or a non-generated C# file declaring the context class.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="productRoot">The product root namespace stem, such as Library.</param>
+    /// <param name="typeName">The product DbContext type name, such as LibraryDbContext.</param>
+    /// <returns>True when a hand-written product DbContext stands beside the generated wiring.</returns>
+    private static bool HasHandWrittenProductDbContext(string root, string productRoot, string typeName)
+    {
+        var probeFolders = new[]
+        {
+            Path.Combine(root, "apps", "api", "src", $"{productRoot}.Platform"),
+            Path.Combine(root, "apps", "api", "src", "Hosts"),
+        };
+        var fileName = $"{typeName}.cs";
+
+        foreach (var probeFolder in probeFolders)
+        {
+            if (!Directory.Exists(probeFolder))
+            {
+                continue;
+            }
+
+            string[] files;
+
+            try
+            {
+                files = Directory.GetFiles(probeFolder, "*.cs", SearchOption.AllDirectories);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var file in files.OrderBy(candidate => candidate, StringComparer.Ordinal))
+            {
+                var candidateName = Path.GetFileName(file);
+
+                if (candidateName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                if (string.Equals(candidateName, fileName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (text.StartsWith(SyncNaming.HeaderLine, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var treeRoot = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetRoot();
+
+                foreach (var declaration in treeRoot.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>())
+                {
+                    if (declaration.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax)
+                    {
+                        continue;
+                    }
+
+                    if (string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Adds one stored-type list property of the registry: its summary and its literal entries in declaration order.</summary>

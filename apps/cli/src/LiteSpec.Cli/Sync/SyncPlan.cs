@@ -2506,7 +2506,8 @@ static partial class SyncPlan
 
     /// <summary>
     ///     The legacy generated files in their former folders that the current plan replaces under the module
-    ///     <c>Generated</c> folder, and the stale aggregate companion files in <c>Domain</c> folders no rendered
+    ///     <c>Generated</c> folder, the stale generated product DbContext in module <c>Infrastructure/Persistence</c>
+    ///     folders the current plan no longer produces, and the stale aggregate companion files in <c>Domain</c> folders no rendered
     ///     file lands in any more, so <c>sync</c> removes them and <c>sync --check</c> reports them.
     /// </summary>
     /// <param name="model">The built project model used to resolve aggregate folders.</param>
@@ -2597,6 +2598,106 @@ static partial class SyncPlan
             if (!produced.Contains(fullLegacy) && File.Exists(fullLegacy) && deleted.Add(fullLegacy))
             {
                 deletions.Add(new DeletedFile(fullLegacy, generated));
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+            || string.Equals(CurrentOptions.FilterKind, "persistence-registry", StringComparison.OrdinalIgnoreCase))
+        {
+            var product = DeriveProductNamespace(model.Config);
+            var dbContextFileName = product + "DbContext.generated.cs";
+            var moduleRoots = new SortedSet<string>(StringComparer.Ordinal);
+
+            foreach (var configuredRoot in model.Config.ModulesRoots)
+            {
+                if (string.IsNullOrWhiteSpace(configuredRoot))
+                {
+                    continue;
+                }
+
+                var fullConfigured = Path.GetFullPath(configuredRoot);
+                moduleRoots.Add(fullConfigured);
+                var modulesFolder = Path.GetDirectoryName(
+                    fullConfigured.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+                if (string.IsNullOrEmpty(modulesFolder) || !Directory.Exists(modulesFolder))
+                {
+                    continue;
+                }
+
+                string[] siblings;
+
+                try
+                {
+                    siblings = Directory.GetDirectories(modulesFolder);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var sibling in siblings)
+                {
+                    moduleRoots.Add(Path.GetFullPath(sibling));
+                }
+            }
+
+            var persistenceTargets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+            var persistenceTarget = persistenceTargets.FirstOrDefault(
+                target => string.Equals(target.Kind, "persistence-registry", StringComparison.OrdinalIgnoreCase));
+
+            if (persistenceTarget is not null)
+            {
+                var recordModules = model.Records
+                    .Where(record => !record.Derived && record.Module is { Length: > 0 }
+                        && (record.Type == RecordTypes.Aggregate || record.Type == RecordTypes.ReadModel))
+                    .Select(record => record.Module!)
+                    .Distinct(StringComparer.Ordinal);
+
+                foreach (var module in recordModules)
+                {
+                    if (!MatchesModuleFilter(module))
+                    {
+                        continue;
+                    }
+
+                    moduleRoots.Add(Path.GetFullPath(DotnetFolder(model.Config.Root, persistenceTarget, module)));
+                }
+            }
+
+            foreach (var moduleRoot in moduleRoots)
+            {
+                var leaf = Path.GetFileName(moduleRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+                var dot = leaf.LastIndexOf('.');
+                var moduleName = dot >= 0 && dot + 1 < leaf.Length ? leaf[(dot + 1)..] : leaf;
+
+                if (!MatchesModuleFilter(moduleName))
+                {
+                    continue;
+                }
+
+                var full = Path.GetFullPath(Path.Combine(moduleRoot, "Infrastructure", "Persistence", dbContextFileName));
+
+                if (produced.Contains(full) || deleted.Contains(full) || !File.Exists(full))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (text.StartsWith(SyncNaming.HeaderLine, StringComparison.Ordinal) && deleted.Add(full))
+                {
+                    deletions.Add(new DeletedFile(full, full));
+                }
             }
         }
 

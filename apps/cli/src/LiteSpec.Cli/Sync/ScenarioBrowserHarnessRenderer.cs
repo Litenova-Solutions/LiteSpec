@@ -458,6 +458,11 @@ static partial class SyncPlan
 
             if (!model.ById.TryGetValue(useCaseId, out var useCase))
             {
+                if (BelongsToReactionJobOrProcess(model, record, useCaseId))
+                {
+                    continue;
+                }
+
                 errors.Add($"Scenario '{record.Id}' drives '{useCaseId}' which names no use case record.");
                 continue;
             }
@@ -480,6 +485,51 @@ static partial class SyncPlan
         files.Add(new SyncedFile(
             Path.Combine(BrowserFolderOf(model.Config.Root, target.Path), "scenarios.generated.ts"),
             ScenarioBrowserHarnessRenderer.RenderTypeScript(operations)));
+    }
+
+    /// <summary>Whether one scenario belongs to a reaction, job, or process record instead of to a use case record.</summary>
+    /// <param name="model">The built project model holding the candidate owner records.</param>
+    /// <param name="record">The scenario record.</param>
+    /// <param name="useCaseId">The use-case identifier synthesized from the scenario, which names no use case record.</param>
+    /// <returns>True when a reaction, job, or process record owns the scenario; otherwise false.</returns>
+    private static bool BelongsToReactionJobOrProcess(ProjectModel model, Record record, string useCaseId)
+    {
+        if (record.PageId is { Length: > 0 } pageId
+            && model.ById.TryGetValue(pageId, out var pageOwner)
+            && !pageOwner.Derived
+            && pageOwner.Type is RecordTypes.Reaction or RecordTypes.Job or RecordTypes.Process)
+        {
+            return true;
+        }
+
+        if (Identifiers.TrySplit(useCaseId, out _, out var module, out var name)
+            && module is { Length: > 0 })
+        {
+            foreach (var prefix in new[] { RecordTypes.Reaction, RecordTypes.Job, RecordTypes.Process })
+            {
+                if (model.ById.TryGetValue($"{prefix}/{module}.{name}", out var owner)
+                    && !owner.Derived
+                    && string.Equals(owner.Type, prefix, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        if (record.File.Length > 0)
+        {
+            foreach (var candidate in model.Records)
+            {
+                if (!candidate.Derived
+                    && candidate.Type is RecordTypes.Reaction or RecordTypes.Job or RecordTypes.Process
+                    && string.Equals(candidate.File, record.File, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The browser operation of one scenario: its OpenAPI wire line and refusals when a contract states them, else its record line and refusals.</summary>
