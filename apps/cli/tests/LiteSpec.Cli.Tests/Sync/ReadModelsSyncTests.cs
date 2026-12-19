@@ -1003,7 +1003,7 @@ public sealed class ReadModelsSyncTests
             dto.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", dto.Content);
         Assert.Contains("using Library.Kernel.Values;", dto.Content);
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", dto.Content);
+        Assert.Contains("using Library.Lending.Contracts;", dto.Content);
         Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", dto.Content);
 
         Assert.EndsWith(
@@ -1011,14 +1011,14 @@ public sealed class ReadModelsSyncTests
             iface.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.ReimbursedLoans;", iface.Content);
         Assert.Contains("using Library.Kernel.Values;", iface.Content);
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", iface.Content);
+        Assert.Contains("using Library.Lending.Contracts;", iface.Content);
         Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", iface.Content);
         Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", iface.Content);
         Assert.DoesNotContain("using Library.Lending.Contracts.Loans.Identifiers;", iface.Content);
 
         Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", impl.Content);
         Assert.Contains("using Library.Kernel.Values;", impl.Content);
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", impl.Content);
+        Assert.Contains("using Library.Lending.Contracts;", impl.Content);
         Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", impl.Content);
         Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", impl.Content);
 
@@ -1028,7 +1028,7 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", projector.Content);
         Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", projector.Content);
         Assert.Contains("using Library.Kernel.Values;", projector.Content);
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", projector.Content);
+        Assert.Contains("using Library.Lending.Contracts;", projector.Content);
         Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", projector.Content);
     }
 

@@ -200,6 +200,26 @@ static class ReadModelProjectorsRenderer
             usings.Add(contextNamespace);
         }
 
+        var includeEnrichedProjection = true;
+
+        if (projectModel is not null)
+        {
+            const string missingSentinel = "__missing__";
+            var enrichedNamespace = PlatformTypeLocator.ResolveNamespace(projectModel, "IEnrichedProjection", missingSentinel);
+
+            if (!string.Equals(enrichedNamespace, missingSentinel, StringComparison.Ordinal))
+            {
+                if (!string.Equals(enrichedNamespace, @namespace, StringComparison.Ordinal))
+                {
+                    usings.Add(enrichedNamespace);
+                }
+            }
+            else if (PersistenceRegistryRenderer.HasPlatformProject(projectModel, @namespace))
+            {
+                includeEnrichedProjection = false;
+            }
+        }
+
         foreach (var usingName in usings)
         {
             lines.Add($"using {usingName};");
@@ -211,7 +231,7 @@ static class ReadModelProjectorsRenderer
         for (var index = 0; index < projector.Events.Count; index++)
         {
             lines.Add("");
-            AddHandler(lines, projector, projector.Events[index]);
+            AddHandler(lines, projector, projector.Events[index], includeEnrichedProjection);
         }
 
         return string.Join('\n', lines) + "\n";
@@ -221,7 +241,8 @@ static class ReadModelProjectorsRenderer
     /// <param name="lines">The output lines to append the handler to.</param>
     /// <param name="projector">The projector specification.</param>
     /// <param name="handler">The resolved source event and its handler class name.</param>
-    private static void AddHandler(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler)
+    /// <param name="includeEnrichedProjection">Whether to include the <c>IEnrichedProjection</c> marker interface on the generated handler.</param>
+    private static void AddHandler(List<string> lines, ReadModelProjector projector, EventHandlerSpec handler, bool includeEnrichedProjection)
     {
         var pascal = SyncNaming.ModulePascal(projector.Name);
         var variable = CamelOf(pascal);
@@ -238,7 +259,10 @@ static class ReadModelProjectorsRenderer
             $"Projects the {kebab} read model from the {handler.EventType} event ({handler.EventId}).",
             ""));
         lines.Add(SyncNaming.ImplementsLine(projector.RecordId, "projection"));
-        lines.Add($"internal sealed class {handler.HandlerName} : IEventHandler<{handler.EventType}>, IEnrichedProjection");
+        var interfaces = includeEnrichedProjection
+            ? $"IEventHandler<{handler.EventType}>, IEnrichedProjection"
+            : $"IEventHandler<{handler.EventType}>";
+        lines.Add($"internal sealed class {handler.HandlerName} : {interfaces}");
         lines.Add("{");
         AddConstructorOf(lines, projector, handler);
 

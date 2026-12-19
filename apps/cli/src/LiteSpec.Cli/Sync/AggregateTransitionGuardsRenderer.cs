@@ -244,6 +244,16 @@ static class AggregateTransitionGuardsRenderer
         return lines;
     }
 
+    /// <summary>Normalizes a guard argument name (including dotted nested input paths such as <c>binding.capacityId</c>) into a valid camelCase C# parameter identifier without leading <c>@</c>.</summary>
+    /// <param name="name">The raw argument name from the use-case input.</param>
+    /// <returns>A valid camelCase identifier.</returns>
+    private static string ArgumentIdentifierOf(string name)
+    {
+        var normalized = name.Replace('.', '-');
+        var camel = SyncNaming.Camel(normalized);
+        return camel.Length > 0 ? camel : "value";
+    }
+
     /// <summary>The parameter documentation lines of one guard, one per argument.</summary>
     /// <param name="guard">The guard whose arguments are documented.</param>
     /// <returns>The documentation lines, indented one level.</returns>
@@ -254,7 +264,7 @@ static class AggregateTransitionGuardsRenderer
         foreach (var argument in guard.Arguments)
         {
             var meaning = argument.Meaning.Length > 0 ? argument.Meaning : $"The {argument.Name}.";
-            lines.Add($"    /// <param name=\"{SyncNaming.Camel(argument.Name)}\">{SyncNaming.EscapeXml(meaning)}</param>");
+            lines.Add($"    /// <param name=\"{ArgumentIdentifierOf(argument.Name)}\">{SyncNaming.EscapeXml(meaning)}</param>");
         }
 
         return lines;
@@ -264,13 +274,13 @@ static class AggregateTransitionGuardsRenderer
     /// <param name="guard">The guard to sign.</param>
     /// <returns>The comma joined typed parameters.</returns>
     private static string ParametersOf(Guard guard) =>
-        string.Join(", ", guard.Arguments.Select(argument => $"{argument.CSharpType} {SyncNaming.EscapeIdentifier(SyncNaming.Camel(argument.Name))}"));
+        string.Join(", ", guard.Arguments.Select(argument => $"{argument.CSharpType} {SyncNaming.EscapeIdentifier(ArgumentIdentifierOf(argument.Name))}"));
 
     /// <summary>The argument list text of one guard body call.</summary>
     /// <param name="guard">The guard whose arguments are passed.</param>
     /// <returns>The comma joined argument names.</returns>
     private static string ArgumentsOf(Guard guard) =>
-        string.Join(", ", guard.Arguments.Select(argument => SyncNaming.EscapeIdentifier(SyncNaming.Camel(argument.Name))));
+        string.Join(", ", guard.Arguments.Select(argument => SyncNaming.EscapeIdentifier(ArgumentIdentifierOf(argument.Name))));
 
     /// <summary>The local variable name a creation factory uses for the new root: the camelCase root name unless an argument takes it, then the first fallback name no argument takes.</summary>
     /// <param name="pascal">The root type name in PascalCase.</param>
@@ -279,7 +289,7 @@ static class AggregateTransitionGuardsRenderer
     private static string CreationLocalNameOf(string pascal, IReadOnlyList<ActArgument> arguments)
     {
         var taken = new HashSet<string>(
-            arguments.Select(argument => SyncNaming.Camel(argument.Name)),
+            arguments.Select(argument => ArgumentIdentifierOf(argument.Name)),
             StringComparer.Ordinal);
 
         foreach (var candidate in new[] { SyncNaming.Camel(pascal), "instance", "created", "createdRoot" })

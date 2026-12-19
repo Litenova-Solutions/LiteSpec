@@ -673,7 +673,7 @@ static class PersistenceRegistryRenderer
     /// <param name="model">The built project model holding the consumer configuration and the loaded source trees.</param>
     /// <param name="moduleNamespace">The namespace of the module, whose first segment names the Platform project folder.</param>
     /// <returns>True when a Platform project stands in the consumer.</returns>
-    private static bool HasPlatformProject(ProjectModel model, string moduleNamespace)
+    internal static bool HasPlatformProject(ProjectModel model, string moduleNamespace)
     {
         if (model.Config.PlatformRoot is { Length: > 0 } platformRoot && Directory.Exists(platformRoot))
         {
