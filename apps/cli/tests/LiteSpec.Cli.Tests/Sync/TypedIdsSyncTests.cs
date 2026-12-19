@@ -437,6 +437,87 @@ public sealed class TypedIdsSyncTests
         Assert.Equal(contractsFile.Content, secondFile.Content);
     }
 
+    /// <summary>With a sibling Contracts project, the grouped typed identifiers and the generated Contracts message naming them compile together with zero warnings and no Domain identifier using.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SiblingContractsTypedIdsAndGeneratedMessageCompileTogether()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs"));
+        var useCase = TestModel.Record(
+            "use-case",
+            "use-case/lending.borrow-copy",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
+            """
+            {"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.loan", "lending"),
+            AggregateRecord("aggregate/lending.copy", "lending"),
+            useCase);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        var typedIds = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("TypedIds.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.Contracts;", typedIds.Content);
+        var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts;", message.Content);
+        Assert.DoesNotContain(".Domain.", message.Content);
+        var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts;", result.Content);
+
+        const string support = """
+            #nullable enable
+            using System;
+
+            namespace Library.Kernel.Values
+            {
+                /// <summary>Shared typed identifier contract.</summary>
+                public interface ITypedId
+                {
+                    /// <summary>The underlying GUID value.</summary>
+                    Guid Value { get; }
+                }
+            }
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                /// <summary>A command carrying a result.</summary>
+                /// <typeparam name="TResult">The result type.</typeparam>
+                public interface ICommand<TResult>
+                {
+                }
+            }
+
+            namespace LiteBus.Messaging.Abstractions
+            {
+                /// <summary>Names the stable contract of one message type.</summary>
+                [AttributeUsage(AttributeTargets.Class)]
+                public sealed class MessageContractAttribute : Attribute
+                {
+                    /// <summary>Initializes a new instance of the <see cref="MessageContractAttribute"/> class.</summary>
+                    /// <param name="name">The contract name.</param>
+                    /// <param name="version">The contract version.</param>
+                    public MessageContractAttribute(string name, int version)
+                    {
+                        _ = name;
+                        _ = version;
+                    }
+                }
+            }
+            """;
+
+        var assembly = CompileIds(support, typedIds.Content, message.Content, result.Content);
+
+        Assert.NotNull(assembly.GetType("Library.Lending.Contracts.LoanId"));
+        Assert.NotNull(assembly.GetType("Library.Lending.Contracts.CopyId"));
+        Assert.Contains(assembly.GetTypes(), type => type.Name == "BorrowCopyCommand" && type.Namespace!.StartsWith("Library.Lending.Contracts.", StringComparison.Ordinal));
+        Assert.Contains(assembly.GetTypes(), type => type.Name == "BorrowCopyCommandResult" && type.Namespace!.StartsWith("Library.Lending.Contracts.", StringComparison.Ordinal));
+    }
+
     /// <summary>The identifier files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The typed identifier files the plan renders.</returns>

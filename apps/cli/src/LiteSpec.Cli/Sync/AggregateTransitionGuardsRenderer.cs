@@ -428,16 +428,18 @@ static partial class SyncPlan
     ///     Collects generated aggregate transition guard files when linked: one partial
     ///     root companion per aggregate with states, typed data, or transitions, in the
     ///     Domain folder of the aggregate. A disallowed transition whose trigger maps
-    ///     more than one refusal code reports an error and writes no companion for its
-    ///     aggregate, so no guard ever throws a guessed exception. A non-partial hand-written
-    ///     root of the same name in the folder reports an error and writes no companion,
-    ///     because a partial declaration beside it would not compile.
+    ///     more than one refusal code reports a non-blocking warning and writes no guard
+    ///     for that transition, so no guard ever throws a guessed exception; every
+    ///     unambiguous transition of the aggregate still gets its guard. A non-partial
+    ///     hand-written root of the same name in the folder reports an error and writes
+    ///     no companion, because a partial declaration beside it would not compile.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The target error list that receives sync-time contract errors.</param>
-    static partial void CollectAggregateTransitionGuards(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors)
+    /// <param name="warnings">The non-blocking warning list that receives sync-time shape-gate warnings.</param>
+    static partial void CollectAggregateTransitionGuards(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors, List<string> warnings)
     {
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is { Length: > 0 })
@@ -470,7 +472,7 @@ static partial class SyncPlan
                 .ToDictionary(pair => pair.Key, pair => pair.Value[0], StringComparer.Ordinal);
             var matrix = AggregateTransitionsRenderer.MatrixOf(name, stateNames, transitions, singleByTrigger);
 
-            var ambiguous = false;
+            var ambiguousTriggers = new HashSet<string>(StringComparer.Ordinal);
 
             foreach (var trigger in matrix.Disallowed
                 .Where(row => row.MovedBy.Length > 0)
@@ -479,16 +481,11 @@ static partial class SyncPlan
             {
                 if (codesByTrigger.TryGetValue(trigger, out var codes) && codes.Count > 1)
                 {
-                    errors.Add(
+                    warnings.Add(
                         $"Aggregate '{record.Id}' transition '{trigger}' has ambiguous refusal mapping ({string.Join(", ", codes)}); "
                         + "map exactly one refusal code to the trigger, then run sync again.");
-                    ambiguous = true;
+                    ambiguousTriggers.Add(trigger);
                 }
-            }
-
-            if (ambiguous)
-            {
-                continue;
             }
 
             var plural = Naming.PluralPascal(name);
@@ -503,7 +500,7 @@ static partial class SyncPlan
             }
 
             var initialState = InitialStateOf(matrix);
-            var guards = GuardsOf(model, matrix, codesByTrigger, name, pascal);
+            var guards = GuardsOf(model, matrix, codesByTrigger, ambiguousTriggers, name, pascal);
             var root = new AggregateTransitionGuardsRenderer.Root(
                 record.Id, name, record.Title, initialState, dataProperties, guards);
             var usings = UsingsOf(model, target, module, name, moduleNamespace, plural, dataFields, guards, initialState);
@@ -714,11 +711,13 @@ static partial class SyncPlan
     ///     The guards of one aggregate: one per act its allowed transitions name, in
     ///     declaration order, a creation act kept over instance acts of the same name.
     ///     The mapped exception of an act is the one refusal code its trigger maps, when
-    ///     exactly one code maps to it.
+    ///     exactly one code maps to it. An act whose trigger maps more than one refusal
+    ///     code writes no guard, because no record pins the one code it would throw.
     /// </summary>
     /// <param name="model">The built project model holding the moving use case records.</param>
     /// <param name="matrix">The transition matrix of the aggregate.</param>
     /// <param name="codesByTrigger">Every distinct refusal code each trigger maps, by trigger identifier.</param>
+    /// <param name="ambiguousTriggers">The triggers whose refusal mapping is ambiguous and whose guard is skipped.</param>
     /// <param name="name">The aggregate name in kebab-case.</param>
     /// <param name="pascal">The root type name in PascalCase.</param>
     /// <returns>The guards in declaration order.</returns>
@@ -726,6 +725,7 @@ static partial class SyncPlan
         ProjectModel model,
         AggregateTransitionsRenderer.Matrix matrix,
         Dictionary<string, List<string>> codesByTrigger,
+        HashSet<string> ambiguousTriggers,
         string name,
         string pascal)
     {
@@ -759,6 +759,12 @@ static partial class SyncPlan
             var movedBy = movedByByAct[act];
             var creationRow = rows.FirstOrDefault(row => row.From == "-");
             var creation = creationRow is not null;
+
+            if (!creation && ambiguousTriggers.Contains(rows[0].MovedBy.Trim()))
+            {
+                continue;
+            }
+
             var arguments = ActArgumentsOf(model, movedBy, pascal, creation);
             string? exception = null;
 

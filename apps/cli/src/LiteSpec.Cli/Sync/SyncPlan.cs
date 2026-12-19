@@ -655,7 +655,7 @@ static partial class SyncPlan
             case "aggregate-transition-guards":
             {
                 var files = new List<SyncedFile>();
-                CollectAggregateTransitionGuards(model, target, files, errors);
+                CollectAggregateTransitionGuards(model, target, files, errors, warnings);
                 return files;
             }
             case "mcp-tools":
@@ -954,7 +954,8 @@ static partial class SyncPlan
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="errors">The target error list.</param>
-    static partial void CollectAggregateTransitionGuards(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors);
+    /// <param name="warnings">The non-blocking warning list.</param>
+    static partial void CollectAggregateTransitionGuards(ProjectModel model, SyncTarget target, List<SyncedFile> files, List<string> errors, List<string> warnings);
 
     /// <summary>Collects generated MCP tool files when linked.</summary>
     /// <param name="model">The built project model.</param>

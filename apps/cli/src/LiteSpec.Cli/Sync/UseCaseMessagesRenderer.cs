@@ -101,6 +101,7 @@ static class UseCaseMessagesRenderer
     /// <param name="actingAccountClaimInput">The claim input field name supplying the acting account value, or null.</param>
     /// <param name="actingAccountGuidMember">Optional explicit interface member (optionally namespace-qualified) forwarding the claim input as a <see cref="Guid"/>.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessageDotnet(
         string useCaseId,
@@ -119,9 +120,10 @@ static class UseCaseMessagesRenderer
         string? actingAccountMarker = null,
         string? actingAccountClaimInput = null,
         string? actingAccountGuidMember = null,
-        ProjectModel? model = null)
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add(outputsNamespace);
@@ -237,6 +239,7 @@ static class UseCaseMessagesRenderer
     /// <param name="tenantIdNamespace">The optional namespace holding the typed tenant identifier.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="isTenantNone">Whether the command declares <c>access.tenant: none</c> and also exposes a tenantless system factory.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDispatchDotnet(
         string messageName,
@@ -249,9 +252,10 @@ static class UseCaseMessagesRenderer
         string tenantIdType = "Guid",
         string? tenantIdNamespace = null,
         ProjectModel? model = null,
-        bool isTenantNone = false)
+        bool isTenantNone = false,
+        SyncTarget? typedIdTarget = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
         usings.Add("LiteBus.Commands.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add("System");
@@ -272,7 +276,7 @@ static class UseCaseMessagesRenderer
 
         foreach (var field in fields)
         {
-            AddKernelFieldUsings(usings, model, field, @namespace, targetNamespace, typedIdSegment);
+            AddKernelFieldUsings(usings, model, field, @namespace, targetNamespace, typedIdSegment, typedIdTarget);
         }
 
         if (effectiveTenantNamespace is { Length: > 0 })
@@ -531,13 +535,15 @@ static class UseCaseMessagesRenderer
     /// <param name="namespace">The C# namespace of the dispatch record.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     private static void AddKernelFieldUsings(
         SortedSet<string> usings,
         ProjectModel? model,
         MessageField field,
         string @namespace,
         string targetNamespace,
-        string? typedIdSegment)
+        string? typedIdSegment,
+        SyncTarget? typedIdTarget = null)
     {
         if (model is null)
         {
@@ -546,6 +552,7 @@ static class UseCaseMessagesRenderer
 
         var segment = typedIdSegment is { Length: > 0 } ? typedIdSegment : "Domain";
         string? fallbackNamespace = null;
+        string? contractsNamespace = null;
         var fallbackComputed = false;
 
         foreach (var token in field.CSharpType.Split(['<', '>', '[', ']', ' ', '.', '?', ','], StringSplitOptions.RemoveEmptyEntries))
@@ -580,7 +587,22 @@ static class UseCaseMessagesRenderer
                         var resolvedModuleNamespace = module.Length > 0
                             ? SyncNaming.ResolveModule(targetNamespace, module)
                             : ModuleNamespaceOf(@namespace);
-                        fallbackNamespace = resolvedModuleNamespace + "." + segment + "." + Naming.PluralPascal(name) + ".Identifiers";
+                        var homeModule = module.Length > 0
+                            ? module
+                            : Naming.Kebab(ModuleNamespaceOf(@namespace).Split('.')[^1]);
+                        fallbackNamespace = SyncPlan.TypedIdUsingNamespaceOf(model, typedIdTarget, homeModule, name, segment, resolvedModuleNamespace);
+                        var ownerBase = resolvedModuleNamespace;
+
+                        if (ownerBase.EndsWith(".Contracts", StringComparison.Ordinal))
+                        {
+                            ownerBase = ownerBase[..^".Contracts".Length];
+                        }
+                        else if (ownerBase.EndsWith(".Domain", StringComparison.Ordinal))
+                        {
+                            ownerBase = ownerBase[..^".Domain".Length];
+                        }
+
+                        contractsNamespace = ownerBase + ".Contracts";
                     }
                 }
             }
@@ -588,6 +610,11 @@ static class UseCaseMessagesRenderer
             if (fallbackNamespace is { Length: > 0 })
             {
                 usings.Remove(fallbackNamespace);
+            }
+
+            if (contractsNamespace is { Length: > 0 })
+            {
+                usings.Remove(contractsNamespace);
             }
 
             if (baseType.Length > 2 && baseType.EndsWith("Id", StringComparison.Ordinal))
@@ -739,6 +766,7 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultDotnet(
         string useCaseId,
@@ -750,9 +778,10 @@ static class UseCaseMessagesRenderer
         string visibility = "public",
         string? recordStyle = null,
         string? typedIdSegment = null,
-        ProjectModel? model = null)
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -828,6 +857,7 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderMessagePartDotnet(
         string useCaseId,
@@ -839,8 +869,9 @@ static class UseCaseMessagesRenderer
         string visibility = "public",
         string? recordStyle = null,
         string? typedIdSegment = null,
-        ProjectModel? model = null) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs", visibility, recordStyle, typedIdSegment, model);
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs", visibility, recordStyle, typedIdSegment, model, typedIdTarget);
 
     /// <summary>
     ///     Renders one top-level part record of a result as C#: its own file in the
@@ -858,6 +889,7 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderResultPartDotnet(
         string useCaseId,
@@ -869,8 +901,9 @@ static class UseCaseMessagesRenderer
         string visibility = "public",
         string? recordStyle = null,
         string? typedIdSegment = null,
-        ProjectModel? model = null) =>
-        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment, model);
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null) =>
+        RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment, model, typedIdTarget);
 
     /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one sealed record with one positional parameter or init property per field.</summary>
     /// <param name="useCaseId">The use case identifier the part implements.</param>
@@ -884,6 +917,7 @@ static class UseCaseMessagesRenderer
     /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderPartDotnet(
         string useCaseId,
@@ -896,9 +930,10 @@ static class UseCaseMessagesRenderer
         string visibility,
         string? recordStyle,
         string? typedIdSegment,
-        ProjectModel? model = null)
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model);
+        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -964,6 +999,7 @@ static class UseCaseMessagesRenderer
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="bypassSuppression">When true, render part files even when a hand-written file of the same name exists.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     private static void AddPartFiles(
         string useCaseId,
         IReadOnlyList<MessageField> fields,
@@ -977,7 +1013,8 @@ static class UseCaseMessagesRenderer
         string typedIdSegment,
         List<SyncPlan.SyncedFile> files,
         bool bypassSuppression = false,
-        ProjectModel? model = null)
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null)
     {
         foreach (var part in PartsOf(fields, ownerTypeName))
         {
@@ -988,8 +1025,8 @@ static class UseCaseMessagesRenderer
             }
 
             var content = isResult
-                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment, model)
-                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment, model);
+                ? RenderResultPartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment, model, typedIdTarget)
+                : RenderMessagePartDotnet(useCaseId, part.TypeName, part.Meaning, part.Fields, @namespace, targetNamespace, visibility, recordStyle, typedIdSegment, model, typedIdTarget);
             files.Add(new SyncPlan.SyncedFile(Path.Combine(folder, part.TypeName + ".generated.cs"), content));
         }
     }
@@ -1139,10 +1176,11 @@ static class UseCaseMessagesRenderer
                             null,
                             idempotencyKeyTemplate,
                             typedIdSegment,
-                            model: model)));
+                            model: model,
+                            typedIdTarget: target)));
                     RecordAudit(model, module, record.Id, messagePath, "generated", null, "file-name");
 
-                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, null, typedIdSegment, files, bypassSuppression, model);
+                    AddPartFiles(record.Id, inputFields, messageName, inputsFolder, inputsNamespace, target.Namespace, isResult: false, visibility, null, typedIdSegment, files, bypassSuppression, model, target);
 
                     if (kind == "command"
                         && isPublic
@@ -1163,7 +1201,8 @@ static class UseCaseMessagesRenderer
                                 tenantIdType,
                                 tenantIdNamespace,
                                 model,
-                                IsTenantNone(record))));
+                                IsTenantNone(record),
+                                typedIdTarget: target)));
                         RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
                     }
                 }
@@ -1224,10 +1263,11 @@ static class UseCaseMessagesRenderer
                             visibility,
                             null,
                             typedIdSegment,
-                            model)));
+                            model,
+                            typedIdTarget: target)));
                     RecordAudit(model, module, record.Id, resultPath, "generated", null, "file-name");
 
-                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, null, typedIdSegment, files, bypassSuppression, model);
+                    AddPartFiles(record.Id, resultFields, resultName, outputsFolder, outputsNamespace, target.Namespace, isResult: true, visibility, null, typedIdSegment, files, bypassSuppression, model, target);
                 }
                 else
                 {
@@ -2430,13 +2470,15 @@ static class UseCaseMessagesRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The using namespace names in sorted order.</returns>
     private static SortedSet<string> UsingsOf(
         IReadOnlyList<MessageField> fields,
         string @namespace,
         string targetNamespace,
         string? typedIdSegment = null,
-        ProjectModel? model = null)
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null)
     {
         var moduleNamespace = ModuleNamespaceOf(@namespace);
         var root = moduleNamespace.Split('.')[0];
@@ -2483,7 +2525,10 @@ static class UseCaseMessagesRenderer
                         var resolvedModuleNamespace = module.Length > 0
                             ? SyncNaming.ResolveModule(targetNamespace, module)
                             : moduleNamespace;
-                        usings.Add(resolvedModuleNamespace + "." + segment + "." + Naming.PluralPascal(name) + ".Identifiers");
+                        var homeModule = module.Length > 0
+                            ? module
+                            : Naming.Kebab(moduleNamespace.Split('.')[^1]);
+                        usings.Add(SyncPlan.TypedIdUsingNamespaceOf(model, typedIdTarget, homeModule, name, segment, resolvedModuleNamespace));
                     }
                 }
             }

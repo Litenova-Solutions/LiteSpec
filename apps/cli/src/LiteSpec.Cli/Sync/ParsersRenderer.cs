@@ -1203,10 +1203,8 @@ static class ParsersRenderer
         IReadOnlyList<ParserField> fields)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal);
-        var placement = SyncPlan.TypedIdsPlacementOf(model, currentTarget);
         var pattern = SyncPlan.TypedIdsNamespacePatternOf(model, currentTarget);
         var root = pattern.Length > 0 ? pattern.Split('.')[0] : currentTarget.Namespace.Split('.')[0];
-        var segment = SyncPlan.TypedIdSegmentOf(placement);
 
         foreach (var field in fields)
         {
@@ -1228,21 +1226,14 @@ static class ParsersRenderer
                             ?.Module ?? fallbackModule;
                     }
 
-                    var ownerNamespace = pattern.Length > 0 && SyncNaming.HasModulePlaceholder(pattern)
-                        ? TrimLayerSuffix(SyncNaming.ResolveModule(pattern, home))
-                        : root + "." + SyncNaming.ModulePascal(home);
-
-                    usings.Add($"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers");
+                    usings.Add(SyncPlan.TypedIdNamespaceOf(model, currentTarget, home, aggregateName));
                 }
                 else if (field.Identifies is { Length: > 0 } actorId && actorId.StartsWith("actor/", StringComparison.Ordinal))
                 {
                     var actorName = Naming.UseCaseStem(SyncNaming.StripFragment(actorId));
                     if (actorName.Length > 0)
                     {
-                        var ownerNamespace = pattern.Length > 0 && SyncNaming.HasModulePlaceholder(pattern)
-                            ? TrimLayerSuffix(SyncNaming.ResolveModule(pattern, fallbackModule))
-                            : root + "." + SyncNaming.ModulePascal(fallbackModule);
-                        usings.Add($"{ownerNamespace}.{segment}.{Naming.PluralPascal(actorName)}.Identifiers");
+                        usings.Add(SyncPlan.TypedIdNamespaceOf(model, currentTarget, fallbackModule, actorName));
                     }
                 }
             }
@@ -1625,24 +1616,6 @@ static class ParsersRenderer
     /// <returns>True when <paramref name="typeName"/> ends with <c>?</c>; otherwise false.</returns>
     private static bool IsNullableSource(string typeName) =>
         typeName.EndsWith('?');
-
-    /// <summary>Trims <c>.Contracts</c> or <c>.Domain</c> from a resolved module namespace pattern.</summary>
-    /// <param name="resolved">The resolved namespace string.</param>
-    /// <returns>The namespace without a trailing <c>.Contracts</c> or <c>.Domain</c> suffix.</returns>
-    private static string TrimLayerSuffix(string resolved)
-    {
-        if (resolved.EndsWith(".Contracts", StringComparison.Ordinal))
-        {
-            return resolved[..^".Contracts".Length];
-        }
-
-        if (resolved.EndsWith(".Domain", StringComparison.Ordinal))
-        {
-            return resolved[..^".Domain".Length];
-        }
-
-        return resolved;
-    }
 
     /// <summary>The plural aggregate folder segment of a use case, or null for a module-level use case.</summary>
     /// <param name="model">The built project model.</param>

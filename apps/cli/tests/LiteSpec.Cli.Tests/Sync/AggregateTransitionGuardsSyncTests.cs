@@ -551,12 +551,14 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
-    ///     Sync reports an error and writes no companion for an aggregate whose disallowed
-    ///     transition trigger maps two refusal codes, while other aggregates still sync.
+    ///     Sync reports a non-blocking warning and skips only the ambiguous transition
+    ///     guard when a disallowed transition trigger maps two refusal codes: the loan
+    ///     companion still writes its creation and unambiguous transition guards, and
+    ///     other aggregates still sync, so sync exits clean.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncReportsAmbiguousRefusalMappingAndSkipsTheAggregate()
+    public void SyncWarnsOnAmbiguousRefusalMappingAndSkipsOnlyTheAmbiguousTransitionGuard()
     {
         using var temp = ModelFixture.Prepare("small");
         var returnCopy = Path.Combine(
@@ -564,16 +566,29 @@ public sealed class AggregateTransitionGuardsSyncTests
         File.AppendAllText(
             returnCopy,
             "\n- id: result/return-copy.copy-unavailable\n  title: Copy unavailable\n  outcome: refusal\n  meaning: The copy is not available.\n  refusal: refusal/lending.copy-not-available\n");
+        RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
         RemoveHandWrittenRoot(temp.Path, "Copies", "Copy.cs");
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
-        Assert.Equal(1, result.Status);
+        Assert.Equal(0, result.Status);
+        Assert.Contains("warning:", result.Stderr, StringComparison.Ordinal);
         Assert.Contains("ambiguous refusal mapping", result.Stderr, StringComparison.Ordinal);
 
         var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
-        Assert.False(File.Exists(Path.Combine(folder, "Loans", "Loan.generated.cs")), "no loan companion beside the error");
+        var loanFile = Path.Combine(folder, "Loans", "Loan.generated.cs");
+        Assert.True(File.Exists(loanFile), "loan companion still written without the ambiguous guard");
+
+        var loanText = File.ReadAllText(loanFile);
+        Assert.DoesNotContain("ReturnCopy", loanText);
+        Assert.Contains("public static Loan BorrowCopy(CopyId copyId, ReaderId? readerId)", loanText);
+        Assert.Contains("public void MoveToOverdue()", loanText);
+        Assert.Contains("State = new LoanOverdueState();", loanText);
         Assert.True(File.Exists(Path.Combine(folder, "Copies", "Copy.generated.cs")), "copy companion still written");
+
+        var again = TestCli.Run("sync", "--root", temp.Path);
+        Assert.Equal(0, again.Status);
+        Assert.Equal(loanText, File.ReadAllText(loanFile));
     }
 
     /// <summary>
@@ -599,7 +614,7 @@ public sealed class AggregateTransitionGuardsSyncTests
             }
         }
 
-        var result = TestCli.Run("scaffold", "aggregate/lending.loan", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", "aggregate/lending.loan", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         var rootFile = Path.Combine(folder, "Loan.cs");

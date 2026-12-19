@@ -83,6 +83,25 @@ function hasGeneratedHeader(context) {
 }
 
 /**
+ * Whether the file is an installed UI registry primitive or block under
+ * `src/lib/components/ui/` or `src/lib/components/blocks/`.
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a controlled registry component file.
+ */
+function isRegistryComponentFile(fileName) {
+  return /(?:^|\/)src\/lib\/components\/(?:ui|blocks)\//.test(fileName);
+}
+
+/**
+ * Whether the file is a test file (`*.test.*`, `*.spec.*`, or under `tests/`).
+ * @param {string} fileName the normalized file name.
+ * @returns {boolean} true for a test file.
+ */
+function isTestFile(fileName) {
+  return /(?:^|\/)tests\/|\.(?:test|spec)\.(?:svelte\.ts|ts|js)$/i.test(fileName);
+}
+
+/**
  * Whether the file is a component or logic file the budget covers: a
  * `.svelte` component or a `.ts` module, including `.svelte.ts`.
  * @param {string} fileName the normalized file name.
@@ -140,6 +159,8 @@ const componentSizeBudget = {
       isI18nFile(fileName) ||
       isGeneratedSuffixFile(fileName) ||
       isFrameFile(fileName) ||
+      isRegistryComponentFile(fileName) ||
+      isTestFile(fileName) ||
       isPageFile(fileName) ||
       !isBudgetFile(fileName)
     ) {

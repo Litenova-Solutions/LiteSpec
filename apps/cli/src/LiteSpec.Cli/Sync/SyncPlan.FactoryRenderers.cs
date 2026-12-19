@@ -140,7 +140,8 @@ static partial class SyncPlan
             moduleNamespace,
             TypedIdsPlacementOf(model, target),
             TypedIdsNamespacePatternOf(model, target),
-            model);
+            model,
+            typedIdTarget: target);
 
     /// <summary>The using namespaces a set of typed fields needs, honoring explicit typed-ID placement and namespace patterns.</summary>
     /// <param name="fields">The typed fields a generated record carries, with their nested fields.</param>
@@ -148,13 +149,15 @@ static partial class SyncPlan
     /// <param name="typedIdPlacement">Optional typed-ID placement (<c>contracts</c> or <c>domain</c>).</param>
     /// <param name="targetNamespace">Optional namespace pattern containing <c>{Module}</c> or <c>{module}</c>.</param>
     /// <param name="model">Optional built project model for resolving module-less aggregate identifiers.</param>
+    /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The using namespace names in sorted order.</returns>
     internal static List<string> FieldUsingsOf(
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
         string moduleNamespace,
         string? typedIdPlacement,
         string? targetNamespace,
-        ProjectModel? model = null)
+        ProjectModel? model = null,
+        SyncTarget? typedIdTarget = null)
     {
         var root = moduleNamespace.Split('.')[0];
         var segment = TypedIdSegmentOf(typedIdPlacement);
@@ -204,7 +207,7 @@ static partial class SyncPlan
                 if (home is { Length: > 0 })
                 {
                     var ownerNamespace = ResolveTypedIdModuleNamespace(root, home, targetNamespace);
-                    usings.Add($"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(name)}.Identifiers");
+                    usings.Add(TypedIdUsingNamespaceOf(model, typedIdTarget, home, name, segment, ownerNamespace));
                 }
             }
         }
@@ -396,7 +399,96 @@ static partial class SyncPlan
         var ownerNamespace = ResolveTypedIdModuleNamespace(root, module, pattern);
         var segment = TypedIdSegmentOf(TypedIdsPlacementOf(model, currentTarget));
 
+        if (ownerNamespace.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            ownerNamespace = ownerNamespace[..^".Contracts".Length];
+        }
+        else if (ownerNamespace.EndsWith(".Domain", StringComparison.Ordinal))
+        {
+            ownerNamespace = ownerNamespace[..^".Domain".Length];
+        }
+
+        var moduleFolder = ResolveDotnetFolder(model.Config.Root, currentTarget, module);
+
+        if (HasSeparateContractsProject(moduleFolder) || HasSeparateContractsProject(model, module))
+        {
+            return ownerNamespace + ".Contracts";
+        }
+
         return $"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers";
+    }
+
+    /// <summary>The typed identifier using namespace for one aggregate: the flat Contracts namespace when a sibling Contracts project holds the identifier, otherwise the identifier folder of the stated segment. Callers resolve Kernel-hosted identifiers first.</summary>
+    /// <param name="model">The built project model, or null when no model resolves placement.</param>
+    /// <param name="target">The active sync target, or null to resolve one from the model.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="aggregateName">The aggregate name in kebab-case.</param>
+    /// <param name="segment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
+    /// <param name="ownerNamespace">The resolved owning module namespace.</param>
+    /// <returns>The typed identifier using namespace.</returns>
+    internal static string TypedIdUsingNamespaceOf(ProjectModel? model, SyncTarget? target, string module, string aggregateName, string segment, string ownerNamespace)
+    {
+        var ownerBase = TrimTypedIdLayerSuffix(ownerNamespace);
+
+        if (model is not null)
+        {
+            var effectiveTarget = target ?? ResolveTypedIdTarget(model);
+
+            if (effectiveTarget is not null)
+            {
+                var resolved = TypedIdNamespaceOf(model, effectiveTarget, module, aggregateName);
+
+                if (resolved.EndsWith(".Contracts", StringComparison.Ordinal)
+                    || string.Equals(segment, "Domain", StringComparison.Ordinal))
+                {
+                    return resolved;
+                }
+            }
+        }
+
+        return $"{ownerBase}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers";
+    }
+
+    /// <summary>The sync target resolving typed identifier placement: the configured or derived typed-ids target, otherwise the first configured or derived .NET target.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The typed identifier target, or null when the model declares no .NET target.</returns>
+    internal static SyncTarget? ResolveTypedIdTarget(ProjectModel model)
+    {
+        var configured = model.Config.Sync.FirstOrDefault(item =>
+                string.Equals(item.Kind, "typed-ids", StringComparison.Ordinal)
+                && string.Equals(item.Stack, "dotnet", StringComparison.Ordinal)
+                && item.Path.Length > 0)
+            ?? model.Config.Sync.FirstOrDefault(item =>
+                string.Equals(item.Stack, "dotnet", StringComparison.Ordinal) && item.Path.Length > 0);
+
+        if (configured is not null)
+        {
+            return configured;
+        }
+
+        var derived = DeriveTargets(model.Config);
+
+        return derived.FirstOrDefault(item => string.Equals(item.Kind, "typed-ids", StringComparison.Ordinal))
+            ?? derived.FirstOrDefault(item =>
+                string.Equals(item.Stack, "dotnet", StringComparison.Ordinal) && item.Path.Length > 0);
+    }
+
+    /// <summary>Trims a trailing <c>.Contracts</c> or <c>.Domain</c> segment from an owning module namespace.</summary>
+    /// <param name="ownerNamespace">The resolved owning module namespace.</param>
+    /// <returns>The owning module namespace without a trailing Contracts or Domain segment.</returns>
+    private static string TrimTypedIdLayerSuffix(string ownerNamespace)
+    {
+        if (ownerNamespace.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            return ownerNamespace[..^".Contracts".Length];
+        }
+
+        if (ownerNamespace.EndsWith(".Domain", StringComparison.Ordinal))
+        {
+            return ownerNamespace[..^".Domain".Length];
+        }
+
+        return ownerNamespace;
     }
 
     /// <summary>The canonical <c>AccessPolicies</c> namespace (<c>&lt;Root&gt;.Platform.Access</c>).</summary>

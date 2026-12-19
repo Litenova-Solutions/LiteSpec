@@ -347,6 +347,8 @@ static class ReadModelsRenderer
             var keyModule = keyHome is { Length: > 0 } ? keyHome : module;
             keyNamespace = projectModel is not null && target is not null
                 ? SyncPlan.TypedIdNamespaceOf(projectModel, target, keyModule, keyName)
+                : projectModel is not null && SyncPlan.ResolveTypedIdTarget(projectModel) is { } fallbackTarget
+                    ? SyncPlan.TypedIdNamespaceOf(projectModel, fallbackTarget, keyModule, keyName)
                 : moduleNamespace.Split('.')[0] + "." + SyncNaming.ModulePascal(keyModule)
                     + ".Domain." + Naming.PluralPascal(keyName) + ".Identifiers";
         }

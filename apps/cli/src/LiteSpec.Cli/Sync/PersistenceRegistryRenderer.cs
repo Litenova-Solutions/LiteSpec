@@ -513,7 +513,7 @@ static class PersistenceRegistryRenderer
             }
             var entries = group;
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
-            var registry = RegistryOf(module, entries, moduleNamespace, typedIdSegment, model);
+            var registry = RegistryOf(module, entries, moduleNamespace, typedIdSegment, model, target);
 
             if (registry.TypedIds.Count == 0
                 && registry.ValueWrappers.Count == 0
@@ -547,13 +547,24 @@ static class PersistenceRegistryRenderer
     /// <param name="moduleNamespace">The namespace of the module.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers: Contracts or Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
+    /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The module registry.</returns>
-    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace, string typedIdSegment = "Domain", ProjectModel? model = null)
+    private static Registry RegistryOf(string module, IEnumerable<Record> aggregates, string moduleNamespace, string typedIdSegment = "Domain", ProjectModel? model = null, SyncTarget? target = null)
     {
         var typedIds = new List<StoredType>();
         var wrappers = new List<StoredType>();
         var closedSets = new List<Hierarchy>();
         var stateHierarchies = new List<Hierarchy>();
+        var ownerBase = moduleNamespace;
+
+        if (ownerBase.EndsWith(".Contracts", StringComparison.Ordinal))
+        {
+            ownerBase = ownerBase[..^".Contracts".Length];
+        }
+        else if (ownerBase.EndsWith(".Domain", StringComparison.Ordinal))
+        {
+            ownerBase = ownerBase[..^".Domain".Length];
+        }
 
         foreach (var record in aggregates)
         {
@@ -569,7 +580,9 @@ static class PersistenceRegistryRenderer
             var idNamespace = model is not null
                 && PlatformTypeLocator.ResolveKernelTypeNamespace(model, idName) is { Length: > 0 } kernelNamespace
                     ? kernelNamespace
-                    : moduleNamespace + "." + typedIdSegment + "." + plural + ".Identifiers";
+                    : model is not null && target is not null
+                        ? SyncPlan.TypedIdNamespaceOf(model, target, module, name)
+                        : ownerBase + "." + typedIdSegment + "." + plural + ".Identifiers";
 
             typedIds.Add(new StoredType(idName, idNamespace));
 

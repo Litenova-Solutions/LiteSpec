@@ -856,6 +856,39 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain(".Domain.Copies.Identifiers", text);
     }
 
+    /// <summary>With a sibling Contracts project, a cross-module message, its dispatch factory and its result import the flat Contracts namespace holding the grouped typed identifiers, never a Domain identifier folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SiblingContractsProjectMessagesImportFlatContractsTypedIdNamespace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
+        AppendUseCaseMessagesTarget(temp.Path);
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "via": ["module/reporting"], "inputs": [{"name": "copyId", "meaning": "The copy the reader borrows.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
+
+        Assert.Empty(plan.Errors);
+        var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("Library.Lending.Contracts", message.AbsolutePath);
+        Assert.Contains("using Library.Lending.Contracts;", message.Content);
+        Assert.DoesNotContain(".Domain.Copies.Identifiers", message.Content);
+        Assert.DoesNotContain(".Domain.Loans.Identifiers", message.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain", message.Content);
+
+        var dispatch = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts;", dispatch.Content);
+        Assert.DoesNotContain(".Domain.Copies.Identifiers", dispatch.Content);
+
+        var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts;", result.Content);
+        Assert.DoesNotContain(".Domain.Loans.Identifiers", result.Content);
+    }
+
     /// <summary>A command whose idempotency mode is not key, or whose key mode omits a key template, renders no IdempotencyKey property.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

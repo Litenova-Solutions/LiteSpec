@@ -1623,10 +1623,6 @@ static class ValidatorsRenderer
         IReadOnlyList<ValidatorField> fields)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal);
-        var placement = SyncPlan.TypedIdsPlacementOf(model, currentTarget);
-        var pattern = SyncPlan.TypedIdsNamespacePatternOf(model, currentTarget);
-        var root = pattern.Length > 0 ? pattern.Split('.')[0] : currentTarget.Namespace.Split('.')[0];
-        var segment = SyncPlan.TypedIdSegmentOf(placement);
 
         void Scan(IEnumerable<ValidatorField> list)
         {
@@ -1672,33 +1668,11 @@ static class ValidatorsRenderer
                     ?.Module ?? fallbackModule;
             }
 
-            var ownerNamespace = pattern.Length > 0 && SyncNaming.HasModulePlaceholder(pattern)
-                ? TrimLayerSuffix(SyncNaming.ResolveModule(pattern, home))
-                : root + "." + SyncNaming.ModulePascal(home);
-
-            usings.Add($"{ownerNamespace}.{segment}.{SyncNaming.PluralPascal(aggregateName)}.Identifiers");
+            usings.Add(SyncPlan.TypedIdNamespaceOf(model, currentTarget, home, aggregateName));
         }
 
         Scan(fields);
         return [.. usings];
-    }
-
-    /// <summary>Trims <c>.Contracts</c> or <c>.Domain</c> from a resolved module namespace pattern.</summary>
-    /// <param name="resolved">The resolved namespace string.</param>
-    /// <returns>The trimmed module base namespace.</returns>
-    private static string TrimLayerSuffix(string resolved)
-    {
-        if (resolved.EndsWith(".Contracts", StringComparison.Ordinal))
-        {
-            return resolved[..^".Contracts".Length];
-        }
-
-        if (resolved.EndsWith(".Domain", StringComparison.Ordinal))
-        {
-            return resolved[..^".Domain".Length];
-        }
-
-        return resolved;
     }
 
     /// <summary>Inspects non-generated C# files in a use-case folder to check whether a hand-written validator replaces generation or only contributes <c>ValidateCrossFieldRules</c>.</summary>
