@@ -1,0 +1,71 @@
+using LiteSpec.Cli.Sync;
+
+namespace LiteSpec.Cli.Tests.Sync;
+
+/// <summary>Proves an integration event whose payload declares MessageId or OccurredAt renders that member once, as a positional parameter.</summary>
+public sealed class ContractEventsPayloadCollisionTests
+{
+    /// <summary>An integration event whose payload includes occurred-at renders OccurredAt as a positional parameter and not as a body property.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventWithOccurredAtPayloadFieldRendersOccurredAtOnlyAsPositionalParameter()
+    {
+        var text = ContractEventsRenderer.RenderDotnet(
+            IntegrationEventWith(
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                new DomainEventsRenderer.DomainEventField("occurred-at", "DateTimeOffset")),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("    DateTimeOffset OccurredAt) : IEvent, IIntegrationEvent\n", text);
+        Assert.DoesNotContain("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
+        Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
+    }
+
+    /// <summary>An integration event whose payload includes message-id renders MessageId as a positional parameter and not as a body property.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventWithMessageIdPayloadFieldRendersMessageIdOnlyAsPositionalParameter()
+    {
+        var text = ContractEventsRenderer.RenderDotnet(
+            IntegrationEventWith(
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                new DomainEventsRenderer.DomainEventField("message-id", "Guid")),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("    Guid MessageId) : IEvent, IIntegrationEvent\n", text);
+        Assert.DoesNotContain("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
+        Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
+    }
+
+    /// <summary>An integration event whose payload includes neither occurred-at nor message-id emits both envelope properties.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventWithoutPayloadCollisionFieldsEmitsBothEnvelopeProperties()
+    {
+        var text = ContractEventsRenderer.RenderDotnet(
+            IntegrationEventWith(
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan")),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("    LoanId LoanId) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
+        Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
+    }
+
+    /// <summary>An integration event carrying the given payload fields and no translated domain event.</summary>
+    /// <param name="fields">The payload fields the integration event carries.</param>
+    /// <returns>The contract event to render.</returns>
+    private static ContractEventsRenderer.ContractEvent IntegrationEventWith(params DomainEventsRenderer.DomainEventField[] fields) =>
+        new(
+            "integration-event/lending.loan-borrowed",
+            "LoanBorrowedIntegrationEvent",
+            "A copy was lent to a reader, published to other contexts.",
+            fields,
+            EventType: "loan.borrowed",
+            Source: "/lending/loans",
+            Subject: null,
+            DomainEventType: null,
+            DomainEventNamespace: null,
+            TranslatedFields: [],
+            IsIntegrationEvent: true);
+}

@@ -266,7 +266,7 @@ static class RecurringJobsRenderer
             lines.Add($"    private static {spec.Command.MessageName} CreateCommand()");
             lines.Add("    {");
 
-            if (spec.Command.Inputs.All(input => !input.Required))
+            if (spec.Command.Inputs.All(input => !input.Required) && spec.Command.CanConstructWithDefaults)
             {
                 var defaultArgs = spec.Command.Inputs.Select(_ => "default").ToList();
                 var ctor = ReactionDispatchRenderer.BuildCommandConstruction(spec.Command, defaultArgs);
@@ -419,7 +419,7 @@ static class RecurringJobsRenderer
     {
         var requiredInputs = command.Inputs.Where(input => input.Required).ToList();
 
-        if (requiredInputs.Count == 0)
+        if (requiredInputs.Count == 0 && command.CanConstructWithDefaults)
         {
             var args = command.Inputs.Select(_ => "default").ToList();
             var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, args);
@@ -428,6 +428,7 @@ static class RecurringJobsRenderer
         }
 
         if (requiredInputs.Count == 1
+            && command.CanConstructWithDefaults
             && ReactionDispatchRenderer.IsTenantField(requiredInputs[0].Name, requiredInputs[0].Identifies))
         {
             var tenantInput = requiredInputs[0];

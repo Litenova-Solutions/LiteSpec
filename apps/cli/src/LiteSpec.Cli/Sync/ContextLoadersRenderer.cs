@@ -27,7 +27,10 @@ namespace LiteSpec.Cli.Sync;
 ///     cleanly with no suppressed audit entry. A hand-written message handler that does not
 ///     reference the generated context type likewise skips generation, and a query that
 ///     reads an aggregate without an identifying input or a bindable loader generates no
-///     context or loader file and records no error.
+///     context or loader file and records no error. A read of an aggregate owned by another
+///     module is skipped with no error, because a module loads cross-module data through
+///     contracts and ports rather than the other module's Domain types or repositories, so
+///     a use case whose reads are all in other modules generates no context or loader file.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ContextLoadersRenderer
@@ -413,7 +416,7 @@ static class ContextLoadersRenderer
     /// <returns>The constructor parameter name.</returns>
     private static string ParameterOf(ContextReadSpec read) => VariableOf(read).TrimStart('@') + "Repository";
 
-    /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input. A query read with no identifying input or bindable loader resolves nothing and records no error, because a query that lists or scans an aggregate declares no single-aggregate identity.</summary>
+    /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input. A query read with no identifying input or bindable loader resolves nothing and records no error, because a query that lists or scans an aggregate declares no single-aggregate identity. A read of an aggregate owned by another module resolves nothing and records no error.</summary>
     /// <param name="model">The built project model, resolving each read aggregate's module folder.</param>
     /// <param name="target">The validated <c>context-loaders</c> sync target.</param>
     /// <param name="record">The use case record.</param>
@@ -446,6 +449,15 @@ static class ContextLoadersRenderer
             if (writes.Contains(baseId)
                 || !SyncNaming.TrySplitAggregateIdentifies(baseId, out var readModule, out var aggregateName)
                 || aggregateName.Length == 0)
+            {
+                continue;
+            }
+
+            // A read of an aggregate owned by another module loads through that
+            // module's contracts and ports, never through its Domain types or
+            // repository, so the generated context skips it with no error.
+            if (readModule is not null
+                && !string.Equals(readModule, module, StringComparison.Ordinal))
             {
                 continue;
             }

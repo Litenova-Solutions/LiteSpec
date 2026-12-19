@@ -459,12 +459,13 @@ static partial class SyncPlan
     ///     Domain folder of the aggregate. A disallowed transition whose trigger maps
     ///     more than one refusal code reports a non-blocking warning and writes no guard
     ///     for that transition, so no guard ever throws a guessed exception; every
-    ///     unambiguous transition of the aggregate still gets its guard. A non-partial
-    ///     hand-written root of the same name in the folder reports an error and writes
-    ///     no companion, because a partial declaration beside it would not compile.
-    ///     A hand-written partial root that already owns its lifecycle and declares no
-    ///     partial body hook writes no companion and reports no error, because the
-    ///     companion would duplicate the lifecycle and data the hand-written part owns.
+    ///     unambiguous transition of the aggregate still gets its guard. A hand-written
+    ///     root that already owns its lifecycle and declares no partial body hook writes
+    ///     no companion and reports no error, whether or not it is partial, because the
+    ///     companion would duplicate the lifecycle and data the hand-written root owns.
+    ///     A non-partial hand-written root of the same name in the folder that does not
+    ///     own its lifecycle reports an error and writes no companion, because a partial
+    ///     declaration beside it would not compile.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
@@ -524,15 +525,15 @@ static partial class SyncPlan
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var folder = Path.Combine(ResolveDotnetFolder(model.Config.Root, target, module), "Domain", plural);
 
+            if (HandWrittenPartialOwnsLifecycle(folder, pascal))
+            {
+                continue;
+            }
+
             if (CollidesWithHandWrittenRoot(folder, pascal))
             {
                 errors.Add(
                     $"Aggregate '{record.Id}' hand-written root '{pascal}' is not partial; declare it partial so the generated companion can join it, then run sync again.");
-                continue;
-            }
-
-            if (HandWrittenPartialOwnsLifecycle(folder, pascal))
-            {
                 continue;
             }
 
@@ -1052,16 +1053,16 @@ static partial class SyncPlan
     }
 
     /// <summary>
-    ///     Whether a hand-written partial root already owns its lifecycle without
-    ///     declaring a guard body hook: a top-level partial part in the aggregate
-    ///     folder derives from the kernel aggregate root or declares a <c>State</c>
-    ///     property, and no partial part declares a partial method whose name ends
-    ///     with <c>Body</c>, so a generated companion would duplicate the lifecycle
-    ///     and data the hand-written parts own.
+    ///     Whether a hand-written root already owns its lifecycle without declaring a
+    ///     guard body hook, regardless of the <c>partial</c> modifier: a top-level part
+    ///     in the aggregate folder declares a <c>State</c> property or a constructor, and
+    ///     no part declares a partial method whose name ends with <c>Body</c>, so a
+    ///     generated companion would duplicate the lifecycle and data the hand-written
+    ///     root owns.
     /// </summary>
     /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
     /// <param name="pascal">The root type name in PascalCase.</param>
-    /// <returns>True when a hand-written partial root owns its lifecycle and declares no partial body hook.</returns>
+    /// <returns>True when a hand-written root owns its lifecycle and declares no partial body hook.</returns>
     private static bool HandWrittenPartialOwnsLifecycle(string folder, string pascal)
     {
         if (!Directory.Exists(folder))
@@ -1095,8 +1096,7 @@ static partial class SyncPlan
                 foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is TypeDeclarationSyntax
-                        || declaration.Identifier.ValueText != pascal
-                        || !declaration.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
+                        || declaration.Identifier.ValueText != pascal)
                     {
                         continue;
                     }

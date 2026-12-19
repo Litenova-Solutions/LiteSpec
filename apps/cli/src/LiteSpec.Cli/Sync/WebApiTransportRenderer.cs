@@ -123,6 +123,9 @@ static class WebApiTransportRenderer
 
         /// <summary>Gets or sets the behavior modules path the cached refusal categories were read from.</summary>
         internal string? RefusalModulesPath { get; set; }
+
+        /// <summary>Gets or sets the name of the route-mapping method the Platform endpoint contract declares for this operation, or null when not yet resolved.</summary>
+        internal string? EndpointMapMethodName { get; set; }
     }
 
     /// <summary>
@@ -1267,9 +1270,10 @@ static class WebApiTransportRenderer
             + $"\"{SyncNaming.EscapeLiteral(useCase.Id)}\", \"{SyncNaming.EscapeLiteral(kind)}\", "
             + $"{StringArrayOf(permissions)}, {RefusalArrayOf(refusalEntries)}, {StringArrayOf(InvalidatesOf(model, useCase))}));");
 
+        var mapMethodName = EndpointMapMethodNameOf(model, cache);
         lines.Add("    /// <summary>Maps the route the use case answers on.</summary>");
         lines.Add("    /// <param name=\"group\">The route builder the endpoint maps on.</param>");
-        lines.Add("    public void Map(IEndpointRouteBuilder group)");
+        lines.Add($"    public void {mapMethodName}(IEndpointRouteBuilder group)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(group);");
         lines.AddRange(chain);
@@ -1340,6 +1344,210 @@ static class WebApiTransportRenderer
         "DELETE" => "MapDelete",
         _ => "MapPost",
     };
+
+    /// <summary>Resolves the name of the route-mapping method the Platform endpoint contract declares: <c>MapEndpoint</c> when the contract declares that method and not <c>Map</c>, otherwise <c>Map</c>. The resolved name is cached on the per-operation scan cache, so one <c>Collect</c> pass inspects the contract once instead of once per endpoint.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone without a model.</param>
+    /// <param name="cache">The per-operation scan cache holding the resolved name.</param>
+    /// <returns>The route-mapping method name the generated endpoint declares.</returns>
+    private static string EndpointMapMethodNameOf(ProjectModel? model, TransportScanCache cache)
+    {
+        if (cache.EndpointMapMethodName is { } cachedName)
+        {
+            return cachedName;
+        }
+
+        var resolvedName = "Map";
+
+        if (model is not null)
+        {
+            var foundType = false;
+            var hasMap = false;
+            var hasMapEndpoint = false;
+
+            foreach (var (_, tree) in SyncPlan.GetNormalizedSourceTrees(model).SortedEntries)
+            {
+                var facts = EndpointMethodFactsOf(tree.GetRoot());
+                foundType |= facts.FoundType;
+                hasMap |= facts.HasMap;
+                hasMapEndpoint |= facts.HasMapEndpoint;
+            }
+
+            if (!foundType)
+            {
+                foreach (var contractRoot in EndpointContractRootsOf(model.Config))
+                {
+                    IEnumerable<string> files;
+
+                    try
+                    {
+                        files = Directory.EnumerateFiles(contractRoot, "*.cs", SearchOption.AllDirectories)
+                            .OrderBy(path => path, StringComparer.Ordinal)
+                            .ToList();
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    foreach (var file in files)
+                    {
+                        if (SyncPlan.IsDeletedPath(file))
+                        {
+                            continue;
+                        }
+
+                        var relative = Path.GetRelativePath(contractRoot, file);
+
+                        if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                            .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            continue;
+                        }
+
+                        string text;
+
+                        try
+                        {
+                            text = File.ReadAllText(file);
+                        }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                        {
+                            continue;
+                        }
+
+                        if (!text.Contains("IEndpoint", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
+                        cache.RootsByFile[NormalizeScanKey(file)] = root;
+                        var facts = EndpointMethodFactsOf(root);
+                        foundType |= facts.FoundType;
+                        hasMap |= facts.HasMap;
+                        hasMapEndpoint |= facts.HasMapEndpoint;
+                    }
+
+                    if (foundType)
+                    {
+                        break;
+                    }
+                }
+            }
+
+            if (!foundType)
+            {
+                var mapLookup = PlatformTypeLocator.InspectTypeMember(model, "IEndpoint", "Map");
+                var mapEndpointLookup = PlatformTypeLocator.InspectTypeMember(model, "IEndpoint", "MapEndpoint");
+                hasMap |= mapLookup.MemberName is not null;
+                hasMapEndpoint |= mapEndpointLookup.MemberName is not null;
+            }
+
+            if (hasMapEndpoint && !hasMap)
+            {
+                resolvedName = "MapEndpoint";
+            }
+        }
+
+        cache.EndpointMapMethodName = resolvedName;
+        return resolvedName;
+    }
+
+    /// <summary>Reads whether one syntax tree declares the endpoint contract type and whether that declaration declares a <c>Map</c> or <c>MapEndpoint</c> method.</summary>
+    /// <param name="root">The syntax root to inspect.</param>
+    /// <returns>Whether the contract type was found, and whether it declares each candidate method name.</returns>
+    private static (bool FoundType, bool HasMap, bool HasMapEndpoint) EndpointMethodFactsOf(SyntaxNode root)
+    {
+        var foundType = false;
+        var hasMap = false;
+        var hasMapEndpoint = false;
+
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !string.Equals(declaration.Identifier.ValueText, "IEndpoint", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foundType = true;
+
+            foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (string.Equals(method.Identifier.ValueText, "Map", StringComparison.Ordinal))
+                {
+                    hasMap = true;
+                }
+                else if (string.Equals(method.Identifier.ValueText, "MapEndpoint", StringComparison.Ordinal))
+                {
+                    hasMapEndpoint = true;
+                }
+            }
+        }
+
+        return (foundType, hasMap, hasMapEndpoint);
+    }
+
+    /// <summary>Lists the existing Platform and Kernel project directories to search on disk for the endpoint contract, in deterministic order.</summary>
+    /// <param name="config">The consumer configuration.</param>
+    /// <returns>The existing Platform and Kernel directories.</returns>
+    private static List<string> EndpointContractRootsOf(ConsumerConfig config)
+    {
+        var roots = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void AddIfExists(string candidate)
+        {
+            if (candidate.Length == 0 || !Directory.Exists(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (seen.Add(full))
+            {
+                roots.Add(full);
+            }
+        }
+
+        AddIfExists(config.PlatformRoot);
+        AddIfExists(config.KernelRoot);
+
+        if (config.Root.Length > 0)
+        {
+            var apiSrc = SyncPlan.ResolveCaseInsensitivePath(config.Root, "apps", "api", "src");
+
+            if (Directory.Exists(apiSrc))
+            {
+                try
+                {
+                    foreach (var dir in Directory.EnumerateDirectories(apiSrc, "*.Platform")
+                        .OrderBy(path => path, StringComparer.Ordinal))
+                    {
+                        AddIfExists(dir);
+                    }
+
+                    AddIfExists(Path.Combine(apiSrc, "Platform"));
+
+                    foreach (var dir in Directory.EnumerateDirectories(apiSrc, "*.Kernel")
+                        .OrderBy(path => path, StringComparer.Ordinal))
+                    {
+                        AddIfExists(dir);
+                    }
+
+                    AddIfExists(Path.Combine(apiSrc, "Kernel"));
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Ignore unreadable source directories.
+                }
+            }
+        }
+
+        return roots;
+    }
 
     /// <summary>The most positional parameters a generated message or response construction writes before it switches to named assignments.</summary>
     private const int MaxEndpointFields = 6;

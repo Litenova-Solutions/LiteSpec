@@ -87,7 +87,7 @@ static class PersistenceRegistryRenderer
     /// <param name="registry">The module registry and its stored types.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
     /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
-    /// <param name="emitStoreJsonConfiguration">Whether to emit the executable <c>IStoreJsonConfiguration</c> class beside the registry; false when a hand-written <c>{Module}StoreConfiguration.cs</c> already owns it.</param>
+    /// <param name="emitStoreJsonConfiguration">Whether to emit the executable <c>IStoreJsonConfiguration</c> class beside the registry; false under the marten dialect, when a hand-written <c>{Module}StoreConfiguration.cs</c> already owns it, or when a Platform project stands in the consumer without declaring the interface.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(Registry registry, string @namespace, string version, bool emitStoreJsonConfiguration = true)
     {
@@ -589,6 +589,7 @@ static class PersistenceRegistryRenderer
             .ToList();
 
         var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, target));
+        var isMarten = IsMartenDialect(model, target);
 
         foreach (var group in aggregates
             .GroupBy(record => ModuleOf(record), StringComparer.Ordinal)
@@ -620,7 +621,7 @@ static class PersistenceRegistryRenderer
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
                 "Generated");
 
-            var emitStoreJson = !File.Exists(Path.Combine(persistenceFolder, $"{registry.ModulePascal}StoreConfiguration.cs"));
+            var emitStoreJson = ShouldEmitStoreJsonConfiguration(model, isMarten, persistenceFolder, registry.ModulePascal, moduleNamespace);
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, "PersistenceRegistry.generated.cs"),
@@ -628,6 +629,91 @@ static class PersistenceRegistryRenderer
         }
 
         CollectDbContext(model, target, files);
+    }
+
+    /// <summary>Whether the executable store JSON configuration class is emitted beside one module registry: never under the marten persistence dialect, never when a hand-written store configuration file for the module already owns it, and never when a Platform project stands in the consumer without declaring the <c>IStoreJsonConfiguration</c> interface it implements.</summary>
+    /// <param name="model">The built project model holding the aggregate records and the consumer configuration.</param>
+    /// <param name="isMarten">Whether the resolved persistence dialect is marten.</param>
+    /// <param name="persistenceFolder">The module Infrastructure Persistence folder holding a hand-written store configuration when one exists.</param>
+    /// <param name="modulePascal">The module name in PascalCase, naming the hand-written store configuration file.</param>
+    /// <param name="moduleNamespace">The namespace of the module, whose first segment names the Platform project folder.</param>
+    /// <returns>True when the store JSON configuration class is emitted beside the registry.</returns>
+    private static bool ShouldEmitStoreJsonConfiguration(ProjectModel model, bool isMarten, string persistenceFolder, string modulePascal, string moduleNamespace)
+    {
+        if (isMarten)
+        {
+            return false;
+        }
+
+        if (File.Exists(Path.Combine(persistenceFolder, $"{modulePascal}StoreConfiguration.cs")))
+        {
+            return false;
+        }
+
+        return !HasPlatformProject(model, moduleNamespace)
+            || PlatformTypeLocator.InspectTypeMember(model, "IStoreJsonConfiguration", "Configure").FoundType;
+    }
+
+    /// <summary>Whether the resolved persistence dialect of a persistence-registry target is marten: the declared target dialect when one is stated, otherwise the dialect the configured .NET persistence pairing implies, with efcore or sqlite resolving to efcore and every other pairing to marten.</summary>
+    /// <param name="model">The built project model holding the consumer configuration.</param>
+    /// <param name="target">The validated persistence-registry sync target.</param>
+    /// <returns>True when the resolved persistence dialect is marten.</returns>
+    private static bool IsMartenDialect(ProjectModel model, SyncTarget target)
+    {
+        if (target.PersistenceDialect is { Length: > 0 } declared)
+        {
+            return declared.StartsWith("marten", StringComparison.OrdinalIgnoreCase);
+        }
+
+        return !string.Equals(model.Config.DotnetPersistenceOrm, "efcore", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(model.Config.DotnetPersistenceProvider, "sqlite", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether a Platform project stands in the consumer: the configured Platform root exists on disk, a Platform folder for the product stands under <c>apps/api/src</c>, any <c>*.Platform</c> folder stands under <c>apps/api/src</c>, or a loaded source tree sits under a Platform folder.</summary>
+    /// <param name="model">The built project model holding the consumer configuration and the loaded source trees.</param>
+    /// <param name="moduleNamespace">The namespace of the module, whose first segment names the Platform project folder.</param>
+    /// <returns>True when a Platform project stands in the consumer.</returns>
+    private static bool HasPlatformProject(ProjectModel model, string moduleNamespace)
+    {
+        if (model.Config.PlatformRoot is { Length: > 0 } platformRoot && Directory.Exists(platformRoot))
+        {
+            return true;
+        }
+
+        foreach (var file in model.SourceTrees.Keys)
+        {
+            var segments = file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (segments.Any(segment => string.Equals(segment, "Platform", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        if (model.Config.Root is not { Length: > 0 } root)
+        {
+            return false;
+        }
+
+        var apiSrc = Path.Combine(root, "apps", "api", "src");
+        var product = moduleNamespace.Split('.')[0];
+
+        if (Directory.Exists(Path.Combine(apiSrc, product + ".Platform"))
+            || Directory.Exists(Path.Combine(apiSrc, "Platform")))
+        {
+            return true;
+        }
+
+        try
+        {
+            return Directory.Exists(apiSrc)
+                && Directory.EnumerateDirectories(apiSrc, "*.Platform").Any();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>The registry of one module: each aggregate typed identifier, each value part, closed-set part and states part, and each aggregate States hierarchy, in record order.</summary>

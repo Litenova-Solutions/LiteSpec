@@ -159,6 +159,137 @@ public sealed class PersistenceRegistrySyncTests
         Assert.Contains("public static IReadOnlyList<StoredType> TypedIds { get; } =", text);
     }
 
+    /// <summary>Under the marten persistence dialect, Collect emits the module persistence registry with its typed identifiers, value wrappers, closed sets and States hierarchies, and without the executable store JSON configuration or its Platform Serialization using.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectUnderMartenDialectEmitsRegistryWithoutStoreJsonConfiguration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var aggregate = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(temp.Path, "loan.yaml"),
+            """
+            {"title": "Loan",
+             "parts": [
+               {"name": "payment-method", "choices": ["card", "bank-transfer"]},
+               {"name": "shelf-label"},
+               {"name": "copy-bin", "identity": true}],
+             "states": [{"name": "Active", "meaning": "Out on loan."}, {"name": "Returned", "meaning": "Back on the shelf."}]}
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "marten");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        var registry = Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("PersistenceRegistry.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal static class LendingPersistenceRegistry", registry.Content);
+        Assert.Contains("public static IReadOnlyList<StoredType> TypedIds { get; } =", registry.Content);
+        Assert.Contains("new(\"LoanId\", \"Library.Lending.Domain.Loans.Identifiers\"),", registry.Content);
+        Assert.Contains("public static IReadOnlyList<StoredType> ValueWrappers { get; } =", registry.Content);
+        Assert.Contains("new(\"ShelfLabel\", \"Library.Lending.Domain.Loans.Values\"),", registry.Content);
+        Assert.Contains("public static IReadOnlyList<Hierarchy> ClosedSets { get; } =", registry.Content);
+        Assert.Contains("new HierarchyCase(\"PaymentMethodCard\", \"card\"),", registry.Content);
+        Assert.Contains("public static IReadOnlyList<Hierarchy> StateHierarchies { get; } =", registry.Content);
+        Assert.Contains("new HierarchyCase(\"LoanReturnedState\", \"returned\"),", registry.Content);
+        Assert.DoesNotContain("IStoreJsonConfiguration", registry.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("StoreJsonConfiguration", registry.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Platform.Persistence.Serialization", registry.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("CodedValueJsonConverter", registry.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("DiscriminatedHierarchyJsonConverter", registry.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>Under the efcore persistence dialect with a Platform project that declares no IStoreJsonConfiguration interface, Collect emits the module persistence registry without the executable store JSON configuration or its Platform Serialization using.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectUnderEfCoreSkipsStoreJsonConfigurationWhenPlatformProjectDoesNotDeclareIt()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var platformFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Persistence");
+        Directory.CreateDirectory(platformFolder);
+        File.WriteAllText(
+            Path.Combine(platformFolder, "PlatformStoreMarker.cs"),
+            "#nullable enable\n\nnamespace Library.Platform.Persistence;\n\npublic sealed class PlatformStoreMarker\n{\n}\n");
+        var aggregate = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(temp.Path, "loan.yaml"),
+            """
+            {"title": "Loan",
+             "parts": [
+               {"name": "payment-method", "choices": ["card", "bank-transfer"]},
+               {"name": "shelf-label"},
+               {"name": "copy-bin", "identity": true}],
+             "states": [{"name": "Active", "meaning": "Out on loan."}, {"name": "Returned", "meaning": "Back on the shelf."}]}
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "efcore");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        var registry = Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("PersistenceRegistry.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal static class LendingPersistenceRegistry", registry.Content);
+        Assert.Contains("new HierarchyCase(\"PaymentMethodCard\", \"card\"),", registry.Content);
+        Assert.Contains("new HierarchyCase(\"LoanReturnedState\", \"returned\"),", registry.Content);
+        Assert.DoesNotContain("IStoreJsonConfiguration", registry.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("StoreJsonConfiguration", registry.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("Platform.Persistence.Serialization", registry.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>Under the efcore persistence dialect with no Platform project in the consumer, Collect emits the executable store JSON configuration beside the module persistence registry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CollectUnderEfCoreEmitsStoreJsonConfigurationWhenNoPlatformProjectExists()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var aggregate = TestModel.Record(
+            "aggregate",
+            "aggregate/lending.loan",
+            Path.Combine(temp.Path, "loan.yaml"),
+            """
+            {"title": "Loan",
+             "parts": [
+               {"name": "payment-method", "choices": ["card", "bank-transfer"]},
+               {"name": "shelf-label"},
+               {"name": "copy-bin", "identity": true}],
+             "states": [{"name": "Active", "meaning": "Out on loan."}, {"name": "Returned", "meaning": "Back on the shelf."}]}
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), aggregate);
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "persistence-registry",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "efcore");
+        var files = new List<SyncPlan.SyncedFile>();
+
+        PersistenceRegistryRenderer.Collect(model, target, files);
+
+        var registry = Assert.Single(
+            files,
+            file => file.AbsolutePath.EndsWith("PersistenceRegistry.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Platform.Persistence.Serialization;", registry.Content);
+        Assert.Contains("internal sealed class LendingStoreJsonConfiguration : IStoreJsonConfiguration", registry.Content);
+        Assert.Contains("options.Converters.Add(new CodedValueJsonConverter<PaymentMethod>(", registry.Content);
+        Assert.Contains("options.Converters.Add(new DiscriminatedHierarchyJsonConverter<LoanState>(", registry.Content);
+    }
+
     /// <summary>A registry without hierarchy cases renders no executable store JSON configuration.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

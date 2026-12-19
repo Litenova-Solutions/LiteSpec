@@ -196,6 +196,7 @@ static class ContractEventsRenderer
 
         var hasNested = contractEvent.Fields.Any(field => field.NestedFields is not null);
         var bases = contractEvent.IsIntegrationEvent ? " : IEvent, IIntegrationEvent" : " : IEvent";
+        var taken = new HashSet<string>(StringComparer.Ordinal);
 
         if (contractEvent.Fields.Count == 0)
         {
@@ -203,8 +204,6 @@ static class ContractEventsRenderer
         }
         else
         {
-            var taken = new HashSet<string>(StringComparer.Ordinal);
-
             lines.Add($"public sealed record {contractEvent.TypeName}(");
 
             for (var index = 0; index < contractEvent.Fields.Count; index++)
@@ -218,9 +217,10 @@ static class ContractEventsRenderer
         }
 
         lines.Add("{");
-        AddConstantsOf(lines, contractEvent);
+        var positionalNames = new HashSet<string>(taken, StringComparer.Ordinal);
+        var eventTypeMember = AddConstantsOf(lines, contractEvent, taken);
         AddFingerprintOf(lines, contractEvent, contractName);
-        AddEnvelopeOf(lines, contractEvent, contractName);
+        AddEnvelopeOf(lines, contractEvent, contractName, eventTypeMember, positionalNames);
         AddFromFactoryOf(lines, contractEvent);
 
         if (hasNested)
@@ -313,26 +313,38 @@ static class ContractEventsRenderer
         lines.Add($"    public const string SchemaFingerprint = \"{SchemaFingerprintOf(contractEvent, contractName)}\";");
     }
 
-    /// <summary>Adds the envelope members of an integration event: its message identity, its occurrence moment, and the name it publishes.</summary>
+    /// <summary>Adds the envelope members of an integration event: its message identity, its occurrence moment, and the name it publishes, leaving out a member the payload already declares as a positional parameter.</summary>
     /// <param name="lines">The output lines to append the members to.</param>
     /// <param name="contractEvent">The contract event being rendered.</param>
     /// <param name="contractName">The stable message contract name of the event.</param>
-    private static void AddEnvelopeOf(List<string> lines, ContractEvent contractEvent, string contractName)
+    /// <param name="eventTypeMember">The constant member name holding the CloudEvents event type, if emitted.</param>
+    /// <param name="positionalNames">The rendered positional parameter names already declared on the record.</param>
+    private static void AddEnvelopeOf(List<string> lines, ContractEvent contractEvent, string contractName, string? eventTypeMember, HashSet<string> positionalNames)
     {
         if (!contractEvent.IsIntegrationEvent)
         {
             return;
         }
 
-        var published = contractEvent.EventType is { Length: > 0 } ? "EventType" : $"\"{SyncNaming.EscapeLiteral(contractName)}\"";
+        var published = contractEvent.EventType is { Length: > 0 } && eventTypeMember is { Length: > 0 }
+            ? eventTypeMember
+            : $"\"{SyncNaming.EscapeLiteral(contractName)}\"";
+
+        if (!positionalNames.Contains("MessageId"))
+        {
+            AddBlankBefore(lines);
+            lines.Add("    /// <summary>The message identity the integration event carries across the boundary.</summary>");
+            lines.Add("    public Guid MessageId { get; init; } = Guid.CreateVersion7();");
+        }
+
+        if (!positionalNames.Contains("OccurredAt"))
+        {
+            AddBlankBefore(lines);
+            lines.Add("    /// <summary>The moment the integration event occurred.</summary>");
+            lines.Add("    public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;");
+        }
 
         AddBlankBefore(lines);
-        lines.Add("    /// <summary>The message identity the integration event carries across the boundary.</summary>");
-        lines.Add("    public Guid MessageId { get; init; } = Guid.CreateVersion7();");
-        lines.Add("");
-        lines.Add("    /// <summary>The moment the integration event occurred.</summary>");
-        lines.Add("    public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;");
-        lines.Add("");
         lines.Add("    /// <summary>The name the integration event publishes.</summary>");
         lines.Add($"    public string PublishedName => {published};");
     }
@@ -347,12 +359,15 @@ static class ContractEventsRenderer
         }
     }
 
-    /// <summary>Adds the CloudEvents constants of an integration event: its type, source and subject, each as one public const string.</summary>
+    /// <summary>Adds the CloudEvents constants of an integration event: its type, source and subject, each as one public const string, avoiding collisions with positional payload parameters.</summary>
     /// <param name="lines">The output lines to append the constants to.</param>
     /// <param name="contractEvent">The contract event being rendered.</param>
-    private static void AddConstantsOf(List<string> lines, ContractEvent contractEvent)
+    /// <param name="taken">The positional parameter names already declared on the record.</param>
+    /// <returns>The emitted constant member name for <c>EventType</c>, or null when no event type constant was emitted.</returns>
+    private static string? AddConstantsOf(List<string> lines, ContractEvent contractEvent, HashSet<string> taken)
     {
         var first = true;
+        string? eventTypeMember = null;
 
         foreach (var constant in ConstantsOf(contractEvent))
         {
@@ -362,14 +377,26 @@ static class ContractEventsRenderer
             }
 
             first = false;
+            var memberName = taken.Contains(constant.Name)
+                ? SyncNaming.UniqueName("Event" + constant.Name, taken)
+                : constant.Name;
+            taken.Add(memberName);
+
+            if (string.Equals(constant.Name, "EventType", StringComparison.Ordinal))
+            {
+                eventTypeMember = memberName;
+            }
+
             lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(Naming.Kebab(constant.Name))} the integration event declares.</summary>");
-            lines.Add($"    public const string {constant.Name} = \"{SyncNaming.EscapeLiteral(constant.Value)}\";");
+            lines.Add($"    public const string {memberName} = \"{SyncNaming.EscapeLiteral(constant.Value)}\";");
         }
 
         if (!first)
         {
             lines.Add("");
         }
+
+        return eventTypeMember;
     }
 
     /// <summary>The CloudEvents constants one integration event declares, in type, source and subject order.</summary>

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Xml;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
@@ -68,6 +69,7 @@ static class ReactionDispatchRenderer
     /// <param name="KeyedIdempotency">Whether the command declares <c>idempotency.mode: key</c>.</param>
     /// <param name="IdempotencyKeyTemplate">The command's declared idempotency key template, or null.</param>
     /// <param name="RequiresTenant">Whether the command requires a tenant scope.</param>
+    /// <param name="CanConstructWithDefaults">Whether the declared command type, when one exists in source, can be constructed from the declared inputs with default arguments; true when no declaration exists and the generated message follows the record.</param>
     internal sealed record ResolvedCommand(
         string UseCaseId,
         string Module,
@@ -77,7 +79,8 @@ static class ReactionDispatchRenderer
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> Inputs,
         bool KeyedIdempotency,
         string? IdempotencyKeyTemplate,
-        bool RequiresTenant);
+        bool RequiresTenant,
+        bool CanConstructWithDefaults = true);
 
     /// <summary>One resolved command dispatch with mapped arguments, idempotency key expression, and tenant expression.</summary>
     /// <param name="Command">The target command descriptor.</param>
@@ -268,7 +271,8 @@ static class ReactionDispatchRenderer
             var reactionKeyTemplate = IdempotencyKeyTemplateOf(reaction);
             var hasSkippedWhen = !string.IsNullOrWhiteSpace(reaction.Field(RecordFields.SkippedWhen));
             var action = Naming.Pascal(name);
-            var notificationDispatchers = new List<string>();
+            var declaredNotificationDispatchers = new List<string>();
+            var existingNotificationDispatchers = new List<string>();
             var takenClasses = new HashSet<string>(StringComparer.Ordinal);
             var triggerPlans = new List<(ResolvedTrigger Trigger, string ClassName, string Dir, string GeneratedPath, (string File, string TypeName)? Suppressor)>();
 
@@ -316,9 +320,15 @@ static class ReactionDispatchRenderer
 
                     var dispatcherName = Naming.Pascal(notificationName) + "NotificationDispatcher";
 
-                    if (!notificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal))
+                    if (!declaredNotificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal))
                     {
-                        notificationDispatchers.Add(dispatcherName);
+                        declaredNotificationDispatchers.Add(dispatcherName);
+                    }
+
+                    if (!existingNotificationDispatchers.Contains(dispatcherName, StringComparer.Ordinal)
+                        && NotificationDispatcherWillExist(model, target, module, moduleNamespace, notificationName))
+                    {
+                        existingNotificationDispatchers.Add(dispatcherName);
                     }
                 }
             }
@@ -371,7 +381,7 @@ static class ReactionDispatchRenderer
                     continue;
                 }
 
-                if (reactionEffects.Count == 0 && notificationDispatchers.Count == 0)
+                if (reactionEffects.Count == 0 && declaredNotificationDispatchers.Count == 0)
                 {
                     RecordShapeRefused(
                         model,
@@ -448,13 +458,149 @@ static class ReactionDispatchRenderer
                     hasSkippedWhen,
                     SubscriberNameAttribute: false,
                     SystemIdentityExpression: null,
-                    NotificationDispatchers: notificationDispatchers);
+                    NotificationDispatchers: existingNotificationDispatchers);
 
                 files.Add(new SyncPlan.SyncedFile(
                     generatedPath,
                     RenderReactionDotnet(spec)));
             }
         }
+    }
+
+    /// <summary>
+    ///     Whether the <c>{Stem}NotificationDispatcher</c> type of one notification will exist for a
+    ///     reaction handler of one module to inject. The type exists when a hand-written declaration
+    ///     stands in the notification folder, a previously generated dispatcher file stands there, or
+    ///     one of the model's source trees declares it in the expected notification namespace. It also
+    ///     exists when notification sync will generate it: a <c>notifications</c> target is configured,
+    ///     the notification record of the module builds cleanly, no hand-written notification type
+    ///     suppresses the generated files, and the platform messenger interface is present. Those are
+    ///     the same gates <c>CollectNotifications</c> applies before emitting a dispatcher file.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="module">The owning module name of the reaction.</param>
+    /// <param name="moduleNamespace">The C# namespace of the owning module.</param>
+    /// <param name="notificationName">The kebab-case notification name segment the reaction sends.</param>
+    /// <returns>True when the dispatcher type will exist; otherwise false.</returns>
+    private static bool NotificationDispatcherWillExist(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string moduleNamespace,
+        string notificationName)
+    {
+        var stem = Naming.Pascal(notificationName);
+        var dispatcherName = stem + "NotificationDispatcher";
+        var notificationTypeName = stem + "Notification";
+        var notificationTarget = model.Config.Sync.FirstOrDefault(candidate =>
+            candidate.Kind == "notifications" && candidate.Stack == "dotnet");
+        var effectiveTarget = notificationTarget ?? target;
+        var folder = Path.Combine(
+            SyncPlan.ResolveDotnetFolder(model.Config.Root, effectiveTarget, module),
+            "Application",
+            "Notifications",
+            stem);
+
+        if (NotificationsRenderer.HasNonPartialType(folder, dispatcherName)
+            || File.Exists(Path.Combine(folder, dispatcherName + ".generated.cs")))
+        {
+            return true;
+        }
+
+        var expectedNamespace = moduleNamespace + ".Application.Notifications." + stem;
+
+        if (SourceTreesDeclareType(model, expectedNamespace, dispatcherName))
+        {
+            return true;
+        }
+
+        if (notificationTarget is null)
+        {
+            return false;
+        }
+
+        Record? notificationRecord = null;
+
+        foreach (var candidate in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Notification && !candidate.Derived))
+        {
+            if (!Identifiers.TrySplit(candidate.Id, out _, out var home, out var candidateName)
+                || candidateName.Length == 0
+                || !string.Equals(candidateName, notificationName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var candidateModule = candidate.Module ?? home;
+
+            if (candidateModule is not null
+                && !string.Equals(candidateModule, module, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            notificationRecord = candidate;
+            break;
+        }
+
+        if (notificationRecord is null
+            || NotificationsRenderer.HasNonPartialType(folder, notificationTypeName)
+            || !NotificationsRenderer.MessengerPresent(model, "IMessenger"))
+        {
+            return false;
+        }
+
+        var specErrors = new List<string>();
+
+        return NotificationsRenderer.TryBuildSpec(
+            notificationRecord,
+            model,
+            specErrors,
+            out _,
+            notificationTarget);
+    }
+
+    /// <summary>Whether one of the model's source trees declares a top-level type of one name in one namespace, read through Roslyn.</summary>
+    /// <param name="model">The built project model holding the source trees.</param>
+    /// <param name="expectedNamespace">The namespace the declaration must stand in.</param>
+    /// <param name="typeName">The simple type name under consideration.</param>
+    /// <returns>True when a source tree declares the type in that namespace; otherwise false.</returns>
+    private static bool SourceTreesDeclareType(ProjectModel model, string expectedNamespace, string typeName)
+    {
+        foreach (var tree in model.SourceTrees.Values)
+        {
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (string.Equals(DeclaredNamespaceOf(declaration), expectedNamespace, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Gets the declared namespace of a top-level type declaration, or null when no namespace declares it.</summary>
+    /// <param name="declaration">The type declaration to inspect.</param>
+    /// <returns>The declared namespace, or null when the declaration stands in no namespace.</returns>
+    private static string? DeclaredNamespaceOf(TypeDeclarationSyntax declaration)
+    {
+        var parts = declaration.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(space => space.Name.ToString())
+            .Reverse()
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
     }
 
     /// <summary>Collects generated recurring job schedule and job dispatch companions across all job records.</summary>
@@ -945,7 +1091,7 @@ static class ReactionDispatchRenderer
             lines.Add("        {");
             lines.Add("            cancellationToken.ThrowIfCancellationRequested();");
 
-            if (primary.Inputs.All(input => !input.Required))
+            if (primary.Inputs.All(input => !input.Required) && primary.CanConstructWithDefaults)
             {
                 var emptyArgs = primary.Inputs.Select(_ => "default").ToList();
                 lines.Add($"            {primary.MessageName}? command = {BuildCommandConstruction(primary, emptyArgs)};");
@@ -1203,31 +1349,42 @@ static class ReactionDispatchRenderer
         var stem = Naming.Pascal(useCaseName);
         var messageName = stem + "Command";
         var segment = AggregateSegmentOf(model, record);
-        var isPublic = IsPublicMessage(messagesTarget, record);
-        var moduleNamespace = SyncNaming.ResolveModule(messagesTarget.Namespace, module);
-        var homeNamespace = isPublic
-            ? segment is null
-                ? $"{moduleNamespace}.Contracts.Module.{stem}"
-                : $"{moduleNamespace}.Contracts.{segment}.{stem}"
-            : segment is null
-                ? $"{moduleNamespace}.Application.UseCases.Module.{stem}"
-                : $"{moduleNamespace}.Application.UseCases.{segment}.{stem}";
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        var (fallbackInputsNamespace, _) = SyncPlan.MessageNamespacesOf(model, target, record, module, segment, stem);
+        var inputsNamespace = fallbackInputsNamespace;
+        var messageTypeName = messageName;
+
+        if (SyncPlan.FindDeclaredType(model, moduleFolder, contractsFolder, messageName, ignoreCase: true) is { } declaredMessage)
+        {
+            messageTypeName = declaredMessage.TypeName;
+            inputsNamespace = declaredMessage.Namespace;
+        }
+
         var inputs = ScaffoldPlan.ReadInputs(record)
             .Where(input => !string.Equals(input.Origin, "derived", StringComparison.Ordinal))
             .ToList();
         var (keyed, keyTemplate) = IdempotencyOf(record);
         var requiresTenant = RequiresTenant(record);
+        var canConstructWithDefaults = CanConstructCommandWithDefaults(
+            model,
+            moduleFolder,
+            contractsFolder,
+            messageTypeName,
+            inputsNamespace,
+            inputs);
 
         resolved = new ResolvedCommand(
             bare,
             module,
-            messageName,
-            homeNamespace + ".Inputs",
+            messageTypeName,
+            inputsNamespace,
             null,
             inputs,
             keyed,
             keyTemplate,
-            requiresTenant);
+            requiresTenant,
+            canConstructWithDefaults);
         return true;
     }
 
@@ -1253,6 +1410,298 @@ static class ReactionDispatchRenderer
         }
 
         return $"new {command.MessageName}({string.Join(", ", argumentExpressions)})";
+    }
+
+    /// <summary>One declared command type found in source under a module folder, with its namespace and generated-file flag.</summary>
+    /// <param name="Declaration">The type declaration syntax.</param>
+    /// <param name="Namespace">The enclosing namespace text, or null when no namespace wraps the declaration.</param>
+    /// <param name="IsGenerated">Whether the declaring file is a generated file.</param>
+    private sealed record DeclaredCommandType(TypeDeclarationSyntax Declaration, string? Namespace, bool IsGenerated);
+
+    /// <summary>Checks whether the declared command type can be constructed from the declared inputs with default arguments.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory of the command module.</param>
+    /// <param name="contractsFolder">The optional Contracts directory of the command module.</param>
+    /// <param name="messageTypeName">The declared command type name.</param>
+    /// <param name="inputsNamespace">The resolved namespace of the command type.</param>
+    /// <param name="inputs">The non-derived inputs of the command in record order.</param>
+    /// <returns>True when no declaration exists in source or the declared type accepts the default construction; otherwise false.</returns>
+    private static bool CanConstructCommandWithDefaults(
+        ProjectModel model,
+        string moduleFolder,
+        string? contractsFolder,
+        string messageTypeName,
+        string inputsNamespace,
+        List<ScaffoldPlan.ScaffoldInput> inputs)
+    {
+        var declarations = FindDeclaredCommandTypes(model, moduleFolder, contractsFolder, messageTypeName, inputsNamespace);
+
+        if (declarations.Count == 0)
+        {
+            return true;
+        }
+
+        return inputs.Count > InitPropertiesThreshold
+            ? SupportsInitConstruction(declarations, inputs)
+            : SupportsPositionalConstruction(declarations, inputs.Count);
+    }
+
+    /// <summary>Finds declarations of one command type in the model source trees and on disk, preferring the resolved namespace and hand-written files.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory of the command module.</param>
+    /// <param name="contractsFolder">The optional Contracts directory of the command module.</param>
+    /// <param name="messageTypeName">The declared command type name.</param>
+    /// <param name="inputsNamespace">The resolved namespace of the command type.</param>
+    /// <returns>The matching type declarations in deterministic file order.</returns>
+    private static List<DeclaredCommandType> FindDeclaredCommandTypes(
+        ProjectModel model,
+        string moduleFolder,
+        string? contractsFolder,
+        string messageTypeName,
+        string inputsNamespace)
+    {
+        var roots = new List<string>();
+
+        void AddRoot(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (Directory.Exists(full) && !roots.Contains(full, StringComparer.OrdinalIgnoreCase))
+            {
+                roots.Add(full);
+            }
+        }
+
+        AddRoot(moduleFolder);
+        AddRoot(contractsFolder);
+        var found = new List<DeclaredCommandType>();
+
+        void Collect(string filePath, SyntaxTree tree)
+        {
+            var isGenerated = Path.GetFileName(filePath).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax
+                    || !string.Equals(declaration.Identifier.ValueText, messageTypeName, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                found.Add(new DeclaredCommandType(declaration, DeclaredNamespaceOf(declaration), isGenerated));
+            }
+        }
+
+        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var rootPrefixes = roots
+            .Select(root => root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
+            .ToList();
+
+        foreach (var (normalized, tree) in SyncPlan.GetNormalizedSourceTrees(model).SortedEntries)
+        {
+            if (!Path.IsPathFullyQualified(normalized)
+                || !rootPrefixes.Any(prefix => normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                || SyncPlan.IsDeletedPath(normalized)
+                || !seenFiles.Add(normalized))
+            {
+                continue;
+            }
+
+            Collect(normalized, tree);
+        }
+
+        foreach (var root in roots)
+        {
+            foreach (var file in SourceTree.Files(root, ".cs").OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var full = Path.GetFullPath(file);
+
+                if (SyncPlan.IsDeletedPath(full) || !seenFiles.Add(full))
+                {
+                    continue;
+                }
+
+                if (Path.GetRelativePath(root, full).Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                    .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+                {
+                    continue;
+                }
+
+                string text;
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                Collect(full, CSharpSyntaxTree.ParseText(text));
+            }
+        }
+
+        var matchingNamespace = found
+            .Where(item => string.Equals(item.Namespace, inputsNamespace, StringComparison.Ordinal))
+            .ToList();
+        var active = matchingNamespace.Count > 0 ? matchingNamespace : found;
+        var nonGenerated = active.Where(item => !item.IsGenerated).ToList();
+
+        return nonGenerated.Count > 0 ? nonGenerated : active;
+    }
+
+    /// <summary>Whether the declared types accept positional construction with the given number of default arguments and no required members.</summary>
+    /// <param name="declarations">The declared command type parts.</param>
+    /// <param name="argumentCount">The number of default arguments the construction passes.</param>
+    /// <returns>True when an accessible constructor accepts that many arguments; otherwise false.</returns>
+    private static bool SupportsPositionalConstruction(IReadOnlyList<DeclaredCommandType> declarations, int argumentCount)
+    {
+        if (RequiredMemberNames(declarations).Count > 0)
+        {
+            return false;
+        }
+
+        return ConstructorSignatures(declarations).Any(parameters => CallableWithArgumentCount(parameters, argumentCount));
+    }
+
+    /// <summary>Whether the declared types accept init construction assigning a default to every declared input.</summary>
+    /// <param name="declarations">The declared command type parts.</param>
+    /// <param name="inputs">The non-derived inputs of the command in record order.</param>
+    /// <returns>True when a parameterless constructor exists, every input names a settable member, and every required member is assigned; otherwise false.</returns>
+    private static bool SupportsInitConstruction(
+        IReadOnlyList<DeclaredCommandType> declarations,
+        List<ScaffoldPlan.ScaffoldInput> inputs)
+    {
+        if (!ConstructorSignatures(declarations).Any(parameters => CallableWithArgumentCount(parameters, 0)))
+        {
+            return false;
+        }
+
+        var assigned = inputs
+            .Select(input => ScaffoldNaming.PropertyName(input.Name))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+        if (!assigned.All(name => SettableMemberNames(declarations).Contains(name)))
+        {
+            return false;
+        }
+
+        return RequiredMemberNames(declarations).All(name => assigned.Contains(name));
+    }
+
+    /// <summary>Collects the accessible instance constructor signatures of the declared types, including a record primary constructor and the implicit parameterless constructor.</summary>
+    /// <param name="declarations">The declared command type parts.</param>
+    /// <returns>The accessible constructor parameter lists.</returns>
+    private static List<IReadOnlyList<ParameterSyntax>> ConstructorSignatures(IReadOnlyList<DeclaredCommandType> declarations)
+    {
+        var explicitConstructors = declarations
+            .SelectMany(item => item.Declaration.Members.OfType<ConstructorDeclarationSyntax>())
+            .Where(ctor => !ctor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+            .Where(ctor => !ctor.Modifiers.Any(modifier =>
+                modifier.IsKind(SyntaxKind.PrivateKeyword) || modifier.IsKind(SyntaxKind.ProtectedKeyword)))
+            .ToList();
+
+        if (explicitConstructors.Count > 0)
+        {
+            return explicitConstructors
+                .Select(ctor => (IReadOnlyList<ParameterSyntax>)ctor.ParameterList.Parameters.ToList())
+                .ToList();
+        }
+
+        var primaryConstructors = declarations
+            .Select(item => item.Declaration.ParameterList?.Parameters)
+            .Where(parameters => parameters is not null)
+            .Select(parameters => (IReadOnlyList<ParameterSyntax>)parameters!.Value.ToList())
+            .ToList();
+
+        if (primaryConstructors.Count > 0)
+        {
+            return primaryConstructors;
+        }
+
+        return [Array.Empty<ParameterSyntax>()];
+    }
+
+    /// <summary>Whether a constructor parameter list accepts the given number of positional arguments.</summary>
+    /// <param name="parameters">The constructor parameters.</param>
+    /// <param name="argumentCount">The number of arguments passed.</param>
+    /// <returns>True when the count fits and every trailing parameter has a default; otherwise false.</returns>
+    private static bool CallableWithArgumentCount(IReadOnlyList<ParameterSyntax> parameters, int argumentCount) =>
+        argumentCount <= parameters.Count
+        && parameters.Skip(argumentCount).All(parameter => parameter.Default is not null);
+
+    /// <summary>Collects the names of settable members of the declared types: init or set properties, public fields, and record primary constructor parameters.</summary>
+    /// <param name="declarations">The declared command type parts.</param>
+    /// <returns>The settable member names.</returns>
+    private static HashSet<string> SettableMemberNames(IReadOnlyList<DeclaredCommandType> declarations)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var item in declarations)
+        {
+            if (item.Declaration.ParameterList is { } primaryParameters)
+            {
+                foreach (var parameter in primaryParameters.Parameters)
+                {
+                    names.Add(parameter.Identifier.ValueText);
+                }
+            }
+
+            foreach (var member in item.Declaration.Members)
+            {
+                if (member is PropertyDeclarationSyntax property
+                    && !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                    && property.AccessorList is { Accessors: var accessors }
+                    && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration)))
+                {
+                    names.Add(property.Identifier.ValueText);
+                }
+                else if (member is FieldDeclarationSyntax field
+                    && field.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                    && !field.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                {
+                    foreach (var variable in field.Declaration.Variables)
+                    {
+                        names.Add(variable.Identifier.ValueText);
+                    }
+                }
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>Collects the names of required properties and fields of the declared types.</summary>
+    /// <param name="declarations">The declared command type parts.</param>
+    /// <returns>The required member names.</returns>
+    private static HashSet<string> RequiredMemberNames(IReadOnlyList<DeclaredCommandType> declarations)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var member in declarations.SelectMany(item => item.Declaration.Members))
+        {
+            if (member is PropertyDeclarationSyntax property
+                && property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.RequiredKeyword)))
+            {
+                names.Add(property.Identifier.ValueText);
+            }
+            else if (member is FieldDeclarationSyntax field
+                && field.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.RequiredKeyword)))
+            {
+                foreach (var variable in field.Declaration.Variables)
+                {
+                    names.Add(variable.Identifier.ValueText);
+                }
+            }
+        }
+
+        return names;
     }
 
     /// <summary>Emits a <c>CommandMediationSettings</c> local variable declaration with optional tenant identity and supplied idempotency key.</summary>
@@ -2742,17 +3191,6 @@ static class ReactionDispatchRenderer
         var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet")
             ?? fallbackTarget;
         return SyncNaming.ResolveModule(domainTarget.Namespace, module);
-    }
-
-    /// <summary>Whether a command use case is public in <c>Contracts</c>, matching <see cref="UseCaseMessagesRenderer"/>.</summary>
-    /// <param name="target">The active <c>use-case-messages</c> or fallback sync target.</param>
-    /// <param name="record">The use case record.</param>
-    /// <returns>True when the message belongs in <c>Contracts</c>; otherwise false.</returns>
-    private static bool IsPublicMessage(SyncTarget target, Record record)
-    {
-        _ = target;
-        return record.Ids(RecordFields.Via).Any(id =>
-                Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
     }
 
     /// <summary>The plural aggregate folder segment of a use case, or null for a module-level use case.</summary>

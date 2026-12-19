@@ -1540,6 +1540,88 @@ public sealed class ReactionProcessJobSyncTests
         Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("NoteBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>A reaction handler rendered beside a hand-written suppressor omits a notification dispatcher that notification sync will not generate and compiles cleanly without it, then injects the dispatcher once a hand-written dispatcher declaration exists.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReactionHandlerOmitsMissingNotificationDispatcherAndCompilesCleanly()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var reaction = TestModel.Record(
+            "reaction",
+            "reaction/lending.notify-borrow",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "reactions", "notify-borrow", "notify-borrow.yaml"),
+            """
+            {
+              "title": "Notify Borrow",
+              "triggeredBy": ["domain-event/loan.loan-borrowed"],
+              "effects": [
+                {
+                  "runs": "use-case/lending.place-hold",
+                  "from": {"copyId": "borrowedCopyId"}
+                },
+                {"sends": "notification/lending.due-reminder"}
+              ]
+            }
+            """);
+
+        var handlerDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Reactions", "OnLoanBorrowed");
+        Directory.CreateDirectory(handlerDir);
+        File.WriteAllText(
+            Path.Combine(handlerDir, "NotifyBorrowOnLoanBorrowedEventHandler.cs"),
+            "namespace Library.Lending.Application.Reactions.OnLoanBorrowed;\ninternal sealed class NotifyBorrowOnLoanBorrowedEventHandler { }\n");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            HoldAggregateRecord(temp.Path),
+            CopyAggregateRecord(temp.Path),
+            BorrowedEventRecord(temp.Path),
+            PlaceHoldCommandRecord(temp.Path),
+            reaction);
+
+        var plan = BuildPlan(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+
+        Assert.Empty(plan.Errors);
+        var handler = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("NotifyBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("new PlaceHoldCommand(@event.BorrowedCopyId, default)", handler.Content);
+        Assert.DoesNotContain("DueReminderNotificationDispatcher", handler.Content);
+        Assert.DoesNotContain("Library.Lending.Application.Notifications.DueReminder", handler.Content);
+
+        var supportCode = RuntimeContractsStub("""
+            namespace Library.Lending.Domain.Loans.Identifiers { public readonly record struct LoanId(Guid Value) { public override string ToString() => Value.ToString(); } }
+            namespace Library.Lending.Domain.Copies.Identifiers { public readonly record struct CopyId(Guid Value) { public override string ToString() => Value.ToString(); } }
+            namespace Library.Tenancy.Domain.Tenants.Identifiers { public readonly record struct TenantId(Guid Value) { public override string ToString() => Value.ToString(); } }
+            namespace Library.Lending.Domain.Loans.Events
+            {
+                using Library.Lending.Domain.Copies.Identifiers;
+                using Library.Lending.Domain.Loans.Identifiers;
+                using Library.Tenancy.Domain.Tenants.Identifiers;
+                public sealed record LoanLoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+            }
+            namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs
+            {
+                using Library.Lending.Domain.Copies.Identifiers;
+                internal sealed record PlaceHoldCommand(CopyId CopyId, string? Note) : LiteBus.Commands.Abstractions.ICommand;
+            }
+            """);
+
+        CompileProbe("ReactionMissingNotificationDispatcherProbe", supportCode, handler.Content);
+
+        var notificationFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Notifications", "DueReminder");
+        Directory.CreateDirectory(notificationFolder);
+        File.WriteAllText(
+            Path.Combine(notificationFolder, "DueReminderNotificationDispatcher.cs"),
+            "namespace Library.Lending.Application.Notifications.DueReminder;\n\ninternal sealed partial class DueReminderNotificationDispatcher\n{\n    internal System.Threading.Tasks.Task SendAsync(DueReminderNotification notification, System.Threading.CancellationToken cancellationToken = default) => System.Threading.Tasks.Task.CompletedTask;\n}\n");
+
+        var withDispatcher = BuildPlan(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        var dispatcherHandler = Assert.Single(withDispatcher.Files, file => file.AbsolutePath.EndsWith("NotifyBorrowOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Application.Notifications.DueReminder;", dispatcherHandler.Content);
+        Assert.Contains("private readonly DueReminderNotificationDispatcher _dueReminderNotificationDispatcher;", dispatcherHandler.Content);
+        Assert.Contains("DueReminderNotificationDispatcher dueReminderNotificationDispatcher)", dispatcherHandler.Content);
+    }
+
     /// <summary>Job dispatch and refusal settings dispatch as <c>ExecutionIdentity.System</c>, while the job schedule carries no mediation identity.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

@@ -587,6 +587,50 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
+    ///     Sync skips the generated companion without an error beside a hand-written
+    ///     non-partial root that already owns its lifecycle and declares no body hook,
+    ///     because the companion would duplicate its state and data.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncSkipsCompanionWhenHandWrittenNonPartialOwnsLifecycleWithoutBodyHook()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "Loan.cs"),
+            """
+            using Library.Kernel.Domain;
+            using Library.Lending.Domain.Loans.Identifiers;
+            using Library.Lending.Domain.Loans.States;
+
+            namespace Library.Lending.Domain.Loans;
+
+            /// <summary>The loan.</summary>
+            internal sealed class Loan : AggregateRoot<LoanId>
+            {
+                /// <summary>Initializes a new instance of the loan class with its identity.</summary>
+                /// <param name="id">The identity of the loan.</param>
+                public Loan(LoanId id)
+                    : base(id)
+                {
+                }
+
+                /// <summary>The lifecycle state of the loan.</summary>
+                public LoanState State { get; private set; } = new LoanActiveState();
+            }
+            """);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.DoesNotContain("is not partial", result.Stderr, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(folder, "Loan.generated.cs")), "no loan companion beside the lifecycle-owning non-partial root");
+    }
+
+    /// <summary>
     ///     Sync still writes the generated companion beside a hand-written partial
     ///     root that owns its lifecycle when the hand-written part declares a partial
     ///     body hook the companion joins.

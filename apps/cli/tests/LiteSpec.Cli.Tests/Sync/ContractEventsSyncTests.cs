@@ -87,6 +87,54 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId);", text);
     }
 
+    /// <summary>An integration event payload field named source renders the CloudEvents source constant as EventSource beside the Source payload parameter, with no duplicate Source constant, while an event without a colliding field keeps the Source constant.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventWithSourcePayloadFieldRendersEventSourceConstant()
+    {
+        var colliding = ContractEventsRenderer.RenderDotnet(
+            new ContractEventsRenderer.ContractEvent(
+                "integration-event/lending.loan-borrowed",
+                "LoanBorrowedIntegrationEvent",
+                "A copy was lent to a reader, published to other contexts.",
+                [
+                    new DomainEventsRenderer.DomainEventField("source", "string"),
+                ],
+                EventType: "loan.borrowed",
+                Source: "/lending/loans",
+                Subject: null,
+                DomainEventType: null,
+                DomainEventNamespace: null,
+                TranslatedFields: [],
+                IsIntegrationEvent: true),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("    string Source) : IEvent, IIntegrationEvent\n", colliding);
+        Assert.Contains("public const string EventType = \"loan.borrowed\";", colliding);
+        Assert.Contains("public const string EventSource = \"/lending/loans\";", colliding);
+        Assert.DoesNotContain("public const string Source =", colliding);
+
+        var nonColliding = ContractEventsRenderer.RenderDotnet(
+            new ContractEventsRenderer.ContractEvent(
+                "integration-event/lending.loan-borrowed",
+                "LoanBorrowedIntegrationEvent",
+                "A copy was lent to a reader, published to other contexts.",
+                [
+                    new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                ],
+                EventType: "loan.borrowed",
+                Source: "/lending/loans",
+                Subject: null,
+                DomainEventType: null,
+                DomainEventNamespace: null,
+                TranslatedFields: [],
+                IsIntegrationEvent: true),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("public const string Source = \"/lending/loans\";", nonColliding);
+        Assert.DoesNotContain("EventSource", nonColliding);
+    }
+
     /// <summary>The schema fingerprint is stable for one contract event and changes when a carried field changes.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -491,10 +539,10 @@ public sealed class ContractEventsSyncTests
 
         Assert.Empty(plan.Errors);
         var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", rendered.Content);
-        Assert.Contains("using Library.Admission.Domain.Tickets.Identifiers;", rendered.Content);
-        Assert.DoesNotContain("Library.Billing.Domain.Accounts.Identifiers", rendered.Content);
-        Assert.DoesNotContain("Library.Catalog.Domain.Editions.Identifiers", rendered.Content);
+        Assert.Contains("using Library.Lending.Contracts;", rendered.Content);
+        Assert.Contains("using Library.Admission.Contracts;", rendered.Content);
+        Assert.DoesNotContain("Library.Billing.Contracts", rendered.Content);
+        Assert.DoesNotContain("Library.Catalog.Contracts", rendered.Content);
         Assert.Contains("    LoanId LoanId,\n", rendered.Content);
         Assert.Contains("    TicketId TicketId,\n", rendered.Content);
         Assert.Contains("    string AccountId,\n", rendered.Content);

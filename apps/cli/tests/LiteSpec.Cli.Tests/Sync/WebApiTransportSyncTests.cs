@@ -1465,6 +1465,35 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains(suppressedPlan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>An endpoint contract that declares MapEndpoint and not Map renders the generated endpoint method as MapEndpoint.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EndpointContractDeclaringMapEndpointRendersMapEndpointMethod()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var platformDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "Endpoints");
+        Directory.CreateDirectory(platformDir);
+        File.WriteAllText(
+            Path.Combine(platformDir, "IEndpoint.cs"),
+            "using Microsoft.AspNetCore.Routing;\n\nnamespace Library.Platform.Http.Endpoints;\n\npublic interface IEndpoint\n{\n    void MapEndpoint(IEndpointRouteBuilder endpoints);\n}\n");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed class ListLoansEndpoint : IEndpoint", endpoint.Content);
+        Assert.Contains("public void MapEndpoint(IEndpointRouteBuilder group)", endpoint.Content);
+        Assert.DoesNotContain("public void Map(", endpoint.Content);
+    }
+
     /// <summary>Route placeholders already present with different casing, kebab/camel spelling, optional markers, or Id-suffix equivalence are never appended a second time.</summary>
     /// <param name="declaredRoute">The route declared in the use case http block.</param>
     /// <param name="inputName">The route input name declared in inputs[].</param>
