@@ -414,7 +414,11 @@ static class PublishLocalCommand
                     tarballsByPackage[package] = PublishNpm.TarballPath(npmFeed, package, version);
                 }
 
-                tarballsByPackage[PublishLocal.UiAuditPackage] = PublishNpm.TarballPath(npmFeed, PublishLocal.UiAuditPackage, version);
+                var packsUiAudit = PublishNpm.PackageNames.Contains(PublishLocal.UiAuditPackage, StringComparer.Ordinal);
+                if (packsUiAudit)
+                {
+                    tarballsByPackage[PublishLocal.UiAuditPackage] = PublishNpm.TarballPath(npmFeed, PublishLocal.UiAuditPackage, version);
+                }
 
                 try
                 {
@@ -432,7 +436,7 @@ static class PublishLocalCommand
                             return 2;
                         }
 
-                        if (!PublishNpm.NamesNpmPackage(text) && !PublishLocal.NamesUiAuditPackage(text))
+                        if (!PublishNpm.NamesNpmPackage(text) && !(packsUiAudit && PublishLocal.NamesUiAuditPackage(text)))
                         {
                             continue;
                         }
@@ -457,21 +461,27 @@ static class PublishLocalCommand
                     if (workspaceText is not null)
                     {
                         var (workspaceUpdated, workspaceChanged) = PublishNpm.SetWorkspaceReferences(workspaceText, consumer, tarballsByPackage);
-                        var (workspaceNext, uiAuditChanged) = PublishLocal.SetUiAuditWorkspaceReferences(
-                            workspaceUpdated,
-                            consumer,
-                            tarballsByPackage[PublishLocal.UiAuditPackage]);
+                        var uiAuditChanged = false;
 
-                        if (uiAuditChanged)
+                        if (packsUiAudit)
                         {
-                            workspaceUpdated = workspaceNext;
+                            var (workspaceNext, changed) = PublishLocal.SetUiAuditWorkspaceReferences(
+                                workspaceUpdated,
+                                consumer,
+                                tarballsByPackage[PublishLocal.UiAuditPackage]);
+                            uiAuditChanged = changed;
+
+                            if (uiAuditChanged)
+                            {
+                                workspaceUpdated = workspaceNext;
+                            }
                         }
 
                         if (workspaceChanged || uiAuditChanged)
                         {
                             plan.NpmNew[workspaceFile] = workspaceUpdated;
                         }
-                        else if (PublishNpm.NamesWorkspaceOverride(workspaceText) || PublishLocal.NamesUiAuditWorkspaceOverride(workspaceText))
+                        else if (PublishNpm.NamesWorkspaceOverride(workspaceText) || (packsUiAudit && PublishLocal.NamesUiAuditWorkspaceOverride(workspaceText)))
                         {
                             plan.NpmCurrent.Add(workspaceFile);
                         }

@@ -58,6 +58,7 @@ public sealed class OuterLayerSrpBudgetAnalyzer : LayerAnalyzer
             || type.IsRecord
             || type.ContainingType != null
             || type.IsImplicitlyDeclared
+            || IsDbContext(type)
             || !scope.AppliesTo(type))
         {
             return;
@@ -255,6 +256,23 @@ public sealed class OuterLayerSrpBudgetAnalyzer : LayerAnalyzer
             && declaration.AttributeLists.SelectMany(list => list.Attributes)
                 .Any(attribute => SimpleName(attribute.Name).Equals("GeneratedCode", StringComparison.Ordinal));
     }
+    /// <summary>Returns true when <paramref name="type"/> inherits from EF Core's DbContext; otherwise false.</summary>
+    /// <param name="type">The type symbol under inspection.</param>
+    /// <returns>True when the base-type chain contains <c>Microsoft.EntityFrameworkCore.DbContext</c>.</returns>
+    private static bool IsDbContext(INamedTypeSymbol type)
+    {
+        for (var current = type.BaseType; current != null; current = current.BaseType)
+        {
+            if (current.Name == "DbContext"
+                && current.ContainingNamespace?.ToDisplayString() == "Microsoft.EntityFrameworkCore")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Returns the last identifier of a written name.</summary>
     /// <param name="name">The written name under inspection.</param>
     /// <returns>The last identifier text.</returns>

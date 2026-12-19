@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
@@ -96,8 +97,18 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
             return;
         }
 
-        // A role-suffixed port interface outside Ports/ belongs in Ports/{Stem}/.
-        if (type.TypeKind == TypeKind.Interface
+        // A role-suffixed port interface outside Ports/ belongs in Ports/{Stem}/ inside
+        // module projects; Platform and Kernel projects hold shared infrastructure/kernel
+        // contracts and do not have a module Ports/ layer folder.
+        var inPlatformOrKernel = (type.ContainingAssembly?.Name is { Length: > 0 } asmName
+                && (asmName.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)
+                    || asmName.EndsWith(".Kernel", StringComparison.OrdinalIgnoreCase)))
+            || segments.Any(segment =>
+                segment.EndsWith(".Platform", StringComparison.OrdinalIgnoreCase)
+                || segment.EndsWith(".Kernel", StringComparison.OrdinalIgnoreCase));
+
+        if (!inPlatformOrKernel
+            && type.TypeKind == TypeKind.Interface
             && TryPortStem(type.Name, out var stem, out var role))
         {
             Report(context, type, $"*{role}", $"Ports/{stem}/");

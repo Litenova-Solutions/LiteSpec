@@ -1365,7 +1365,9 @@ internal static class ClosedTestFolderChecks
         var product = SourceRoots.ProductName(context.Config);
         var nameMatch = product.Length > 0
             ? string.Equals(name, product + ".WithheldTests", StringComparison.OrdinalIgnoreCase)
-            : name.EndsWith(".WithheldTests", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(name, product + ".Withheld.Tests", StringComparison.OrdinalIgnoreCase)
+            : name.EndsWith(".WithheldTests", StringComparison.OrdinalIgnoreCase)
+                || name.EndsWith(".Withheld.Tests", StringComparison.OrdinalIgnoreCase);
 
         if (!nameMatch)
         {
