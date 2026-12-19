@@ -63,6 +63,15 @@ public sealed class SingleCommitPostHandlerAnalyzer : LayerAnalyzer
             return;
         }
 
+        // A DbContext or UnitOfWork facade delegating its own SaveChanges/SaveChangesAsync
+        // to the underlying store context is part of the persistence abstraction, not a stray commit caller.
+        if (IsCommitTarget(owner)
+            && context.ContainingSymbol is IMethodSymbol enclosingMethod
+            && IsSaveChangesMethod(enclosingMethod.Name))
+        {
+            return;
+        }
+
         // Handlers and repositories are LS2062's charge: one direct commit reports once there,
         // not again here. This rule keeps only the owners LS2062 does not cover.
         if (IsHandlerOrRepository(owner, context.Operation.Syntax?.SyntaxTree.FilePath ?? string.Empty))
