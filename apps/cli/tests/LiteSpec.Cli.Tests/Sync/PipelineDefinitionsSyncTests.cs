@@ -1428,6 +1428,34 @@ public sealed class PipelineDefinitionsSyncTests
         Assert.DoesNotContain("Loans.ManualCheck.Outputs", auth.Content);
     }
 
+    /// <summary>When Platform declares AccessPolicies in a nested namespace, generated authorization definitions import that discovered namespace instead of hardcoding Platform.Access.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void AuthorizationDefinitionImportsDiscoveredNestedAccessPoliciesNamespace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var scopesDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Access", "Scopes");
+        Directory.CreateDirectory(scopesDir);
+        File.WriteAllText(
+            Path.Combine(scopesDir, "AccessPolicies.cs"),
+            "namespace Library.Platform.Access.Scopes;\n\npublic static class AccessPolicies { public static string Permission(string name) => name; }\n");
+
+        var record = UseCase(
+            "use-case/lending.verify-entry",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "verify-entry", "verify-entry.yaml"),
+            """{"title": "Verify Entry", "kind": "command", "access": {"grant": "permission/verify-entry", "tenant": "own"}}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "pipeline-definitions"));
+
+        Assert.Empty(plan.Errors);
+        var auth = Assert.Single(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("VerifyEntryCommandAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Platform.Access.Scopes;", auth.Content);
+        Assert.Contains("AccessPolicies.Permission(\"verify-entry\")", auth.Content);
+    }
+
     /// <summary>Deletes the fixture's aggregate-scoped ListLoans folder so module-level ListLoans tests have no stale hand-written message on disk.</summary>
     /// <param name="root">The prepared fixture root.</param>
     private static void DeleteFixtureLoansListFolder(string root)

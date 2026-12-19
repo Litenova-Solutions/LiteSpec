@@ -2708,6 +2708,76 @@ static partial class SyncPlan
             }
         }
 
+        if (string.IsNullOrWhiteSpace(CurrentOptions.FilterRecord)
+            && (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+                || string.Equals(CurrentOptions.FilterKind, "reaction-dispatch", StringComparison.OrdinalIgnoreCase)))
+        {
+            var reactionTargets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+            var reactionTarget = reactionTargets.FirstOrDefault(
+                target => string.Equals(target.Kind, "reaction-dispatch", StringComparison.OrdinalIgnoreCase));
+
+            if (reactionTarget is not null)
+            {
+                var reactionModules = model.Records
+                    .Where(record => record.Type == RecordTypes.Reaction && !record.Derived && record.Module is { Length: > 0 })
+                    .Select(record => record.Module!)
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(module => module, StringComparer.Ordinal);
+
+                foreach (var module in reactionModules)
+                {
+                    if (!MatchesModuleFilter(module))
+                    {
+                        continue;
+                    }
+
+                    var reactionsRoot = Path.Combine(DotnetFolder(model.Config.Root, reactionTarget, module), "Application", "Reactions");
+
+                    if (!Directory.Exists(reactionsRoot))
+                    {
+                        continue;
+                    }
+
+                    string[] staleHandlers;
+
+                    try
+                    {
+                        staleHandlers = Directory.GetFiles(reactionsRoot, "*EventHandler.generated.cs", SearchOption.AllDirectories);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    foreach (var handler in staleHandlers.OrderBy(path => path, StringComparer.Ordinal))
+                    {
+                        var full = Path.GetFullPath(handler);
+
+                        if (produced.Contains(full) || deleted.Contains(full))
+                        {
+                            continue;
+                        }
+
+                        string text;
+
+                        try
+                        {
+                            text = File.ReadAllText(full);
+                        }
+                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                        {
+                            continue;
+                        }
+
+                        if (text.StartsWith(SyncNaming.HeaderLine, StringComparison.Ordinal) && deleted.Add(full))
+                        {
+                            deletions.Add(new DeletedFile(full, full));
+                        }
+                    }
+                }
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
             && !string.Equals(CurrentOptions.FilterKind, "aggregate-transition-guards", StringComparison.OrdinalIgnoreCase))
         {

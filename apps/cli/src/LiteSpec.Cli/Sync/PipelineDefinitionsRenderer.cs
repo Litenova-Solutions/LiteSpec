@@ -98,9 +98,12 @@ static class PipelineDefinitionsRenderer
             var folder = Path.Combine(useCaseFolder, "Definitions");
             var (handWritten, suppressors) = InspectUseCaseFolder(message, folder);
             var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
-            var accessPoliciesNamespace = SyncNaming.ResolveModule(
-                SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
-                module);
+            var accessPoliciesNamespace = PlatformTypeLocator.ResolveNamespace(
+                model,
+                "AccessPolicies",
+                SyncNaming.ResolveModule(
+                    SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
+                    module));
 
             foreach (var concern in declared)
             {
