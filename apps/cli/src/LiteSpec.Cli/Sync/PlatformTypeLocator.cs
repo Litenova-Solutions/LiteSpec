@@ -25,6 +25,33 @@ internal static class PlatformTypeLocator
         /// <summary>Gets or sets the source tree count at the time the cache was populated.</summary>
         public int SourceTreeCount { get; set; } = -1;
 
+        /// <summary>Gets or sets the source-tree set the indexes were built from.</summary>
+        public IReadOnlyDictionary<string, SyntaxTree>? SourceTreesSnapshot { get; set; }
+
+        /// <summary>Gets or sets the normalized paths of every source tree in the snapshot, so disk indexes skip files the model already parsed.</summary>
+        public HashSet<string> SourceTreeKeys { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets or sets the type facts of the snapshot's shared Platform and Kernel source trees.</summary>
+        public TypeScanIndex SharedTrees { get; set; } = new();
+
+        /// <summary>Gets or sets the type facts of the snapshot's Kernel source trees.</summary>
+        public TypeScanIndex KernelTrees { get; set; } = new();
+
+        /// <summary>Gets or sets the type facts of every source tree in the snapshot.</summary>
+        public TypeScanIndex AllTrees { get; set; } = new();
+
+        /// <summary>Gets or sets the type facts of the snapshot's source trees outside the shared Platform and Kernel files.</summary>
+        public TypeScanIndex OtherTrees { get; set; } = new();
+
+        /// <summary>Gets or sets the existing shared Platform and Kernel directories of the snapshot.</summary>
+        public List<string> SharedRoots { get; set; } = [];
+
+        /// <summary>Gets or sets the existing Kernel directories of the snapshot.</summary>
+        public List<string> KernelRoots { get; set; } = [];
+
+        /// <summary>Gets the disk type indexes by normalized root directory, built once per root per snapshot.</summary>
+        public ConcurrentDictionary<string, TypeScanIndex> DiskRoots { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Gets the cached shared/fallback namespace lookups keyed by simple type name.</summary>
         public ConcurrentDictionary<string, string?> SharedNamespaces { get; } = new(StringComparer.Ordinal);
 
@@ -41,6 +68,44 @@ internal static class PlatformTypeLocator
         public ConcurrentDictionary<string, (string ReadContextNamespace, bool UseQueryMethod, bool HasLoadFirstOrDefaultAsync, bool HasLoadListAsync, IReadOnlyList<string> LoadHelperUsings)> ReadDbContexts { get; } = new(StringComparer.Ordinal);
     }
 
+    /// <summary>Holds the type-name, member, and read-context facts extracted by scanning a set of syntax trees or the files of one directory once.</summary>
+    private sealed class TypeScanIndex
+    {
+        /// <summary>Gets the first declared namespace of each type name, in scan order.</summary>
+        public Dictionary<string, string> Namespaces { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the first member facts of each type name, keyed by type name then member name.</summary>
+        public Dictionary<string, Dictionary<string, (string Name, string? Type)>> Members { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets every top-level type name the scanned trees or files declare.</summary>
+        public HashSet<string> FoundTypes { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the read-context facts the scanned trees or files declare.</summary>
+        public ReadDbContextFacts ReadDbContext { get; } = new();
+    }
+
+    /// <summary>Holds the read-context facts one scan declares: the first <c>IReadDbContext</c> namespace, its <c>Query</c> and <c>Set</c> methods, the custom load helpers, and the namespaces declaring them.</summary>
+    private sealed class ReadDbContextFacts
+    {
+        /// <summary>Gets or sets the first declared <c>IReadDbContext</c> namespace, or null when no scanned tree declares the interface inside a namespace.</summary>
+        public string? Namespace { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether any scanned <c>IReadDbContext</c> declares a <c>Query</c> method.</summary>
+        public bool HasQuery { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether any scanned <c>IReadDbContext</c> declares a <c>Set</c> method.</summary>
+        public bool HasSet { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether any scanned tree declares a <c>LoadFirstOrDefaultAsync</c> method.</summary>
+        public bool HasLoadFirstOrDefaultAsync { get; set; }
+
+        /// <summary>Gets or sets a value indicating whether any scanned tree declares a <c>LoadListAsync</c> method.</summary>
+        public bool HasLoadListAsync { get; set; }
+
+        /// <summary>Gets the namespaces declaring the custom load helpers, in ordinal order.</summary>
+        public SortedSet<string> HelperUsings { get; } = new(StringComparer.Ordinal);
+    }
+
     /// <summary>Returns the coherent per-model lookup cache when <see cref="ProjectModel.SourceTrees" /> is populated, or null for synthetic test models whose files live only on disk.</summary>
     /// <param name="model">The built project model.</param>
     /// <returns>The coherent <see cref="LocatorCache" /> for <paramref name="model" />, or null when unpopulated or during deleted-path simulation.</returns>
@@ -53,17 +118,57 @@ internal static class PlatformTypeLocator
         }
 
         var cache = CacheByModel.GetOrCreateValue(model);
-        if (cache.SourceTreeCount != count)
+        if (cache.SourceTreesSnapshot is null
+            || !ReferenceEquals(cache.SourceTreesSnapshot, model.SourceTrees)
+            || cache.SourceTreeCount != count)
         {
             lock (cache)
             {
-                if (cache.SourceTreeCount != count)
+                if (cache.SourceTreesSnapshot is null
+                    || !ReferenceEquals(cache.SourceTreesSnapshot, model.SourceTrees)
+                    || cache.SourceTreeCount != count)
                 {
                     cache.SharedNamespaces.Clear();
                     cache.KernelNamespaces.Clear();
                     cache.AnyNamespaces.Clear();
                     cache.TypeMembers.Clear();
                     cache.ReadDbContexts.Clear();
+                    cache.DiskRoots.Clear();
+                    var sourceTreeKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    var sharedTrees = new TypeScanIndex();
+                    var kernelTrees = new TypeScanIndex();
+                    var allTrees = new TypeScanIndex();
+                    var otherTrees = new TypeScanIndex();
+
+                    foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+                    {
+                        sourceTreeKeys.Add(NormalizeKey(file));
+                        var facts = ExtractTreeFacts(tree);
+                        MergeIndexFacts(allTrees, facts);
+
+                        if (IsSharedFile(model.Config, file))
+                        {
+                            MergeIndexFacts(sharedTrees, facts);
+                        }
+                        else
+                        {
+                            MergeIndexFacts(otherTrees, facts);
+                        }
+
+                        if (IsKernelFile(model.Config, file))
+                        {
+                            MergeIndexFacts(kernelTrees, facts);
+                        }
+                    }
+
+                    cache.SourceTreeKeys = sourceTreeKeys;
+                    cache.SharedTrees = sharedTrees;
+                    cache.KernelTrees = kernelTrees;
+                    cache.AllTrees = allTrees;
+                    cache.OtherTrees = otherTrees;
+                    cache.SharedRoots = SharedRootsOf(model.Config);
+                    cache.KernelRoots = KernelRootsOf(model.Config);
+                    cache.SourceTreesSnapshot = model.SourceTrees;
                     cache.SourceTreeCount = count;
                 }
             }
@@ -93,7 +198,7 @@ internal static class PlatformTypeLocator
         }
 
         var resolved = GetCache(model) is { } cache
-            ? cache.SharedNamespaces.GetOrAdd(typeName, name => ResolveSharedNamespaceCore(model, name))
+            ? cache.SharedNamespaces.GetOrAdd(typeName, name => ResolveSharedNamespaceIndexed(cache, model, name))
             : ResolveSharedNamespaceCore(model, typeName);
         return resolved ?? fallbackNamespace;
     }
@@ -145,6 +250,29 @@ internal static class PlatformTypeLocator
         return null;
     }
 
+    /// <summary>Resolves a shared or loaded type namespace from the per-model indexes: shared trees first, then the shared roots on disk, then the remaining trees.</summary>
+    /// <param name="cache">The per-model cache holding the snapshot indexes.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple C# type name.</param>
+    /// <returns>The declared namespace, or null when not found.</returns>
+    private static string? ResolveSharedNamespaceIndexed(LocatorCache cache, ProjectModel model, string typeName)
+    {
+        if (cache.SharedTrees.Namespaces.TryGetValue(typeName, out var shared))
+        {
+            return shared;
+        }
+
+        foreach (var sharedRoot in cache.SharedRoots)
+        {
+            if (DiskIndexOf(cache, model, sharedRoot).Namespaces.TryGetValue(typeName, out var onDisk))
+            {
+                return onDisk;
+            }
+        }
+
+        return cache.AllTrees.Namespaces.TryGetValue(typeName, out var any) ? any : null;
+    }
+
     /// <summary>
     ///     Inspects Platform, Kernel, and model source trees for <c>IReadDbContext</c>
     ///     and custom async query load helpers (<c>LoadFirstOrDefaultAsync</c> and
@@ -168,7 +296,7 @@ internal static class PlatformTypeLocator
         return GetCache(model) is { } cache
             ? cache.ReadDbContexts.GetOrAdd(
                 fallbackPersistenceNamespace,
-                fallback => InspectReadDbContextCore(model, fallback))
+                fallback => InspectReadDbContextIndexed(cache, model, fallback))
             : InspectReadDbContextCore(model, fallbackPersistenceNamespace);
     }
 
@@ -328,6 +456,59 @@ internal static class PlatformTypeLocator
             helperUsings.ToList());
     }
 
+    /// <summary>Inspects <c>IReadDbContext</c> and custom async load helpers from the per-model indexes.</summary>
+    /// <param name="cache">The per-model cache holding the snapshot indexes.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="fallbackPersistenceNamespace">The fallback persistence namespace.</param>
+    /// <returns>The resolved read-context contract tuple.</returns>
+    private static (
+        string ReadContextNamespace,
+        bool UseQueryMethod,
+        bool HasLoadFirstOrDefaultAsync,
+        bool HasLoadListAsync,
+        IReadOnlyList<string> LoadHelperUsings) InspectReadDbContextIndexed(
+        LocatorCache cache,
+        ProjectModel model,
+        string fallbackPersistenceNamespace)
+    {
+        var shared = cache.SharedTrees.ReadDbContext;
+        string? readContextNamespace = shared.Namespace;
+        var hasQuery = shared.HasQuery;
+        var hasSet = shared.HasSet;
+        var hasLoadFirstOrDefault = shared.HasLoadFirstOrDefaultAsync;
+        var hasLoadList = shared.HasLoadListAsync;
+        var helperUsings = new SortedSet<string>(shared.HelperUsings, StringComparer.Ordinal);
+
+        foreach (var sharedRoot in cache.SharedRoots)
+        {
+            var onDisk = DiskIndexOf(cache, model, sharedRoot).ReadDbContext;
+            readContextNamespace ??= onDisk.Namespace;
+            hasQuery |= onDisk.HasQuery;
+            hasSet |= onDisk.HasSet;
+            hasLoadFirstOrDefault |= onDisk.HasLoadFirstOrDefaultAsync;
+            hasLoadList |= onDisk.HasLoadListAsync;
+            helperUsings.UnionWith(onDisk.HelperUsings);
+        }
+
+        if (readContextNamespace is null)
+        {
+            var other = cache.OtherTrees.ReadDbContext;
+            readContextNamespace ??= other.Namespace;
+            hasQuery |= other.HasQuery;
+            hasSet |= other.HasSet;
+            hasLoadFirstOrDefault |= other.HasLoadFirstOrDefaultAsync;
+            hasLoadList |= other.HasLoadListAsync;
+            helperUsings.UnionWith(other.HelperUsings);
+        }
+
+        return (
+            readContextNamespace ?? fallbackPersistenceNamespace,
+            hasQuery && !hasSet,
+            hasLoadFirstOrDefault,
+            hasLoadList,
+            helperUsings.ToList());
+    }
+
     /// <summary>
     ///     Resolves the declared C# namespace of <paramref name="typeName" /> when declared
     ///     inside the consumer's Kernel project (<see cref="ConsumerConfig.KernelRoot" /> or
@@ -346,7 +527,7 @@ internal static class PlatformTypeLocator
         }
 
         return GetCache(model) is { } cache
-            ? cache.KernelNamespaces.GetOrAdd(typeName, name => ResolveKernelTypeNamespaceCore(model, name))
+            ? cache.KernelNamespaces.GetOrAdd(typeName, name => ResolveKernelTypeNamespaceIndexed(cache, model, name))
             : ResolveKernelTypeNamespaceCore(model, typeName);
     }
 
@@ -378,6 +559,29 @@ internal static class PlatformTypeLocator
             if (FindTypeNamespaceOnDisk(kernelRoot, typeName, model.SourceTrees, checkedFiles) is { } found)
             {
                 return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Resolves a Kernel-declared type namespace from the per-model indexes: Kernel trees first, then the Kernel roots on disk.</summary>
+    /// <param name="cache">The per-model cache holding the snapshot indexes.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple C# type name.</param>
+    /// <returns>The declared Kernel namespace, or null.</returns>
+    private static string? ResolveKernelTypeNamespaceIndexed(LocatorCache cache, ProjectModel model, string typeName)
+    {
+        if (cache.KernelTrees.Namespaces.TryGetValue(typeName, out var kernel))
+        {
+            return kernel;
+        }
+
+        foreach (var kernelRoot in cache.KernelRoots)
+        {
+            if (DiskIndexOf(cache, model, kernelRoot).Namespaces.TryGetValue(typeName, out var onDisk))
+            {
+                return onDisk;
             }
         }
 
@@ -422,7 +626,7 @@ internal static class PlatformTypeLocator
         return GetCache(model) is { } cache
             ? cache.TypeMembers.GetOrAdd(
                 typeName + "\0" + memberName,
-                _ => InspectTypeMemberCore(model, typeName, memberName))
+                _ => InspectTypeMemberIndexed(cache, model, typeName, memberName))
             : InspectTypeMemberCore(model, typeName, memberName);
     }
 
@@ -525,6 +729,53 @@ internal static class PlatformTypeLocator
         return (foundType, matchedName, matchedType);
     }
 
+    /// <summary>Inspects a member on <paramref name="typeName" /> from the per-model indexes: shared trees first, then the shared roots on disk, then the remaining trees only when no earlier phase declared the type.</summary>
+    /// <param name="cache">The per-model cache holding the snapshot indexes.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple C# type name.</param>
+    /// <param name="memberName">The member property or parameter name.</param>
+    /// <returns>Whether the enclosing type was found, and the matched member name and type text when present.</returns>
+    private static (bool FoundType, string? MemberName, string? MemberType) InspectTypeMemberIndexed(
+        LocatorCache cache,
+        ProjectModel model,
+        string typeName,
+        string memberName)
+    {
+        if (cache.SharedTrees.Members.TryGetValue(typeName, out var sharedMembers)
+            && sharedMembers.TryGetValue(memberName, out var sharedHit))
+        {
+            return (true, sharedHit.Name, sharedHit.Type);
+        }
+
+        var foundType = cache.SharedTrees.FoundTypes.Contains(typeName);
+
+        foreach (var sharedRoot in cache.SharedRoots)
+        {
+            var index = DiskIndexOf(cache, model, sharedRoot);
+
+            if (index.Members.TryGetValue(typeName, out var diskMembers)
+                && diskMembers.TryGetValue(memberName, out var diskHit))
+            {
+                return (true, diskHit.Name, diskHit.Type);
+            }
+
+            foundType |= index.FoundTypes.Contains(typeName);
+        }
+
+        if (foundType)
+        {
+            return (true, null, null);
+        }
+
+        if (cache.OtherTrees.Members.TryGetValue(typeName, out var otherMembers)
+            && otherMembers.TryGetValue(memberName, out var otherHit))
+        {
+            return (true, otherHit.Name, otherHit.Type);
+        }
+
+        return (cache.OtherTrees.FoundTypes.Contains(typeName), null, null);
+    }
+
     /// <summary>
     ///     Resolves the declared C# namespace of <paramref name="typeName" /> across Kernel,
     ///     Platform, <see cref="ProjectModel.SourceTrees" />, and module source folders on disk.
@@ -542,7 +793,7 @@ internal static class PlatformTypeLocator
         }
 
         return GetCache(model) is { } cache
-            ? cache.AnyNamespaces.GetOrAdd(typeName, name => ResolveAnyTypeNamespaceCore(model, name))
+            ? cache.AnyNamespaces.GetOrAdd(typeName, name => ResolveAnyTypeNamespaceIndexed(cache, model, name))
             : ResolveAnyTypeNamespaceCore(model, typeName);
     }
 
@@ -575,6 +826,35 @@ internal static class PlatformTypeLocator
                 && FindTypeNamespaceOnDisk(root, typeName, model.SourceTrees, checkedFiles) is { } found)
             {
                 return found;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Resolves a type namespace from the per-model indexes: Kernel first, then every tree, then the module and shared roots on disk.</summary>
+    /// <param name="cache">The per-model cache holding the snapshot indexes.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple C# type name.</param>
+    /// <returns>The declared namespace, or null when not found.</returns>
+    private static string? ResolveAnyTypeNamespaceIndexed(LocatorCache cache, ProjectModel model, string typeName)
+    {
+        if (ResolveKernelTypeNamespace(model, typeName) is { Length: > 0 } kernelNamespace)
+        {
+            return kernelNamespace;
+        }
+
+        if (cache.AllTrees.Namespaces.TryGetValue(typeName, out var any))
+        {
+            return any;
+        }
+
+        foreach (var root in model.Config.ModulesRoots.Concat(cache.SharedRoots))
+        {
+            if (Directory.Exists(root)
+                && DiskIndexOf(cache, model, root).Namespaces.TryGetValue(typeName, out var onDisk))
+            {
+                return onDisk;
             }
         }
 
@@ -626,6 +906,208 @@ internal static class PlatformTypeLocator
         }
 
         return null;
+    }
+
+    /// <summary>Extracts the type facts of one syntax tree: the first namespace-bearing namespace and the first parameter or property fact of each top-level type, every declared type name, and the read-context facts.</summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <returns>The extracted type facts.</returns>
+    private static TypeScanIndex ExtractTreeFacts(SyntaxTree tree)
+    {
+        var index = new TypeScanIndex();
+        var root = tree.GetRoot();
+
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax)
+            {
+                continue;
+            }
+
+            var name = declaration.Identifier.ValueText;
+            index.FoundTypes.Add(name);
+
+            if (!index.Namespaces.ContainsKey(name))
+            {
+                var parts = declaration.Ancestors()
+                    .OfType<BaseNamespaceDeclarationSyntax>()
+                    .Select(namespaceNode => namespaceNode.Name.ToString())
+                    .Reverse()
+                    .Where(part => part.Length > 0)
+                    .ToList();
+
+                if (parts.Count > 0)
+                {
+                    index.Namespaces[name] = string.Join('.', parts);
+                }
+            }
+
+            if (!index.Members.TryGetValue(name, out var members))
+            {
+                members = new Dictionary<string, (string Name, string? Type)>(StringComparer.Ordinal);
+                index.Members[name] = members;
+            }
+
+            if (declaration.ParameterList is { Parameters: var parameters })
+            {
+                foreach (var parameter in parameters)
+                {
+                    members.TryAdd(
+                        parameter.Identifier.ValueText,
+                        (parameter.Identifier.ValueText, parameter.Type?.ToString()));
+                }
+            }
+
+            foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+            {
+                members.TryAdd(
+                    property.Identifier.ValueText,
+                    (property.Identifier.ValueText, property.Type.ToString()));
+            }
+        }
+
+        foreach (var iface in root.DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+        {
+            if (iface.Parent is TypeDeclarationSyntax
+                || !string.Equals(iface.Identifier.ValueText, "IReadDbContext", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            index.ReadDbContext.Namespace ??= NamespaceOf(iface);
+
+            foreach (var method in iface.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (string.Equals(method.Identifier.ValueText, "Query", StringComparison.Ordinal))
+                {
+                    index.ReadDbContext.HasQuery = true;
+                }
+                else if (string.Equals(method.Identifier.ValueText, "Set", StringComparison.Ordinal))
+                {
+                    index.ReadDbContext.HasSet = true;
+                }
+            }
+        }
+
+        foreach (var method in root.DescendantNodes().OfType<MethodDeclarationSyntax>())
+        {
+            var methodName = method.Identifier.ValueText;
+
+            if (string.Equals(methodName, "LoadFirstOrDefaultAsync", StringComparison.Ordinal))
+            {
+                index.ReadDbContext.HasLoadFirstOrDefaultAsync = true;
+            }
+            else if (string.Equals(methodName, "LoadListAsync", StringComparison.Ordinal))
+            {
+                index.ReadDbContext.HasLoadListAsync = true;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (NamespaceOf(method) is { Length: > 0 } helperNamespace)
+            {
+                index.ReadDbContext.HelperUsings.Add(helperNamespace);
+            }
+        }
+
+        return index;
+    }
+
+    /// <summary>Merges one extracted fact set into an index, keeping the first namespace, member, and read-context namespace already present.</summary>
+    /// <param name="target">The index receiving the facts.</param>
+    /// <param name="source">The extracted facts to merge.</param>
+    private static void MergeIndexFacts(TypeScanIndex target, TypeScanIndex source)
+    {
+        foreach (var (name, ns) in source.Namespaces)
+        {
+            target.Namespaces.TryAdd(name, ns);
+        }
+
+        foreach (var foundType in source.FoundTypes)
+        {
+            target.FoundTypes.Add(foundType);
+        }
+
+        foreach (var (typeName, members) in source.Members)
+        {
+            if (!target.Members.TryGetValue(typeName, out var targetMembers))
+            {
+                targetMembers = new Dictionary<string, (string Name, string? Type)>(StringComparer.Ordinal);
+                target.Members[typeName] = targetMembers;
+            }
+
+            foreach (var (memberName, fact) in members)
+            {
+                targetMembers.TryAdd(memberName, fact);
+            }
+        }
+
+        target.ReadDbContext.Namespace ??= source.ReadDbContext.Namespace;
+        target.ReadDbContext.HasQuery |= source.ReadDbContext.HasQuery;
+        target.ReadDbContext.HasSet |= source.ReadDbContext.HasSet;
+        target.ReadDbContext.HasLoadFirstOrDefaultAsync |= source.ReadDbContext.HasLoadFirstOrDefaultAsync;
+        target.ReadDbContext.HasLoadListAsync |= source.ReadDbContext.HasLoadListAsync;
+        target.ReadDbContext.HelperUsings.UnionWith(source.ReadDbContext.HelperUsings);
+    }
+
+    /// <summary>Returns the disk type index of one root, building it by scanning the root once on first use.</summary>
+    /// <param name="cache">The per-model cache holding the disk indexes.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="root">The directory root to index.</param>
+    /// <returns>The type facts of the root's files outside the model's source trees.</returns>
+    private static TypeScanIndex DiskIndexOf(LocatorCache cache, ProjectModel model, string root)
+    {
+        var key = Path.IsPathFullyQualified(root) ? Path.GetFullPath(root) : root;
+        return cache.DiskRoots.GetOrAdd(key, _ => BuildDiskIndex(cache, model, root));
+    }
+
+    /// <summary>Scans the C# files under one root on disk once, outside build output folders and the model's source trees, and extracts their type facts in path order.</summary>
+    /// <param name="cache">The per-model cache holding the snapshot source-tree keys.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="root">The directory root to scan.</param>
+    /// <returns>The extracted disk type facts.</returns>
+    private static TypeScanIndex BuildDiskIndex(LocatorCache cache, ProjectModel model, string root)
+    {
+        var index = new TypeScanIndex();
+        IEnumerable<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return index;
+        }
+
+        foreach (var file in files.OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (IsBuildOutputPath(root, file))
+            {
+                continue;
+            }
+
+            if (cache.SourceTreeKeys.Contains(NormalizeKey(file)) || model.SourceTrees.ContainsKey(file))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            MergeIndexFacts(index, ExtractTreeFacts(CSharpSyntaxTree.ParseText(text)));
+        }
+
+        return index;
     }
 
     /// <summary>Scans C# files under one Platform directory on disk for a type declaration.</summary>

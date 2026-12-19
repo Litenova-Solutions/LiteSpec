@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
@@ -24,6 +25,36 @@ static class NotificationsRenderer
 {
     /// <summary>The <c>typedParameters</c> field name as notification records write it.</summary>
     private const string TypedParametersField = "typedParameters";
+
+    /// <summary>Per-model cache of the notification type index, built once from the model's source trees and the C# files under its root.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, NotificationTypeIndex> TypeIndexByModel = new();
+
+    /// <summary>
+    ///     The notification type index of one <see cref="ProjectModel" />: every declared
+    ///     type namespace by simple type name, and every interface name declared in a
+    ///     platform file, collected in one scan of the model's source trees and the
+    ///     C# files under <see cref="ConsumerConfig.Root" /> that the walk does not skip.
+    /// </summary>
+    private sealed class NotificationTypeIndex
+    {
+        /// <summary>Gets the gate guarding index rebuilds.</summary>
+        public object Gate { get; } = new();
+
+        /// <summary>Gets or sets the source-tree set the index was built from.</summary>
+        public IReadOnlyDictionary<string, SyntaxTree>? SourceTrees { get; set; }
+
+        /// <summary>Gets or sets the source-tree count when the index was built.</summary>
+        public int SourceCount { get; set; } = -1;
+
+        /// <summary>Gets or sets the consumer root the disk scan was built from.</summary>
+        public string? Root { get; set; }
+
+        /// <summary>Gets or sets every declared type namespace by simple type name, in scan order: source trees in ordinal key order, then disk files in walk order.</summary>
+        public Dictionary<string, List<(string Namespace, string FileOrFolder)>> TypesByName { get; set; } = [];
+
+        /// <summary>Gets or sets the interface names declared in platform source trees and platform files under the root.</summary>
+        public HashSet<string> PlatformInterfaces { get; set; } = [];
+    }
 
     /// <summary>One typed notification parameter: its name and record type as written, its C# rendering, and its unique property name.</summary>
     /// <param name="Name">The parameter name as the record writes it, such as loanId.</param>
@@ -1061,7 +1092,7 @@ static class NotificationsRenderer
             : ("string", null);
     }
 
-    /// <summary>Collects all declared <c>{Actor}Id</c> type namespaces from <see cref="ProjectModel.SourceTrees" />, C# source files under the consumer root, and configured <c>typed-ids</c> aggregates.</summary>
+    /// <summary>Collects all declared <c>{Actor}Id</c> type namespaces from <see cref="ProjectModel.SourceTrees" /> and C# source files under the consumer root through the model's notification type index, and configured <c>typed-ids</c> aggregates.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The active or fallback sync target.</param>
     /// <param name="typeName">The candidate typed identifier name, such as <c>OrganizerId</c>.</param>
@@ -1072,58 +1103,10 @@ static class NotificationsRenderer
         string typeName)
     {
         var results = new List<(string Namespace, string FileOrFolder)>();
-        var checkedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        if (GetTypeIndex(model).TypesByName.TryGetValue(typeName, out var declared))
         {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
-            checkedFiles.Add(normalized);
-
-            if (IsIgnoredSourcePath(model.Config, file))
-            {
-                continue;
-            }
-
-            if (FindDeclaredTypeNamespace(tree, typeName) is { } ns)
-            {
-                results.Add((ns, normalized));
-            }
-        }
-
-        if (model.Config.Root.Length > 0 && Directory.Exists(model.Config.Root))
-        {
-            foreach (var file in SourceTree.Files(model.Config.Root, ".cs"))
-            {
-                var full = Path.GetFullPath(file);
-
-                if (checkedFiles.Contains(full) || IsIgnoredSourcePath(model.Config, full))
-                {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(full);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (!text.Contains(typeName, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (FindDeclaredTypeNamespace(CSharpSyntaxTree.ParseText(text), typeName) is { } ns)
-                {
-                    results.Add((ns, full));
-                }
-            }
+            results.AddRange(declared);
         }
 
         var typedIdsTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "typed-ids" && item.Stack == "dotnet");
@@ -1253,34 +1236,179 @@ static class NotificationsRenderer
         return false;
     }
 
-    /// <summary>Finds the declared namespace of a top-level type declaration in a syntax tree.</summary>
-    /// <param name="tree">The syntax tree to inspect.</param>
-    /// <param name="typeName">The simple C# type name to find.</param>
-    /// <returns>The declared namespace, or null when not declared inside a namespace.</returns>
-    private static string? FindDeclaredTypeNamespace(SyntaxTree tree, string typeName)
+    /// <summary>Gets or builds the notification type index of one model, rebuilding it when the model's source-tree set, its count, or its root changes.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The notification type index of the model.</returns>
+    private static NotificationTypeIndex GetTypeIndex(ProjectModel model)
     {
+        if (model.SourceTrees.Count == 0)
+        {
+            return BuildTypeIndex(model);
+        }
+
+        var index = TypeIndexByModel.GetOrCreateValue(model);
+        var sourceTrees = model.SourceTrees;
+        var root = model.Config.Root;
+
+        if (!ReferenceEquals(index.SourceTrees, sourceTrees)
+            || index.SourceCount != sourceTrees.Count
+            || !string.Equals(index.Root, root, StringComparison.Ordinal))
+        {
+            lock (index.Gate)
+            {
+                if (!ReferenceEquals(index.SourceTrees, sourceTrees)
+                    || index.SourceCount != sourceTrees.Count
+                    || !string.Equals(index.Root, root, StringComparison.Ordinal))
+                {
+                    var built = BuildTypeIndex(model);
+                    index.SourceTrees = built.SourceTrees;
+                    index.SourceCount = built.SourceCount;
+                    index.Root = built.Root;
+                    index.TypesByName = built.TypesByName;
+                    index.PlatformInterfaces = built.PlatformInterfaces;
+                }
+            }
+        }
+
+        return index;
+    }
+
+    /// <summary>Builds the notification type index of one model in one scan: source trees in ordinal key order, then disk files in walk order.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The built notification type index.</returns>
+    private static NotificationTypeIndex BuildTypeIndex(ProjectModel model)
+    {
+        var typesByName = new Dictionary<string, List<(string Namespace, string FileOrFolder)>>(StringComparer.Ordinal);
+        var platformInterfaces = new HashSet<string>(StringComparer.Ordinal);
+        var checkedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            var normalized = Path.IsPathFullyQualified(file)
+                ? Path.GetFullPath(file)
+                : file.Replace('/', Path.DirectorySeparatorChar);
+            checkedFiles.Add(normalized);
+
+            if (IsPlatformPath(file))
+            {
+                CollectInterfaceNames(tree, platformInterfaces);
+            }
+
+            if (!IsIgnoredSourcePath(model.Config, file))
+            {
+                AddDeclaredTypes(tree, normalized, typesByName);
+            }
+        }
+
+        if (model.Config.Root.Length > 0 && Directory.Exists(model.Config.Root))
+        {
+            foreach (var file in SourceTree.Files(model.Config.Root, ".cs"))
+            {
+                var full = Path.GetFullPath(file);
+                var isPlatform = IsPlatformPath(file);
+                var isChecked = checkedFiles.Contains(full);
+                var isIgnored = IsIgnoredSourcePath(model.Config, full);
+
+                if (!isPlatform && (isChecked || isIgnored))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(full);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                var tree = CSharpSyntaxTree.ParseText(text);
+
+                if (isPlatform)
+                {
+                    CollectInterfaceNames(tree, platformInterfaces);
+                }
+
+                if (!isChecked && !isIgnored)
+                {
+                    AddDeclaredTypes(tree, full, typesByName);
+                }
+            }
+        }
+
+        return new NotificationTypeIndex
+        {
+            SourceTrees = model.SourceTrees,
+            SourceCount = model.SourceTrees.Count,
+            Root = model.Config.Root,
+            TypesByName = typesByName,
+            PlatformInterfaces = platformInterfaces,
+        };
+    }
+
+    /// <summary>Adds the declared type namespaces of one tree to the index: the first namespaced declaration of each type name in the file, in declaration order.</summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <param name="filePath">The declaring file path recorded with each namespace.</param>
+    /// <param name="typesByName">The index receiving the declarations, by simple type name.</param>
+    private static void AddDeclaredTypes(
+        SyntaxTree tree,
+        string filePath,
+        Dictionary<string, List<(string Namespace, string FileOrFolder)>> typesByName)
+    {
+        var addedInFile = new HashSet<string>(StringComparer.Ordinal);
+
         foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
             if (declaration.Parent is TypeDeclarationSyntax
-                || !string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal))
+                || DeclaredNamespaceOf(declaration) is not { } declaredNamespace)
             {
                 continue;
             }
 
-            var parts = declaration.Ancestors()
-                .OfType<BaseNamespaceDeclarationSyntax>()
-                .Select(space => space.Name.ToString())
-                .Reverse()
-                .Where(name => name.Length > 0)
-                .ToList();
+            var name = declaration.Identifier.ValueText;
 
-            if (parts.Count > 0)
+            if (!addedInFile.Add(name))
             {
-                return string.Join('.', parts);
+                continue;
             }
-        }
 
-        return null;
+            if (!typesByName.TryGetValue(name, out var declarations))
+            {
+                declarations = [];
+                typesByName.Add(name, declarations);
+            }
+
+            declarations.Add((declaredNamespace, filePath));
+        }
+    }
+
+    /// <summary>Gets the declared namespace of a top-level type declaration, or null when no namespace declares it.</summary>
+    /// <param name="declaration">The type declaration to inspect.</param>
+    /// <returns>The declared namespace, or null when the declaration stands in no namespace.</returns>
+    private static string? DeclaredNamespaceOf(TypeDeclarationSyntax declaration)
+    {
+        var parts = declaration.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(space => space.Name.ToString())
+            .Reverse()
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
+    }
+
+    /// <summary>Adds every interface name one tree declares to a platform interface set.</summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <param name="interfaceNames">The set receiving the declared interface names.</param>
+    private static void CollectInterfaceNames(SyntaxTree tree, HashSet<string> interfaceNames)
+    {
+        foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<InterfaceDeclarationSyntax>())
+        {
+            interfaceNames.Add(declaration.Identifier.ValueText);
+        }
     }
 
     /// <summary>Whether a source file path lies in build outputs, hidden metadata, or test roots that cannot supply production types.</summary>
@@ -1447,65 +1575,8 @@ static class NotificationsRenderer
     /// <param name="model">The built project model holding the source trees.</param>
     /// <param name="typeName">The messenger interface type name without any namespace.</param>
     /// <returns>True when a platform interface of that name exists; otherwise false.</returns>
-    internal static bool MessengerPresent(ProjectModel model, string typeName)
-    {
-        foreach (var (file, tree) in model.SourceTrees)
-        {
-            if (IsPlatformPath(file) && DeclaresInterface(tree, typeName))
-            {
-                return true;
-            }
-        }
-
-        return DeclaresInterfaceOnDisk(model.Config.Root, typeName);
-    }
-
-    /// <summary>Whether one syntax tree declares an interface of one name.</summary>
-    /// <param name="tree">The syntax tree to inspect.</param>
-    /// <param name="typeName">The interface type name.</param>
-    /// <returns>True when the tree declares the interface; otherwise false.</returns>
-    private static bool DeclaresInterface(Microsoft.CodeAnalysis.SyntaxTree tree, string typeName) =>
-        tree.GetRoot().DescendantNodes().OfType<InterfaceDeclarationSyntax>()
-            .Any(declaration => string.Equals(declaration.Identifier.ValueText, typeName, StringComparison.Ordinal));
-
-    /// <summary>Whether a platform file under the consumer root declares an interface of one name.</summary>
-    /// <param name="root">The consumer repository root.</param>
-    /// <param name="typeName">The interface type name.</param>
-    /// <returns>True when a platform file declares the interface; otherwise false.</returns>
-    private static bool DeclaresInterfaceOnDisk(string root, string typeName)
-    {
-        if (!Directory.Exists(root))
-        {
-            return false;
-        }
-
-        foreach (var file in SourceTree.Files(root, ".cs"))
-        {
-            if (!IsPlatformPath(file))
-            {
-                continue;
-            }
-
-            string text;
-
-            try
-            {
-                text = File.ReadAllText(file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                continue;
-            }
-
-            if (text.Contains(typeName, StringComparison.Ordinal)
-                && DeclaresInterface(CSharpSyntaxTree.ParseText(text), typeName))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
+    internal static bool MessengerPresent(ProjectModel model, string typeName) =>
+        GetTypeIndex(model).PlatformInterfaces.Contains(typeName);
 
     /// <summary>Whether one file path sits under a platform project folder.</summary>
     /// <param name="file">The file path to judge.</param>

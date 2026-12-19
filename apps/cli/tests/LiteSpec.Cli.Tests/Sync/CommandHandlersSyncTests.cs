@@ -563,6 +563,159 @@ public sealed class CommandHandlersSyncTests
         Assert.DoesNotContain("GetByIdAsync", text);
     }
 
+    /// <summary>An aggregate named with a C# reserved keyword renders its handler local variable escaped and compiles clean.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Aggregate named with a reserved keyword renders an escaped local variable")]
+    public void AggregateNamedWithReservedKeywordRendersEscapedLocalVariable()
+    {
+        using var temp = Prepare();
+        var aggregateFolder = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "events");
+        Directory.CreateDirectory(aggregateFolder);
+        File.WriteAllText(Path.Combine(aggregateFolder, "aggregate.yaml"), "type: aggregate\nid: aggregate/lending.event\ntitle: Event\n");
+        var folder = Path.Combine(aggregateFolder, "use-cases", "cancel-event");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "cancel-event.yaml"), """
+            type: use-case
+            id: use-case/lending.cancel-event
+            title: Cancel event
+            kind: command
+            writes:
+            - aggregate/lending.event
+            access:
+              grant: permission/manage-copies
+              tenant: own
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: eventId
+              meaning: The event to cancel.
+              type: id
+              identifies: aggregate/lending.event
+              required: true
+              origin: caller
+              classification: internal
+            outputs:
+            - name: eventId
+              meaning: The cancelled event.
+              type: id
+              identifies: aggregate/lending.event
+              required: true
+            idempotency:
+              mode: none
+              reason: Cancelling an already cancelled event is refused.
+            audit:
+              exemptBecause: Cancellation is covered by its aggregate lifecycle.
+            steps:
+            - statement: The librarian cancels the event.
+            results:
+            - id: result/cancel-event.cancelled
+              title: Cancelled
+              outcome: success
+              meaning: The event is cancelled.
+            """);
+        WriteCode(DomainFolder(temp.Path, "Events"), "Event.cs", """
+            namespace Library.Lending.Domain.Events;
+
+            internal sealed class Event
+            {
+                public EventId Id { get; } = default;
+
+                public void Cancel()
+                {
+                }
+            }
+            """);
+        WriteCode(DomainFolder(temp.Path, "Events"), "IEventRepository.cs", """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Lending.Domain.Events;
+
+            internal interface IEventRepository
+            {
+                Task<Event> GetByIdAsync(EventId id, CancellationToken cancellationToken);
+
+                void Store(Event item);
+            }
+            """);
+        WriteCode(
+            Path.Combine(HandlerFolder(temp.Path, "Events", "CancelEvent"), "Inputs"),
+            "CancelEventCommand.cs",
+            """
+            using Library.Lending.Domain.Events;
+
+            namespace Library.Lending.Application.UseCases.Events.CancelEvent.Inputs;
+
+            public sealed record CancelEventCommand(EventId EventId);
+            """);
+
+        var text = GeneratedText(BuildPlan(temp.Path), "CancelEventCommandHandler.generated.cs");
+
+        Assert.Contains("private readonly IEventRepository _eventRepository;", text);
+        Assert.Contains("public CancelEventCommandHandler(IEventRepository eventRepository)", text);
+        Assert.Contains("var @event = await _eventRepository.GetByIdAsync(command.EventId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("@event.Cancel();", text);
+        Assert.Contains("_eventRepository.Store(@event);", text);
+        Assert.Contains("return new CancelEventCommandResult(@event.Id);", text);
+        Assert.DoesNotContain("var event =", text);
+
+        const string eventStubs = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace LiteBus.Commands.Abstractions
+            {
+                public interface ICommand<out TResult>;
+
+                public interface ICommandHandler<in TCommand, TResult>
+                {
+                    Task<TResult> HandleAsync(TCommand command, CancellationToken cancellationToken = default);
+                }
+            }
+
+            namespace Library.Lending.Domain.Events
+            {
+                public readonly record struct EventId(Guid Value);
+
+                public interface IEventRepository
+                {
+                    Task<Event> GetByIdAsync(EventId id, CancellationToken cancellationToken);
+
+                    void Store(Event item);
+                }
+
+                public sealed class Event
+                {
+                    public EventId Id { get; } = default;
+
+                    public void Cancel()
+                    {
+                    }
+                }
+            }
+
+            namespace Library.Lending.Application.UseCases.Events.CancelEvent.Outputs
+            {
+                using Library.Lending.Domain.Events;
+
+                public sealed record CancelEventCommandResult(EventId EventId);
+            }
+
+            namespace Library.Lending.Application.UseCases.Events.CancelEvent.Inputs
+            {
+                using Library.Lending.Domain.Events;
+                using Library.Lending.Application.UseCases.Events.CancelEvent.Outputs;
+                using LiteBus.Commands.Abstractions;
+
+                public sealed record CancelEventCommand(EventId EventId) : ICommand<CancelEventCommandResult>;
+            }
+            """;
+        AssertCompilesClean(eventStubs, text);
+    }
+
     /// <summary>A hand-written non-partial handler file silently suppresses generation with no error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Non-partial hand-written handler silently suppresses generation")]

@@ -110,6 +110,10 @@ static class ParsersRenderer
     {
         _ = errors;
 
+        var sourceTreeLookup = SyncPlan.GetNormalizedSourceTrees(model).Lookup;
+        var treesByPath = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+        var propertiesByModule = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -159,8 +163,8 @@ static class ParsersRenderer
                 continue;
             }
 
-            var inspection = InspectHandWrittenParser(useCaseFolder, parserClassName, parsedTypeName, messageName);
-            var sourceTypes = ReadHandWrittenMessageProperties(moduleFolder, contractsFolder, messageName);
+            var inspection = InspectHandWrittenParser(useCaseFolder, parserClassName, parsedTypeName, messageName, treesByPath, sourceTreeLookup);
+            var sourceTypes = ReadHandWrittenMessageProperties(moduleFolder, contractsFolder, messageName, treesByPath, sourceTreeLookup, propertiesByModule);
             var fields = ReadParserFields(model, target, module, record, messageName, sourceTypes);
             var hasShapeRefs = record.Ids("usesShapes").Count > 0;
             var needsParser = fields.Count > 0
@@ -1250,16 +1254,46 @@ static class ParsersRenderer
         return [.. usings];
     }
 
-    /// <summary>Reads declared property/parameter C# types when a hand-written message file exists on disk.</summary>
+    /// <summary>Reads declared property/parameter C# types when a hand-written message file exists on disk, reusing the property index built once per module and contracts folder pair for this collect pass.</summary>
     /// <param name="moduleFolder">The module root folder on disk.</param>
     /// <param name="contractsFolder">The optional sibling Contracts folder on disk.</param>
     /// <param name="messageName">The message class/record name to locate.</param>
+    /// <param name="treesByPath">The syntax trees already parsed in this collect pass, by full file path.</param>
+    /// <param name="sourceTreeLookup">The model's normalized source trees by full file path.</param>
+    /// <param name="propertiesByModule">The hand-written message property indexes built so far in this collect pass, by module and contracts folder pair.</param>
     /// <returns>A map of property name to declared C# type, or null if no hand-written message was found.</returns>
     private static Dictionary<string, string>? ReadHandWrittenMessageProperties(
         string moduleFolder,
         string? contractsFolder,
-        string messageName)
+        string messageName,
+        Dictionary<string, SyntaxTree> treesByPath,
+        Dictionary<string, SyntaxTree> sourceTreeLookup,
+        Dictionary<string, Dictionary<string, Dictionary<string, string>>> propertiesByModule)
     {
+        var key = MessagePropertiesCacheKey(moduleFolder, contractsFolder);
+
+        if (!propertiesByModule.TryGetValue(key, out var propertiesByType))
+        {
+            propertiesByType = BuildMessagePropertiesIndex(moduleFolder, contractsFolder, treesByPath, sourceTreeLookup);
+            propertiesByModule[key] = propertiesByType;
+        }
+
+        return propertiesByType.TryGetValue(messageName, out var props) ? props : null;
+    }
+
+    /// <summary>Builds the property index of every type declared in non-generated C# files under the module folder and then the contracts folder, keeping the first declaration of each type name in file-path order.</summary>
+    /// <param name="moduleFolder">The module root folder on disk.</param>
+    /// <param name="contractsFolder">The optional sibling Contracts folder on disk.</param>
+    /// <param name="treesByPath">The syntax trees already parsed in this collect pass, by full file path.</param>
+    /// <param name="sourceTreeLookup">The model's normalized source trees by full file path.</param>
+    /// <returns>The declared C# types of the folders by type name, case-insensitively, each mapped to its property name to declared C# type map.</returns>
+    private static Dictionary<string, Dictionary<string, string>> BuildMessagePropertiesIndex(
+        string moduleFolder,
+        string? contractsFolder,
+        Dictionary<string, SyntaxTree> treesByPath,
+        Dictionary<string, SyntaxTree> sourceTreeLookup)
+    {
+        var propertiesByType = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
         var roots = new List<string>();
         if (Directory.Exists(moduleFolder))
         {
@@ -1293,48 +1327,118 @@ static class ParsersRenderer
                     continue;
                 }
 
-                string text;
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                var tree = GetSyntaxTree(file, treesByPath, sourceTreeLookup);
+
+                if (tree is null)
                 {
                     continue;
                 }
 
-                var syntax = CSharpSyntaxTree.ParseText(text).GetRoot();
-                foreach (var declaration in syntax.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
-                    if (!string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase))
+                    var typeName = declaration.Identifier.ValueText;
+
+                    if (typeName.Length == 0 || propertiesByType.ContainsKey(typeName))
                     {
                         continue;
                     }
 
-                    var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-                    if (declaration.ParameterList is not null)
-                    {
-                        foreach (var parameter in declaration.ParameterList.Parameters)
-                        {
-                            if (parameter.Type is not null)
-                            {
-                                props[Naming.Pascal(parameter.Identifier.ValueText)] = parameter.Type.ToString();
-                            }
-                        }
-                    }
-
-                    foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
-                    {
-                        props[property.Identifier.ValueText] = property.Type.ToString();
-                    }
-
-                    return props;
+                    propertiesByType[typeName] = ExtractMessageProperties(declaration);
                 }
             }
         }
 
-        return null;
+        return propertiesByType;
+    }
+
+    /// <summary>Extracts the declared property and primary-constructor parameter C# types of one type declaration.</summary>
+    /// <param name="declaration">The type declaration to read.</param>
+    /// <returns>A map of property name to declared C# type, case-insensitively.</returns>
+    private static Dictionary<string, string> ExtractMessageProperties(TypeDeclarationSyntax declaration)
+    {
+        var props = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        if (declaration.ParameterList is not null)
+        {
+            foreach (var parameter in declaration.ParameterList.Parameters)
+            {
+                if (parameter.Type is not null)
+                {
+                    props[Naming.Pascal(parameter.Identifier.ValueText)] = parameter.Type.ToString();
+                }
+            }
+        }
+
+        foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            props[property.Identifier.ValueText] = property.Type.ToString();
+        }
+
+        return props;
+    }
+
+    /// <summary>Gets the parsed syntax tree of one file in this collect pass: the tree already parsed for the file, then the model's normalized source tree for the file, then a fresh parse of the file text, recorded for the rest of the pass.</summary>
+    /// <param name="file">The path of the C# file as enumerated on disk.</param>
+    /// <param name="treesByPath">The syntax trees already parsed in this collect pass, by full file path.</param>
+    /// <param name="sourceTreeLookup">The model's normalized source trees by full file path.</param>
+    /// <returns>The parsed syntax tree of the file, or null when the file cannot be read.</returns>
+    private static SyntaxTree? GetSyntaxTree(
+        string file,
+        Dictionary<string, SyntaxTree> treesByPath,
+        Dictionary<string, SyntaxTree> sourceTreeLookup)
+    {
+        var fullPath = Path.GetFullPath(file);
+
+        if (treesByPath.TryGetValue(fullPath, out var cachedTree))
+        {
+            return cachedTree;
+        }
+
+        SyntaxTree? sourceTree = null;
+
+        if (sourceTreeLookup.TryGetValue(fullPath, out var treeByFullPath))
+        {
+            sourceTree = treeByFullPath;
+        }
+        else if (sourceTreeLookup.TryGetValue(file, out var treeByFile))
+        {
+            sourceTree = treeByFile;
+        }
+
+        if (sourceTree is not null)
+        {
+            treesByPath[fullPath] = sourceTree;
+            return sourceTree;
+        }
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        var tree = CSharpSyntaxTree.ParseText(text);
+        treesByPath[fullPath] = tree;
+        return tree;
+    }
+
+    /// <summary>Builds the cache key of the hand-written message property index of one module folder and contracts folder pair.</summary>
+    /// <param name="moduleFolder">The module root folder on disk.</param>
+    /// <param name="contractsFolder">The optional sibling Contracts folder on disk.</param>
+    /// <returns>The normalized full folder paths joined by a separator.</returns>
+    private static string MessagePropertiesCacheKey(string moduleFolder, string? contractsFolder)
+    {
+        var module = string.IsNullOrWhiteSpace(moduleFolder)
+            ? moduleFolder
+            : Path.GetFullPath(moduleFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var contracts = string.IsNullOrWhiteSpace(contractsFolder)
+            ? ""
+            : Path.GetFullPath(contractsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return module + "|" + contracts;
     }
 
     /// <summary>Inspects non-generated C# files in a use-case folder for hand-written parsers or companions.</summary>
@@ -1342,12 +1446,16 @@ static class ParsersRenderer
     /// <param name="parserClassName">The expected generated parser class name.</param>
     /// <param name="parsedTypeName">The expected generated parsed payload record name.</param>
     /// <param name="messageName">The inbound message type name.</param>
+    /// <param name="treesByPath">The syntax trees already parsed in this collect pass, by full file path.</param>
+    /// <param name="sourceTreeLookup">The model's normalized source trees by full file path.</param>
     /// <returns>The inspection summary describing any suppressing hand-written parser.</returns>
     private static FolderInspection InspectHandWrittenParser(
         string useCaseFolder,
         string parserClassName,
         string parsedTypeName,
-        string messageName)
+        string messageName,
+        Dictionary<string, SyntaxTree> treesByPath,
+        Dictionary<string, SyntaxTree> sourceTreeLookup)
     {
         if (!Directory.Exists(useCaseFolder))
         {
@@ -1371,17 +1479,14 @@ static class ParsersRenderer
                     continue;
                 }
 
-                string text;
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                var tree = GetSyntaxTree(file, treesByPath, sourceTreeLookup);
+
+                if (tree is null)
                 {
                     continue;
                 }
 
-                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+                var root = tree.GetRoot();
 
                 foreach (var type in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {

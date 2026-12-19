@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -26,6 +28,81 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ContractEventsRenderer
 {
+    /// <summary>Per-model caches of normalized source-tree lookups and From-factory root indexes, built once per model so every contract event lookup reuses them.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, FromFactoryModelCache> FromFactoryCaches = new();
+
+    /// <summary>Holds the per-model From-factory caches: the normalized source-tree snapshot and the root indexes built from it.</summary>
+    private sealed class FromFactoryModelCache
+    {
+        /// <summary>Gets the gate guarding snapshot rebuilds and the per-tree candidate cache.</summary>
+        public object Gate { get; } = new();
+
+        /// <summary>Gets or sets the normalized source-tree snapshot, replaced when the model's source trees change.</summary>
+        public FromFactorySnapshot? Snapshot { get; set; }
+
+        /// <summary>Gets the From-factory index of each scanned root by its normalized full path.</summary>
+        public ConcurrentDictionary<string, FromFactoryRootIndex> Roots { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the From-factory candidates extracted from each inspected syntax tree, by tree reference.</summary>
+        public Dictionary<SyntaxTree, List<FromFactoryCandidate>> TreeCandidates { get; } = new(ReferenceEqualityComparer.Instance);
+    }
+
+    /// <summary>The normalized source-tree snapshot of one model: its lookup by normalized path and its entries in ordinal key order.</summary>
+    /// <param name="SourceTrees">The source-tree set the snapshot was built from.</param>
+    /// <param name="SourceTreeCount">The source-tree count when the snapshot was built.</param>
+    /// <param name="TreeLookup">Every source tree by normalized file path, the first entry in ordinal key order winning a shared path.</param>
+    /// <param name="SortedEntries">Every distinct normalized source path with its tree, in ordinal key order.</param>
+    private sealed record FromFactorySnapshot(
+        IReadOnlyDictionary<string, SyntaxTree> SourceTrees,
+        int SourceTreeCount,
+        Dictionary<string, SyntaxTree> TreeLookup,
+        List<SourceTreeEntry> SortedEntries);
+
+    /// <summary>One distinct normalized source path of a model, in ordinal key order.</summary>
+    /// <param name="NormalizedPath">The file path normalized like the original lookup: the full path when fully qualified, else the separator-replaced key.</param>
+    /// <param name="Tree">The parsed syntax tree of the file.</param>
+    /// <param name="IsFullyQualified">Whether the original key was fully qualified, so the normalized path is a full path.</param>
+    /// <param name="IsGenerated">Whether the normalized file name ends with <c>.generated.cs</c>.</param>
+    /// <param name="GlobalIndex">The position of the entry in ordinal key order, ordering the merged source-tree phase.</param>
+    private sealed record SourceTreeEntry(
+        string NormalizedPath,
+        SyntaxTree Tree,
+        bool IsFullyQualified,
+        bool IsGenerated,
+        int GlobalIndex);
+
+    /// <summary>The From-factory candidates found under one root, in the order the original scan inspected their trees.</summary>
+    /// <param name="DiskTrees">The candidate-bearing trees found walking the root on disk, in walk order.</param>
+    /// <param name="SourceTrees">The candidate-bearing source trees under the root that the disk walk did not inspect, in ordinal key order.</param>
+    private sealed record FromFactoryRootIndex(
+        List<FromFactoryTreeFacts> DiskTrees,
+        List<FromFactorySourceTreeFacts> SourceTrees);
+
+    /// <summary>The From-factory candidates of one inspected tree.</summary>
+    /// <param name="FilePath">The normalized path of the inspected file.</param>
+    /// <param name="Candidates">The direct candidates in declaration order, then the extension candidates in declaration order.</param>
+    private sealed record FromFactoryTreeFacts(string FilePath, List<FromFactoryCandidate> Candidates);
+
+    /// <summary>The From-factory candidates of one source tree under a root, with its ordinal key-order position.</summary>
+    /// <param name="GlobalIndex">The position of the source entry in ordinal key order.</param>
+    /// <param name="Facts">The candidate-bearing tree facts.</param>
+    private sealed record FromFactorySourceTreeFacts(int GlobalIndex, FromFactoryTreeFacts Facts);
+
+    /// <summary>One static <c>From</c> factory found in a tree, with the parameter facts its matching needs.</summary>
+    /// <param name="IsExtension">Whether the factory is declared in a <c>ModuleEventMapping</c> extension block rather than on the type itself.</param>
+    /// <param name="TypeName">The direct type name, or the extension receiver type name.</param>
+    /// <param name="RequiredCount">The parameters without a default value and without the <c>params</c> modifier.</param>
+    /// <param name="ParameterCount">The declared parameter count.</param>
+    /// <param name="HasParams">Whether the last parameter carries the <c>params</c> modifier.</param>
+    /// <param name="MappingNamespace">The enclosing namespace of an extension factory, or null for a direct factory.</param>
+    private sealed record FromFactoryCandidate(
+        bool IsExtension,
+        string TypeName,
+        int RequiredCount,
+        int ParameterCount,
+        bool HasParams,
+        string? MappingNamespace);
+
     /// <summary>One contract event the records determine for a module-event or integration-event record.</summary>
     /// <param name="RecordId">The contract event identifier the record implements.</param>
     /// <param name="TypeName">The contract event type name, such as ExpenseSubmittedModuleEvent.</param>
@@ -411,26 +488,130 @@ static class ContractEventsRenderer
         AddRoot(contractsFolder);
         AddRoot(extraModuleFolder);
 
-        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
-            treeLookup.TryAdd(normalized, tree);
-        }
-
-        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var trees = new List<SyntaxTree>();
+        var useCache = SyncPlan.CurrentOptions.DeletedPaths is not { Count: > 0 }
+            && !SyncPlan.CurrentOptions.BypassSuppression;
+        var (cache, snapshot) = GetFromFactoryCache(model, useCache);
+        var rootIndexes = new List<FromFactoryRootIndex>(roots.Count);
 
         foreach (var root in roots)
         {
-            if (!Directory.Exists(root))
+            rootIndexes.Add(cache.Roots.GetOrAdd(root, candidate => BuildFromFactoryRootIndex(cache, snapshot, candidate)));
+        }
+
+        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var rootIndex in rootIndexes)
+        {
+            foreach (var facts in rootIndex.DiskTrees)
+            {
+                if (!inspectedFiles.Add(facts.FilePath))
+                {
+                    continue;
+                }
+
+                if (TryMatchFactory(facts.Candidates, targetEventType, argumentCount, out mappingNamespace))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var sourceTrees = new List<FromFactorySourceTreeFacts>();
+
+        foreach (var rootIndex in rootIndexes)
+        {
+            sourceTrees.AddRange(rootIndex.SourceTrees);
+        }
+
+        sourceTrees.Sort(static (left, right) => left.GlobalIndex.CompareTo(right.GlobalIndex));
+
+        foreach (var sourceTree in sourceTrees)
+        {
+            if (!inspectedFiles.Add(sourceTree.Facts.FilePath))
             {
                 continue;
             }
 
+            if (TryMatchFactory(sourceTree.Facts.Candidates, targetEventType, argumentCount, out mappingNamespace))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The per-model From-factory cache and its normalized source-tree snapshot, held across calls unless the active build deleted paths or bypassed suppression.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="useCache">Whether the cache held on the model may be reused.</param>
+    /// <returns>The cache and the snapshot built from the model's current source trees.</returns>
+    private static (FromFactoryModelCache Cache, FromFactorySnapshot Snapshot) GetFromFactoryCache(ProjectModel model, bool useCache)
+    {
+        if (!useCache)
+        {
+            var fresh = new FromFactoryModelCache();
+
+            return (fresh, EnsureFromFactorySnapshot(model, fresh));
+        }
+
+        var cache = FromFactoryCaches.GetOrCreateValue(model);
+
+        return (cache, EnsureFromFactorySnapshot(model, cache));
+    }
+
+    /// <summary>The normalized source-tree snapshot of one model, rebuilt only when the model takes a new source-tree set or a new count.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="cache">The per-model cache holding the snapshot.</param>
+    /// <returns>The snapshot of the model's source trees.</returns>
+    private static FromFactorySnapshot EnsureFromFactorySnapshot(ProjectModel model, FromFactoryModelCache cache)
+    {
+        lock (cache.Gate)
+        {
+            if (cache.Snapshot is { } held
+                && ReferenceEquals(held.SourceTrees, model.SourceTrees)
+                && held.SourceTreeCount == model.SourceTrees.Count)
+            {
+                return held;
+            }
+
+            var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+            var sortedEntries = new List<SourceTreeEntry>(model.SourceTrees.Count);
+
+            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                var isFullyQualified = Path.IsPathFullyQualified(file);
+                var normalized = isFullyQualified
+                    ? Path.GetFullPath(file)
+                    : file.Replace('/', Path.DirectorySeparatorChar);
+
+                if (treeLookup.TryAdd(normalized, tree))
+                {
+                    var isGenerated = Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+                    sortedEntries.Add(new SourceTreeEntry(normalized, tree, isFullyQualified, isGenerated, sortedEntries.Count));
+                }
+            }
+
+            var snapshot = new FromFactorySnapshot(model.SourceTrees, model.SourceTrees.Count, treeLookup, sortedEntries);
+            cache.Snapshot = snapshot;
+            cache.Roots.Clear();
+            cache.TreeCandidates.Clear();
+
+            return snapshot;
+        }
+    }
+
+    /// <summary>Scans one root once: the trees its disk walk inspects, then the model's source trees under the root that walk did not inspect.</summary>
+    /// <param name="cache">The per-model cache holding the per-tree candidates.</param>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
+    /// <param name="root">The normalized full root path.</param>
+    /// <returns>The candidate-bearing trees of the two phases, each in inspection order.</returns>
+    private static FromFactoryRootIndex BuildFromFactoryRootIndex(FromFactoryModelCache cache, FromFactorySnapshot snapshot, string root)
+    {
+        var diskTrees = new List<FromFactoryTreeFacts>();
+        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (Directory.Exists(root))
+        {
             foreach (var file in SourceTree.Files(root, ".cs"))
             {
                 var full = Path.GetFullPath(file);
@@ -442,136 +623,180 @@ static class ContractEventsRenderer
                     continue;
                 }
 
-                if (treeLookup.TryGetValue(full, out var cachedTree))
+                SyntaxTree tree;
+
+                if (snapshot.TreeLookup.TryGetValue(full, out var cachedTree))
                 {
-                    trees.Add(cachedTree);
-                    continue;
+                    tree = cachedTree;
+                }
+                else
+                {
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(full);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    if (!text.Contains("From", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    tree = CSharpSyntaxTree.ParseText(text);
                 }
 
-                string text;
+                var candidates = CandidatesOfCached(cache, tree);
 
-                try
+                if (candidates.Count > 0)
                 {
-                    text = File.ReadAllText(full);
+                    diskTrees.Add(new FromFactoryTreeFacts(full, candidates));
                 }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (!text.Contains("From", StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                trees.Add(CSharpSyntaxTree.ParseText(text));
             }
         }
 
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
+        var sourceTrees = new List<FromFactorySourceTreeFacts>();
 
-            if (Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-                || !roots.Any(root => IsUnderNormalizedRoot(root, normalized))
-                || !inspectedFiles.Add(normalized))
+        foreach (var entry in snapshot.SortedEntries)
+        {
+            if (entry.IsGenerated
+                || !IsUnderNormalizedRoot(root, entry)
+                || inspectedFiles.Contains(entry.NormalizedPath))
             {
                 continue;
             }
 
-            trees.Add(tree);
+            var candidates = CandidatesOfCached(cache, entry.Tree);
+
+            if (candidates.Count > 0)
+            {
+                sourceTrees.Add(new FromFactorySourceTreeFacts(entry.GlobalIndex, new FromFactoryTreeFacts(entry.NormalizedPath, candidates)));
+            }
         }
 
-        foreach (var tree in trees)
+        return new FromFactoryRootIndex(diskTrees, sourceTrees);
+    }
+
+    /// <summary>The From-factory candidates of one tree, extracted once per tree per model snapshot.</summary>
+    /// <param name="cache">The per-model cache holding the extracted candidates.</param>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <returns>The candidates of the tree in direct-then-extension declaration order.</returns>
+    private static List<FromFactoryCandidate> CandidatesOfCached(FromFactoryModelCache cache, SyntaxTree tree)
+    {
+        lock (cache.Gate)
         {
-            var root = tree.GetRoot();
-
-            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+            if (cache.TreeCandidates.TryGetValue(tree, out var candidates))
             {
-                if (declaration.Parent is TypeDeclarationSyntax
-                    || !string.Equals(declaration.Identifier.ValueText, targetEventType, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (HasMatchingStaticFromMethod(declaration.Members, argumentCount))
-                {
-                    return true;
-                }
+                return candidates;
             }
 
-            foreach (var extensionBlock in root.DescendantNodes().OfType<ExtensionBlockDeclarationSyntax>())
+            var built = CandidatesOf(tree);
+            cache.TreeCandidates[tree] = built;
+
+            return built;
+        }
+    }
+
+    /// <summary>Extracts every accessible static <c>From</c> factory of one tree: direct factories in declaration order, then extension factories in declaration order.</summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <returns>The factory candidates the tree declares.</returns>
+    private static List<FromFactoryCandidate> CandidatesOf(SyntaxTree tree)
+    {
+        var candidates = new List<FromFactoryCandidate>();
+        var root = tree.GetRoot();
+
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || declaration.Identifier.ValueText.Length == 0)
             {
-                if (extensionBlock.Parent is not TypeDeclarationSyntax owner
-                    || (!string.Equals(owner.Identifier.ValueText, "ModuleEventMapping", StringComparison.Ordinal)
-                        && !owner.Identifier.ValueText.EndsWith("ModuleEventMapping", StringComparison.Ordinal)))
+                continue;
+            }
+
+            foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (TryFromFactoryFacts(method, out var requiredCount, out var parameterCount, out var hasParams))
+                {
+                    candidates.Add(new FromFactoryCandidate(false, declaration.Identifier.ValueText, requiredCount, parameterCount, hasParams, MappingNamespace: null));
+                }
+            }
+        }
+
+        foreach (var extensionBlock in root.DescendantNodes().OfType<ExtensionBlockDeclarationSyntax>())
+        {
+            if (extensionBlock.Parent is not TypeDeclarationSyntax owner
+                || (!string.Equals(owner.Identifier.ValueText, "ModuleEventMapping", StringComparison.Ordinal)
+                    && !owner.Identifier.ValueText.EndsWith("ModuleEventMapping", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var receiverParam = extensionBlock.ParameterList?.Parameters.FirstOrDefault();
+
+            if (receiverParam is null)
+            {
+                continue;
+            }
+
+            var receiverName = receiverParam.Type is not null
+                ? SimpleTypeNameOf(receiverParam.Type)
+                : receiverParam.Identifier.ValueText;
+
+            if (receiverName.Length == 0)
+            {
+                continue;
+            }
+
+            string? mappingNamespace = null;
+            var namespaceRead = false;
+
+            foreach (var method in extensionBlock.Members.OfType<MethodDeclarationSyntax>())
+            {
+                if (!TryFromFactoryFacts(method, out var requiredCount, out var parameterCount, out var hasParams))
                 {
                     continue;
                 }
 
-                var receiverParam = extensionBlock.ParameterList?.Parameters.FirstOrDefault();
-
-                if (receiverParam is null)
-                {
-                    continue;
-                }
-
-                var receiverName = receiverParam.Type is not null
-                    ? SimpleTypeNameOf(receiverParam.Type)
-                    : receiverParam.Identifier.ValueText;
-
-                if (!string.Equals(receiverName, targetEventType, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                if (HasMatchingStaticFromMethod(extensionBlock.Members, argumentCount))
+                if (!namespaceRead)
                 {
                     mappingNamespace = EnclosingNamespaceOf(extensionBlock);
-                    return true;
+                    namespaceRead = true;
                 }
+
+                candidates.Add(new FromFactoryCandidate(true, receiverName, requiredCount, parameterCount, hasParams, mappingNamespace));
             }
         }
 
-        return false;
+        return candidates;
     }
 
-    /// <summary>Whether any member in <paramref name="members" /> is an accessible static <c>From</c> method accepting <paramref name="argumentCount" /> arguments.</summary>
-    /// <param name="members">The member list to inspect.</param>
-    /// <param name="argumentCount">The expected argument count.</param>
-    /// <returns>True when a matching <c>From</c> overload exists; otherwise false.</returns>
-    private static bool HasMatchingStaticFromMethod(SyntaxList<MemberDeclarationSyntax> members, int argumentCount)
+    /// <summary>Whether one method is an accessible static <c>From</c> factory, with the parameter facts its matching needs.</summary>
+    /// <param name="method">The method declaration to inspect.</param>
+    /// <param name="requiredCount">The parameters without a default value and without the <c>params</c> modifier.</param>
+    /// <param name="parameterCount">The declared parameter count.</param>
+    /// <param name="hasParams">Whether the last parameter carries the <c>params</c> modifier.</param>
+    /// <returns>True when the method is an accessible static <c>From</c> method; otherwise false.</returns>
+    private static bool TryFromFactoryFacts(MethodDeclarationSyntax method, out int requiredCount, out int parameterCount, out bool hasParams)
     {
-        foreach (var method in members.OfType<MethodDeclarationSyntax>())
+        requiredCount = 0;
+        parameterCount = 0;
+        hasParams = false;
+
+        if (!string.Equals(method.Identifier.ValueText, "From", StringComparison.Ordinal)
+            || !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+            || method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PrivateKeyword)))
         {
-            if (!string.Equals(method.Identifier.ValueText, "From", StringComparison.Ordinal)
-                || !method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
-                || method.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PrivateKeyword)))
-            {
-                continue;
-            }
-
-            if (MatchesArgumentCount(method.ParameterList, argumentCount))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
-    }
-
-    /// <summary>Whether <paramref name="parameterList" /> can be invoked with <paramref name="argumentCount" /> positional arguments.</summary>
-    /// <param name="parameterList">The method parameter list.</param>
-    /// <param name="argumentCount">The positional argument count.</param>
-    /// <returns>True when the parameter list accepts <paramref name="argumentCount" /> arguments; otherwise false.</returns>
-    private static bool MatchesArgumentCount(ParameterListSyntax parameterList, int argumentCount)
-    {
-        var parameters = parameterList.Parameters;
-        var hasParams = parameters.Count > 0
+        var parameters = method.ParameterList.Parameters;
+        parameterCount = parameters.Count;
+        hasParams = parameters.Count > 0
             && parameters[^1].Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.ParamsKeyword));
-        var requiredCount = 0;
 
         foreach (var parameter in parameters)
         {
@@ -582,7 +807,35 @@ static class ContractEventsRenderer
             }
         }
 
-        return argumentCount >= requiredCount && (hasParams || argumentCount <= parameters.Count);
+        return true;
+    }
+
+    /// <summary>Whether any candidate of one tree is a <c>From</c> factory for the target type accepting the argument count, reporting its extension namespace when it matches in an extension block.</summary>
+    /// <param name="candidates">The candidates of one tree in direct-then-extension declaration order.</param>
+    /// <param name="targetEventType">The simple C# name of the contract event type.</param>
+    /// <param name="argumentCount">The number of arguments the translator passes to <c>From(...)</c>.</param>
+    /// <param name="mappingNamespace">The enclosing namespace when the matching <c>From</c> is declared in an extension block; otherwise null.</param>
+    /// <returns>True when a candidate matches; otherwise false.</returns>
+    private static bool TryMatchFactory(IReadOnlyList<FromFactoryCandidate> candidates, string targetEventType, int argumentCount, out string? mappingNamespace)
+    {
+        mappingNamespace = null;
+
+        foreach (var candidate in candidates)
+        {
+            if (!string.Equals(candidate.TypeName, targetEventType, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (argumentCount >= candidate.RequiredCount && (candidate.HasParams || argumentCount <= candidate.ParameterCount))
+            {
+                mappingNamespace = candidate.IsExtension ? candidate.MappingNamespace : null;
+
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Extracts the simple type name from a syntax type node, stripping namespaces and generic arguments.</summary>
@@ -622,20 +875,20 @@ static class ContractEventsRenderer
             .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Whether a candidate file path sits under a normalized root directory.</summary>
+    /// <summary>Whether a normalized source entry sits under a normalized root directory.</summary>
     /// <param name="root">The normalized root directory path.</param>
-    /// <param name="file">The candidate file path.</param>
-    /// <returns>True when <paramref name="file" /> is inside <paramref name="root" />; otherwise false.</returns>
-    private static bool IsUnderNormalizedRoot(string root, string file)
+    /// <param name="entry">The normalized source entry to test.</param>
+    /// <returns>True when <paramref name="entry" /> is inside <paramref name="root" />; otherwise false.</returns>
+    private static bool IsUnderNormalizedRoot(string root, SourceTreeEntry entry)
     {
-        if (!Path.IsPathFullyQualified(file))
+        if (!entry.IsFullyQualified)
         {
             return false;
         }
 
         var normalizedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
-        return Path.GetFullPath(file).StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+        return entry.NormalizedPath.StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
     }
 }
 

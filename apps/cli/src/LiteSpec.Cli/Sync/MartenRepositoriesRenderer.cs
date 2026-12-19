@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
@@ -50,6 +52,42 @@ static class MartenRepositoriesRenderer
         string? RepositoryInterfaceNamespace = null,
         string? IdType = null,
         string? ExceptionsNamespace = null);
+
+    /// <summary>Per-model cache of parsed folder syntax trees and hand-written repository candidate trees, so each module folder is walked and parsed once per model.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, ModelCache> CacheByModel = new();
+
+    /// <summary>Holds the parsed syntax trees of one <see cref="ProjectModel" />: the folder syntax trees keyed by folder and generated-file inclusion, and the candidate trees of the hand-written repository check keyed by module folder.</summary>
+    private sealed class ModelCache
+    {
+        /// <summary>Gets or sets the source-tree set the cached trees were built from.</summary>
+        internal IReadOnlyDictionary<string, SyntaxTree>? SourceTrees { get; set; }
+
+        /// <summary>Gets or sets the count of the source-tree set when the cached trees were built.</summary>
+        internal int SourceCount { get; set; } = -1;
+
+        /// <summary>Gets or sets the count of repository implementations when the candidate trees were built.</summary>
+        internal int RepositoryImplementationCount { get; set; } = -1;
+
+        /// <summary>Gets the parsed syntax roots by folder and generated-file inclusion, matching folder paths case-insensitively.</summary>
+        internal ConcurrentDictionary<string, List<(string File, SyntaxNode Root)>> FolderTrees { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets the candidate trees of the hand-written repository check by module folder, matching folder paths case-insensitively.</summary>
+        internal ConcurrentDictionary<string, BlockCandidateTrees> BlockTrees { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The candidate trees the hand-written repository check parses for one module folder, with the candidate files it could not read.</summary>
+    private sealed class BlockCandidateTrees
+    {
+        /// <summary>Gets or sets the parsed candidate trees in candidate-file order.</summary>
+        internal List<(string File, SyntaxNode Root)> ParsedTrees { get; set; } = [];
+
+        /// <summary>Gets or sets the candidate files that could not be read from disk.</summary>
+        internal List<string> UnreadableFiles { get; set; } = [];
+
+        /// <summary>Gets or sets a value indicating whether enumerating the module folder failed.</summary>
+        internal bool EnumerationFailed { get; set; }
+    }
+
     /// <summary>
     ///     Renders one aggregate's canonical Marten repository as C#: an internal sealed
     ///     non-partial class over the document session and the changed-aggregate collector,
@@ -591,84 +629,22 @@ static class MartenRepositoriesRenderer
         string generatedName,
         string moduleFolder)
     {
-        var parsedTrees = new List<(string File, SyntaxNode Root)>();
-        var candidateFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var candidateTrees = SyncPlan.CurrentOptions.DeletedPaths is { Count: > 0 }
+            ? BuildBlockCandidateTrees(model, moduleFolder)
+            : GetModelCache(model).BlockTrees.GetOrAdd(moduleFolder, _ => BuildBlockCandidateTrees(model, moduleFolder));
 
-        if (Directory.Exists(moduleFolder))
+        if (candidateTrees.EnumerationFailed)
         {
-            try
-            {
-                foreach (var file in EnumerateCSharpSourceFiles(moduleFolder))
-                {
-                    candidateFiles.Add(Path.GetFullPath(file));
-                }
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                return (true, "interface-impl");
-            }
+            return (true, "interface-impl");
         }
 
-        foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
-            !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-            && IsUnderFolder(implementation.File, moduleFolder)
-            && !SyncPlan.IsDeletedPath(implementation.File)))
+        if (candidateTrees.UnreadableFiles.Any(file =>
+            string.Equals(Path.GetFileNameWithoutExtension(file), generatedName, StringComparison.OrdinalIgnoreCase)))
         {
-            candidateFiles.Add(Path.GetFullPath(implementation.File));
+            return (true, "interface-impl");
         }
 
-        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
-            if (SyncPlan.IsDeletedPath(normalized))
-            {
-                continue;
-            }
-
-            treeLookup.TryAdd(normalized, tree);
-
-            if (!Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-                && IsUnderFolder(normalized, moduleFolder))
-            {
-                candidateFiles.Add(normalized);
-            }
-        }
-
-        foreach (var file in candidateFiles.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
-        {
-            if (treeLookup.TryGetValue(file, out var cachedTree))
-            {
-                parsedTrees.Add((file, cachedTree.GetRoot()));
-                continue;
-            }
-
-            if (!File.Exists(file))
-            {
-                continue;
-            }
-
-            string text;
-
-            try
-            {
-                text = File.ReadAllText(file);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-                if (string.Equals(Path.GetFileNameWithoutExtension(file), generatedName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return (true, "interface-impl");
-                }
-
-                continue;
-            }
-
-            parsedTrees.Add((file, CSharpSyntaxTree.ParseText(text).GetRoot()));
-        }
+        var parsedTrees = candidateTrees.ParsedTrees;
 
         var targetInterfaces = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -750,6 +726,121 @@ static class MartenRepositoriesRenderer
         return (false, "");
     }
 
+    /// <summary>Gets the per-model cache of parsed folder trees, clearing trees built from a superseded source-tree set or repository implementation list.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The per-model cache.</returns>
+    private static ModelCache GetModelCache(ProjectModel model)
+    {
+        var cache = CacheByModel.GetOrCreateValue(model);
+        var sourceTrees = model.SourceTrees;
+        var implementationCount = model.Code.RepositoryImplementations.Count;
+        var sourcesStale = !ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count;
+        var implementationsStale = cache.RepositoryImplementationCount != implementationCount;
+
+        if (sourcesStale || implementationsStale)
+        {
+            lock (cache)
+            {
+                if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+                {
+                    cache.FolderTrees.Clear();
+                    cache.BlockTrees.Clear();
+                    cache.SourceTrees = sourceTrees;
+                    cache.SourceCount = sourceTrees.Count;
+                    cache.RepositoryImplementationCount = implementationCount;
+                }
+                else if (cache.RepositoryImplementationCount != implementationCount)
+                {
+                    cache.BlockTrees.Clear();
+                    cache.RepositoryImplementationCount = implementationCount;
+                }
+            }
+        }
+
+        return cache;
+    }
+
+    /// <summary>Builds the candidate trees of one module folder for the hand-written repository check: the non-generated C# files under the folder, the repository implementations under the folder, and the matching source trees, parsed in candidate-file order.</summary>
+    /// <param name="model">The built project model holding the code read.</param>
+    /// <param name="moduleFolder">The resolved folder of the aggregate's module.</param>
+    /// <returns>The parsed candidate trees, the candidate files it could not read, and whether enumerating the folder failed.</returns>
+    private static BlockCandidateTrees BuildBlockCandidateTrees(ProjectModel model, string moduleFolder)
+    {
+        var candidateTrees = new BlockCandidateTrees();
+        var candidateFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (Directory.Exists(moduleFolder))
+        {
+            try
+            {
+                foreach (var file in EnumerateCSharpSourceFiles(moduleFolder))
+                {
+                    candidateFiles.Add(Path.GetFullPath(file));
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                candidateTrees.EnumerationFailed = true;
+                return candidateTrees;
+            }
+        }
+
+        foreach (var implementation in model.Code.RepositoryImplementations.Where(implementation =>
+            !Path.GetFileName(implementation.File).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+            && IsUnderFolder(implementation.File, moduleFolder)
+            && !SyncPlan.IsDeletedPath(implementation.File)))
+        {
+            candidateFiles.Add(Path.GetFullPath(implementation.File));
+        }
+
+        var normalizedSourceTrees = SyncPlan.GetNormalizedSourceTrees(model);
+        var treeLookup = normalizedSourceTrees.Lookup;
+
+        foreach (var (normalized, _) in normalizedSourceTrees.SortedEntries)
+        {
+            if (SyncPlan.IsDeletedPath(normalized))
+            {
+                continue;
+            }
+
+            if (!Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                && IsUnderFolder(normalized, moduleFolder))
+            {
+                candidateFiles.Add(normalized);
+            }
+        }
+
+        foreach (var file in candidateFiles.OrderBy(path => path, StringComparer.OrdinalIgnoreCase))
+        {
+            if (!SyncPlan.IsDeletedPath(file) && treeLookup.TryGetValue(file, out var cachedTree))
+            {
+                candidateTrees.ParsedTrees.Add((file, cachedTree.GetRoot()));
+                continue;
+            }
+
+            if (!File.Exists(file))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                candidateTrees.UnreadableFiles.Add(file);
+                continue;
+            }
+
+            candidateTrees.ParsedTrees.Add((file, CSharpSyntaxTree.ParseText(text).GetRoot()));
+        }
+
+        return candidateTrees;
+    }
+
     /// <summary>Enumerates syntax roots for all C# files under <paramref name="folder" /> and matching <see cref="ProjectModel.SourceTrees" />.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="folder">The directory to scan.</param>
@@ -757,22 +848,28 @@ static class MartenRepositoriesRenderer
     /// <returns>The parsed file path and root syntax node pairs in deterministic order.</returns>
     private static List<(string File, SyntaxNode Root)> EnumerateFolderSyntaxTrees(ProjectModel model, string folder, bool includeGenerated)
     {
-        var results = new List<(string File, SyntaxNode Root)>();
-        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        if (SyncPlan.CurrentOptions.DeletedPaths is { Count: > 0 })
         {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
-            if (SyncPlan.IsDeletedPath(normalized))
-            {
-                continue;
-            }
-
-            treeLookup.TryAdd(normalized, tree);
+            return BuildFolderSyntaxTrees(model, folder, includeGenerated);
         }
 
+        var cache = GetModelCache(model);
+        var key = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + (includeGenerated ? "|generated" : "|hand-written");
+
+        return cache.FolderTrees.GetOrAdd(key, _ => BuildFolderSyntaxTrees(model, folder, includeGenerated));
+    }
+
+    /// <summary>Builds the syntax roots of the C# files under <paramref name="folder" /> and the matching normalized source trees, in disk-file then source-tree order.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="folder">The directory to scan.</param>
+    /// <param name="includeGenerated">Whether to include <c>*.generated.cs</c> files.</param>
+    /// <returns>The parsed file path and root syntax node pairs in deterministic order.</returns>
+    private static List<(string File, SyntaxNode Root)> BuildFolderSyntaxTrees(ProjectModel model, string folder, bool includeGenerated)
+    {
+        var results = new List<(string File, SyntaxNode Root)>();
+        var normalizedSourceTrees = SyncPlan.GetNormalizedSourceTrees(model);
+        var treeLookup = normalizedSourceTrees.Lookup;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         if (Directory.Exists(folder))
@@ -807,7 +904,7 @@ static class MartenRepositoriesRenderer
                     continue;
                 }
 
-                if (treeLookup.TryGetValue(full, out var cachedTree))
+                if (!SyncPlan.IsDeletedPath(full) && treeLookup.TryGetValue(full, out var cachedTree))
                 {
                     results.Add((full, cachedTree.GetRoot()));
                     continue;
@@ -824,12 +921,8 @@ static class MartenRepositoriesRenderer
             }
         }
 
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        foreach (var (normalized, tree) in normalizedSourceTrees.SortedEntries)
         {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
-
             if ((!includeGenerated && Path.GetFileName(normalized).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
                 || !IsUnderFolder(normalized, folder)
                 || !seen.Add(normalized))

@@ -398,20 +398,20 @@ static class ContextLoadersRenderer
             ? $"{identityArgument}, cancellationToken"
             : string.Join(", ", read.Arguments.Select(argument => argument == "{identity}" ? identityArgument : argument));
 
-    /// <summary>The loader local variable of one read.</summary>
+    /// <summary>The loader local variable of one read, escaped when the camelCase name is a C# reserved keyword.</summary>
     /// <param name="read">The resolved read specification.</param>
-    /// <returns>The camelCase variable name.</returns>
-    private static string VariableOf(ContextReadSpec read) => SyncNaming.Camel(read.PropertyName);
+    /// <returns>The camelCase variable name, escaped when it is a reserved keyword.</returns>
+    private static string VariableOf(ContextReadSpec read) => SyncNaming.EscapeIdentifier(SyncNaming.Camel(read.PropertyName));
 
     /// <summary>The loader repository field of one read.</summary>
     /// <param name="read">The resolved read specification.</param>
     /// <returns>The private field name.</returns>
-    private static string FieldOf(ContextReadSpec read) => "_" + VariableOf(read) + "Repository";
+    private static string FieldOf(ContextReadSpec read) => "_" + VariableOf(read).TrimStart('@') + "Repository";
 
     /// <summary>The loader constructor parameter of one read.</summary>
     /// <param name="read">The resolved read specification.</param>
     /// <returns>The constructor parameter name.</returns>
-    private static string ParameterOf(ContextReadSpec read) => VariableOf(read) + "Repository";
+    private static string ParameterOf(ContextReadSpec read) => VariableOf(read).TrimStart('@') + "Repository";
 
     /// <summary>Reads the aggregates one use case reads beyond the aggregates it writes, resolving each to its repository namespace and identifying input. A query read with no identifying input or bindable loader resolves nothing and records no error, because a query that lists or scans an aggregate declares no single-aggregate identity.</summary>
     /// <param name="model">The built project model, resolving each read aggregate's module folder.</param>

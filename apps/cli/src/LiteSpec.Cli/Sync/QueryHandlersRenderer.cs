@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
@@ -52,6 +54,26 @@ static class QueryHandlersRenderer
 
     /// <summary>The top-level record field opting one use case into the hand-written handler hook: <c>customHandler: true</c>.</summary>
     private const string CustomHandlerField = "customHandler";
+
+    /// <summary>Per-model cache of parsed folder syntax entries keyed by folder and scan flags, so each folder is walked and parsed once per model.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, FolderEntriesCache> FolderEntriesByModel = new();
+
+    /// <summary>The model of the active collection pass whose folder scan cache the folder helpers read, or null outside a collection pass.</summary>
+    [ThreadStatic]
+    private static ProjectModel? s_activeFolderScanModel;
+
+    /// <summary>Holds the parsed folder syntax entries of one <see cref="ProjectModel" />.</summary>
+    private sealed class FolderEntriesCache
+    {
+        /// <summary>Gets or sets the source-tree set the cached entries were built from.</summary>
+        internal IReadOnlyDictionary<string, SyntaxTree>? SourceTrees { get; set; }
+
+        /// <summary>Gets or sets the count of the source-tree set when the cached entries were built.</summary>
+        internal int SourceCount { get; set; } = -1;
+
+        /// <summary>Gets the parsed entries by folder key, matching folder paths case-insensitively.</summary>
+        internal ConcurrentDictionary<string, List<(string FilePath, SyntaxNode Root)>> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>One member of the aggregate or read-model source a query maps its fields and filters to.</summary>
     /// <param name="Name">The member name as the source record writes it, in kebab-case.</param>
@@ -255,6 +277,31 @@ static class QueryHandlersRenderer
     /// <param name="errors">The error list to append sync-time contract errors to.</param>
     /// <param name="warnings">The optional warning list for non-blocking Tier A/B shape-gate skips; defaults to <paramref name="errors" /> when null.</param>
     internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors,
+        List<string>? warnings = null)
+    {
+        var previous = s_activeFolderScanModel;
+        s_activeFolderScanModel = model;
+        try
+        {
+            CollectCore(model, target, files, errors, warnings);
+        }
+        finally
+        {
+            s_activeFolderScanModel = previous;
+        }
+    }
+
+    /// <summary>Collects generated query handler files with the folder scan cache of <paramref name="model" /> active.</summary>
+    /// <param name="model">The built project model holding the use-case records.</param>
+    /// <param name="target">The validated <c>query-handlers</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    /// <param name="warnings">The optional warning list for non-blocking Tier A/B shape-gate skips; defaults to <paramref name="errors" /> when null.</param>
+    private static void CollectCore(
         ProjectModel model,
         SyncTarget target,
         List<SyncPlan.SyncedFile> files,
@@ -1489,35 +1536,23 @@ static class QueryHandlersRenderer
             return types;
         }
 
-        try
+        foreach (var entry in QueryFolderEntriesOf(domainFolder, includeGenerated: true, sorted: false, stopOnFailure: true))
         {
-            foreach (var file in Directory.EnumerateFiles(domainFolder, "*.cs", SearchOption.AllDirectories))
+            var root = entry.Root;
+            foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
             {
-                if (SyncPlan.IsDeletedPath(file))
+                if (!string.Equals(declaration.Identifier.ValueText, pascal, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
-                var root = CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot();
-                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                foreach (var prop in declaration.Members.OfType<PropertyDeclarationSyntax>())
                 {
-                    if (!string.Equals(declaration.Identifier.ValueText, pascal, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    foreach (var prop in declaration.Members.OfType<PropertyDeclarationSyntax>())
-                    {
-                        var propType = prop.Type.ToString().Trim().TrimEnd('?');
-                        var dot = propType.LastIndexOf('.');
-                        types.TryAdd(prop.Identifier.ValueText, dot >= 0 ? propType[(dot + 1)..] : propType);
-                    }
+                    var propType = prop.Type.ToString().Trim().TrimEnd('?');
+                    var dot = propType.LastIndexOf('.');
+                    types.TryAdd(prop.Identifier.ValueText, dot >= 0 ? propType[(dot + 1)..] : propType);
                 }
             }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return types;
         }
 
         return types;
@@ -2072,26 +2107,8 @@ static class QueryHandlersRenderer
 
         try
         {
-            foreach (var file in Directory.EnumerateFiles(useCaseFolder, "*.cs", SearchOption.AllDirectories))
+            foreach (var (file, root) in QueryFolderEntriesOf(useCaseFolder, includeGenerated: false, sorted: false, stopOnFailure: false))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-                    || SyncPlan.IsDeletedPath(file))
-                {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
                 var fileNamespace = root.DescendantNodes().OfType<BaseNamespaceDeclarationSyntax>().FirstOrDefault()?.Name.ToString();
 
                 foreach (var declaration in root.DescendantNodes().OfType<BaseTypeDeclarationSyntax>())
@@ -2837,7 +2854,71 @@ static class QueryHandlersRenderer
     /// <param name="folder">The folder to enumerate.</param>
     /// <param name="includeGenerated">Whether to include <c>.generated.cs</c> files.</param>
     /// <returns>The parsed file path and syntax root pairs.</returns>
-    private static List<(string FilePath, SyntaxNode Root)> QueryCSharpEntriesOf(string folder, bool includeGenerated)
+    private static List<(string FilePath, SyntaxNode Root)> QueryCSharpEntriesOf(string folder, bool includeGenerated) =>
+        QueryFolderEntriesOf(folder, includeGenerated, sorted: true, stopOnFailure: true);
+
+    /// <summary>Gets the parsed entries of the C# files under one folder, cached per model by folder and scan flags unless the active pass deletes paths.</summary>
+    /// <param name="folder">The folder to enumerate.</param>
+    /// <param name="includeGenerated">Whether to include <c>.generated.cs</c> files.</param>
+    /// <param name="sorted">Whether entries are ordered by file path.</param>
+    /// <param name="stopOnFailure">Whether an unreadable file ends the scan instead of being skipped.</param>
+    /// <returns>The parsed file path and syntax root pairs.</returns>
+    private static List<(string FilePath, SyntaxNode Root)> QueryFolderEntriesOf(
+        string folder,
+        bool includeGenerated,
+        bool sorted,
+        bool stopOnFailure)
+    {
+        var model = s_activeFolderScanModel;
+        if (model is null || SyncPlan.CurrentOptions.DeletedPaths is { Count: > 0 })
+        {
+            return BuildQueryFolderEntries(model, folder, includeGenerated, sorted, stopOnFailure);
+        }
+
+        var cache = GetFolderEntriesCache(model);
+        var key = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + (includeGenerated ? "|generated" : "|hand-written")
+            + (sorted ? "|sorted" : "|disk-order")
+            + (stopOnFailure ? "|stop-on-failure" : "|continue-on-failure");
+        return cache.Entries.GetOrAdd(key, _ => BuildQueryFolderEntries(model, folder, includeGenerated, sorted, stopOnFailure));
+    }
+
+    /// <summary>Gets the per-model folder entries cache, clearing entries built from a superseded source-tree set.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The per-model folder entries cache.</returns>
+    private static FolderEntriesCache GetFolderEntriesCache(ProjectModel model)
+    {
+        var cache = FolderEntriesByModel.GetOrCreateValue(model);
+        var sourceTrees = model.SourceTrees;
+        if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+        {
+            lock (cache)
+            {
+                if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+                {
+                    cache.Entries.Clear();
+                    cache.SourceTrees = sourceTrees;
+                    cache.SourceCount = sourceTrees.Count;
+                }
+            }
+        }
+
+        return cache;
+    }
+
+    /// <summary>Builds the parsed entries of the C# files under one folder, reusing the matching source tree of <paramref name="model" /> when one exists.</summary>
+    /// <param name="model">The built project model holding the source trees, or null outside a collection pass.</param>
+    /// <param name="folder">The folder to enumerate.</param>
+    /// <param name="includeGenerated">Whether to include <c>.generated.cs</c> files.</param>
+    /// <param name="sorted">Whether entries are ordered by file path.</param>
+    /// <param name="stopOnFailure">Whether an unreadable file ends the scan instead of being skipped.</param>
+    /// <returns>The parsed file path and syntax root pairs.</returns>
+    private static List<(string FilePath, SyntaxNode Root)> BuildQueryFolderEntries(
+        ProjectModel? model,
+        string folder,
+        bool includeGenerated,
+        bool sorted,
+        bool stopOnFailure)
     {
         var entries = new List<(string FilePath, SyntaxNode Root)>();
         if (!Directory.Exists(folder))
@@ -2845,9 +2926,19 @@ static class QueryHandlersRenderer
             return entries;
         }
 
+        var treeLookup = model is null
+            ? new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase)
+            : SyncPlan.GetNormalizedSourceTrees(model).Lookup;
+
         try
         {
-            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories).OrderBy(p => p, StringComparer.Ordinal))
+            IEnumerable<string> files = Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories);
+            if (sorted)
+            {
+                files = files.OrderBy(path => path, StringComparer.Ordinal);
+            }
+
+            foreach (var file in files)
             {
                 if (!includeGenerated && Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
                 {
@@ -2859,7 +2950,29 @@ static class QueryHandlersRenderer
                     continue;
                 }
 
-                entries.Add((file, CSharpSyntaxTree.ParseText(File.ReadAllText(file)).GetRoot()));
+                if (treeLookup.TryGetValue(Path.GetFullPath(file), out var tree))
+                {
+                    entries.Add((file, tree.GetRoot()));
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    if (stopOnFailure)
+                    {
+                        return entries;
+                    }
+
+                    continue;
+                }
+
+                entries.Add((file, CSharpSyntaxTree.ParseText(text).GetRoot()));
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)

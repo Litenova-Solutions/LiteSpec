@@ -1,10 +1,13 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -131,6 +134,9 @@ static class ExternalSystemsRenderer
     /// <summary>The closed singular port roles of the Ports suffix table, in declaration order.</summary>
     private static readonly string[] PortRoles =
         ["Gateway", "Client", "Store", "Reader", "Writer", "Sender", "Parser", "Renderer", "Scanner", "Registry", "Provider"];
+
+    /// <summary>Per-model caches of scanned folder type facts, built once per source-tree snapshot so every external-system lookup in a build reuses the one scan of a folder.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, FolderScanCache> ScanCachesByModel = new();
 
     /// <summary>The closed port name of one external system: its PascalCase name, which must spell <c>{Capability}{Role}</c> with one closed singular role suffix. A name ending in <c>Port</c>, a bare noun with no role suffix, and a plural role suffix are rejected instead of rewritten.</summary>
     /// <param name="pascal">The system name in PascalCase, such as TextGateway or MailClient.</param>
@@ -1131,6 +1137,7 @@ static class ExternalSystemsRenderer
     internal static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files, List<string> errors)
     {
         var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
+        var (scanCache, scanSnapshot) = GetScanCache(model);
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.ExternalSystem && !candidate.Derived)
@@ -1186,6 +1193,8 @@ static class ExternalSystemsRenderer
 
             var (clientName, sectionName, resilience) = HttpClientOf(record, pascal);
             var (adapterExists, adapterFile) = HandWrittenAdapterFacts(
+                scanCache,
+                scanSnapshot,
                 Path.Combine(moduleFolder, "Infrastructure", portName),
                 pascal + "Adapter");
             var system = new ExternalSystem(
@@ -1199,8 +1208,8 @@ static class ExternalSystemsRenderer
                 resilience,
                 transport);
             var suppressor = isCustom
-                ? HandWrittenInterfaceFacts(moduleFolder, portName)
-                : HandWrittenPortFacts(moduleFolder, portName);
+                ? HandWrittenInterfaceFacts(scanCache, scanSnapshot, moduleFolder, portName)
+                : HandWrittenPortFacts(scanCache, scanSnapshot, moduleFolder, portName);
             var emitPortSet = !suppressor.Suppressed || bypassSuppression;
 
             if (!emitPortSet)
@@ -1734,6 +1743,57 @@ static class ExternalSystemsRenderer
             ? decimal.Parse(match.Groups[group].Value, CultureInfo.InvariantCulture)
             : 0m;
 
+    /// <summary>Holds the per-model folder scan caches: the normalized source-tree snapshot and the scanned type facts of each folder, built once per snapshot so every external-system lookup reuses them.</summary>
+    private sealed class FolderScanCache
+    {
+        /// <summary>Gets the gate guarding snapshot rebuilds.</summary>
+        public object Gate { get; } = new();
+
+        /// <summary>Gets or sets the normalized source-tree snapshot, replaced when the model's source trees change.</summary>
+        public FolderScanSnapshot? Snapshot { get; set; }
+
+        /// <summary>Gets the scanned type facts of each folder by scan key, built once per folder per snapshot.</summary>
+        public ConcurrentDictionary<string, List<ScannedFileFact>> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The normalized source-tree snapshot of one model: its lookup by normalized path and its entries in ordinal key order.</summary>
+    /// <param name="SourceTrees">The source-tree set the snapshot was built from.</param>
+    /// <param name="SourceTreeCount">The source-tree count when the snapshot was built.</param>
+    /// <param name="TreeLookup">Every source tree by normalized file path, the first entry in ordinal key order winning a shared path.</param>
+    /// <param name="SortedEntries">Every distinct normalized source path with its tree, in ordinal key order.</param>
+    private sealed record FolderScanSnapshot(
+        IReadOnlyDictionary<string, SyntaxTree> SourceTrees,
+        int SourceTreeCount,
+        Dictionary<string, SyntaxTree> TreeLookup,
+        List<FolderScanEntry> SortedEntries);
+
+    /// <summary>One distinct normalized source path of a model, in ordinal key order.</summary>
+    /// <param name="NormalizedPath">The file path normalized like the other source-tree lookups: the full path when fully qualified, else the separator-replaced key.</param>
+    /// <param name="Tree">The parsed syntax tree of the file.</param>
+    /// <param name="IsFullyQualified">Whether the original key was fully qualified, so the normalized path is a full path.</param>
+    private sealed record FolderScanEntry(
+        string NormalizedPath,
+        SyntaxTree Tree,
+        bool IsFullyQualified);
+
+    /// <summary>The scanned type facts of one non-generated source file: its path, its file name, and its top-level type declarations.</summary>
+    /// <param name="File">The file path as the scan reported it.</param>
+    /// <param name="FileName">The file name of the scanned file.</param>
+    /// <param name="Types">The top-level type declarations of the file, in declaration order.</param>
+    private sealed record ScannedFileFact(
+        string File,
+        string FileName,
+        List<ScannedTypeFact> Types);
+
+    /// <summary>One top-level type declaration of a scanned file: its simple name, whether it is an interface, and the simple names of its base types.</summary>
+    /// <param name="Name">The simple type name as declared.</param>
+    /// <param name="IsInterface">Whether the declaration is an interface.</param>
+    /// <param name="BaseNames">The simple names of the declared base types, in declaration order.</param>
+    private sealed record ScannedTypeFact(
+        string Name,
+        bool IsInterface,
+        string[] BaseNames);
+
     /// <summary>Hand-written port suppression facts: whether a hand-written port serves the system, the file that proves it, and the audit trigger naming how it suppresses.</summary>
     /// <param name="Suppressed">Whether generation suppresses.</param>
     /// <param name="File">The absolute suppressor file path, or null.</param>
@@ -1747,42 +1807,163 @@ static class ExternalSystemsRenderer
     ///     an earlier sync is the standard itself, not an override, so it never suppresses
     ///     the next render.
     /// </summary>
+    /// <param name="cache">The folder scan cache of the model.</param>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
     /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The suppression facts of the system.</returns>
-    private static PortSuppressionFacts HandWrittenPortFacts(string moduleFolder, string portName) =>
-        HandWrittenPortFacts(moduleFolder, portName, includeImplementations: true);
+    private static PortSuppressionFacts HandWrittenPortFacts(FolderScanCache cache, FolderScanSnapshot snapshot, string moduleFolder, string portName) =>
+        HandWrittenPortFacts(cache, snapshot, moduleFolder, portName, includeImplementations: true);
 
     /// <summary>
     ///     Whether a hand-written port interface already serves the system inside its
     ///     module, ignoring implementations: a custom-transport system expects a
     ///     hand-written adapter implementing the port, so only the interface suppresses.
     /// </summary>
+    /// <param name="cache">The folder scan cache of the model.</param>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
     /// <param name="portName">The closed port name of the system.</param>
     /// <returns>The suppression facts of the system.</returns>
-    private static PortSuppressionFacts HandWrittenInterfaceFacts(string moduleFolder, string portName) =>
-        HandWrittenPortFacts(moduleFolder, portName, includeImplementations: false);
+    private static PortSuppressionFacts HandWrittenInterfaceFacts(FolderScanCache cache, FolderScanSnapshot snapshot, string moduleFolder, string portName) =>
+        HandWrittenPortFacts(cache, snapshot, moduleFolder, portName, includeImplementations: false);
 
-    /// <summary>The hand-written port suppression facts of one system, optionally counting hand-written implementations.</summary>
+    /// <summary>The hand-written port suppression facts of one system, optionally counting hand-written implementations, from the one cached scan of the module folder.</summary>
+    /// <param name="cache">The folder scan cache of the model.</param>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
     /// <param name="moduleFolder">The resolved folder of the system's module.</param>
     /// <param name="portName">The closed port name of the system.</param>
     /// <param name="includeImplementations">Whether a hand-written implementation of the port also suppresses.</param>
     /// <returns>The suppression facts of the system.</returns>
-    private static PortSuppressionFacts HandWrittenPortFacts(string moduleFolder, string portName, bool includeImplementations)
+    private static PortSuppressionFacts HandWrittenPortFacts(FolderScanCache cache, FolderScanSnapshot snapshot, string moduleFolder, string portName, bool includeImplementations)
     {
-        if (!Directory.Exists(moduleFolder))
-        {
-            return new PortSuppressionFacts(false, null, null);
-        }
-
         var interfaceName = "I" + portName;
 
-        try
+        foreach (var fact in FolderScanOf(cache, snapshot, moduleFolder, recursive: true))
         {
-            foreach (var file in Directory.GetFiles(moduleFolder, "*.cs", SearchOption.AllDirectories))
+            if (string.Equals(fact.FileName, interfaceName + ".cs", StringComparison.OrdinalIgnoreCase))
             {
-                if (IsBuildOutputPath(file, moduleFolder))
+                return new PortSuppressionFacts(true, fact.File, "file-name");
+            }
+
+            foreach (var type in fact.Types)
+            {
+                if (type.IsInterface && type.Name == interfaceName)
+                {
+                    return new PortSuppressionFacts(true, fact.File, "interface-impl");
+                }
+
+                if (!includeImplementations)
+                {
+                    continue;
+                }
+
+                if (type.BaseNames.Contains(interfaceName))
+                {
+                    return new PortSuppressionFacts(true, fact.File, "interface-impl");
+                }
+            }
+        }
+
+        return new PortSuppressionFacts(false, null, null);
+    }
+
+    /// <summary>The folder scan cache and normalized source-tree snapshot of one model, held across collects unless the model has no parsed source trees or the active build deleted paths, so a build never reuses scans of files it deleted or of a disk-only synthetic model.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The cache and snapshot the collect scans folders through.</returns>
+    private static (FolderScanCache Cache, FolderScanSnapshot Snapshot) GetScanCache(ProjectModel model)
+    {
+        if (model.SourceTrees.Count == 0 || SyncPlan.CurrentOptions.DeletedPaths is { Count: > 0 })
+        {
+            var fresh = new FolderScanCache();
+
+            return (fresh, EnsureSnapshot(model, fresh));
+        }
+
+        var cache = ScanCachesByModel.GetOrCreateValue(model);
+
+        return (cache, EnsureSnapshot(model, cache));
+    }
+
+    /// <summary>The normalized source-tree snapshot of one model, rebuilt only when the model takes a new source-tree set or a new count.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="cache">The folder scan cache holding the snapshot.</param>
+    /// <returns>The snapshot of the model's source trees.</returns>
+    private static FolderScanSnapshot EnsureSnapshot(ProjectModel model, FolderScanCache cache)
+    {
+        lock (cache.Gate)
+        {
+            if (cache.Snapshot is { } held
+                && ReferenceEquals(held.SourceTrees, model.SourceTrees)
+                && held.SourceTreeCount == model.SourceTrees.Count)
+            {
+                return held;
+            }
+
+            var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+            var sortedEntries = new List<FolderScanEntry>(model.SourceTrees.Count);
+
+            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                var isFullyQualified = Path.IsPathFullyQualified(file);
+                var normalized = isFullyQualified
+                    ? Path.GetFullPath(file)
+                    : file.Replace('/', Path.DirectorySeparatorChar);
+
+                if (treeLookup.TryAdd(normalized, tree))
+                {
+                    sortedEntries.Add(new FolderScanEntry(normalized, tree, isFullyQualified));
+                }
+            }
+
+            var snapshot = new FolderScanSnapshot(model.SourceTrees, model.SourceTrees.Count, treeLookup, sortedEntries);
+            cache.Snapshot = snapshot;
+            cache.Folders.Clear();
+
+            return snapshot;
+        }
+    }
+
+    /// <summary>The scanned type facts of one folder, built once per cache by walking the folder on disk in enumeration order and then the model's source trees under the folder the walk did not inspect.</summary>
+    /// <param name="cache">The folder scan cache of the model.</param>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
+    /// <param name="folder">The folder to scan.</param>
+    /// <param name="recursive">Whether the scan walks subfolders or only the folder itself.</param>
+    /// <returns>The non-generated scanned files of the folder, in inspection order.</returns>
+    private static List<ScannedFileFact> FolderScanOf(FolderScanCache cache, FolderScanSnapshot snapshot, string folder, bool recursive)
+    {
+        var key = (recursive ? "recursive\0" : "top-level\0") + folder;
+        return cache.Folders.GetOrAdd(key, _ => BuildFolderScan(snapshot, folder, recursive));
+    }
+
+    /// <summary>Scans one folder once: the files its disk walk enumerates, reusing the model's parsed tree of each file it holds instead of reading and parsing the file again, then the model's source trees under the folder the walk did not inspect.</summary>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
+    /// <param name="folder">The folder to scan.</param>
+    /// <param name="recursive">Whether the scan walks subfolders or only the folder itself.</param>
+    /// <returns>The non-generated scanned files of the folder, in inspection order.</returns>
+    private static List<ScannedFileFact> BuildFolderScan(FolderScanSnapshot snapshot, string folder, bool recursive)
+    {
+        var facts = new List<ScannedFileFact>();
+        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        if (Directory.Exists(folder))
+        {
+            IEnumerable<string> files;
+
+            try
+            {
+                files = recursive
+                    ? Directory.GetFiles(folder, "*.cs", SearchOption.AllDirectories)
+                    : Directory.GetFiles(folder, "*.cs");
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                files = [];
+            }
+
+            foreach (var file in files)
+            {
+                if (recursive && IsBuildOutputPath(file, folder))
                 {
                     continue;
                 }
@@ -1794,52 +1975,118 @@ static class ExternalSystemsRenderer
                     continue;
                 }
 
-                if (string.Equals(fileName, interfaceName + ".cs", StringComparison.OrdinalIgnoreCase))
-                {
-                    return new PortSuppressionFacts(true, file, "file-name");
-                }
+                var normalized = Path.GetFullPath(file);
 
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                if (!inspectedFiles.Add(normalized))
                 {
                     continue;
                 }
 
-                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                SyntaxTree? tree;
+
+                if (snapshot.TreeLookup.TryGetValue(normalized, out var cachedTree))
                 {
-                    if (type.Parent is TypeDeclarationSyntax)
-                    {
-                        continue;
-                    }
-
-                    if (type is InterfaceDeclarationSyntax && type.Identifier.ValueText == interfaceName)
-                    {
-                        return new PortSuppressionFacts(true, file, "interface-impl");
-                    }
-
-                    if (!includeImplementations)
-                    {
-                        continue;
-                    }
-
-                    if (type.BaseList?.Types.Any(baseType => SimpleNameOf(baseType.Type) == interfaceName) == true)
-                    {
-                        return new PortSuppressionFacts(true, file, "interface-impl");
-                    }
+                    tree = cachedTree;
                 }
+                else
+                {
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        facts.Add(new ScannedFileFact(file, fileName, []));
+                        continue;
+                    }
+
+                    tree = CSharpSyntaxTree.ParseText(text);
+                }
+
+                facts.Add(new ScannedFileFact(file, fileName, TypesOf(tree)));
             }
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+
+        foreach (var entry in snapshot.SortedEntries)
         {
-            return new PortSuppressionFacts(false, null, null);
+            if (!entry.IsFullyQualified
+                || inspectedFiles.Contains(entry.NormalizedPath)
+                || !IsUnderFolder(folder, entry.NormalizedPath)
+                || SyncPlan.IsDeletedPath(entry.NormalizedPath)
+                || (!recursive && !IsDirectChildOfFolder(folder, entry.NormalizedPath)))
+            {
+                continue;
+            }
+
+            if (recursive && IsBuildOutputPath(entry.NormalizedPath, folder))
+            {
+                continue;
+            }
+
+            var fileName = Path.GetFileName(entry.NormalizedPath);
+
+            if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            inspectedFiles.Add(entry.NormalizedPath);
+            facts.Add(new ScannedFileFact(entry.NormalizedPath, fileName, TypesOf(entry.Tree)));
         }
 
-        return new PortSuppressionFacts(false, null, null);
+        return facts;
+    }
+
+    /// <summary>The top-level type facts of one syntax tree: each non-nested declaration with its simple name, whether it is an interface, and the simple names of its base types.</summary>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <returns>The top-level type facts in declaration order.</returns>
+    private static List<ScannedTypeFact> TypesOf(SyntaxTree tree)
+    {
+        var types = new List<ScannedTypeFact>();
+
+        foreach (var type in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (type.Parent is TypeDeclarationSyntax)
+            {
+                continue;
+            }
+
+            var baseNames = type.BaseList?.Types.Select(baseType => SimpleNameOf(baseType.Type)).ToArray() ?? [];
+            types.Add(new ScannedTypeFact(type.Identifier.ValueText, type is InterfaceDeclarationSyntax, baseNames));
+        }
+
+        return types;
+    }
+
+    /// <summary>Whether a fully qualified candidate path lies under a fully qualified folder root.</summary>
+    /// <param name="folder">The folder root path.</param>
+    /// <param name="file">The candidate file path.</param>
+    /// <returns>True when the file sits under the folder; otherwise false.</returns>
+    private static bool IsUnderFolder(string folder, string file)
+    {
+        if (!Path.IsPathFullyQualified(folder) || !Path.IsPathFullyQualified(file))
+        {
+            return false;
+        }
+
+        var normalizedFolder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var normalizedFile = Path.GetFullPath(file);
+
+        return normalizedFile.StartsWith(normalizedFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether a fully qualified candidate path sits directly in the folder, with no subfolder segment.</summary>
+    /// <param name="folder">The folder path.</param>
+    /// <param name="file">The candidate file path.</param>
+    /// <returns>True when the file's directory is the folder; otherwise false.</returns>
+    private static bool IsDirectChildOfFolder(string folder, string file)
+    {
+        var normalizedFolder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var parent = Path.GetDirectoryName(Path.GetFullPath(file)) ?? "";
+
+        return string.Equals(parent, normalizedFolder, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>Whether one scanned file sits under a <c>bin</c> or <c>obj</c> build-output folder of the module folder, so generated build output never counts as a hand-written port.</summary>
@@ -1905,50 +2152,22 @@ static class ExternalSystemsRenderer
     ///     its adapter folder: any non-generated declaration of that class name, partial
     ///     or not, because the generated adapter is sealed and non-partial.
     /// </summary>
+    /// <param name="cache">The folder scan cache of the model.</param>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
     /// <param name="folder">The Infrastructure folder of the system the generated file lands in.</param>
     /// <param name="className">The generated adapter class name, such as TextGatewayAdapter.</param>
     /// <returns>Whether a hand-written adapter stands in the folder, and its file when one does.</returns>
-    private static (bool Exists, string? File) HandWrittenAdapterFacts(string folder, string className)
+    private static (bool Exists, string? File) HandWrittenAdapterFacts(FolderScanCache cache, FolderScanSnapshot snapshot, string folder, string className)
     {
-        if (!Directory.Exists(folder))
+        foreach (var fact in FolderScanOf(cache, snapshot, folder, recursive: false))
         {
-            return (false, null);
-        }
-
-        try
-        {
-            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            foreach (var type in fact.Types)
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (type.Name == className)
                 {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                foreach (var type in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
-                {
-                    if (type.Parent is TypeDeclarationSyntax || type.Identifier.ValueText != className)
-                    {
-                        continue;
-                    }
-
-                    return (true, file);
+                    return (true, fact.File);
                 }
             }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return (false, null);
         }
 
         return (false, null);

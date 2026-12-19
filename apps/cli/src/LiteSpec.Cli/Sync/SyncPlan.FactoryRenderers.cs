@@ -735,6 +735,9 @@ static partial class SyncPlan
     /// <summary>Per-model cache of scanned non-generated and generated type declarations keyed by module and contracts folder paths.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, ConcurrentDictionary<string, ModuleTypeIndex>> ModuleTypeCache = new();
 
+    /// <summary>Per-model cache of normalized source-tree paths, shared by the module type index and the Marten repositories renderer.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, NormalizedSourceTreesCache> NormalizedSourceTreesCacheByModel = new();
+
     /// <summary>A hand-written <c>[MessageContract]</c> declaration discovered in non-generated C# source files.</summary>
     /// <param name="TypeName">The simple C# type name declaring the attribute.</param>
     /// <param name="Namespace">The enclosing C# namespace.</param>
@@ -757,6 +760,27 @@ static partial class SyncPlan
         Dictionary<string, MessageContractDeclaration> MessageContracts,
         Dictionary<string, (string TypeName, string Namespace)> DomainEvents,
         bool HasCode);
+
+    /// <summary>
+    ///     The normalized source-tree paths of one <see cref="ProjectModel" />: a lookup by
+    ///     normalized path and the source trees in ordinal file-path order, built once per
+    ///     source-tree set and shared by the module type index and the Marten repositories
+    ///     renderer, so no module scan repeats the sort or the path normalization.
+    /// </summary>
+    internal sealed class NormalizedSourceTreesCache
+    {
+        /// <summary>Gets or sets the source-tree set the normalized paths were built from.</summary>
+        internal IReadOnlyDictionary<string, SyntaxTree>? SourceTrees { get; set; }
+
+        /// <summary>Gets or sets the count of the source-tree set when the normalized paths were built.</summary>
+        internal int SourceCount { get; set; } = -1;
+
+        /// <summary>Gets or sets the normalized source-tree lookup by full path, matching paths case-insensitively.</summary>
+        internal Dictionary<string, SyntaxTree> Lookup { get; set; } = [];
+
+        /// <summary>Gets or sets the normalized source-tree entries in ordinal file-path order.</summary>
+        internal List<(string NormalizedPath, SyntaxTree Tree)> SortedEntries { get; set; } = [];
+    }
 
     /// <summary>
     ///     Resolves a nested folder path from <paramref name="root" /> by matching each existing
@@ -1044,6 +1068,43 @@ static partial class SyncPlan
             && HasGeneratedTypeOnDisk(model, moduleFolder, contractsFolder, messageName, ignoreCase: true);
     }
 
+    /// <summary>Gets the normalized source-tree paths of <paramref name="model" />, building them once per source-tree set.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The normalized source-tree lookup and entries in ordinal file-path order.</returns>
+    internal static NormalizedSourceTreesCache GetNormalizedSourceTrees(ProjectModel model)
+    {
+        var cache = NormalizedSourceTreesCacheByModel.GetOrCreateValue(model);
+        var sourceTrees = model.SourceTrees;
+
+        if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+        {
+            lock (cache)
+            {
+                if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+                {
+                    var lookup = new Dictionary<string, SyntaxTree>(sourceTrees.Count, StringComparer.OrdinalIgnoreCase);
+                    var sortedEntries = new List<(string NormalizedPath, SyntaxTree Tree)>(sourceTrees.Count);
+
+                    foreach (var (file, tree) in sourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+                    {
+                        var normalized = Path.IsPathFullyQualified(file)
+                            ? Path.GetFullPath(file)
+                            : file.Replace('/', Path.DirectorySeparatorChar);
+                        lookup.TryAdd(normalized, tree);
+                        sortedEntries.Add((normalized, tree));
+                    }
+
+                    cache.SourceTrees = sourceTrees;
+                    cache.SourceCount = sourceTrees.Count;
+                    cache.Lookup = lookup;
+                    cache.SortedEntries = sortedEntries;
+                }
+            }
+        }
+
+        return cache;
+    }
+
     /// <summary>Gets or builds the module type index, cached on <paramref name="model" /> when supplied.</summary>
     /// <param name="model">The optional built project model.</param>
     /// <param name="moduleFolder">The resolved module project directory.</param>
@@ -1105,18 +1166,8 @@ static partial class SyncPlan
         AddRoot(contractsFolder);
         AddRoot(moduleFolder);
 
-        var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
-
-        if (model is not null)
-        {
-            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-            {
-                var normalized = Path.IsPathFullyQualified(file)
-                    ? Path.GetFullPath(file)
-                    : file.Replace('/', Path.DirectorySeparatorChar);
-                treeLookup.TryAdd(normalized, tree);
-            }
-        }
+        var normalizedSourceTrees = model is null ? null : GetNormalizedSourceTrees(model);
+        var treeLookup = normalizedSourceTrees?.Lookup ?? new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
 
         var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -1218,15 +1269,17 @@ static partial class SyncPlan
             }
         }
 
-        if (model is not null)
+        if (normalizedSourceTrees is not null)
         {
-            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-            {
-                var normalized = Path.IsPathFullyQualified(file)
-                    ? Path.GetFullPath(file)
-                    : file.Replace('/', Path.DirectorySeparatorChar);
+            var rootPrefixes = roots
+                .Select(root => root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
+                .ToList();
 
-                if (!roots.Any(root => IsPathUnderRoot(root, normalized)) || IsDeletedPath(normalized))
+            foreach (var (normalized, tree) in normalizedSourceTrees.SortedEntries)
+            {
+                if (!Path.IsPathFullyQualified(normalized)
+                    || !rootPrefixes.Any(prefix => normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    || IsDeletedPath(normalized))
                 {
                     continue;
                 }
@@ -1523,20 +1576,5 @@ static partial class SyncPlan
             .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Whether a candidate file path sits under a normalized root directory.</summary>
-    /// <param name="root">The normalized root directory path.</param>
-    /// <param name="file">The candidate file path.</param>
-    /// <returns>True when <paramref name="file" /> is inside <paramref name="root" />; otherwise false.</returns>
-    private static bool IsPathUnderRoot(string root, string file)
-    {
-        if (!Path.IsPathFullyQualified(file))
-        {
-            return false;
-        }
-
-        var normalizedRoot = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-        return Path.GetFullPath(file).StartsWith(normalizedRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
-    }
 }
 #pragma warning restore SA1649

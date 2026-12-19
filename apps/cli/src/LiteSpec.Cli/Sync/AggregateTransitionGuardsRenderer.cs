@@ -264,18 +264,18 @@ static class AggregateTransitionGuardsRenderer
     /// <param name="guard">The guard to sign.</param>
     /// <returns>The comma joined typed parameters.</returns>
     private static string ParametersOf(Guard guard) =>
-        string.Join(", ", guard.Arguments.Select(argument => $"{argument.CSharpType} {SyncNaming.Camel(argument.Name)}"));
+        string.Join(", ", guard.Arguments.Select(argument => $"{argument.CSharpType} {SyncNaming.EscapeIdentifier(SyncNaming.Camel(argument.Name))}"));
 
     /// <summary>The argument list text of one guard body call.</summary>
     /// <param name="guard">The guard whose arguments are passed.</param>
     /// <returns>The comma joined argument names.</returns>
     private static string ArgumentsOf(Guard guard) =>
-        string.Join(", ", guard.Arguments.Select(argument => SyncNaming.Camel(argument.Name)));
+        string.Join(", ", guard.Arguments.Select(argument => SyncNaming.EscapeIdentifier(SyncNaming.Camel(argument.Name))));
 
     /// <summary>The local variable name a creation factory uses for the new root: the camelCase root name unless an argument takes it, then the first fallback name no argument takes.</summary>
     /// <param name="pascal">The root type name in PascalCase.</param>
     /// <param name="arguments">The creation guard arguments.</param>
-    /// <returns>The first candidate name that no argument camelCase name equals.</returns>
+    /// <returns>The first candidate name that no argument camelCase name equals, escaped when it is a C# reserved keyword.</returns>
     private static string CreationLocalNameOf(string pascal, IReadOnlyList<ActArgument> arguments)
     {
         var taken = new HashSet<string>(
@@ -286,7 +286,7 @@ static class AggregateTransitionGuardsRenderer
         {
             if (!taken.Contains(candidate))
             {
-                return candidate;
+                return SyncNaming.EscapeIdentifier(candidate);
             }
         }
 
@@ -296,7 +296,7 @@ static class AggregateTransitionGuardsRenderer
 
             if (!taken.Contains(candidate))
             {
-                return candidate;
+                return SyncNaming.EscapeIdentifier(candidate);
             }
         }
     }
@@ -848,7 +848,7 @@ static partial class SyncPlan
             return $"{pascal}Id.New()";
         }
 
-        var camel = SyncNaming.Camel(identity.Name);
+        var camel = SyncNaming.EscapeIdentifier(SyncNaming.Camel(identity.Name));
 
         return identity.CSharpType.EndsWith('?')
             ? $"{camel} ?? {pascal}Id.New()"

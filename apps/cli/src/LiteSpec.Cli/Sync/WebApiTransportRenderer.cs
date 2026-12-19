@@ -106,6 +106,25 @@ static class WebApiTransportRenderer
         IReadOnlyDictionary<string, DeclaredTypeShape> NestedTypes,
         IReadOnlyList<string> UsingNamespaces);
 
+    /// <summary>Per-operation cache of directory scans shared by one <c>Collect</c> pass or one standalone render: each WebApi root scan, folder type shape, parsed file root and refusal category table is built once for the operation and discarded after it, so a later operation on the same model re-reads the disk.</summary>
+    private sealed class TransportScanCache
+    {
+        /// <summary>Gets the first suppressing endpoint file by endpoint type name for each scanned WebApi root, keyed by the normalized root path.</summary>
+        internal Dictionary<string, Dictionary<string, string>> SuppressingEndpointsByRoot { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets the declared type shape by folder set, type name and generated-file inclusion, including null when the type is not declared.</summary>
+        internal Dictionary<string, DeclaredTypeShape?> FolderTypeShapes { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Gets the parsed syntax root by normalized file path, or null for a file that could not be read.</summary>
+        internal Dictionary<string, SyntaxNode?> RootsByFile { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Gets or sets the refusal categories read from <see cref="RefusalModulesPath" />, or null when not yet read in this operation.</summary>
+        internal Dictionary<string, string>? RefusalCategories { get; set; }
+
+        /// <summary>Gets or sets the behavior modules path the cached refusal categories were read from.</summary>
+        internal string? RefusalModulesPath { get; set; }
+    }
+
     /// <summary>
     ///     Collects the generated transport files of every HTTP-reachable use case, in
     ///     identifier order: the request model when a body operation has HTTP-bound
@@ -126,6 +145,7 @@ static class WebApiTransportRenderer
     public static void Collect(ProjectModel model, SyncTarget target, List<SyncPlan.SyncedFile> files)
     {
         var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
+        var scanCache = new TransportScanCache();
         var refusalFieldsByModule = new Dictionary<string, (string ModuleFolder, string ModuleNamespace, Dictionary<string, SortedSet<string>> FieldsByCode)>(StringComparer.Ordinal);
 
         foreach (var record in model.Records
@@ -170,7 +190,7 @@ static class WebApiTransportRenderer
             var requestTypeName = stem + "Request";
             var responseTypeName = stem + "Response";
             var messageName = stem + (kind == "command" ? "Command" : "Query");
-            var messageShape = ReadMessageTypeShape(model, target, module, segment, stem, messageName);
+            var messageShape = ReadMessageTypeShape(model, target, module, segment, stem, messageName, scanCache);
             var routeBindings = RouteBindingsOf(record, messageShape);
             var boundInputs = HttpBoundInputs(record, routeBindings);
             var requestFields = ApplyOnDiskIdTypes(FieldsOf(boundInputs, requestTypeName, defaultRequired: false), messageShape);
@@ -183,7 +203,7 @@ static class WebApiTransportRenderer
                 var routeHandFile = Path.Combine(requestsFolder, stem + "Route.cs");
                 var routeGeneratedPath = Path.Combine(requestsFolder, stem + "Route.generated.cs");
 
-                if (routeFields.Count > 0 && IsHandWrittenDtoPreserved(routeHandFile, stem + "Route", routeFields))
+                if (routeFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, routeHandFile, stem + "Route", routeFields))
                 {
                     preservedDtoReason ??= $"Hand-written '{stem}Route' preserves its custom route wire shape.";
                     RecordShapeRefused(model, target.Kind, module, record.Id, routeGeneratedPath, routeHandFile, $"Hand-written '{stem}Route' preserves its custom route wire shape.");
@@ -204,7 +224,7 @@ static class WebApiTransportRenderer
                 var queryHandFile = Path.Combine(requestsFolder, stem + "QueryString.cs");
                 var queryGeneratedPath = Path.Combine(requestsFolder, stem + "QueryString.generated.cs");
 
-                if (queryFields.Count > 0 && IsHandWrittenDtoPreserved(queryHandFile, stem + "QueryString", queryFields))
+                if (queryFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, queryHandFile, stem + "QueryString", queryFields))
                 {
                     preservedDtoReason ??= $"Hand-written '{stem}QueryString' preserves its custom query-string wire shape.";
                     RecordShapeRefused(model, target.Kind, module, record.Id, queryGeneratedPath, queryHandFile, $"Hand-written '{stem}QueryString' preserves its custom query-string wire shape.");
@@ -226,7 +246,7 @@ static class WebApiTransportRenderer
                 var requestHandFile = Path.Combine(requestsFolder, requestTypeName + ".cs");
                 var requestGeneratedPath = Path.Combine(requestsFolder, requestTypeName + ".generated.cs");
 
-                if (requestFields.Count > 0 && IsHandWrittenDtoPreserved(requestHandFile, requestTypeName, requestFields))
+                if (requestFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, requestHandFile, requestTypeName, requestFields))
                 {
                     preservedDtoReason ??= $"Hand-written '{requestTypeName}' preserves its custom request wire shape.";
                     RecordShapeRefused(model, target.Kind, module, record.Id, requestGeneratedPath, requestHandFile, $"Hand-written '{requestTypeName}' preserves its custom request wire shape.");
@@ -249,7 +269,7 @@ static class WebApiTransportRenderer
             var responseHandFile = Path.Combine(responsesFolder, responseTypeName + ".cs");
             var responseGeneratedPath = Path.Combine(responsesFolder, responseTypeName + ".generated.cs");
 
-            if (!fileDownload && responseFields.Count > 0 && IsHandWrittenDtoPreserved(responseHandFile, responseTypeName, responseFields))
+            if (!fileDownload && responseFields.Count > 0 && IsHandWrittenDtoPreserved(model, scanCache, responseHandFile, responseTypeName, responseFields))
             {
                 preservedDtoReason ??= $"Hand-written '{responseTypeName}' preserves its custom response wire shape.";
                 RecordShapeRefused(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, $"Hand-written '{responseTypeName}' preserves its custom response wire shape.");
@@ -279,9 +299,9 @@ static class WebApiTransportRenderer
                 RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "EndpointContract.generated.cs"), contractHandFile, "file-name");
             }
 
-            var suppressingEndpoint = FindSuppressingEndpoint(webApiRoot, stem);
+            var suppressingEndpoint = FindSuppressingEndpoint(model, scanCache, webApiRoot, stem);
             var endpointPath = Path.Combine(webFolder, stem + "Endpoint.generated.cs");
-            var shapeRefusalReason = EndpointShapeRefusalReason(model, record, suppressingEndpoint)
+            var shapeRefusalReason = EndpointShapeRefusalReason(model, record, suppressingEndpoint, scanCache)
                 ?? (suppressingEndpoint is not null ? preservedDtoReason : null);
 
             if (shapeRefusalReason is not null)
@@ -300,7 +320,7 @@ static class WebApiTransportRenderer
 
                 files.Add(new SyncPlan.SyncedFile(
                     endpointPath,
-                    RenderEndpointDotnet(
+                    RenderEndpointDotnetCore(
                         record,
                         stem,
                         webNamespace,
@@ -310,7 +330,8 @@ static class WebApiTransportRenderer
                         webNamespace + ".Responses",
                         target.Namespace,
                         model,
-                        target)));
+                        target,
+                        scanCache)));
             }
             else
             {
@@ -420,8 +441,9 @@ static class WebApiTransportRenderer
     /// <param name="model">The built project model.</param>
     /// <param name="useCase">The use case record.</param>
     /// <param name="suppressingEndpoint">The existing non-partial or overriding hand-written endpoint path, if any.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>The human-readable refusal reason, or null when standard endpoint generation applies.</returns>
-    private static string? EndpointShapeRefusalReason(ProjectModel model, Record useCase, string? suppressingEndpoint)
+    private static string? EndpointShapeRefusalReason(ProjectModel model, Record useCase, string? suppressingEndpoint, TransportScanCache cache)
     {
         var sessionBinder = EffectiveSessionBinderOf(model, useCase);
 
@@ -452,18 +474,12 @@ static class WebApiTransportRenderer
             return null;
         }
 
-        string text;
+        var root = FileRootOf(model, cache, suppressingEndpoint);
 
-        try
-        {
-            text = File.ReadAllText(suppressingEndpoint);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        if (root is null)
         {
             return null;
         }
-
-        var root = CSharpSyntaxTree.ParseText(text).GetRoot();
 
         foreach (var parameter in root.DescendantNodes().OfType<ParameterSyntax>())
         {
@@ -559,18 +575,37 @@ static class WebApiTransportRenderer
         };
     }
 
-    /// <summary>The path of a non-generated endpoint file that suppresses <c>{Stem}Endpoint.generated.cs</c>: any hand-written <c>{Stem}Endpoint</c> class declaration, partial or not, because the generated endpoint is sealed and non-partial.</summary>
+    /// <summary>The path of a non-generated endpoint file that suppresses <c>{Stem}Endpoint.generated.cs</c>: any hand-written <c>{Stem}Endpoint</c> class declaration, partial or not, because the generated endpoint is sealed and non-partial. The WebApi root scan is built once per operation and reused for every stem asked about under that root.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <returns>The suppressing file path, or null when generation should proceed.</returns>
-    private static string? FindSuppressingEndpoint(string webApiRoot, string stem)
+    private static string? FindSuppressingEndpoint(ProjectModel? model, TransportScanCache cache, string webApiRoot, string stem)
+    {
+        var rootKey = NormalizeScanKey(webApiRoot);
+
+        if (!cache.SuppressingEndpointsByRoot.TryGetValue(rootKey, out var byName))
+        {
+            byName = new Dictionary<string, string>(StringComparer.Ordinal);
+            cache.SuppressingEndpointsByRoot[rootKey] = byName;
+            ScanSuppressingEndpoints(model, cache, webApiRoot, byName);
+        }
+
+        return byName.TryGetValue(stem + "Endpoint", out var suppressor) ? suppressor : null;
+    }
+
+    /// <summary>Scans one WebApi root once, recording the first file declaring each top-level type name, in enumeration order.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
+    /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
+    /// <param name="byName">Receives each declared type name with the first file that declares it.</param>
+    private static void ScanSuppressingEndpoints(ProjectModel? model, TransportScanCache cache, string webApiRoot, Dictionary<string, string> byName)
     {
         if (!Directory.Exists(webApiRoot))
         {
-            return null;
+            return;
         }
-
-        var endpointName = stem + "Endpoint";
 
         try
         {
@@ -589,39 +624,28 @@ static class WebApiTransportRenderer
                     continue;
                 }
 
-                string text;
+                var root = FileRootOf(model, cache, file);
 
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                if (root is null)
                 {
                     continue;
                 }
 
-                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is TypeDeclarationSyntax)
                     {
                         continue;
                     }
 
-                    if (!string.Equals(declaration.Identifier.ValueText, endpointName, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    return file;
+                    byName.TryAdd(declaration.Identifier.ValueText, file);
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            // Keep the endpoint files found before the enumeration failed.
         }
-
-        return null;
     }
 
     /// <summary>Renders the request model of one HTTP-reachable use case from its HTTP-bound inputs: the caller inputs that are not route identities and not server-derived.</summary>
@@ -926,7 +950,23 @@ static class WebApiTransportRenderer
     /// <param name="model">The built project model holding the result and query records, or null when the caller renders one record alone.</param>
     /// <param name="target">The validated sync target used to resolve the module folder and message shapes, or null for the defaults.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderEndpointDotnet(Record useCase, string stem, string webNamespace, string inputsNamespace, string outputsNamespace, string requestsNamespace, string responsesNamespace, string targetNamespace, ProjectModel? model = null, SyncTarget? target = null)
+    public static string RenderEndpointDotnet(Record useCase, string stem, string webNamespace, string inputsNamespace, string outputsNamespace, string requestsNamespace, string responsesNamespace, string targetNamespace, ProjectModel? model = null, SyncTarget? target = null) =>
+        RenderEndpointDotnetCore(useCase, stem, webNamespace, inputsNamespace, outputsNamespace, requestsNamespace, responsesNamespace, targetNamespace, model, target, new TransportScanCache());
+
+    /// <summary>Renders the generated endpoint of one HTTP-reachable use case sharing the per-operation scan cache of the caller.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
+    /// <param name="inputsNamespace">The C# namespace holding the message type.</param>
+    /// <param name="outputsNamespace">The C# namespace holding the result type.</param>
+    /// <param name="requestsNamespace">The C# namespace holding the request type.</param>
+    /// <param name="responsesNamespace">The C# namespace holding the response type.</param>
+    /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
+    /// <param name="model">The built project model holding the result and query records, or null when the caller renders one record alone.</param>
+    /// <param name="target">The validated sync target used to resolve the module folder and message shapes, or null for the defaults.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderEndpointDotnetCore(Record useCase, string stem, string webNamespace, string inputsNamespace, string outputsNamespace, string requestsNamespace, string responsesNamespace, string targetNamespace, ProjectModel? model, SyncTarget? target, TransportScanCache cache)
     {
         var kind = useCase.Field(RecordFields.Kind) ?? "query";
         Identifiers.TrySplit(useCase.Id, out _, out var module, out var useCaseName);
@@ -934,8 +974,8 @@ static class WebApiTransportRenderer
         var segment = model is not null ? AggregateSegmentOf(model, useCase) ?? "Module" : "Module";
         var messageName = stem + (isCommand ? "Command" : "Query");
         var resultName = UseCaseMessagesRenderer.ResultNameOf(stem, kind);
-        var messageShape = ReadMessageTypeShape(model, target, module, segment, stem, messageName);
-        var resultShape = ReadResultTypeShape(model, target, module, segment, stem, resultName);
+        var messageShape = ReadMessageTypeShape(model, target, module, segment, stem, messageName, cache);
+        var resultShape = ReadResultTypeShape(model, target, module, segment, stem, resultName, cache);
         var method = MethodOf(useCase, kind);
         var pattern = PatternOf(useCase, module ?? "", useCaseName, messageShape);
         var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
@@ -960,16 +1000,16 @@ static class WebApiTransportRenderer
         }
 
         var requestShape = !bodyless && requestsFolder is not null
-            ? ReadFolderTypeShape([requestsFolder], stem + "Request", includeGenerated: false)
+            ? ReadFolderTypeShape(model, cache, [requestsFolder], stem + "Request", includeGenerated: false)
             : null;
         var queryShape = bodyless && requestsFolder is not null
-            ? ReadFolderTypeShape([requestsFolder], stem + "QueryString", includeGenerated: false)
+            ? ReadFolderTypeShape(model, cache, [requestsFolder], stem + "QueryString", includeGenerated: false)
             : null;
         var routeShape = bodyless && requestsFolder is not null
-            ? ReadFolderTypeShape([requestsFolder], stem + "Route", includeGenerated: false)
+            ? ReadFolderTypeShape(model, cache, [requestsFolder], stem + "Route", includeGenerated: false)
             : null;
         var responseShape = responsesFolder is not null
-            ? ReadFolderTypeShape([responsesFolder], stem + "Response", includeGenerated: false)
+            ? ReadFolderTypeShape(model, cache, [responsesFolder], stem + "Response", includeGenerated: false)
             : null;
 
         var queryFields = bodyless ? QueryStringFieldsOf(useCase, boundInputs, stem + "QueryString") : [];
@@ -977,7 +1017,7 @@ static class WebApiTransportRenderer
         var hasRequest = !bodyless && (boundInputs.Count > 0 || requestShape is { Members.Count: > 0 });
         var hasRoute = bodyless && (routeBindings.Count > 0 || routeShape is { Members.Count: > 0 });
         var hasQuery = bodyless && (queryFields.Count > 0 || queryShape is { Members.Count: > 0 });
-        var messageInputs = MessageInputsOf(model, target, module, segment, stem, messageName, inputs);
+        var messageInputs = MessageInputsOf(model, target, module, segment, stem, messageName, inputs, cache);
         var hasClock = messageInputs.Any(input =>
             !routeNames.Contains(TextOf(input, RecordFields.Name) ?? "")
             && (TextOf(input, RecordFields.Origin) ?? "") == "derived"
@@ -989,7 +1029,7 @@ static class WebApiTransportRenderer
         var creation = hasResponse && isCommand
             && ((method == "POST" && !HasLoadInput(useCase)) || createdTemplate is { Length: > 0 });
         var refusalCodes = RefusalCodesOf(model, useCase);
-        var problemStatuses = RefusalStatusesOf(model, useCase, refusalCodes);
+        var problemStatuses = RefusalStatusesOf(model, useCase, refusalCodes, cache);
         var permission = UseCaseQueries.GrantedPermission(useCase);
         var sessionBinder = EffectiveSessionBinderOf(model, useCase);
         var nullableSession = IsNullableSession(model, useCase);
@@ -1020,7 +1060,7 @@ static class WebApiTransportRenderer
         var namedInputs = messageInputs.Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))).ToList();
         var messageTargetFields = ApplyOnDiskIdTypes(FieldsOf(namedInputs, messageName, defaultRequired: false), messageShape);
         var responseTargetFields = ResponseFieldsOf(useCase, stem + "Response");
-        var messageInitProperties = IsMessageInitProperties(model, target, module, segment, stem, messageName);
+        var messageInitProperties = IsMessageInitProperties(model, target, module, segment, stem, messageName, cache);
         var hasSession = inputs.Any(input =>
             (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim"
             && !routeNames.Contains(TextOf(input, RecordFields.Name) ?? ""));
@@ -1221,7 +1261,7 @@ static class WebApiTransportRenderer
         }
 
         var permissions = permission is { Length: > 0 } ? new[] { permission } : [];
-        var refusalEntries = RefusalEntriesOf(model, useCase, refusalCodes);
+        var refusalEntries = RefusalEntriesOf(model, useCase, refusalCodes, cache);
         chain.Add(
             $"            .WithMetadata(new {LiteSpecOpenApiExtensions.EndpointMetadataTypeName}("
             + $"\"{SyncNaming.EscapeLiteral(useCase.Id)}\", \"{SyncNaming.EscapeLiteral(kind)}\", "
@@ -1352,6 +1392,7 @@ static class WebApiTransportRenderer
     /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
     /// <param name="stem">The PascalCase use case stem.</param>
     /// <param name="messageName">The message type name.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>True when the message constructs via init properties; otherwise false.</returns>
     private static bool IsMessageInitProperties(
         ProjectModel? model,
@@ -1359,7 +1400,8 @@ static class WebApiTransportRenderer
         string? module,
         string segment,
         string stem,
-        string messageName)
+        string messageName,
+        TransportScanCache cache)
     {
         if (model is null)
         {
@@ -1384,17 +1426,13 @@ static class WebApiTransportRenderer
                     continue;
                 }
 
-                string text;
-                try
-                {
-                    text = File.ReadAllText(candidate);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                var root = FileRootOf(model, cache, candidate);
+
+                if (root is null)
                 {
                     continue;
                 }
 
-                var root = CSharpSyntaxTree.ParseText(text).GetRoot();
                 var declaration = root.DescendantNodes()
                     .OfType<TypeDeclarationSyntax>()
                     .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase));
@@ -1439,6 +1477,7 @@ static class WebApiTransportRenderer
     /// <param name="stem">The PascalCase use case stem.</param>
     /// <param name="messageName">The message type name.</param>
     /// <param name="inputs">All named top-level inputs declared by the use case.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>The inputs aligned with the command or query type.</returns>
     private static List<JsonElement> MessageInputsOf(
         ProjectModel? model,
@@ -1447,7 +1486,8 @@ static class WebApiTransportRenderer
         string segment,
         string stem,
         string messageName,
-        List<JsonElement> inputs)
+        List<JsonElement> inputs,
+        TransportScanCache cache)
     {
         if (model is null)
         {
@@ -1492,8 +1532,12 @@ static class WebApiTransportRenderer
                             continue;
                         }
 
-                        var text = File.ReadAllText(file);
-                        var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
+                        var root = FileRootOf(model, cache, file);
+
+                        if (root is null)
+                        {
+                            break;
+                        }
 
                         foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
                         {
@@ -2571,29 +2615,27 @@ static class WebApiTransportRenderer
     }
 
     /// <summary>Whether an existing hand-written request/query/route/response DTO must be preserved via <c>shape-refused</c> rather than flagged as <c>sync-suppressed</c>.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <param name="handFile">The non-generated DTO file path on disk.</param>
     /// <param name="typeName">The expected DTO simple type name.</param>
     /// <param name="expectedFields">The fields the generator would emit.</param>
     /// <returns>True when the file is non-partial or its declared members diverge from <paramref name="expectedFields" />.</returns>
-    private static bool IsHandWrittenDtoPreserved(string handFile, string typeName, List<TransportField> expectedFields)
+    private static bool IsHandWrittenDtoPreserved(ProjectModel? model, TransportScanCache cache, string handFile, string typeName, List<TransportField> expectedFields)
     {
         if (!File.Exists(handFile) || SyncPlan.IsDeletedPath(handFile))
         {
             return false;
         }
 
-        string text;
+        var root = FileRootOf(model, cache, handFile);
 
-        try
-        {
-            text = File.ReadAllText(handFile);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        if (root is null)
         {
             return true;
         }
 
-        var declaration = CSharpSyntaxTree.ParseText(text, path: handFile).GetRoot()
+        var declaration = root
             .DescendantNodes()
             .OfType<TypeDeclarationSyntax>()
             .FirstOrDefault(candidate => candidate.Parent is not TypeDeclarationSyntax
@@ -3110,15 +3152,16 @@ static class WebApiTransportRenderer
     /// <param name="model">The built project model holding the refusal sets, or null when the caller renders one record alone.</param>
     /// <param name="useCase">The use case record.</param>
     /// <param name="codes">The declared refusal codes, in code order.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>Each refusal's code, HTTP status, and category.</returns>
-    private static List<(string Code, int Status, string Category)> RefusalEntriesOf(ProjectModel? model, Record useCase, List<string> codes)
+    private static List<(string Code, int Status, string Category)> RefusalEntriesOf(ProjectModel? model, Record useCase, List<string> codes, TransportScanCache cache)
     {
         if (codes.Count == 0)
         {
             return [];
         }
 
-        var categories = model is not null ? RefusalCategoriesOf(model) : new Dictionary<string, string>(StringComparer.Ordinal);
+        var categories = model is not null ? RefusalCategoriesOf(model, cache) : new Dictionary<string, string>(StringComparer.Ordinal);
         var entries = new List<(string Code, int Status, string Category)>(codes.Count);
 
         foreach (var code in codes)
@@ -3136,10 +3179,11 @@ static class WebApiTransportRenderer
     /// <param name="model">The built project model holding the refusal sets, or null when the caller renders one record alone.</param>
     /// <param name="useCase">The use case record.</param>
     /// <param name="codes">The declared refusal codes, in code order.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>The declared problem statuses, deduplicated and sorted.</returns>
-    private static List<int> RefusalStatusesOf(ProjectModel? model, Record useCase, IReadOnlyList<string> codes)
+    private static List<int> RefusalStatusesOf(ProjectModel? model, Record useCase, IReadOnlyList<string> codes, TransportScanCache cache)
     {
-        var categories = model is not null ? RefusalCategoriesOf(model) : new Dictionary<string, string>(StringComparer.Ordinal);
+        var categories = model is not null ? RefusalCategoriesOf(model, cache) : new Dictionary<string, string>(StringComparer.Ordinal);
         var statuses = new SortedSet<int>();
 
         foreach (var code in codes)
@@ -3212,16 +3256,27 @@ static class WebApiTransportRenderer
         return (status, category);
     }
 
-    /// <summary>The refusal category each declared refusal states, by refusal code, read from the refusal set files under the behavior modules.</summary>
+    /// <summary>The refusal category each declared refusal states, by refusal code, read from the refusal set files under the behavior modules. The table is read once per operation and reused for every use case.</summary>
     /// <param name="model">The built project model holding the behavior folder.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>The category by refusal code.</returns>
-    private static Dictionary<string, string> RefusalCategoriesOf(ProjectModel model)
+    private static Dictionary<string, string> RefusalCategoriesOf(ProjectModel model, TransportScanCache cache)
     {
-        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
         var modules = Path.Combine(model.Config.BehaviorDocs, "modules");
+
+        if (cache.RefusalCategories is not null
+            && string.Equals(cache.RefusalModulesPath, modules, StringComparison.Ordinal))
+        {
+            return cache.RefusalCategories;
+        }
+
+        var categories = new Dictionary<string, string>(StringComparer.Ordinal);
 
         if (!Directory.Exists(modules))
         {
+            cache.RefusalCategories = categories;
+            cache.RefusalModulesPath = modules;
+
             return categories;
         }
 
@@ -3235,6 +3290,9 @@ static class WebApiTransportRenderer
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            cache.RefusalCategories = categories;
+            cache.RefusalModulesPath = modules;
+
             return categories;
         }
 
@@ -3271,6 +3329,9 @@ static class WebApiTransportRenderer
                 }
             }
         }
+
+        cache.RefusalCategories = categories;
+        cache.RefusalModulesPath = modules;
 
         return categories;
     }
@@ -3506,6 +3567,51 @@ static class WebApiTransportRenderer
         return "$\"" + body + "\"";
     }
 
+    /// <summary>The normalized key of one file path for source-tree lookup and the per-operation root cache: the full path when qualified, else the path with directory separators.</summary>
+    /// <param name="file">The file or folder path as written.</param>
+    /// <returns>The normalized path.</returns>
+    private static string NormalizeScanKey(string file) =>
+        Path.IsPathFullyQualified(file)
+            ? Path.GetFullPath(file)
+            : file.Replace('/', Path.DirectorySeparatorChar);
+
+    /// <summary>The parsed syntax root of one C# file: the root already parsed for the operation, else the tree the model holds for the file, else a fresh parse of the file text, cached for the operation; null when the file cannot be read.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
+    /// <param name="file">The absolute path of the C# file.</param>
+    /// <returns>The syntax root of the file, or null when it cannot be read.</returns>
+    private static SyntaxNode? FileRootOf(ProjectModel? model, TransportScanCache cache, string file)
+    {
+        var key = NormalizeScanKey(file);
+
+        if (cache.RootsByFile.TryGetValue(key, out var cachedRoot))
+        {
+            return cachedRoot;
+        }
+
+        SyntaxNode? root = null;
+
+        if (model is not null && SyncPlan.GetNormalizedSourceTrees(model).Lookup.TryGetValue(key, out var tree))
+        {
+            root = tree.GetRoot();
+        }
+        else
+        {
+            try
+            {
+                root = CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: file).GetRoot();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                root = null;
+            }
+        }
+
+        cache.RootsByFile[key] = root;
+
+        return root;
+    }
+
     /// <summary>Reads the declared Roslyn shape of a use-case message type from its <c>Inputs/</c> folders on disk.</summary>
     /// <param name="model">The built project model, or null when rendering standalone.</param>
     /// <param name="target">The active sync target, or null.</param>
@@ -3513,6 +3619,7 @@ static class WebApiTransportRenderer
     /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
     /// <param name="stem">The PascalCase use case stem.</param>
     /// <param name="messageName">The message type name.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>The resolved <see cref="DeclaredTypeShape" />, or null when absent on disk.</returns>
     private static DeclaredTypeShape? ReadMessageTypeShape(
         ProjectModel? model,
@@ -3520,7 +3627,8 @@ static class WebApiTransportRenderer
         string? module,
         string segment,
         string stem,
-        string messageName)
+        string messageName,
+        TransportScanCache cache)
     {
         if (model is null || target is null || module is not { Length: > 0 })
         {
@@ -3536,7 +3644,7 @@ static class WebApiTransportRenderer
             Path.Combine(moduleFolder, "Contracts", segment, stem, "Inputs"),
         ];
 
-        return ReadFolderTypeShape(folders, messageName, includeGenerated: true);
+        return ReadFolderTypeShape(model, cache, folders, messageName, includeGenerated: true);
     }
 
     /// <summary>Reads the declared Roslyn shape of a use-case result type from its <c>Outputs/</c> folders on disk.</summary>
@@ -3546,6 +3654,7 @@ static class WebApiTransportRenderer
     /// <param name="segment">The aggregate plural folder segment or <c>Module</c>.</param>
     /// <param name="stem">The PascalCase use case stem.</param>
     /// <param name="resultName">The result type name.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <returns>The resolved <see cref="DeclaredTypeShape" />, or null when absent on disk.</returns>
     private static DeclaredTypeShape? ReadResultTypeShape(
         ProjectModel? model,
@@ -3553,7 +3662,8 @@ static class WebApiTransportRenderer
         string? module,
         string segment,
         string stem,
-        string resultName)
+        string resultName,
+        TransportScanCache cache)
     {
         if (model is null || target is null || module is not { Length: > 0 })
         {
@@ -3569,24 +3679,36 @@ static class WebApiTransportRenderer
             Path.Combine(moduleFolder, "Contracts", segment, stem, "Outputs"),
         ];
 
-        return ReadFolderTypeShape(folders, resultName, includeGenerated: true);
+        return ReadFolderTypeShape(model, cache, folders, resultName, includeGenerated: true);
     }
 
-    /// <summary>Inspects C# files across <paramref name="folders" /> to build a <see cref="DeclaredTypeShape" /> for <paramref name="typeName" /> and sibling nested types in those folders.</summary>
+    /// <summary>Inspects C# files across <paramref name="folders" /> to build a <see cref="DeclaredTypeShape" /> for <paramref name="typeName" /> and sibling nested types in those folders. The inspected shape is cached per folder set, type name and generated-file inclusion for the operation.</summary>
+    /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
+    /// <param name="cache">The per-operation scan cache.</param>
     /// <param name="folders">Candidate folders on disk.</param>
     /// <param name="typeName">The target simple type name.</param>
     /// <param name="includeGenerated">Whether <c>*.generated.cs</c> files should be inspected alongside hand-written <c>*.cs</c> files.</param>
     /// <returns>The inspected <see cref="DeclaredTypeShape" />, or null when <paramref name="typeName" /> is not declared.</returns>
     private static DeclaredTypeShape? ReadFolderTypeShape(
+        ProjectModel? model,
+        TransportScanCache cache,
         IEnumerable<string> folders,
         string typeName,
         bool includeGenerated)
     {
+        var folderList = folders.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var cacheKey = string.Join('\u001f', folderList) + '\u001f' + typeName + '\u001f' + (includeGenerated ? "generated" : "hand-written");
+
+        if (cache.FolderTypeShapes.TryGetValue(cacheKey, out var cachedShape))
+        {
+            return cachedShape;
+        }
+
         var allMembers = new Dictionary<string, List<DeclaredMember>>(StringComparer.Ordinal);
         var hasCtor = new Dictionary<string, bool>(StringComparer.Ordinal);
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
-        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (var folder in folderList)
         {
             if (!Directory.Exists(folder))
             {
@@ -3613,18 +3735,12 @@ static class WebApiTransportRenderer
                     continue;
                 }
 
-                string text;
+                var root = FileRootOf(model, cache, file);
 
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                if (root is null)
                 {
                     continue;
                 }
-
-                var root = CSharpSyntaxTree.ParseText(text, path: file).GetRoot();
 
                 foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
                 {
@@ -3722,6 +3838,7 @@ static class WebApiTransportRenderer
 
         if (!allMembers.TryGetValue(typeName, out var mainMembers))
         {
+            cache.FolderTypeShapes[cacheKey] = null;
             return null;
         }
 
@@ -3737,7 +3854,10 @@ static class WebApiTransportRenderer
             nested[nestedName] = new DeclaredTypeShape(nestedName, hasCtor[nestedName], nestedMembers, new Dictionary<string, DeclaredTypeShape>(StringComparer.Ordinal), []);
         }
 
-        return new DeclaredTypeShape(typeName, hasCtor[typeName], mainMembers, nested, [.. usings]);
+        var shape = new DeclaredTypeShape(typeName, hasCtor[typeName], mainMembers, nested, [.. usings]);
+        cache.FolderTypeShapes[cacheKey] = shape;
+
+        return shape;
     }
 
     /// <summary>Merges one member into a partial member list without duplicating positional parameter names.</summary>

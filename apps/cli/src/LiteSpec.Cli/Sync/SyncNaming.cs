@@ -17,6 +17,20 @@ static class SyncNaming
     /// <summary>The header line every synced C# and TypeScript file opens with.</summary>
     public const string HeaderLine = "// " + HeaderText;
 
+    /// <summary>The C# reserved keywords that must be escaped with an at sign when used as identifiers.</summary>
+    private static readonly HashSet<string> CSharpKeywords = new(StringComparer.Ordinal)
+    {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked",
+        "class", "const", "continue", "decimal", "default", "delegate", "do", "double", "else",
+        "enum", "event", "explicit", "extern", "false", "finally", "fixed", "float", "for",
+        "foreach", "goto", "if", "implicit", "in", "int", "interface", "internal", "is", "lock",
+        "long", "namespace", "new", "null", "object", "operator", "out", "override", "params",
+        "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed",
+        "short", "sizeof", "stackalloc", "static", "string", "struct", "switch", "this", "throw",
+        "true", "try", "typeof", "uint", "ulong", "unchecked", "unsafe", "ushort", "using",
+        "virtual", "void", "volatile", "while",
+    };
+
     /// <summary>The PascalCase form of a record module name, such as Spending for spending.</summary>
     /// <param name="module">The record module name.</param>
     /// <returns>The module name in PascalCase.</returns>
@@ -41,6 +55,24 @@ static class SyncNaming
     /// <param name="name">The name to convert.</param>
     /// <returns>The name in kebab-case.</returns>
     public static string Kebab(string name) => Naming.Kebab(name);
+
+    /// <summary>
+    ///     The identifier with an at sign prefix when it is a C# reserved keyword,
+    ///     such as an aggregate named event rendering as an escaped local variable,
+    ///     and the identifier unchanged otherwise. An identifier that already opens
+    ///     with an at sign is returned unchanged.
+    /// </summary>
+    /// <param name="identifier">The identifier to escape.</param>
+    /// <returns>The escaped identifier, or the identifier unchanged.</returns>
+    public static string EscapeIdentifier(string identifier)
+    {
+        if (identifier.Length == 0 || identifier.StartsWith('@'))
+        {
+            return identifier;
+        }
+
+        return CSharpKeywords.Contains(identifier) ? "@" + identifier : identifier;
+    }
 
     /// <summary>The snake_case form of a name, delegated to the shared naming rules.</summary>
     /// <param name="name">The name to convert.</param>

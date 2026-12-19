@@ -483,9 +483,16 @@ static partial class SyncPlan
     /// <returns>The rendered files in module or target order.</returns>
     private static List<SyncedFile> RenderTarget(ProjectModel model, SyncTarget target, List<string> errors, List<string> warnings)
     {
+        var profile = string.Equals(Environment.GetEnvironmentVariable("LITESPEC_SYNC_PROFILE"), "1", StringComparison.Ordinal);
+        var sw = profile ? System.Diagnostics.Stopwatch.StartNew() : null;
         try
         {
-            return RenderTargetCore(model, target, errors, warnings);
+            var result = RenderTargetCore(model, target, errors, warnings);
+            if (sw is not null)
+            {
+                Console.Error.WriteLine($"[sync-profile] {target.Kind} ({target.Stack}): {sw.ElapsedMilliseconds}ms, files={result.Count}, errors={errors.Count}");
+            }
+            return result;
         }
         catch (InvalidOperationException exception)
         {

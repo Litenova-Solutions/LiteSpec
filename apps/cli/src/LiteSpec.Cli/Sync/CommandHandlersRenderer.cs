@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
@@ -41,6 +42,26 @@ static class CommandHandlersRenderer
 
     /// <summary>Caches parsed syntax roots of shared <c>KernelRoot</c> folders per model so value-object discovery stays fast even on module-scoped sync runs.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, List<SyntaxNode>> KernelRootsCache = new();
+
+    /// <summary>Per-model cache of parsed folder syntax roots keyed by folder and generated-file inclusion, so each folder is walked and parsed once per model.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, FolderRootsCache> FolderRootsByModel = new();
+
+    /// <summary>The model of the active collection pass whose folder scan cache the folder helpers read, or null outside a collection pass.</summary>
+    [ThreadStatic]
+    private static ProjectModel? s_activeFolderScanModel;
+
+    /// <summary>Holds the parsed folder syntax roots of one <see cref="ProjectModel" />.</summary>
+    private sealed class FolderRootsCache
+    {
+        /// <summary>Gets or sets the source-tree set the cached roots were built from.</summary>
+        internal IReadOnlyDictionary<string, SyntaxTree>? SourceTrees { get; set; }
+
+        /// <summary>Gets or sets the count of the source-tree set when the cached roots were built.</summary>
+        internal int SourceCount { get; set; } = -1;
+
+        /// <summary>Gets the parsed root entries by folder key, matching folder paths case-insensitively.</summary>
+        internal ConcurrentDictionary<string, List<CSharpRootEntry>> Entries { get; } = new(StringComparer.OrdinalIgnoreCase);
+    }
 
     /// <summary>Resolved command handler plan for one command use case.</summary>
     /// <param name="UseCaseId">The use case record identifier.</param>
@@ -214,6 +235,31 @@ static class CommandHandlersRenderer
     /// <param name="errors">The error list to append sync-time contract errors to.</param>
     /// <param name="warnings">The optional warning list for non-blocking Tier A/B shape-gate skips; defaults to <paramref name="errors" /> when null.</param>
     internal static void Collect(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        List<string> errors,
+        List<string>? warnings = null)
+    {
+        var previous = s_activeFolderScanModel;
+        s_activeFolderScanModel = model;
+        try
+        {
+            CollectCore(model, target, files, errors, warnings);
+        }
+        finally
+        {
+            s_activeFolderScanModel = previous;
+        }
+    }
+
+    /// <summary>Collects generated command handler files with the folder scan cache of <paramref name="model" /> active.</summary>
+    /// <param name="model">The built project model holding the use case records.</param>
+    /// <param name="target">The validated <c>command-handlers</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="errors">The error list to append sync-time contract errors to.</param>
+    /// <param name="warnings">The optional warning list for non-blocking Tier A/B shape-gate skips; defaults to <paramref name="errors" /> when null.</param>
+    private static void CollectCore(
         ProjectModel model,
         SyncTarget target,
         List<SyncPlan.SyncedFile> files,
@@ -431,6 +477,7 @@ static class CommandHandlersRenderer
             var stateless = aggregate.Objects(RecordFields.States).Count == 0 && transitions.Count == 0;
             var creation = creationTransition || (stateless && loaders.Count == 0);
             var variable = char.ToLowerInvariant(aggregatePascal[0]) + aggregatePascal[1..];
+            var escapedVariable = SyncNaming.EscapeIdentifier(variable);
             var repositoryType = "I" + aggregatePascal + "Repository";
             var repositoryField = "_" + variable + "Repository";
             ScaffoldPlan.ScaffoldInput? loader = null;
@@ -675,7 +722,7 @@ static class CommandHandlersRenderer
                 module,
                 aggregateName,
                 aggregatePascal,
-                variable,
+                escapedVariable,
                 messageName,
                 resultName,
                 null,
@@ -709,7 +756,7 @@ static class CommandHandlersRenderer
                 continue;
             }
 
-            if (bulkSweep && (result!.Contains($"{variable}.", StringComparison.Ordinal) || result.Contains("outcome", StringComparison.Ordinal)))
+            if (bulkSweep && (result!.Contains($"{escapedVariable}.", StringComparison.Ordinal) || result.Contains("outcome", StringComparison.Ordinal)))
             {
                 var bulkWarning = $"Use case '{record.Id}' bulk sweep result maps from the swept aggregate; command-handlers generates bulk sweeps only with an empty result or outputs mapped from the command.";
                 shapeWarnings.Add(bulkWarning);
@@ -744,7 +791,7 @@ static class CommandHandlersRenderer
                 $"{moduleNamespace}.Domain.{segment}",
                 aggregatePascal,
                 aggregateName,
-                variable,
+                escapedVariable,
                 repositoryType,
                 repositoryField,
                 variable + "Repository",
@@ -879,13 +926,13 @@ static class CommandHandlersRenderer
             : $"internal sealed class {spec.MessageName}Handler : ICommandHandler<{spec.MessageName}, {spec.ResultName}>");
         lines.Add("{");
         lines.Add($"    /// <summary>The {spec.AggregateName} store the handler loads and stages.</summary>");
-        lines.Add($"    private readonly {spec.RepositoryType} {spec.RepositoryField};");
+        lines.Add($"    private readonly {spec.RepositoryType} {SyncNaming.EscapeIdentifier(spec.RepositoryField)};");
 
         foreach (var guardSpec in spec.GuardList)
         {
             lines.Add("");
             lines.Add($"    /// <summary>The {guardSpec.AggregateName} store the handler loads as a read-only guard.</summary>");
-            lines.Add($"    private readonly {guardSpec.RepositoryType} {guardSpec.RepositoryField};");
+            lines.Add($"    private readonly {guardSpec.RepositoryType} {SyncNaming.EscapeIdentifier(guardSpec.RepositoryField)};");
         }
 
         if (spec.ClockType is not null && spec.ClockField is not null)
@@ -909,16 +956,16 @@ static class CommandHandlersRenderer
             lines.Add($"    private readonly IMessageContext<{contextType}> _context;");
         }
 
-        var parameters = new List<string> { $"{spec.RepositoryType} {spec.RepositoryParameter}" };
+        var parameters = new List<string> { $"{spec.RepositoryType} {SyncNaming.EscapeIdentifier(spec.RepositoryParameter)}" };
 
         foreach (var guardSpec in spec.GuardList)
         {
-            parameters.Add($"{guardSpec.RepositoryType} {guardSpec.RepositoryParameter}");
+            parameters.Add($"{guardSpec.RepositoryType} {SyncNaming.EscapeIdentifier(guardSpec.RepositoryParameter)}");
         }
 
         if (spec.ClockType is not null && spec.ClockField is not null)
         {
-            parameters.Add($"{spec.ClockType} {spec.ClockField[1..]}");
+            parameters.Add($"{spec.ClockType} {SyncNaming.EscapeIdentifier(spec.ClockField[1..])}");
         }
 
         if (spec.ParsedType is { Length: > 0 } parsedParameterType)
@@ -933,16 +980,16 @@ static class CommandHandlersRenderer
 
         lines.Add("");
         lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{spec.MessageName}Handler\"/> class.</summary>");
-        lines.Add($"    /// <param name=\"{spec.RepositoryParameter}\">The {spec.AggregateName} store the handler loads and stages.</param>");
+        lines.Add($"    /// <param name=\"{spec.RepositoryParameter.TrimStart('@')}\">The {spec.AggregateName} store the handler loads and stages.</param>");
 
         foreach (var guardSpec in spec.GuardList)
         {
-            lines.Add($"    /// <param name=\"{guardSpec.RepositoryParameter}\">The {guardSpec.AggregateName} store the handler loads as a read-only guard.</param>");
+            lines.Add($"    /// <param name=\"{guardSpec.RepositoryParameter.TrimStart('@')}\">The {guardSpec.AggregateName} store the handler loads as a read-only guard.</param>");
         }
 
         if (spec.ClockType is not null && spec.ClockField is not null)
         {
-            lines.Add($"    /// <param name=\"{spec.ClockField[1..]}\">The {spec.ClockType} the handler stamps act timestamps from.</param>");
+            lines.Add($"    /// <param name=\"{spec.ClockField[1..].TrimStart('@')}\">The {spec.ClockType} the handler stamps act timestamps from.</param>");
         }
 
         if (spec.ParsedType is { Length: > 0 })
@@ -957,16 +1004,16 @@ static class CommandHandlersRenderer
 
         lines.Add($"    public {spec.MessageName}Handler({string.Join(", ", parameters)})");
         lines.Add("    {");
-        lines.Add($"        {spec.RepositoryField} = {spec.RepositoryParameter};");
+        lines.Add($"        {SyncNaming.EscapeIdentifier(spec.RepositoryField)} = {SyncNaming.EscapeIdentifier(spec.RepositoryParameter)};");
 
         foreach (var guardSpec in spec.GuardList)
         {
-            lines.Add($"        {guardSpec.RepositoryField} = {guardSpec.RepositoryParameter};");
+            lines.Add($"        {SyncNaming.EscapeIdentifier(guardSpec.RepositoryField)} = {SyncNaming.EscapeIdentifier(guardSpec.RepositoryParameter)};");
         }
 
         if (spec.ClockField is not null)
         {
-            lines.Add($"        {spec.ClockField} = {spec.ClockField[1..]};");
+            lines.Add($"        {SyncNaming.EscapeIdentifier(spec.ClockField)} = {SyncNaming.EscapeIdentifier(spec.ClockField[1..])};");
         }
 
         if (spec.ParsedType is { Length: > 0 })
@@ -1011,8 +1058,8 @@ static class CommandHandlersRenderer
         if (spec.BulkSweep)
         {
             lines.Add("");
-            lines.Add($"        var {spec.BulkItemsVariable} = {spec.BulkListCall};");
-            lines.Add($"        foreach (var {spec.Variable} in {spec.BulkItemsVariable})");
+            lines.Add($"        var {SyncNaming.EscapeIdentifier(spec.BulkItemsVariable ?? string.Empty)} = {spec.BulkListCall};");
+            lines.Add($"        foreach (var {SyncNaming.EscapeIdentifier(spec.Variable)} in {SyncNaming.EscapeIdentifier(spec.BulkItemsVariable ?? string.Empty)})");
             lines.Add("        {");
             AppendAct(lines, spec, "            ");
             lines.Add("        }");
@@ -1020,11 +1067,11 @@ static class CommandHandlersRenderer
         else
         {
             lines.Add("");
-            lines.Add($"        var {spec.Variable} = {spec.AggregateCall};");
+            lines.Add($"        var {SyncNaming.EscapeIdentifier(spec.Variable)} = {spec.AggregateCall};");
 
             if (spec.LoadNeedsGuard)
             {
-                AppendMissingGuard(lines, spec, spec.Variable, spec.AggregateName, "        ");
+                AppendMissingGuard(lines, spec, SyncNaming.EscapeIdentifier(spec.Variable), spec.AggregateName, "        ");
             }
 
             AppendAct(lines, spec, "        ");
@@ -1044,11 +1091,11 @@ static class CommandHandlersRenderer
     private static void AppendGuard(List<string> lines, HandlerSpec spec, ReadOnlyGuardSpec guard)
     {
         lines.Add("");
-        lines.Add($"        var {guard.Variable} = {guard.LoadCall};");
+        lines.Add($"        var {SyncNaming.EscapeIdentifier(guard.Variable)} = {guard.LoadCall};");
 
         if (guard.LoadNeedsGuard)
         {
-            AppendMissingGuard(lines, spec, guard.Variable, guard.AggregateName, "        ");
+            AppendMissingGuard(lines, spec, SyncNaming.EscapeIdentifier(guard.Variable), guard.AggregateName, "        ");
         }
 
         lines.Add("");
@@ -1065,6 +1112,7 @@ static class CommandHandlersRenderer
     /// <param name="indent">The indentation of the guard lines.</param>
     private static void AppendMissingGuard(List<string> lines, HandlerSpec spec, string variable, string aggregateName, string indent)
     {
+        variable = SyncNaming.EscapeIdentifier(variable);
         lines.Add("");
         lines.Add($"{indent}if ({variable} is null)");
         lines.Add($"{indent}{{");
@@ -1098,9 +1146,10 @@ static class CommandHandlersRenderer
     /// <param name="indent">The indentation of the act lines: eight spaces, or twelve inside a bulk sweep loop.</param>
     private static void AppendAct(List<string> lines, HandlerSpec spec, string indent)
     {
+        var variable = SyncNaming.EscapeIdentifier(spec.Variable);
         var stage = spec.Removal
-            ? $"{spec.RepositoryField}.Remove({spec.Variable});"
-            : $"{spec.RepositoryField}.Store({spec.Variable});";
+            ? $"{SyncNaming.EscapeIdentifier(spec.RepositoryField)}.Remove({variable});"
+            : $"{SyncNaming.EscapeIdentifier(spec.RepositoryField)}.Store({variable});";
         lines.Add("");
 
         if (spec.Creation)
@@ -1110,7 +1159,7 @@ static class CommandHandlersRenderer
             return;
         }
 
-        var call = $"{spec.Variable}.{spec.ActName}({string.Join(", ", spec.ActArguments)})";
+        var call = $"{variable}.{spec.ActName}({string.Join(", ", spec.ActArguments)})";
 
         if (spec.Conditional)
         {
@@ -1815,7 +1864,7 @@ static class CommandHandlersRenderer
         }
 
         boundInputs = bound.ToList();
-        var verification = VerificationOf(guardDomainFolder, guardPascal, guardVariable, inputs);
+        var verification = VerificationOf(guardDomainFolder, guardPascal, SyncNaming.EscapeIdentifier(guardVariable), inputs);
 
         if (verification is null)
         {
@@ -1827,7 +1876,7 @@ static class CommandHandlersRenderer
         return new ReadOnlyGuardSpec(
             guardPascal,
             guardName,
-            guardVariable,
+            SyncNaming.EscapeIdentifier(guardVariable),
             "I" + guardPascal + "Repository",
             guardRepositoryField,
             guardVariable + "Repository",
@@ -2005,7 +2054,7 @@ static class CommandHandlersRenderer
             return null;
         }
 
-        var itemsVariable = char.ToLowerInvariant(Naming.PluralPascal(aggregateName)[0]) + Naming.PluralPascal(aggregateName)[1..];
+        var itemsVariable = SyncNaming.EscapeIdentifier(char.ToLowerInvariant(Naming.PluralPascal(aggregateName)[0]) + Naming.PluralPascal(aggregateName)[1..]);
 
         return (listCall, itemsVariable, actName);
     }
@@ -2678,6 +2727,7 @@ static class CommandHandlersRenderer
         mappingsType = null;
         mappingsNamespace = null;
         nullableContextNoopSupported = false;
+        variable = SyncNaming.EscapeIdentifier(variable);
 
         var mappings = MappingsOf(useCaseFolder, moduleFolder, segment, stem, resultName);
         if (mappings is not null)
@@ -2732,7 +2782,7 @@ static class CommandHandlersRenderer
                     }
                 }
                 else if (string.Equals(parameter.TypeName, aggregatePascal, StringComparison.Ordinal)
-                    || string.Equals(parameter.Name, variable, StringComparison.OrdinalIgnoreCase))
+                    || string.Equals(parameter.Name, variable.TrimStart('@'), StringComparison.OrdinalIgnoreCase))
                 {
                     mappingArguments.Add(variable);
                     mappingNoopArguments.Add(parameter.Nullable ? "null" : "null!");
@@ -4484,12 +4534,57 @@ static class CommandHandlersRenderer
     /// <returns>The parsed root entries in path order.</returns>
     private static List<CSharpRootEntry> CSharpRootEntriesOf(string folder, bool includeGenerated)
     {
+        var model = s_activeFolderScanModel;
+        if (model is null || SyncPlan.CurrentOptions.DeletedPaths is { Count: > 0 })
+        {
+            return BuildCSharpRootEntries(model, folder, includeGenerated);
+        }
+
+        var cache = GetFolderRootsCache(model);
+        var key = folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + (includeGenerated ? "|generated" : "|hand-written");
+        return cache.Entries.GetOrAdd(key, _ => BuildCSharpRootEntries(model, folder, includeGenerated));
+    }
+
+    /// <summary>Gets the per-model folder roots cache, clearing entries built from a superseded source-tree set.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The per-model folder roots cache.</returns>
+    private static FolderRootsCache GetFolderRootsCache(ProjectModel model)
+    {
+        var cache = FolderRootsByModel.GetOrCreateValue(model);
+        var sourceTrees = model.SourceTrees;
+        if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+        {
+            lock (cache)
+            {
+                if (!ReferenceEquals(cache.SourceTrees, sourceTrees) || cache.SourceCount != sourceTrees.Count)
+                {
+                    cache.Entries.Clear();
+                    cache.SourceTrees = sourceTrees;
+                    cache.SourceCount = sourceTrees.Count;
+                }
+            }
+        }
+
+        return cache;
+    }
+
+    /// <summary>Builds the syntax root entries of the C# files under one folder in path order, reusing the matching source tree of <paramref name="model" /> when one exists.</summary>
+    /// <param name="model">The built project model holding the source trees, or null outside a collection pass.</param>
+    /// <param name="folder">The folder to scan.</param>
+    /// <param name="includeGenerated">Whether generated files take part in the scan.</param>
+    /// <returns>The parsed root entries in path order.</returns>
+    private static List<CSharpRootEntry> BuildCSharpRootEntries(ProjectModel? model, string folder, bool includeGenerated)
+    {
         if (!Directory.Exists(folder))
         {
             return [];
         }
 
         var roots = new List<CSharpRootEntry>();
+        var treeLookup = model is null
+            ? new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase)
+            : SyncPlan.GetNormalizedSourceTrees(model).Lookup;
 
         IEnumerable<string> files;
 
@@ -4511,6 +4606,12 @@ static class CommandHandlersRenderer
 
             if (SyncPlan.IsDeletedPath(file))
             {
+                continue;
+            }
+
+            if (treeLookup.TryGetValue(Path.GetFullPath(file), out var tree))
+            {
+                roots.Add(new CSharpRootEntry(file, tree.GetRoot()));
                 continue;
             }
 

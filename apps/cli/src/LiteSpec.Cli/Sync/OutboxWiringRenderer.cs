@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
@@ -29,6 +31,48 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class OutboxWiringRenderer
 {
+    /// <summary>Per-model caches of normalized source-tree lookups and command-type indexes, built once per model so every recurring job lookup reuses them.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, CommandTypeModelCache> CommandTypeCaches = new();
+
+    /// <summary>Holds the per-model command-type caches: the normalized source-tree snapshot and the disk root indexes built from it.</summary>
+    private sealed class CommandTypeModelCache
+    {
+        /// <summary>Gets the gate guarding snapshot rebuilds.</summary>
+        public object Gate { get; } = new();
+
+        /// <summary>Gets or sets the normalized source-tree snapshot, replaced when the model's source trees change.</summary>
+        public CommandTypeSnapshot? Snapshot { get; set; }
+
+        /// <summary>Gets the disk command-type index of each scanned root by its normalized full path.</summary>
+        public ConcurrentDictionary<string, CommandDiskRootIndex> DiskRoots { get; } = new(StringComparer.Ordinal);
+    }
+
+    /// <summary>The normalized source-tree snapshot of one model: its lookup by normalized path and its top-level types by type name.</summary>
+    /// <param name="SourceTrees">The source-tree set the snapshot was built from.</param>
+    /// <param name="SourceTreeCount">The source-tree count when the snapshot was built.</param>
+    /// <param name="TreeLookup">Every source tree by normalized file path, the first entry in ordinal key order winning a shared path.</param>
+    /// <param name="TypesByName">Every top-level type declaration of every source tree by its simple type name, in ordinal key order.</param>
+    private sealed record CommandTypeSnapshot(
+        IReadOnlyDictionary<string, SyntaxTree> SourceTrees,
+        int SourceTreeCount,
+        Dictionary<string, SyntaxTree> TreeLookup,
+        Dictionary<string, List<CommandTypeDeclaration>> TypesByName);
+
+    /// <summary>One top-level type declaration found in a source tree or a disk file, with the namespace and generated flag its inspection needs.</summary>
+    /// <param name="Type">The type declaration syntax.</param>
+    /// <param name="Namespace">The enclosing namespace of the declaration, or null when none wraps it.</param>
+    /// <param name="IsGenerated">Whether the declaring file is a <c>*.generated.cs</c> file.</param>
+    /// <param name="FilePath">The normalized path of the declaring file.</param>
+    private sealed record CommandTypeDeclaration(
+        TypeDeclarationSyntax Type,
+        string? Namespace,
+        bool IsGenerated,
+        string FilePath);
+
+    /// <summary>The top-level types found on disk under one root that the model's source trees do not hold, by simple type name.</summary>
+    /// <param name="TypesByName">Every top-level type declaration of the root's disk files by its simple type name, in walk order.</param>
+    private sealed record CommandDiskRootIndex(Dictionary<string, List<CommandTypeDeclaration>> TypesByName);
+
     /// <summary>One translated contract event targeting a domain event.</summary>
     /// <param name="RecordId">The module-event or integration-event record identifier.</param>
     /// <param name="TypeName">The C# contract event type name.</param>
@@ -1185,79 +1229,33 @@ static class OutboxWiringRenderer
         AddRoot(commandFolder);
         AddRoot(SyncPlan.ResolveContractsFolder(commandFolder));
 
-        var declarations = new List<(TypeDeclarationSyntax Type, string? Namespace, bool IsGenerated)>();
-        var seenFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var useCache = SyncPlan.CurrentOptions.DeletedPaths is not { Count: > 0 }
+            && !SyncPlan.CurrentOptions.BypassSuppression;
+        var (cache, snapshot) = GetCommandTypeCache(model, useCache);
+        var declarations = new List<CommandTypeDeclaration>();
 
-        void CollectFromTree(string file, SyntaxTree tree)
+        if (snapshot.TypesByName.TryGetValue(command.MessageName, out var sourceDeclarations))
         {
-            var isGenerated = Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
-
-            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
-            {
-                if (declaration.Parent is TypeDeclarationSyntax
-                    || !string.Equals(declaration.Identifier.ValueText, command.MessageName, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                var parts = declaration.Ancestors()
-                    .OfType<BaseNamespaceDeclarationSyntax>()
-                    .Select(space => space.Name.ToString())
-                    .Reverse()
-                    .Where(name => name.Length > 0)
-                    .ToList();
-                var ns = parts.Count > 0 ? string.Join('.', parts) : null;
-                declarations.Add((declaration, ns, isGenerated));
-            }
+            declarations.AddRange(sourceDeclarations);
         }
 
-        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
-        {
-            var normalized = Path.IsPathFullyQualified(file)
-                ? Path.GetFullPath(file)
-                : file.Replace('/', Path.DirectorySeparatorChar);
-            seenFiles.Add(normalized);
-            CollectFromTree(normalized, tree);
-        }
+        var seenDiskFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var root in searchRoots.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            foreach (var file in SourceTree.Files(root, ".cs"))
+            var diskIndex = cache.DiskRoots.GetOrAdd(root, candidate => BuildCommandDiskRootIndex(snapshot, candidate));
+
+            if (!diskIndex.TypesByName.TryGetValue(command.MessageName, out var diskDeclarations))
             {
-                var full = Path.GetFullPath(file);
+                continue;
+            }
 
-                if (seenFiles.Contains(full))
+            foreach (var declaration in diskDeclarations)
+            {
+                if (seenDiskFiles.Add(declaration.FilePath))
                 {
-                    continue;
+                    declarations.Add(declaration);
                 }
-
-                var relative = Path.GetRelativePath(root, full);
-
-                if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
-                    .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
-                {
-                    continue;
-                }
-
-                string text;
-
-                try
-                {
-                    text = File.ReadAllText(full);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
-
-                if (!text.Contains(command.MessageName, StringComparison.Ordinal))
-                {
-                    continue;
-                }
-
-                seenFiles.Add(full);
-                CollectFromTree(full, CSharpSyntaxTree.ParseText(text));
             }
         }
 
@@ -1296,6 +1294,150 @@ static class OutboxWiringRenderer
         return inspected.All(item =>
             item.Type.ParameterList is null
             || item.Type.ParameterList.Parameters.All(parameter => parameter.Default is not null));
+    }
+
+    /// <summary>The per-model command-type cache and its normalized source-tree snapshot, held across calls unless the active build deleted paths or bypassed suppression.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="useCache">Whether the cache held on the model may be reused.</param>
+    /// <returns>The cache and the snapshot built from the model's current source trees.</returns>
+    private static (CommandTypeModelCache Cache, CommandTypeSnapshot Snapshot) GetCommandTypeCache(ProjectModel model, bool useCache)
+    {
+        if (!useCache)
+        {
+            var fresh = new CommandTypeModelCache();
+
+            return (fresh, EnsureCommandTypeSnapshot(model, fresh));
+        }
+
+        var cache = CommandTypeCaches.GetOrCreateValue(model);
+
+        return (cache, EnsureCommandTypeSnapshot(model, cache));
+    }
+
+    /// <summary>The normalized source-tree snapshot of one model, rebuilt only when the model takes a new source-tree set or a new count.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="cache">The per-model cache holding the snapshot.</param>
+    /// <returns>The snapshot of the model's source trees, with every top-level type indexed by name in one pass.</returns>
+    private static CommandTypeSnapshot EnsureCommandTypeSnapshot(ProjectModel model, CommandTypeModelCache cache)
+    {
+        lock (cache.Gate)
+        {
+            if (cache.Snapshot is { } held
+                && ReferenceEquals(held.SourceTrees, model.SourceTrees)
+                && held.SourceTreeCount == model.SourceTrees.Count)
+            {
+                return held;
+            }
+
+            var treeLookup = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
+            var typesByName = new Dictionary<string, List<CommandTypeDeclaration>>(StringComparer.Ordinal);
+
+            foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                var normalized = Path.IsPathFullyQualified(file)
+                    ? Path.GetFullPath(file)
+                    : file.Replace('/', Path.DirectorySeparatorChar);
+                treeLookup.TryAdd(normalized, tree);
+                CollectCommandTypes(normalized, tree, typesByName);
+            }
+
+            var snapshot = new CommandTypeSnapshot(model.SourceTrees, model.SourceTrees.Count, treeLookup, typesByName);
+            cache.Snapshot = snapshot;
+            cache.DiskRoots.Clear();
+
+            return snapshot;
+        }
+    }
+
+    /// <summary>Indexes the top-level types of one root's disk files that the model's source trees do not hold, in one walk of the root.</summary>
+    /// <param name="snapshot">The normalized source-tree snapshot of the model.</param>
+    /// <param name="root">The normalized full root path.</param>
+    /// <returns>The disk types of the root by simple type name.</returns>
+    private static CommandDiskRootIndex BuildCommandDiskRootIndex(CommandTypeSnapshot snapshot, string root)
+    {
+        var typesByName = new Dictionary<string, List<CommandTypeDeclaration>>(StringComparer.Ordinal);
+
+        if (!Directory.Exists(root))
+        {
+            return new CommandDiskRootIndex(typesByName);
+        }
+
+        foreach (var file in SourceTree.Files(root, ".cs"))
+        {
+            var full = Path.GetFullPath(file);
+
+            if (snapshot.TreeLookup.ContainsKey(full))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(root, full);
+
+            if (relative.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                .Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(full);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            CollectCommandTypes(full, CSharpSyntaxTree.ParseText(text), typesByName);
+        }
+
+        return new CommandDiskRootIndex(typesByName);
+    }
+
+    /// <summary>Adds every top-level type declaration of one tree to a type-name index.</summary>
+    /// <param name="filePath">The normalized path of the declaring file.</param>
+    /// <param name="tree">The syntax tree to inspect.</param>
+    /// <param name="typesByName">The index to add the declarations to.</param>
+    private static void CollectCommandTypes(string filePath, SyntaxTree tree, Dictionary<string, List<CommandTypeDeclaration>> typesByName)
+    {
+        var isGenerated = Path.GetFileName(filePath).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+
+        foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || declaration.Identifier.ValueText.Length == 0)
+            {
+                continue;
+            }
+
+            var name = declaration.Identifier.ValueText;
+
+            if (!typesByName.TryGetValue(name, out var declarations))
+            {
+                declarations = [];
+                typesByName[name] = declarations;
+            }
+
+            declarations.Add(new CommandTypeDeclaration(declaration, NamespaceOfTypeDeclaration(declaration), isGenerated, filePath));
+        }
+    }
+
+    /// <summary>The dotted namespace enclosing one type declaration, or null when none wraps it.</summary>
+    /// <param name="declaration">The type declaration to inspect.</param>
+    /// <returns>The enclosing namespace text, or null.</returns>
+    private static string? NamespaceOfTypeDeclaration(TypeDeclarationSyntax declaration)
+    {
+        var parts = declaration.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(space => space.Name.ToString())
+            .Reverse()
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
     }
 
     /// <summary>Whether a type declaration contains any <c>required</c> property or field.</summary>
