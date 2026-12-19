@@ -2492,6 +2492,8 @@ static partial class SyncPlan
             }
         }
 
+        CollectLegacyDotnetOrphanDeletions(model, produced, deleted, deletions);
+
         if (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
             && string.IsNullOrWhiteSpace(CurrentOptions.FilterModule)
             && !CurrentOptions.DotnetOnly)
@@ -2500,6 +2502,161 @@ static partial class SyncPlan
         }
 
         return deletions;
+    }
+
+    /// <summary>
+    ///     The legacy generated files in their former folders that the current plan replaces under the module
+    ///     <c>Generated</c> folder, and the stale aggregate companion files in <c>Domain</c> folders no rendered
+    ///     file lands in any more, so <c>sync</c> removes them and <c>sync --check</c> reports them.
+    /// </summary>
+    /// <param name="model">The built project model used to resolve aggregate folders.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the legacy and stale files to.</param>
+    private static void CollectLegacyDotnetOrphanDeletions(
+        ProjectModel model,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        foreach (var generated in produced
+            .Where(path => path.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            .OrderBy(path => path, StringComparer.Ordinal))
+        {
+            var generatedDir = Path.GetDirectoryName(generated);
+
+            if (generatedDir is null
+                || !string.Equals(Path.GetFileName(generatedDir), "Generated", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var moduleRoot = Path.GetDirectoryName(generatedDir);
+
+            if (string.IsNullOrEmpty(moduleRoot))
+            {
+                continue;
+            }
+
+            var folderName = Path.GetFileName(moduleRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var dot = folderName.LastIndexOf('.');
+            var modulePascal = dot >= 0 && dot + 1 < folderName.Length ? folderName[(dot + 1)..] : folderName;
+
+            if (modulePascal.Length == 0)
+            {
+                continue;
+            }
+
+            var fileName = Path.GetFileName(generated);
+            string? legacy = null;
+
+            if (string.Equals(fileName, "PersistenceRegistry.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, "Infrastructure", "Persistence", $"{modulePascal}PersistenceRegistry.generated.cs");
+            }
+            else if (string.Equals(fileName, "OutboxWiring.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, "Infrastructure", "Messaging", $"{modulePascal}OutboxWiring.generated.cs");
+            }
+            else if (string.Equals(fileName, "EventDecisions.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}EventDecisions.generated.cs");
+            }
+            else if (string.Equals(fileName, $"{modulePascal}ModuleWiring.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}ModuleWiring.generated.cs");
+            }
+            else if (string.Equals(fileName, "Permissions.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}Permissions.generated.cs");
+            }
+            else if (string.Equals(fileName, "RefusalCodes.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}RefusalCodes.generated.cs");
+            }
+            else if (string.Equals(fileName, "RefusalFields.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}RefusalFields.generated.cs");
+            }
+            else if (string.Equals(fileName, "AggregateTransitions.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}AggregateTransitions.generated.cs");
+            }
+            else if (string.Equals(fileName, "TelemetryWiring.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                legacy = Path.Combine(moduleRoot, $"{modulePascal}TelemetryWiring.generated.cs");
+            }
+
+            if (legacy is null)
+            {
+                continue;
+            }
+
+            var fullLegacy = Path.GetFullPath(legacy);
+
+            if (!produced.Contains(fullLegacy) && File.Exists(fullLegacy) && deleted.Add(fullLegacy))
+            {
+                deletions.Add(new DeletedFile(fullLegacy, generated));
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+            && !string.Equals(CurrentOptions.FilterKind, "aggregate-transition-guards", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+        var guardsTarget = targets.FirstOrDefault(
+            target => string.Equals(target.Kind, "aggregate-transition-guards", StringComparison.OrdinalIgnoreCase));
+
+        if (guardsTarget is null)
+        {
+            return;
+        }
+
+        foreach (var record in model.Records
+            .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is { Length: > 0 })
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var pascal = SyncNaming.ModulePascal(name);
+            var plural = SyncNaming.PluralPascal(name);
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, guardsTarget, module), "Domain", plural);
+            var candidate = Path.GetFullPath(Path.Combine(folder, $"{pascal}.generated.cs"));
+
+            if (produced.Contains(candidate) || deleted.Contains(candidate) || !File.Exists(candidate))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            if (text.StartsWith(SyncNaming.HeaderLine, StringComparison.Ordinal) && deleted.Add(candidate))
+            {
+                deletions.Add(new DeletedFile(candidate, candidate));
+            }
+        }
     }
 
     /// <summary>Renders one C# file per module holding refusals.</summary>
@@ -2638,7 +2795,8 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
+            var moduleFolder = DotnetFolder(model.Config.Root, target, module);
+            var folder = Path.Combine(moduleFolder, "Generated");
             var name = SyncNaming.ModulePascal(module);
             var resolvedNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var services = servicesByModule.TryGetValue(module, out var generated)
@@ -2649,12 +2807,63 @@ static partial class SyncPlan
                 Path.Combine(folder, $"{name}ModuleWiring.generated.cs"),
                 ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], resolvedNamespace, services)));
 
-            files.Add(new SyncedFile(
-                Path.Combine(folder, $"{name}Module.generated.cs"),
-                ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, [])));
+            if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name))
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, $"{name}Module.generated.cs"),
+                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, [])));
+            }
         }
 
         return files;
+    }
+
+    /// <summary>Whether the module root already carries a complete hand-written module entry: a top-level <c>{Module}Module</c> class that is not partial, or that already declares <c>AddServices</c>, so the generated partial entry would collide with it.</summary>
+    /// <param name="moduleFolder">The absolute module folder.</param>
+    /// <param name="modulePascal">The module name in PascalCase.</param>
+    /// <returns>True when a complete hand-written module entry stands at the module root.</returns>
+    private static bool HasCompleteHandWrittenModuleEntry(string moduleFolder, string modulePascal)
+    {
+        var candidate = Path.Combine(moduleFolder, $"{modulePascal}Module.cs");
+
+        if (!File.Exists(candidate))
+        {
+            return false;
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(candidate);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        var root = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(text).GetRoot();
+
+        foreach (var declaration in root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ClassDeclarationSyntax>())
+        {
+            if (declaration.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax
+                || declaration.Identifier.ValueText != $"{modulePascal}Module")
+            {
+                continue;
+            }
+
+            var isPartial = declaration.Modifiers.Any(token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.PartialKeyword);
+            var declaresAddServices = declaration.Members
+                .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.MethodDeclarationSyntax>()
+                .Any(method => method.Identifier.ValueText == "AddServices");
+
+            if (!isPartial || declaresAddServices)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Builds the generated services of each module that renders wiring: its repository, port adapter, read-model reader and domain service registrations, its marked options, its outbox harvest entries and its refusal problem catalog entries.</summary>

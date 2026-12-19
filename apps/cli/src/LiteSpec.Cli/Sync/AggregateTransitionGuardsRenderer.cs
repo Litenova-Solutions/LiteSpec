@@ -272,6 +272,35 @@ static class AggregateTransitionGuardsRenderer
     private static string ArgumentsOf(Guard guard) =>
         string.Join(", ", guard.Arguments.Select(argument => SyncNaming.Camel(argument.Name)));
 
+    /// <summary>The local variable name a creation factory uses for the new root: the camelCase root name unless an argument takes it, then the first fallback name no argument takes.</summary>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <param name="arguments">The creation guard arguments.</param>
+    /// <returns>The first candidate name that no argument camelCase name equals.</returns>
+    private static string CreationLocalNameOf(string pascal, IReadOnlyList<ActArgument> arguments)
+    {
+        var taken = new HashSet<string>(
+            arguments.Select(argument => SyncNaming.Camel(argument.Name)),
+            StringComparer.Ordinal);
+
+        foreach (var candidate in new[] { SyncNaming.Camel(pascal), "instance", "created", "createdRoot" })
+        {
+            if (!taken.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        for (var suffix = 1; ; suffix++)
+        {
+            var candidate = "createdRoot" + suffix;
+
+            if (!taken.Contains(candidate))
+            {
+                return candidate;
+            }
+        }
+    }
+
     /// <summary>
     ///     Builds the lines of one guard method: a static factory for a creation act, an
     ///     instance method otherwise. An instance guard first refuses every state its
@@ -313,7 +342,7 @@ static class AggregateTransitionGuardsRenderer
 
         if (guard.Creation)
         {
-            var variable = SyncNaming.Camel(pascal);
+            var variable = CreationLocalNameOf(pascal, guard.Arguments);
 
             lines.Add($"    public static {pascal} {guard.Act}({ParametersOf(guard)})");
             lines.Add("    {");
@@ -433,6 +462,9 @@ static partial class SyncPlan
     ///     unambiguous transition of the aggregate still gets its guard. A non-partial
     ///     hand-written root of the same name in the folder reports an error and writes
     ///     no companion, because a partial declaration beside it would not compile.
+    ///     A hand-written partial root that already owns its lifecycle and declares no
+    ///     partial body hook writes no companion and reports no error, because the
+    ///     companion would duplicate the lifecycle and data the hand-written part owns.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
@@ -496,6 +528,11 @@ static partial class SyncPlan
             {
                 errors.Add(
                     $"Aggregate '{record.Id}' hand-written root '{pascal}' is not partial; declare it partial so the generated companion can join it, then run sync again.");
+                continue;
+            }
+
+            if (HandWrittenPartialOwnsLifecycle(folder, pascal))
+            {
                 continue;
             }
 
@@ -1012,6 +1049,82 @@ static partial class SyncPlan
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Whether a hand-written partial root already owns its lifecycle without
+    ///     declaring a guard body hook: a top-level partial part in the aggregate
+    ///     folder derives from the kernel aggregate root or declares a <c>State</c>
+    ///     property, and no partial part declares a partial method whose name ends
+    ///     with <c>Body</c>, so a generated companion would duplicate the lifecycle
+    ///     and data the hand-written parts own.
+    /// </summary>
+    /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <returns>True when a hand-written partial root owns its lifecycle and declares no partial body hook.</returns>
+    private static bool HandWrittenPartialOwnsLifecycle(string folder, string pascal)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        var ownsLifecycle = false;
+        var hasBodyHook = false;
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || declaration.Identifier.ValueText != pascal
+                        || !declaration.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword))
+                    {
+                        continue;
+                    }
+
+                    if (!ownsLifecycle
+                        && (declaration.Members.OfType<PropertyDeclarationSyntax>()
+                                .Any(property => property.Identifier.ValueText == "State")
+                            || declaration.Members.OfType<ConstructorDeclarationSyntax>().Any()))
+                    {
+                        ownsLifecycle = true;
+                    }
+
+                    if (!hasBodyHook
+                        && declaration.Members.OfType<MethodDeclarationSyntax>()
+                            .Any(method => method.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword)
+                                && method.Identifier.ValueText.EndsWith("Body", StringComparison.Ordinal)))
+                    {
+                        hasBodyHook = true;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return ownsLifecycle && !hasBodyHook;
     }
 
     /// <summary>The using namespaces one root companion needs, in sorted order: the kernel domain contract, the identifier folder of the root, its states and exceptions folders when it uses them, and the namespaces its typed fields and act arguments need.</summary>

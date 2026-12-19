@@ -551,6 +551,151 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
+    ///     Sync skips the generated companion without an error beside a hand-written
+    ///     partial root that already owns its lifecycle and declares no body hook,
+    ///     because the companion would duplicate its state and data.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncSkipsCompanionWhenHandWrittenPartialOwnsLifecycleWithoutBodyHook()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "Loan.cs"),
+            """
+            using Library.Kernel.Domain;
+            using Library.Lending.Domain.Loans.Identifiers;
+            using Library.Lending.Domain.Loans.States;
+
+            namespace Library.Lending.Domain.Loans;
+
+            /// <summary>The loan.</summary>
+            internal sealed partial class Loan : AggregateRoot<LoanId>
+            {
+                /// <summary>The lifecycle state of the loan.</summary>
+                public LoanState State { get; private set; } = new LoanActiveState();
+            }
+            """);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.False(File.Exists(Path.Combine(folder, "Loan.generated.cs")), "no loan companion beside the lifecycle-owning partial root");
+    }
+
+    /// <summary>
+    ///     Sync still writes the generated companion beside a hand-written partial
+    ///     root that owns its lifecycle when the hand-written part declares a partial
+    ///     body hook the companion joins.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncEmitsCompanionWhenHandWrittenPartialOwnsLifecycleWithBodyHook()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "Loan.cs"),
+            """
+            using Library.Kernel.Domain;
+            using Library.Lending.Domain.Loans.Identifiers;
+            using Library.Lending.Domain.Loans.States;
+
+            namespace Library.Lending.Domain.Loans;
+
+            /// <summary>The loan.</summary>
+            internal sealed partial class Loan : AggregateRoot<LoanId>
+            {
+                /// <summary>The lifecycle state of the loan.</summary>
+                public LoanState State { get; private set; } = new LoanActiveState();
+
+                /// <summary>Returns the copy by hand.</summary>
+                private partial void ReturnCopyBody()
+                {
+                }
+            }
+            """);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(Path.Combine(folder, "Loan.generated.cs")), "loan companion beside the partial root with a body hook");
+    }
+
+    /// <summary>
+    ///     A creation factory whose argument takes the camelCase root name uses a
+    ///     fallback local name instead of shadowing the argument, and the companion
+    ///     compiles and runs.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CreationGuardUsesFallbackLocalNameWhenArgumentMatchesRootName()
+    {
+        var root = new AggregateTransitionGuardsRenderer.Root(
+            "aggregate/lending.loan",
+            "loan",
+            "Loan",
+            "Active",
+            [
+                new AggregateTransitionGuardsRenderer.DataProperty("borrowerId", "Guid", true, "The reader holding the copy."),
+            ],
+            [
+                new AggregateTransitionGuardsRenderer.Guard(
+                    "BorrowCopy",
+                    true,
+                    "use-case/lending.borrow-copy",
+                    [new AggregateTransitionGuardsRenderer.ActArgument("loan", "LoanId", "The identity of the loan.", "aggregate/lending.loan")],
+                    [],
+                    [new AggregateTransitionGuardsRenderer.StateMove("-", "Active")],
+                    null,
+                    "loan"),
+            ]);
+        var text = AggregateTransitionGuardsRenderer.RenderDotnet(
+            root,
+            "Library.Lending.Domain.Loans",
+            [
+                "System",
+                "Library.Kernel.Domain",
+                "Library.Lending.Domain.Loans.Identifiers",
+                "Library.Lending.Domain.Loans.States",
+            ]);
+
+        Assert.Contains("var instance = new Loan(loan);", text);
+        Assert.Contains("instance.BorrowCopyBody(loan);", text);
+        Assert.Contains("return instance;", text);
+        Assert.DoesNotContain("var loan = new Loan", text);
+
+        var handWritten = """
+            using Library.Lending.Domain.Loans.Identifiers;
+
+            namespace Library.Lending.Domain.Loans;
+
+            /// <summary>The loan.</summary>
+            internal sealed partial class Loan
+            {
+                private partial void BorrowCopyBody(LoanId loan)
+                {
+                    BorrowerId = loan.Value;
+                }
+            }
+            """;
+        var assembly = CompileAssembly(text, handWritten, SharedStubs());
+        var loanType = assembly.GetType("Library.Lending.Domain.Loans.Loan")!;
+        var loanIdType = assembly.GetType("Library.Lending.Domain.Loans.Identifiers.LoanId")!;
+        var loanValue = Guid.NewGuid();
+        var loanId = Activator.CreateInstance(loanIdType, loanValue)!;
+        var loan = loanType.GetMethod("BorrowCopy")!.Invoke(null, [loanId])!;
+
+        Assert.Equal("active", StateCodeOf(loan));
+        Assert.Equal(loanValue, (Guid)loanType.GetProperty("BorrowerId")!.GetValue(loan)!);
+    }
+
+    /// <summary>
     ///     Sync reports a non-blocking warning and skips only the ambiguous transition
     ///     guard when a disallowed transition trigger maps two refusal codes: the loan
     ///     companion still writes its creation and unambiguous transition guards, and

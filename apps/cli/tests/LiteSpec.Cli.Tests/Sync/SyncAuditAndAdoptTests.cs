@@ -615,7 +615,7 @@ public sealed class SyncAuditAndAdoptTests
             && candidate.Message.Contains("Loan.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>A partial hand-written custom handler in the sanctioned slot beside its generated handler declaring the <c>partial Task ExecuteAsync</c> hook under <c>customHandler: true</c> reports no sync-suppressed or unauthorized finding.</summary>
+    /// <summary>A hand-written custom handler in the sanctioned slot under <c>customHandler: true</c> generates no conflicting handler file and reports no sync-suppressed or unauthorized finding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PartialCustomHandlerCompanionInSanctionedSlotReportsNoFinding()
@@ -650,16 +650,15 @@ public sealed class SyncAuditAndAdoptTests
             """);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
         var plan = SyncPlan.Build(model);
-        var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "ExtendLoanCommandHandler.generated.cs");
-        Assert.Contains("partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken);", generated.Content);
+        Assert.DoesNotContain(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "ExtendLoanCommandHandler.generated.cs");
 
         var findings = new List<Finding>();
         SyncFileChecks.Run(model, findings);
 
         Assert.DoesNotContain(findings, candidate => candidate.Code == "generated-partial-unauthorized"
-            && candidate.Message.Contains("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
+            && candidate.Message.Contains("ExtendLoanCommandHandler", StringComparison.Ordinal));
         Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
-            && candidate.Message.Contains("ExtendLoanCommandHandler.generated.cs", StringComparison.Ordinal));
+            && candidate.Message.Contains("ExtendLoanCommandHandler", StringComparison.Ordinal));
     }
 
     /// <summary>A partial hand-written handler companion without <c>customHandler: true</c> beside its generated handler, which declares no <c>ExecuteAsync</c> hook, reports generated-partial-unauthorized at blocking level S.</summary>

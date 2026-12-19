@@ -205,6 +205,72 @@ public sealed class SyncKindAndWiringTests
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
+    /// <summary>A complete non-partial hand-written module entry at the module root keeps its place: sync writes the module wiring, writes no generated module entry beside it, and removes a stale generated entry left from an earlier sync.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncSkipsGeneratedModuleEntryWhenCompleteHandWrittenModuleExists()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SetProductName(temp.Path);
+
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        File.WriteAllText(
+            Path.Combine(moduleFolder, "LendingModule.cs"),
+            """
+            using Library.Platform.Modules;
+            using Microsoft.Extensions.Configuration;
+            using Microsoft.Extensions.DependencyInjection;
+
+            namespace Library.Lending;
+
+            /// <summary>The hand-written lending module entry.</summary>
+            public sealed class LendingModule : IModule
+            {
+                /// <inheritdoc />
+                public void AddServices(IServiceCollection services, IConfiguration configuration)
+                {
+                }
+            }
+            """);
+
+        var entryFile = Path.Combine(moduleFolder, "Generated", "LendingModule.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(entryFile)!);
+        File.WriteAllText(entryFile, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "LendingModuleWiring.generated.cs")), "module wiring file");
+        Assert.False(File.Exists(entryFile), "generated module entry must not stand beside a complete hand-written module entry");
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Legacy generated files in their former folders are deleted when sync writes their replacements under the module Generated folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncDeletesLegacyGeneratedFilesReplacedByGeneratedFolderFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SetProductName(temp.Path);
+
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var legacyRegistry = Path.Combine(moduleFolder, "Infrastructure", "Persistence", "LendingPersistenceRegistry.generated.cs");
+        var legacyOutbox = Path.Combine(moduleFolder, "Infrastructure", "Messaging", "LendingOutboxWiring.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyRegistry)!);
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyOutbox)!);
+        File.WriteAllText(legacyRegistry, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
+        File.WriteAllText(legacyOutbox, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "PersistenceRegistry.generated.cs")), "persistence registry file");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "OutboxWiring.generated.cs")), "outbox wiring file");
+        Assert.False(File.Exists(legacyRegistry), "legacy persistence registry file deleted");
+        Assert.False(File.Exists(legacyOutbox), "legacy outbox wiring file deleted");
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
     /// <summary>Every convention-derived dotnet target names a namespace pattern, and derived module targets carry the closed persistence dialect.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
