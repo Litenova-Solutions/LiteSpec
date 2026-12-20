@@ -839,4 +839,181 @@ public sealed class UseCaseIsolationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 accepts a WebApi use case folder naming its own Application use case folder when a shared support file sits directly in the aggregate folder beside it.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a WebApi use case folder naming its own use case when a shared support file sits in the aggregate folder")]
+    public Task AcceptsAWebApiUseCaseNamingItsOwnUseCaseBesideSharedSupport() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/Expenses/SubmitExpense/SubmitExpenseEndpoint.cs", """
+                    using Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    namespace Claimwick.Spending.WebApi.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseEndpoint
+                    {
+                        internal void Describe(SubmitExpenseCommand command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/WebApi/Expenses/ExpenseEndpointSupport.cs", """
+                    namespace Claimwick.Spending.WebApi.Expenses;
+
+                    internal sealed class ExpenseEndpointSupport
+                    {
+                        internal void Describe()
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommand.cs", """
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2019 accepts a WebApi use case folder naming a shared support type filed directly in the WebApi aggregate folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a WebApi use case folder naming a shared support type in the aggregate folder")]
+    public Task AcceptsAWebApiUseCaseNamingASharedSupportType() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/Expenses/SubmitExpense/SubmitExpenseEndpoint.cs", """
+                    using Claimwick.Spending.WebApi.Expenses;
+
+                    namespace Claimwick.Spending.WebApi.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseEndpoint
+                    {
+                        internal void Describe(ExpenseEndpointSupport support)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/WebApi/Expenses/ExpenseEndpointSupport.cs", """
+                    namespace Claimwick.Spending.WebApi.Expenses;
+
+                    internal sealed class ExpenseEndpointSupport
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2019 stays quiet in a shared WebApi support file filed directly in the aggregate folder that names use case types.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 stays quiet in a shared WebApi support file naming use case types")]
+    public Task StaysQuietInASharedWebApiSupportFileNamingUseCaseTypes() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/Expenses/ExpenseEndpointSupport.cs", """
+                    using Claimwick.Spending.Application.Expenses.ApproveExpense;
+                    using Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    namespace Claimwick.Spending.WebApi.Expenses;
+
+                    internal sealed class ExpenseEndpointSupport
+                    {
+                        internal void Describe(SubmitExpenseCommand submit, ApproveExpenseCommand approve)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommand.cs", """
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommand
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ApproveExpense/ApproveExpenseCommand.cs", """
+                    namespace Claimwick.Spending.Application.Expenses.ApproveExpense;
+
+                    internal sealed class ApproveExpenseCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2019 reports a WebApi use case folder naming another use case folder when a shared support file sits directly in the aggregate folder beside it.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 reports a WebApi use case folder naming another use case folder when a shared support file sits in the aggregate folder")]
+    public Task ReportsAWebApiUseCaseNamingAnotherUseCaseBesideSharedSupport() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/Expenses/SubmitExpense/SubmitExpenseEndpoint.cs", """
+                    using Claimwick.Spending.Application.Expenses.ApproveExpense;
+
+                    namespace Claimwick.Spending.WebApi.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseEndpoint
+                    {
+                        internal void Describe({|LS2019:ApproveExpenseCommand|} command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/WebApi/Expenses/ExpenseEndpointSupport.cs", """
+                    namespace Claimwick.Spending.WebApi.Expenses;
+
+                    internal sealed class ExpenseEndpointSupport
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/ApproveExpense/ApproveExpenseCommand.cs", """
+                    namespace Claimwick.Spending.Application.Expenses.ApproveExpense;
+
+                    internal sealed class ApproveExpenseCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2019 accepts a module-level WebApi use case folder naming its own Application use case folder when a shared support file sits directly in the WebApi Module folder beside it.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a module-level WebApi use case folder naming its own use case when a shared support file sits in the Module folder")]
+    public Task AcceptsAModuleLevelWebApiUseCaseBesideSharedSupport() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Claimwick.Spending/WebApi/Module/CloseExpensePeriod/CloseExpensePeriodEndpoint.cs", """
+                    using Claimwick.Spending.Application.UseCases.Module.CloseExpensePeriod;
+
+                    namespace Claimwick.Spending.WebApi.Module.CloseExpensePeriod;
+
+                    internal sealed class CloseExpensePeriodEndpoint
+                    {
+                        internal void Describe(CloseExpensePeriodCommand command)
+                        {
+                        }
+                    }
+                    """),
+                ("Claimwick.Spending/WebApi/Module/ModuleEndpointSupport.cs", """
+                    namespace Claimwick.Spending.WebApi.Module;
+
+                    internal sealed class ModuleEndpointSupport
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Application/UseCases/Module/CloseExpensePeriod/CloseExpensePeriodCommand.cs", """
+                    namespace Claimwick.Spending.Application.UseCases.Module.CloseExpensePeriod;
+
+                    internal sealed class CloseExpensePeriodCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

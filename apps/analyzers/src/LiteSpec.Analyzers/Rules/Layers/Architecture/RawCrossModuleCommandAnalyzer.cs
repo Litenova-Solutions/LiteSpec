@@ -116,7 +116,9 @@ public sealed class RawCrossModuleCommandAnalyzer : LayerAnalyzer
             CreationLocation(creation),
             callerName,
             created.Name,
-            commandModule));
+            commandModule,
+            ExpectedDispatchFactoryName(created),
+            ContractsProjectNameOf(created, commandModule, context.Compilation)));
     }
 
     /// <summary>Returns true when the constructed type is a module command: implements LiteBus ICommand/ICommand&lt;T&gt;, or is in a module Contracts or Application layer and ends with Command or implements a non-UI ICommand contract; otherwise false.</summary>
@@ -261,6 +263,77 @@ public sealed class RawCrossModuleCommandAnalyzer : LayerAnalyzer
         }
 
         return false;
+    }
+
+    /// <summary>Returns the generated dispatch factory type name expected for one command type: the command name with the Dispatch suffix.</summary>
+    /// <param name="created">The constructed command type symbol.</param>
+    /// <returns>The expected factory type name, such as LendBookCommandDispatch for LendBookCommand.</returns>
+    private static string ExpectedDispatchFactoryName(INamedTypeSymbol created) =>
+        created.Name + "Dispatch";
+
+    /// <summary>Resolves the target Contracts project or assembly name holding the generated dispatch factory for one command type.</summary>
+    /// <param name="created">The constructed command type symbol.</param>
+    /// <param name="commandModule">The resolved owning module name of the command.</param>
+    /// <param name="compilation">The compilation under analysis.</param>
+    /// <returns>The Contracts project or assembly name of the owning module.</returns>
+    private static string ContractsProjectNameOf(
+        INamedTypeSymbol created,
+        string commandModule,
+        Compilation compilation)
+    {
+        var assemblyName = created.ContainingAssembly?.Name ?? string.Empty;
+        if (CodeMap.IsContractsAssembly(assemblyName))
+        {
+            return assemblyName;
+        }
+
+        if (CodeMap.SourceFileOf(created, compilation) is string sourceFile)
+        {
+            foreach (var segment in sourceFile.Split('/', '\\'))
+            {
+                if (CodeMap.IsContractsProjectName(segment))
+                {
+                    return segment;
+                }
+            }
+        }
+
+        var segments = (created.ContainingNamespace?.ToDisplayString() ?? string.Empty).Split('.');
+        for (var index = 1; index < segments.Length; index++)
+        {
+            if (segments[index].Equals("Contracts", StringComparison.Ordinal))
+            {
+                return string.Join(".", segments, 0, index + 1);
+            }
+        }
+
+        for (var index = 1; index < segments.Length; index++)
+        {
+            if (segments[index].Equals("Application", StringComparison.Ordinal))
+            {
+                return string.Join(".", segments, 0, index) + ".Contracts";
+            }
+        }
+
+        if (assemblyName.Length > 0)
+        {
+            var trimmed = assemblyName;
+            foreach (var suffix in AssemblyLayerSuffixes)
+            {
+                if (trimmed.Length > suffix.Length && trimmed.EndsWith(suffix, StringComparison.Ordinal))
+                {
+                    trimmed = trimmed.Substring(0, trimmed.Length - suffix.Length);
+                    break;
+                }
+            }
+
+            if (trimmed.IndexOf('.') >= 0)
+            {
+                return trimmed + ".Contracts";
+            }
+        }
+
+        return commandModule + ".Contracts";
     }
 
     /// <summary>Resolves the module name of the constructing call site, or null when the call site belongs to no module.</summary>
@@ -436,7 +509,7 @@ public sealed class RawCrossModuleCommandAnalyzer : LayerAnalyzer
         return normalized.Length > 0 && !IsNonModuleSegment(normalized) ? normalized : null;
     }
 
-    /// <summary>Normalizes a dotted product-module name such as Claimwick.Books to its module segment Books.</summary>
+    /// <summary>Normalizes a dotted module name such as Library.Books to its module segment Books.</summary>
     /// <param name="rawModule">The raw module folder or assembly prefix.</param>
     /// <returns>The normalized module name.</returns>
     private static string NormalizeModuleName(string rawModule)

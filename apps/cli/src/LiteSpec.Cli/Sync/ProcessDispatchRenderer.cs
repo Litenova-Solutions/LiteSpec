@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Scaffold;
@@ -84,7 +85,17 @@ static class ProcessDispatchRenderer
 
     /// <summary>
     ///     Collects generated sealed process state and orchestrator files for every
-    ///     declared process record in the model.
+    ///     declared process record in the model, plus one generated
+    ///     <c>{Command}Dispatch</c> factory in the owning module's <c>Contracts</c>
+    ///     folder for every cross-module command a process step, its completion
+    ///     command, a reaction effect, or a job effect dispatches, so a hand-written
+    ///     caller in another module always has the factory LS2072 names. Process
+    ///     factories come from the raw record before the orchestrator specification
+    ///     is built, so a process whose generated orchestrator is shape-refused or
+    ///     suppressed still leaves every factory its steps and completion command
+    ///     need. A public command (one whose <c>via</c> names a consuming module)
+    ///     keeps the single factory the <c>use-case-messages</c> collect emits in a
+    ///     full build; this collect emits it only when that collect does not run.
     /// </summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
@@ -96,6 +107,8 @@ static class ProcessDispatchRenderer
         List<SyncPlan.SyncedFile> files,
         List<string> errors)
     {
+        var emittedDispatchPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var process in model.Records
             .Where(candidate => candidate.Type == RecordTypes.Process && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -111,6 +124,8 @@ static class ProcessDispatchRenderer
             {
                 continue;
             }
+
+            AddProcessRecordCrossModuleDispatchFactories(model, target, process, module, files, emittedDispatchPaths);
 
             if (!TryBuildSpec(model, target, process, module, processName, out var spec, errors) || spec is null)
             {
@@ -141,8 +156,588 @@ static class ProcessDispatchRenderer
                     Path.Combine(dir, orchestratorName + ".generated.cs"),
                     RenderOrchestratorDotnet(spec)));
             }
+
+            AddCrossModuleDispatchFactories(model, target, spec, files, emittedDispatchPaths);
+        }
+
+        AddReactionCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths);
+        AddJobCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths);
+    }
+
+    /// <summary>
+    ///     Appends one generated <c>{Command}Dispatch</c> factory file in the owning
+    ///     module's <c>Contracts</c> folder for every distinct command this process
+    ///     dispatches from another module, in step order then the completion command.
+    ///     A hand-written <c>{Command}Dispatch.cs</c> beside the generated file
+    ///     suppresses generation, and one factory renders per command across every
+    ///     process in the collect pass.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="spec">The resolved process specification.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    private static void AddCrossModuleDispatchFactories(
+        ProjectModel model,
+        SyncTarget target,
+        ProcessSpec spec,
+        List<SyncPlan.SyncedFile> files,
+        HashSet<string> emittedDispatchPaths)
+    {
+        var seenCommands = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var command in spec.Steps.Select(step => step.Dispatch.Command).Append(spec.CompletesWith.Command))
+        {
+            if (command.Module.Equals(spec.Module, StringComparison.OrdinalIgnoreCase)
+                || !seenCommands.Add(command.UseCaseId)
+                || !model.ById.TryGetValue(command.UseCaseId, out var record))
+            {
+                continue;
+            }
+
+            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
         }
     }
+
+    /// <summary>
+    ///     Appends one generated <c>{Command}Dispatch</c> factory file for every
+    ///     cross-module command the raw process record names in a step <c>runs</c>
+    ///     or in <c>completesWith.runs</c>, before the orchestrator specification
+    ///     is built. A process demoted to shape-refused by a hand-written
+    ///     orchestrator suppressor, or refused for any other specification
+    ///     failure, therefore still leaves the factories a hand-written caller
+    ///     in another module needs. A target that does not resolve is skipped
+    ///     here because the process collect reports that failure once.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="process">The process record.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    private static void AddProcessRecordCrossModuleDispatchFactories(
+        ProjectModel model,
+        SyncTarget target,
+        Record process,
+        string module,
+        List<SyncPlan.SyncedFile> files,
+        HashSet<string> emittedDispatchPaths)
+    {
+        var rawCommands = new List<string>();
+
+        foreach (var entry in process.Objects(RecordFields.Steps))
+        {
+            var runs = SyncPlan.EntryText(entry, RecordFields.Runs);
+
+            if (runs.Length > 0)
+            {
+                rawCommands.Add(runs);
+            }
+        }
+
+        if (CompletesWithRunsOf(process) is { Length: > 0 } completesRuns)
+        {
+            rawCommands.Add(completesRuns);
+        }
+
+        var seenCommands = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var raw in rawCommands)
+        {
+            if (!seenCommands.Add(Naming.StripFragment(raw))
+                || !ReactionDispatchRenderer.TryResolveCommand(model, target, process.Id, raw, out var command, out _)
+                || command is null
+                || command.Module.Equals(module, StringComparison.OrdinalIgnoreCase)
+                || !model.ById.TryGetValue(command.UseCaseId, out var record))
+            {
+                continue;
+            }
+
+            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+        }
+    }
+
+    /// <summary>
+    ///     Appends one generated <c>{Command}Dispatch</c> factory file for every
+    ///     cross-module command a reaction effect (<c>runs</c> or <c>onRefusal</c>)
+    ///     dispatches. A target that does not resolve is skipped here because the
+    ///     reaction collect reports that failure once; a hand-written
+    ///     <c>{Command}Dispatch.cs</c> beside the generated file suppresses it.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    private static void AddReactionCrossModuleDispatchFactories(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        HashSet<string> emittedDispatchPaths)
+    {
+        foreach (var reaction in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Reaction && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(reaction.Id, out _, out var module, out var reactionName)
+                || module is null
+                || reactionName.Length == 0
+                || !SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
+            foreach (var entry in reaction.Objects(RecordFields.Effects))
+            {
+                foreach (var verb in new[] { RecordFields.Runs, RecordFields.OnRefusal })
+                {
+                    var runs = SyncPlan.EntryText(entry, verb);
+
+                    if (runs.Length == 0
+                        || !ReactionDispatchRenderer.TryResolveCommand(model, target, reaction.Id, runs, out var command, out _)
+                        || command is null
+                        || command.Module.Equals(module, StringComparison.OrdinalIgnoreCase)
+                        || !model.ById.TryGetValue(command.UseCaseId, out var record))
+                    {
+                        continue;
+                    }
+
+                    EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Appends one generated <c>{Command}Dispatch</c> factory file for every
+    ///     cross-module command a job effect (<c>effects[].runs</c>,
+    ///     <c>effects[].onRefusal</c>, or a top-level <c>runs</c>) dispatches, so a
+    ///     generated or hand-written job handler in another module always has the
+    ///     factory LS2072 names. A target that does not resolve is skipped here
+    ///     because the job collect reports that failure once; a hand-written
+    ///     <c>{Command}Dispatch.cs</c> beside the generated file suppresses it.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    private static void AddJobCrossModuleDispatchFactories(
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncPlan.SyncedFile> files,
+        HashSet<string> emittedDispatchPaths)
+    {
+        foreach (var job in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Job && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(job.Id, out _, out var module, out var jobName)
+                || module is null
+                || jobName.Length == 0
+                || !SyncPlan.MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
+            var rawCommands = new List<string>();
+
+            foreach (var entry in job.Objects(RecordFields.Effects))
+            {
+                foreach (var verb in new[] { RecordFields.Runs, RecordFields.OnRefusal })
+                {
+                    var runs = SyncPlan.EntryText(entry, verb);
+
+                    if (runs.Length > 0)
+                    {
+                        rawCommands.Add(runs);
+                    }
+                }
+            }
+
+            var topLevelRuns = SyncPlan.EntryText(job.Raw, RecordFields.Runs);
+
+            if (topLevelRuns.Length > 0)
+            {
+                rawCommands.Add(topLevelRuns);
+            }
+
+            var seenCommands = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var raw in rawCommands)
+            {
+                if (!seenCommands.Add(Naming.StripFragment(raw))
+                    || !ReactionDispatchRenderer.TryResolveCommand(model, target, job.Id, raw, out var command, out _)
+                    || command is null
+                    || command.Module.Equals(module, StringComparison.OrdinalIgnoreCase)
+                    || !model.ById.TryGetValue(command.UseCaseId, out var record))
+                {
+                    continue;
+                }
+
+                EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+            }
+        }
+    }
+
+    /// <summary>Appends the generated dispatch factory file for one cross-module command unless a hand-written factory suppresses it or the collect pass already emitted it.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    private static void EmitDispatchFactory(
+        ProjectModel model,
+        SyncTarget target,
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        List<SyncPlan.SyncedFile> files,
+        HashSet<string> emittedDispatchPaths)
+    {
+        if (!TryCrossModuleDispatchHome(
+                model,
+                target,
+                record,
+                command,
+                out var dispatchPath,
+                out var inputsFolder,
+                out var inputsNamespace,
+                out var messagesTarget))
+        {
+            return;
+        }
+
+        if (!SyncPlan.CurrentOptions.BypassSuppression
+            && File.Exists(Path.Combine(inputsFolder, command.MessageName + "Dispatch.cs")))
+        {
+            return;
+        }
+
+        if (WillUseCaseMessagesEmitDispatchFactory(model, record, command, inputsFolder))
+        {
+            return;
+        }
+
+        if (!emittedDispatchPaths.Add(dispatchPath))
+        {
+            return;
+        }
+
+        var fields = UseCaseMessagesRenderer.InputFieldsOf(record, command.MessageName);
+        var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, messagesTarget));
+        var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, messagesTarget, fields, typedIdSegment);
+        var rendered = UseCaseMessagesRenderer.RenderDispatchDotnet(
+            command.MessageName,
+            fields,
+            inputsNamespace,
+            messagesTarget.Namespace,
+            command.RecordStyle,
+            IsKeyedIdempotency(record),
+            typedIdSegment,
+            tenantIdType,
+            tenantIdNamespace,
+            model,
+            IsTenantNone(record),
+            messagesTarget);
+        files.Add(new SyncPlan.SyncedFile(
+            dispatchPath,
+            DispatchTextWithCommandUsing(rendered, record, command, inputsNamespace)));
+    }
+
+    /// <summary>Returns true when an unfiltered full build also runs the <c>use-case-messages</c> collect for this public command, so that collect emits the one factory and this collect must not emit it again at the same path.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="inputsFolder">The Contracts Inputs folder holding the factory.</param>
+    /// <returns>True when the <c>use-case-messages</c> collect emits this factory in the same build; otherwise false.</returns>
+    private static bool WillUseCaseMessagesEmitDispatchFactory(
+        ProjectModel model,
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        string inputsFolder)
+    {
+        if (!string.IsNullOrWhiteSpace(SyncPlan.CurrentOptions.FilterKind)
+            || !IsPublicCommand(record)
+            || !SyncPlan.MatchesModuleFilter(command.Module)
+            || !SyncPlan.MatchesRecordFilter(command.UseCaseId)
+            || !model.Config.Sync.Any(item => item.Kind == "use-case-messages" && item.Stack == "dotnet"))
+        {
+            return false;
+        }
+
+        if (!SyncPlan.CurrentOptions.BypassSuppression)
+        {
+            var messageFile = Path.Combine(inputsFolder, command.MessageName + ".cs");
+
+            if (File.Exists(messageFile) && !SyncPlan.IsDeletedPath(messageFile))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Whether one command record renders public in Contracts: true when its <c>via</c> names a consuming module, otherwise false.</summary>
+    /// <param name="record">The command use case record.</param>
+    /// <returns>True when the command is public.</returns>
+    private static bool IsPublicCommand(Record record) =>
+        record.Ids(RecordFields.Via).Any(id =>
+            Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
+
+    /// <summary>Adjusts one rendered dispatch factory so a command declared outside the factory namespace still resolves and keeps a legal visibility.</summary>
+    /// <param name="rendered">The factory text from <see cref="UseCaseMessagesRenderer.RenderDispatchDotnet"/>.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="factoryNamespace">The namespace the factory is declared in.</param>
+    /// <returns>The factory text with the command namespace imported and, for a module-private command, internal visibility.</returns>
+    private static string DispatchTextWithCommandUsing(
+        string rendered,
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        string factoryNamespace)
+    {
+        var text = rendered;
+
+        if (command.InputsNamespace.Length > 0
+            && !string.Equals(command.InputsNamespace, factoryNamespace, StringComparison.Ordinal))
+        {
+            text = InsertUsingSorted(text, command.InputsNamespace);
+        }
+
+        if (!IsPublicCommand(record) && !HasDotSegment(command.InputsNamespace, "Contracts"))
+        {
+            text = text.Replace(
+                $"public static class {command.MessageName}Dispatch",
+                $"internal static class {command.MessageName}Dispatch",
+                StringComparison.Ordinal);
+        }
+
+        return text;
+    }
+
+    /// <summary>Inserts one using directive into the sorted using block of one rendered factory file.</summary>
+    /// <param name="rendered">The rendered file text with LF line endings.</param>
+    /// <param name="usingNamespace">The namespace to import.</param>
+    /// <returns>The file text with the new using in ordinal order among the existing usings.</returns>
+    private static string InsertUsingSorted(string rendered, string usingNamespace)
+    {
+        var lines = rendered.Split('\n').ToList();
+        var namespaceIndex = lines.FindIndex(line => line.StartsWith("namespace ", StringComparison.Ordinal));
+
+        if (namespaceIndex < 0)
+        {
+            return rendered;
+        }
+
+        var usingLine = $"using {usingNamespace};";
+        var insertAt = namespaceIndex;
+
+        for (var index = 0; index < namespaceIndex; index++)
+        {
+            if (lines[index].StartsWith("using ", StringComparison.Ordinal)
+                && string.CompareOrdinal(lines[index], usingLine) > 0)
+            {
+                insertAt = index;
+                break;
+            }
+        }
+
+        if (insertAt == namespaceIndex)
+        {
+            insertAt = namespaceIndex - 1;
+
+            while (insertAt >= 0 && lines[insertAt].Length == 0)
+            {
+                insertAt--;
+            }
+
+            insertAt++;
+        }
+
+        lines.Insert(insertAt, usingLine);
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Returns true when the dotted namespace contains the exact segment; otherwise false.</summary>
+    /// <param name="dotted">The dotted namespace string.</param>
+    /// <param name="segment">The segment name.</param>
+    /// <returns>True when present.</returns>
+    private static bool HasDotSegment(string dotted, string segment)
+    {
+        foreach (var part in dotted.Split('.'))
+        {
+            if (part.Equals(segment, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Resolves the Contracts dispatch factory path, folder, and namespace of one cross-module command.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="dispatchPath">The generated factory file path on success.</param>
+    /// <param name="inputsFolder">The Contracts Inputs folder holding the factory on success.</param>
+    /// <param name="inputsNamespace">The Contracts Inputs namespace of the factory on success.</param>
+    /// <param name="messagesTarget">The effective use-case-messages target on success.</param>
+    /// <returns>True when the home resolved; otherwise false.</returns>
+    private static bool TryCrossModuleDispatchHome(
+        ProjectModel model,
+        SyncTarget target,
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        out string dispatchPath,
+        out string inputsFolder,
+        out string inputsNamespace,
+        out SyncTarget messagesTarget)
+    {
+        dispatchPath = string.Empty;
+        inputsFolder = string.Empty;
+        inputsNamespace = string.Empty;
+        messagesTarget = target;
+
+        if (!Identifiers.TrySplit(command.UseCaseId, out _, out var module, out var useCaseName)
+            || module is null
+            || useCaseName.Length == 0)
+        {
+            return false;
+        }
+
+        messagesTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "use-case-messages" && item.Stack == "dotnet")
+            ?? target;
+        var stem = Naming.Pascal(useCaseName);
+        var segment = AggregateSegmentOf(model, record) ?? "Module";
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, module);
+        var contractsRoot = SyncPlan.ResolveContractsFolder(moduleFolder);
+        inputsFolder = Path.Combine(contractsRoot, segment, stem, "Inputs");
+        inputsNamespace = ContractsInputsNamespaceOf(messagesTarget, module, segment, stem, command);
+        dispatchPath = Path.Combine(inputsFolder, command.MessageName + "Dispatch.generated.cs");
+        return true;
+    }
+
+    /// <summary>Resolves the Contracts Inputs namespace of one dispatch factory, preferring a declared Contracts namespace beside the command type.</summary>
+    /// <param name="messagesTarget">The effective use-case-messages target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="segment">The aggregate folder segment, or <c>Module</c>.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <returns>The Contracts Inputs namespace holding the factory.</returns>
+    private static string ContractsInputsNamespaceOf(
+        SyncTarget messagesTarget,
+        string module,
+        string segment,
+        string stem,
+        ReactionDispatchRenderer.ResolvedCommand command)
+    {
+        var segments = command.InputsNamespace.Split('.');
+
+        for (var index = 1; index < segments.Length; index++)
+        {
+            if (segments[index].Equals("Contracts", StringComparison.Ordinal))
+            {
+                return command.InputsNamespace;
+            }
+        }
+
+        var moduleNamespace = SyncNaming.ResolveModule(messagesTarget.Namespace, module);
+        return $"{moduleNamespace}.Contracts.{segment}.{stem}.Inputs";
+    }
+
+    /// <summary>The plural PascalCase folder segment of the aggregate holding one use case, or null for a module-level use case.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <returns>The aggregate segment, or null.</returns>
+    private static string? AggregateSegmentOf(ProjectModel model, Record record)
+    {
+        var aggregate = UseCaseQueries.AggregateOf(model, record);
+
+        return aggregate is not null
+            && Identifiers.TrySplit(aggregate.Id, out _, out _, out var holder)
+            && holder.Length > 0
+                ? Naming.PluralPascal(holder)
+                : null;
+    }
+
+    /// <summary>Whether a command record declares keyed idempotency (<c>mode: key</c>).</summary>
+    /// <param name="record">The command use case record.</param>
+    /// <returns>True when the command declares keyed idempotency.</returns>
+    private static bool IsKeyedIdempotency(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Idempotency, out var idempotency)
+        && idempotency.ValueKind == JsonValueKind.Object
+        && idempotency.TryGetProperty(RecordFields.Mode, out var mode)
+        && mode.ValueKind == JsonValueKind.String
+        && mode.GetString() == "key";
+
+    /// <summary>Whether a command record explicitly declares <c>access.tenant: none</c>.</summary>
+    /// <param name="record">The command use case record.</param>
+    /// <returns>True when <c>access.tenant</c> is <c>none</c>.</returns>
+    private static bool IsTenantNone(Record record) =>
+        record.Raw.ValueKind == JsonValueKind.Object
+        && record.Raw.TryGetProperty(RecordFields.Access, out var access)
+        && access.ValueKind == JsonValueKind.Object
+        && access.TryGetProperty("tenant", out var tenant)
+        && tenant.ValueKind == JsonValueKind.String
+        && tenant.GetString() == "none";
+
+    /// <summary>Resolves the tenant identifier parameter type and optional Contracts namespace for one generated dispatch factory.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The active sync target.</param>
+    /// <param name="fields">The command input fields.</param>
+    /// <param name="typedIdSegment">The resolved typed-ID namespace segment (<c>Contracts</c> or <c>Domain</c>).</param>
+    /// <returns>The C# type name (<c>TenantId</c> or <c>Guid</c>) and the optional using namespace for <c>TenantId</c>.</returns>
+    private static (string TypeName, string? Namespace) TenantIdSpecOf(
+        ProjectModel model,
+        SyncTarget target,
+        IReadOnlyList<UseCaseMessagesRenderer.MessageField> fields,
+        string typedIdSegment)
+    {
+        if (typedIdSegment != "Contracts")
+        {
+            return ("Guid", null);
+        }
+
+        foreach (var field in fields)
+        {
+            if (SyncNaming.TrySplitAggregateIdentifies(field.Identifies, out var fieldModule, out var fieldAggregate)
+                && fieldAggregate == "tenant"
+                && fieldModule is { Length: > 0 })
+            {
+                return ("TenantId", KernelTenantNamespaceOf(model) ?? SyncPlan.TypedIdNamespaceOf(model, target, fieldModule, "tenant"));
+            }
+        }
+
+        var tenantAggregate = model.Records
+            .Where(candidate => candidate.Type == RecordTypes.Aggregate && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal)
+            .FirstOrDefault(candidate =>
+                Identifiers.TrySplit(candidate.Id, out _, out _, out var aggName) && aggName == "tenant");
+
+        if (tenantAggregate is not null
+            && Identifiers.TrySplit(tenantAggregate.Id, out _, out var home, out _))
+        {
+            var ownerModule = home is { Length: > 0 } ? home : tenantAggregate.Module;
+
+            if (ownerModule is { Length: > 0 })
+            {
+                return ("TenantId", KernelTenantNamespaceOf(model) ?? SyncPlan.TypedIdNamespaceOf(model, target, ownerModule, "tenant"));
+            }
+        }
+
+        return ("Guid", null);
+    }
+
+    /// <summary>The Kernel namespace declaring the tenant identifier type, or null when the Kernel declares none.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The Kernel namespace of <c>TenantId</c>, or null.</returns>
+    private static string? KernelTenantNamespaceOf(ProjectModel model) =>
+        PlatformTypeLocator.ResolveKernelTypeNamespace(model, "TenantId") is { Length: > 0 } kernelNamespace
+            ? kernelNamespace
+            : null;
 
     /// <summary>Renders the generated sealed process state record.</summary>
     /// <param name="spec">The resolved process specification.</param>

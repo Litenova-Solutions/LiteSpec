@@ -847,7 +847,7 @@ public sealed class TightenedApplicationAnalyzersTests
             {
             }
 
-            internal sealed class BorrowCopyOnLoanBorrowedEventHandler({|LS2011:ILoanStore|} loanStore)
+            internal sealed class BorrowCopyOnLoanBorrowedEventHandler(ILoanStore loanStore)
                 : IEventHandler<LoanBorrowedEvent>
             {
             }

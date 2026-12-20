@@ -12,8 +12,9 @@ namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 /// <summary>
 ///     LS2019: a use case folder names no type of another use case folder, the message and result of another use case
 ///     included, except the command or query message a handler in Application Reactions or Application Jobs names to send
-///     with the input rows it carries,
-///     and except the command a reaction or job sends from a catch for the use case it runs on refusal.
+///     with the input rows it carries, and except the command a reaction or job sends from a catch for the use case it
+///     runs on refusal. A shared endpoint support file directly in a WebApi aggregate folder belongs to no use case
+///     folder, and its presence beside a use case folder does not shorten that folder to the aggregate folder.
 /// </summary>
 /// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -57,7 +58,7 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (map.UseCaseOf(node.SyntaxTree.FilePath) is not string useCase)
+        if (UseCaseKeyOf(node.SyntaxTree.FilePath, map) is not string useCase)
         {
             return;
         }
@@ -170,12 +171,52 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
             return null;
         }
 
-        if (map.UseCaseOf(file) is string other && !other.Equals(useCase, StringComparison.Ordinal))
+        if (UseCaseKeyOf(file, map) is string other && !other.Equals(useCase, StringComparison.Ordinal))
         {
             return other;
         }
 
         return null;
+    }
+
+    /// <summary>
+    ///     Returns the use case key holding the file, or null when the file sits in no use case folder. A WebApi
+    ///     file takes its key from the two folders below WebApi, the aggregate folder and the use case folder under
+    ///     it, as in WebApi/{Aggregates}/{UseCase}/ and WebApi/Module/{UseCase}/. A shared endpoint transport or
+    ///     filter support file directly in a WebApi aggregate folder holds no use case folder, so it belongs to no
+    ///     use case; keying it, or a sibling endpoint folder beside it, by the first folder that holds files would
+    ///     stop at the aggregate folder and report every type of its own use case to that endpoint.
+    /// </summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <param name="map">The architectural home of every source file.</param>
+    /// <returns>The use case key, or null when the file sits outside every use case folder.</returns>
+    private static string? UseCaseKeyOf(string? filePath, CodeMap map)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return null;
+        }
+
+        if (map.ModuleOf(filePath) is not string module)
+        {
+            return null;
+        }
+
+        var unified = filePath!.Replace('\\', '/');
+        var slash = unified.LastIndexOf('/');
+        var folder = slash < 0 ? string.Empty : unified.Substring(0, slash);
+        if (!folder.StartsWith(module + "/", StringComparison.Ordinal))
+        {
+            return map.UseCaseOf(filePath);
+        }
+
+        var rest = folder.Substring(module.Length + 1).Split('/');
+        if (!rest[0].Equals("WebApi", StringComparison.Ordinal))
+        {
+            return map.UseCaseOf(filePath);
+        }
+
+        return rest.Length >= 3 ? module + "/" + rest[1] + "/" + rest[2] : null;
     }
 
     /// <summary>Returns true when the name sits in a process orchestration: a file under Application Processes, or a type named *ProcessOrchestrator coordinating declared process steps across use cases; otherwise false.</summary>

@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
+using LiteSpec.Analyzers.ModelBridge;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -33,13 +35,16 @@ public sealed class HandlerAuditValueAnalyzer : LayerAnalyzer
     private protected override void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
-        context.RegisterOperationAction(c => AnalyzeInvocation(c, scope), OperationKind.Invocation);
+        var model = new Lazy<LiteSpecModelIndex>(
+            () => LiteSpecModelIndex.Load(context.Options.AdditionalFiles, context.CancellationToken));
+        context.RegisterOperationAction(c => AnalyzeInvocation(c, scope, model), OperationKind.Invocation);
     }
 
     /// <summary>Analyzes the invocation.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
-    private static void AnalyzeInvocation(OperationAnalysisContext context, FileScope scope)
+    /// <param name="model">The model bridge index, loaded once per compilation on first use.</param>
+    private static void AnalyzeInvocation(OperationAnalysisContext context, FileScope scope, Lazy<LiteSpecModelIndex> model)
     {
         if (!scope.AppliesTo(context.Operation.Syntax?.SyntaxTree))
         {
@@ -69,8 +74,20 @@ public sealed class HandlerAuditValueAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (HasAuditDefinition(context.Compilation, message.Type))
+        var isReason = invocation.TargetMethod.Name == "WithReason";
+        if (isReason && model.Value.IsRuntimeAuditReason(message.Type.Name))
         {
+            return;
+        }
+
+        var auditDefinitions = AuditDefinitionsFor(context.Compilation, message.Type);
+        if (auditDefinitions.Length > 0)
+        {
+            if (isReason && !SetsReasonFromMessageOnly(context.Compilation, message.Type, auditDefinitions))
+            {
+                return;
+            }
+
             context.ReportDiagnostic(Diagnostic.Create(
                 Descriptors.LS2013, MemberLocation(invocation), handler.Name, invocation.TargetMethod.Name));
             return;
@@ -194,30 +211,129 @@ public sealed class HandlerAuditValueAnalyzer : LayerAnalyzer
         return single;
     }
 
-    /// <summary>Returns true when a compilation type declares an audit definition for the message; otherwise false.</summary>
+    /// <summary>Returns the source types that declare an audit definition for the message.</summary>
     /// <param name="compilation">The compilation under analysis.</param>
     /// <param name="messageType">The handler message type.</param>
-    /// <returns>True when a source type implements IAuditDefinition for the message type.</returns>
-    private static bool HasAuditDefinition(Compilation compilation, ITypeSymbol messageType) =>
-        NamespaceHasAuditDefinition(compilation.SourceModule.GlobalNamespace, messageType);
+    /// <returns>Every source type that implements IAuditDefinition for the message type.</returns>
+    private static ImmutableArray<INamedTypeSymbol> AuditDefinitionsFor(Compilation compilation, ITypeSymbol messageType)
+    {
+        var found = new List<INamedTypeSymbol>();
+        CollectAuditDefinitions(compilation.SourceModule.GlobalNamespace, messageType, found);
+        return found.ToImmutableArray();
+    }
 
-    /// <summary>Returns true when a namespace subtree declares an audit definition for the message; otherwise false.</summary>
+    /// <summary>Collects the audit definitions declared in a namespace subtree for the message.</summary>
     /// <param name="space">The namespace under inspection.</param>
     /// <param name="messageType">The handler message type.</param>
-    /// <returns>True when a type in the subtree implements IAuditDefinition for the message type.</returns>
-    private static bool NamespaceHasAuditDefinition(INamespaceSymbol space, ITypeSymbol messageType)
+    /// <param name="found">The audit definitions collected so far.</param>
+    private static void CollectAuditDefinitions(INamespaceSymbol space, ITypeSymbol messageType, List<INamedTypeSymbol> found)
     {
         foreach (var type in space.GetTypeMembers())
         {
-            if (TypeHasAuditDefinition(type, messageType))
-            {
-                return true;
-            }
+            CollectAuditDefinitions(type, messageType, found);
         }
 
         foreach (var nested in space.GetNamespaceMembers())
         {
-            if (NamespaceHasAuditDefinition(nested, messageType))
+            CollectAuditDefinitions(nested, messageType, found);
+        }
+    }
+
+    /// <summary>Collects the audit definition declared by a type and its nested types for the message.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="messageType">The handler message type.</param>
+    /// <param name="found">The audit definitions collected so far.</param>
+    private static void CollectAuditDefinitions(INamedTypeSymbol type, ITypeSymbol messageType, List<INamedTypeSymbol> found)
+    {
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.OriginalDefinition.Name.Equals("IAuditDefinition", StringComparison.Ordinal)
+                && contract.TypeArguments.Length == 1
+                && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], messageType))
+            {
+                found.Add(type);
+                break;
+            }
+        }
+
+        foreach (var nested in type.GetTypeMembers())
+        {
+            CollectAuditDefinitions(nested, messageType, found);
+        }
+    }
+
+    /// <summary>Returns true when an audit definition sets the reason statically from the message only; otherwise false.</summary>
+    /// <param name="compilation">The compilation under analysis.</param>
+    /// <param name="messageType">The handler message type.</param>
+    /// <param name="definitions">The audit definitions declared for the message.</param>
+    /// <returns>True when a definition chains a reason selector that reads only its message parameter.</returns>
+    private static bool SetsReasonFromMessageOnly(
+        Compilation compilation, ITypeSymbol messageType, ImmutableArray<INamedTypeSymbol> definitions)
+    {
+        foreach (var definition in definitions)
+        {
+            foreach (var reference in definition.DeclaringSyntaxReferences)
+            {
+                if (reference.GetSyntax() is not TypeDeclarationSyntax typeDeclaration)
+                {
+                    continue;
+                }
+
+#pragma warning disable RS1030 // The declaration tree belongs to this compilation.
+                var model = compilation.GetSemanticModel(typeDeclaration.SyntaxTree);
+#pragma warning restore RS1030
+                foreach (var candidate in typeDeclaration.DescendantNodes().OfType<InvocationExpressionSyntax>())
+                {
+                    if (model.GetOperation(candidate) is not IInvocationOperation invocation
+                        || invocation.TargetMethod.Name is not ("WithReasonFrom" or "WithReasonFromResult"))
+                    {
+                        continue;
+                    }
+
+                    if (SelectorReadsOnlyMessage(invocation, messageType))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a reason selector invocation reads its reason from the message only; otherwise false.</summary>
+    /// <param name="invocation">The reason selector invocation under inspection.</param>
+    /// <param name="messageType">The handler message type.</param>
+    /// <returns>True when a selector argument is a lambda over the message parameter that reads only that parameter.</returns>
+    private static bool SelectorReadsOnlyMessage(IInvocationOperation invocation, ITypeSymbol messageType)
+    {
+        foreach (var argument in invocation.Arguments)
+        {
+            var value = UnwrapConversions(argument.Value);
+            if (value is IDelegateCreationOperation creation)
+            {
+                value = UnwrapConversions(creation.Target);
+            }
+
+            if (value is not IAnonymousFunctionOperation lambda
+                || lambda.Symbol.Parameters.Length == 0
+                || lambda.Body is null)
+            {
+                continue;
+            }
+
+            var messageParameter = lambda.Symbol.Parameters[0];
+            if (!SymbolEqualityComparer.Default.Equals(messageParameter.Type, messageType))
+            {
+                continue;
+            }
+
+            var sawMessage = false;
+            if (ReadsOnlyMessage(
+                    lambda.Body, messageParameter,
+                    new Dictionary<ILocalSymbol, IOperation>(SymbolEqualityComparer.Default),
+                    new HashSet<ILocalSymbol>(SymbolEqualityComparer.Default), ref sawMessage)
+                && sawMessage)
             {
                 return true;
             }
@@ -226,31 +342,17 @@ public sealed class HandlerAuditValueAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type or a nested type declares an audit definition for the message; otherwise false.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <param name="messageType">The handler message type.</param>
-    /// <returns>True when the type implements IAuditDefinition for the message type.</returns>
-    private static bool TypeHasAuditDefinition(INamedTypeSymbol type, ITypeSymbol messageType)
+    /// <summary>Returns the operation under any conversion operations.</summary>
+    /// <param name="operation">The operation under inspection.</param>
+    /// <returns>The innermost operand operation.</returns>
+    private static IOperation UnwrapConversions(IOperation operation)
     {
-        foreach (var contract in type.AllInterfaces)
+        while (operation is IConversionOperation conversion)
         {
-            if (contract.OriginalDefinition.Name.Equals("IAuditDefinition", StringComparison.Ordinal)
-                && contract.TypeArguments.Length == 1
-                && SymbolEqualityComparer.Default.Equals(contract.TypeArguments[0], messageType))
-            {
-                return true;
-            }
+            operation = conversion.Operand;
         }
 
-        foreach (var nested in type.GetTypeMembers())
-        {
-            if (TypeHasAuditDefinition(nested, messageType))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return operation;
     }
 
     /// <summary>Returns true when the reads-only-message condition holds; otherwise false.</summary>

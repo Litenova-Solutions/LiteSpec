@@ -20,6 +20,9 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         "Parser", "Renderer", "Scanner", "Registry", "Provider",
     ];
 
+    /// <summary>The closed port role suffixes as one comma-separated list for diagnostic messages.</summary>
+    private static readonly string PortRoleList = string.Join(", ", PortRoles);
+
     /// <summary>The name endings that keep a Domain class from standing in for an aggregate root when no AggregateRoot base is in reach.</summary>
     private static readonly string[] NonRootNameEndings =
     [
@@ -80,14 +83,14 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         // The *Port suffix is banned outright: a driven port is named for its closed role.
         if (type.Name.EndsWith("Port", StringComparison.Ordinal))
         {
-            Report(context, type, "*Port", "Ports/<Capability><Role>/");
+            Report(context, scope, type, "*Port", "Ports/<Capability><Role>/");
             return;
         }
 
         var segments = file.Split('/', '\\');
         if (IndexOfSegment(segments, "Ports") is int portsIndex)
         {
-            AnalyzeInPorts(context, type, segments, portsIndex, hasAggregateBase);
+            AnalyzeInPorts(context, scope, type, segments, portsIndex, hasAggregateBase);
             return;
         }
 
@@ -111,7 +114,7 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
             && type.TypeKind == TypeKind.Interface
             && TryPortStem(type.Name, out var stem, out var role))
         {
-            Report(context, type, $"*{role}", $"Ports/{stem}/");
+            Report(context, scope, type, $"*{role}", $"Ports/{stem}/");
             return;
         }
 
@@ -122,18 +125,20 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
 
         if (!SitsInFolder(type, folder))
         {
-            Report(context, type, suffix, folder);
+            Report(context, scope, type, suffix, folder);
         }
     }
 
     /// <summary>Reports the type once when it breaks a Ports folder rule.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="type">The type under inspection.</param>
     /// <param name="segments">The file path segments of the declaring file.</param>
     /// <param name="portsIndex">The index of the Ports segment in the path.</param>
     /// <param name="hasAggregateBase">True when the compilation graph declares an AggregateRoot base type.</param>
     private static void AnalyzeInPorts(
         SymbolAnalysisContext context,
+        FileScope scope,
         INamedTypeSymbol type,
         string[] segments,
         int portsIndex,
@@ -153,7 +158,7 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
             {
                 if (hasAggregateParameter)
                 {
-                    Report(context, type, "AggregateRoot parameter", "Ports/<Capability><Role>/Models/");
+                    Report(context, scope, type, "AggregateRoot parameter (remove it)", "Ports/<Capability><Role>/Models/");
                 }
 
                 return;
@@ -161,11 +166,11 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
 
             if (type.Name.EndsWith("Adapter", StringComparison.Ordinal))
             {
-                Report(context, type, "*Adapter", "Infrastructure/<Port>/");
+                Report(context, scope, type, "*Adapter", "Infrastructure/<Port>/");
             }
             else
             {
-                Report(context, type, ConcreteKindWord(type), "Ports/<Capability><Role>/Models/");
+                Report(context, scope, type, "concrete signature type", "Ports/<Capability><Role>/Models/");
             }
 
             return;
@@ -174,42 +179,78 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         if (inModels)
         {
             var modelsStem = StemOf(type.Name) ?? "<Capability><Role>";
-            Report(context, type, RoleSuffixOf(type) ?? "I<Capability><Role>", $"Ports/{modelsStem}/");
+            Report(context, scope, type, RoleSuffixOf(type) ?? "I<Capability><Role>", $"Ports/{modelsStem}/");
             return;
         }
 
         if (!TryStripInterfacePrefix(type.Name, out var stem))
         {
-            Report(context, type, "I<Capability><Role>", $"Ports/{type.Name}/");
+            Report(context, scope, type, "I<Capability><Role>", $"Ports/{type.Name}/");
             return;
         }
 
         if (!TryClosedRole(stem, out var role))
         {
-            Report(context, type, "I<Capability><Role>", "Ports/<Capability><Role>/");
+            Report(context, scope, type, "I<Capability><Role>", "Ports/<Capability><Role>/");
             return;
         }
 
         if (afterPorts.Length != 1 || !afterPorts[0].Equals(stem, StringComparison.Ordinal))
         {
-            Report(context, type, $"*{role}", $"Ports/{stem}/");
+            Report(context, scope, type, $"*{role}", $"Ports/{stem}/");
             return;
         }
 
         if (hasAggregateParameter)
         {
-            Report(context, type, "AggregateRoot parameter", $"Ports/{stem}/Models/");
+            Report(context, scope, type, "AggregateRoot parameter (remove it)", $"Ports/{stem}/");
         }
     }
 
-    /// <summary>Reports LS2061 on the type name.</summary>
+    /// <summary>Reports LS2061 on the type name, stating the detected layer, the type name, and the exact allowed suffixes for that layer.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="type">The type under inspection.</param>
     /// <param name="suffix">The suffix the message names.</param>
     /// <param name="folder">The folder the message names as the required home.</param>
-    private static void Report(SymbolAnalysisContext context, INamedTypeSymbol type, string suffix, string folder) =>
+    private static void Report(
+        SymbolAnalysisContext context,
+        FileScope scope,
+        INamedTypeSymbol type,
+        string suffix,
+        string folder)
+    {
+        var layer = LayerOf(scope, type);
         context.ReportDiagnostic(Diagnostic.Create(
-            Descriptors.LS2061, type.Locations[0], type.Name, suffix, folder));
+            Descriptors.LS2061,
+            type.Locations[0],
+            type.Name,
+            layer.ToString(),
+            suffix,
+            folder,
+            AllowedSuffixesForLayer(layer)));
+    }
+
+    /// <summary>Returns the detected layer of the type's reported file.</summary>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>The detected layer.</returns>
+    private static ArchitectureLayer LayerOf(FileScope scope, INamedTypeSymbol type) =>
+        type.Locations.Length > 0 && type.Locations[0].IsInSource
+            ? scope.LayerOf(type.Locations[0].SourceTree)
+            : scope.LayerOf(type);
+
+    /// <summary>Returns the exact architectural suffixes whose required home sits in the layer.</summary>
+    /// <param name="layer">The architecture layer the file belongs to.</param>
+    /// <returns>The allowed suffixes for the layer, or none when no suffix of this rule has its home there.</returns>
+    private static string AllowedSuffixesForLayer(ArchitectureLayer layer) => layer switch
+    {
+        ArchitectureLayer.Application => "*EventHandler, *ProcessOrchestrator, *ProcessState",
+        ArchitectureLayer.Ports => $"I<Capability><Role> with Role in {PortRoleList}",
+        ArchitectureLayer.Infrastructure => "*Adapter, *Configuration, *ModelConfiguration, *StoreConfiguration",
+        ArchitectureLayer.ReadModels => "*ReadModel, I<Model>ReadModelReader",
+        _ => "none",
+    };
 
     /// <summary>Returns the first declaring file path of the type, or null when it has none.</summary>
     /// <param name="type">The type under inspection.</param>
@@ -238,18 +279,6 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         Array.Copy(segments, portsIndex + 1, after, 0, count);
         return after;
     }
-
-    /// <summary>Returns the word that names a concrete type kind in a diagnostic message.</summary>
-    /// <param name="type">The type under inspection.</param>
-    /// <returns>The concrete kind word.</returns>
-    private static string ConcreteKindWord(INamedTypeSymbol type) => type.TypeKind switch
-    {
-        TypeKind.Class => type.IsRecord ? "record" : "concrete class",
-        TypeKind.Struct => type.IsRecord ? "record" : "struct",
-        TypeKind.Enum => "enum",
-        TypeKind.Delegate => "delegate",
-        _ => "concrete type",
-    };
 
     /// <summary>Returns true when the type is the optional I{Model}ReadModelReader interface inside ReadModels; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

@@ -702,7 +702,7 @@ internal static class Descriptors
     /// <summary>The LS2061 descriptor: Architectural suffix placed in the wrong layer folder.</summary>
     public static readonly DiagnosticDescriptor LS2061 = Create("LS2061", LayersCategory, RoleSuffixes,
         "Architectural suffix placed in the wrong folder",
-        "'{0}' uses architectural suffix '{1}' and must live under '{2}'",
+        "'{0}' in layer '{1}' uses architectural suffix '{2}'; expected home '{3}' (allowed suffixes for {1}: {4})",
         "Every architectural suffix belongs to one fixed folder: a driven port interface I{Capability}{Role} in Ports/{Capability}{Role}/ with Role from the closed singular table Gateway, Client, Store, Reader, Writer, Sender, Parser, Renderer, Scanner, Registry, Provider, *Adapter in Infrastructure/{Port}/, *ReadModel in ReadModels/{Plural}/, *EventHandler in Application/Reactions/On{Event}/, *ProcessOrchestrator and *ProcessState in Application/Processes/{Process}/, and *Configuration, *ModelConfiguration or *StoreConfiguration in Infrastructure/Persistence/. A *Port name is rejected, the Ports folder name equals the interface stem, concrete classes in Ports belong only in the port Models folder, and no Ports type takes an AggregateRoot parameter.");
 
     /// <summary>The LS2062 descriptor: Handler or repository calls SaveChanges directly.</summary>
@@ -774,7 +774,7 @@ internal static class Descriptors
     /// <summary>The LS2072 descriptor: Raw cross-module command constructed outside its owning module, generated files, and tests.</summary>
     public static readonly DiagnosticDescriptor LS2072 = Create("LS2072", LayersCategory, HandlerMediationSettings,
         "Raw cross-module command constructed outside dispatch factory",
-        "'{0}' constructs cross-module command '{1}' of module '{2}' directly; call its generated dispatch factory instead",
+        "'{0}' constructs cross-module command '{1}' of module '{2}' directly; call generated factory '{3}' in '{4}' instead",
         "Cross-module commands are constructed through generated static dispatch factory helpers that require explicit tenant and idempotency inputs and attach CommandMediationSettings; raw construction outside the owning module, generated files, and test projects is disallowed.");
 
     /// <summary>The LS2072 descriptor under its semantic name: Raw cross-module command constructed outside its owning module, generated files, and tests.</summary>

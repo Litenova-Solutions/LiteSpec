@@ -132,7 +132,7 @@ public sealed class QueryRepositoryAnalyzerHardeningTests
                 void Store(object loan);
             }
 
-            internal sealed class BorrowCopyOnLoanBorrowedEventHandler({|LS2011:ILoanRepository|} loanRepository)
+            internal sealed class BorrowCopyOnLoanBorrowedEventHandler(ILoanRepository loanRepository)
                 : IEventHandler<LoanBorrowedEvent>
             {
             }

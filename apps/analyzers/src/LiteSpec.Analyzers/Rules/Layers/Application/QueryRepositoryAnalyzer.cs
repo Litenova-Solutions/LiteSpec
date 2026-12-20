@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Application;
 
-/// <summary>LS2011: a query handler projects through the read session, not a repository, and a reaction dispatches commands instead of taking a repository.</summary>
+/// <summary>LS2011: a query handler projects through the read session, not a repository. A type implementing IEventHandler is a reaction handler, not a query handler, so this rule never reports it.</summary>
 /// <follows>litespec/core/backend-application#project-queries-directly</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
@@ -131,11 +131,32 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
             Descriptors.LS2011, location, handler.Name, dependency.Name));
     }
 
-    /// <summary>Returns true when the type is a query handler or a reaction; otherwise false.</summary>
+    /// <summary>Returns true when the type is restricted by LS2011: a query handler, or a reaction that does not implement IEventHandler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True for a query handler, so it projects through the read session, or a reaction, so it dispatches commands.</returns>
+    /// <returns>True for a query handler, so it projects through the read session, or a reaction that dispatches commands. A type implementing IEventHandler is checked first and is never restricted, so a reaction handler is never reported as a query handler.</returns>
     private static bool IsRestrictedHandler(INamedTypeSymbol type) =>
-        IsQueryHandler(type) || IsReaction(type);
+        !ImplementsEventHandler(type) && (IsQueryHandler(type) || IsReaction(type));
+
+    /// <summary>Returns true when the type implements IEventHandler; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type implements IEventHandler, so it is a reaction handler and never a query handler for LS2011.</returns>
+    private static bool ImplementsEventHandler(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class)
+        {
+            return false;
+        }
+
+        foreach (var contract in type.AllInterfaces)
+        {
+            if (contract.Name == "IEventHandler")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the type is query handler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>

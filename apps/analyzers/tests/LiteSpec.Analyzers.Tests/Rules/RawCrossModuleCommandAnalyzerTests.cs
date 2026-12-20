@@ -1,5 +1,11 @@
+using System.Collections.Immutable;
+using System.Globalization;
 using LiteSpec.Analyzers.Rules.Layers.Architecture;
 using LiteSpec.Analyzers.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.Tests.Rules;
 
@@ -671,4 +677,170 @@ public sealed class RawCrossModuleCommandAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2072 message names the exact dispatch factory and Contracts project for a command declared in source.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases</proves>
+    [Fact(DisplayName = "LS2072 message names the dispatch factory and Contracts project for a source command")]
+    public async Task MessageNamesFactoryAndContractsProjectForSourceCommand()
+    {
+        var message = await SingleLs2072MessageAsync(
+            [
+                ("Claimwick.Modules/Reading/Application/Reactions/OnBookReserved/LendBookOnBookReservedHandler.cs", """
+                    using Claimwick.Books.Contracts.Books.LendBook;
+
+                    namespace Claimwick.Reading.Application.Reactions.OnBookReserved;
+
+                    internal sealed class LendBookOnBookReservedHandler
+                    {
+                        internal LendBookCommand Build(string bookId) =>
+                            new LendBookCommand(bookId);
+                    }
+                    """),
+                ("Claimwick.Modules/Books/Contracts/Books/LendBook/LendBookCommand.cs", """
+                    namespace Claimwick.Books.Contracts.Books.LendBook;
+
+                    public sealed record LendBookCommand(string BookId);
+                    """),
+            ],
+            [],
+            "Claimwick.Modules");
+
+        Assert.Equal(
+            "'LendBookOnBookReservedHandler' constructs cross-module command 'LendBookCommand' of module 'Books' directly; call generated factory 'LendBookCommandDispatch' in 'Claimwick.Books.Contracts' instead",
+            message);
+    }
+
+    /// <summary>LS2072 message names the dispatch factory and Contracts assembly for a command from a referenced Contracts assembly.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases</proves>
+    [Fact(DisplayName = "LS2072 message names the dispatch factory and Contracts assembly for a referenced command")]
+    public async Task MessageNamesFactoryAndContractsAssemblyForReferencedCommand()
+    {
+        var message = await SingleLs2072MessageAsync(
+            [
+                ("Claimwick.Reading/Application/Reactions/OnBookReserved/LendBookOnBookReservedHandler.cs", """
+                    using Claimwick.Books.Contracts.Books.LendBook;
+
+                    namespace Claimwick.Reading.Application.Reactions.OnBookReserved;
+
+                    internal sealed class LendBookOnBookReservedHandler
+                    {
+                        internal LendBookCommand Build(string bookId) =>
+                            new LendBookCommand(bookId);
+                    }
+                    """),
+            ],
+            [
+                (
+                    "Claimwick.Books.Contracts",
+                    (IReadOnlyList<(string Path, string Source)>)[
+                        ("Books/LendBook/LendBookCommand.cs", """
+                            namespace Claimwick.Books.Contracts.Books.LendBook;
+
+                            public sealed record LendBookCommand(string BookId);
+                            """),
+                    ]),
+            ],
+            "Claimwick.Reading");
+
+        Assert.Equal(
+            "'LendBookOnBookReservedHandler' constructs cross-module command 'LendBookCommand' of module 'Books' directly; call generated factory 'LendBookCommandDispatch' in 'Claimwick.Books.Contracts' instead",
+            message);
+    }
+
+    /// <summary>LS2072 message names a dispatch factory for a command type without the Command suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/application#pass-explicit-mediation-settings-to-nested-use-cases</proves>
+    [Fact(DisplayName = "LS2072 message names the dispatch factory for a non-Command-suffix command")]
+    public async Task MessageNamesFactoryForNonCommandSuffixCommand()
+    {
+        var message = await SingleLs2072MessageAsync(
+            [
+                ("Claimwick.Modules/Reading/Application/Reactions/OnBookReserved/LendBookOnBookReservedHandler.cs", """
+                    using Claimwick.Books.Contracts.Books.LendBook;
+
+                    namespace Claimwick.Reading.Application.Reactions.OnBookReserved;
+
+                    internal sealed class LendBookOnBookReservedHandler
+                    {
+                        internal LendBookRequest Build(string bookId) =>
+                            new LendBookRequest(bookId);
+                    }
+                    """),
+                ("LiteBus/ICommand.cs", CommandAbstractions),
+                ("Claimwick.Modules/Books/Contracts/Books/LendBook/LendBookRequest.cs", """
+                    namespace Claimwick.Books.Contracts.Books.LendBook;
+
+                    public sealed record LendBookRequest(string BookId) : LiteBus.Commands.Abstractions.ICommand<string>;
+                    """),
+            ],
+            [],
+            "Claimwick.Modules");
+
+        Assert.Equal(
+            "'LendBookOnBookReservedHandler' constructs cross-module command 'LendBookRequest' of module 'Books' directly; call generated factory 'LendBookRequestDispatch' in 'Claimwick.Books.Contracts' instead",
+            message);
+    }
+
+    /// <summary>Runs LS2072 over the sources with optional referenced assemblies and returns the single LS2072 message.</summary>
+    /// <param name="files">The main compilation sources, each with its path and text.</param>
+    /// <param name="referencedAssemblies">The referenced assemblies to emit and reference, each with its name and sources.</param>
+    /// <param name="assemblyName">The main compilation assembly name.</param>
+    /// <returns>The formatted LS2072 diagnostic message.</returns>
+    private static async Task<string> SingleLs2072MessageAsync(
+        IReadOnlyList<(string Path, string Source)> files,
+        IReadOnlyList<(string AssemblyName, IReadOnlyList<(string Path, string Source)> Files)> referencedAssemblies,
+        string assemblyName)
+    {
+        var references = new List<MetadataReference>();
+        var trusted = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string ?? string.Empty;
+
+        foreach (var path in trusted.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+        {
+            references.Add(MetadataReference.CreateFromFile(path));
+        }
+
+        foreach (var (referenceName, referenceFiles) in referencedAssemblies)
+        {
+            var referenceTrees = referenceFiles
+                .Select(file => CSharpSyntaxTree.ParseText(file.Source, path: file.Path))
+                .ToList();
+            var referenceCompilation = CSharpCompilation.Create(
+                referenceName,
+                referenceTrees,
+                references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            var referenceErrors = referenceCompilation.GetDiagnostics()
+                .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+                .ToList();
+            Assert.True(referenceErrors.Count == 0, "The referenced source does not compile:\n" + string.Join("\n", referenceErrors));
+
+            using var stream = new MemoryStream();
+            var emit = referenceCompilation.Emit(stream);
+            Assert.True(emit.Success, "The referenced source does not emit:\n" + string.Join("\n", emit.Diagnostics));
+            references.Add(MetadataReference.CreateFromImage(stream.ToArray()));
+        }
+
+        var trees = files
+            .Select(file => CSharpSyntaxTree.ParseText(file.Source, path: file.Path))
+            .ToList();
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            trees,
+            references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+        var errors = compilation.GetDiagnostics()
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .ToList();
+        Assert.True(errors.Count == 0, "The test source does not compile:\n" + string.Join("\n", errors));
+
+        var diagnostics = await compilation
+            .WithAnalyzers(
+                [new RawCrossModuleCommandAnalyzer()],
+                new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty))
+            .GetAnalyzerDiagnosticsAsync(CancellationToken.None);
+        var diagnostic = Assert.Single(diagnostics, candidate => candidate.Id == "LS2072");
+        return diagnostic.GetMessage(CultureInfo.InvariantCulture);
+    }
 }
