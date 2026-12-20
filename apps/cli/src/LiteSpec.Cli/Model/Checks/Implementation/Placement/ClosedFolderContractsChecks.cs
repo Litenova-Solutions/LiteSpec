@@ -41,6 +41,13 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "Generated", StringComparison.OrdinalIgnoreCase)
+                && ChildFolders(child).Count == 0
+                && ChildFiles(child).All(file => file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
             if (IsDeclaredReadModelFolder(owner, name, homes))
             {
                 CheckContractsReadModel(config, child, name, findings);

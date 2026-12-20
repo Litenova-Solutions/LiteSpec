@@ -297,6 +297,45 @@ public sealed class ContractEventsPrecisionTests
         Assert.Contains(plan.Files, file => file.Content.Contains("[MessageContract(\"lending.loan-borrowed\", 1)]", StringComparison.Ordinal));
     }
 
+    /// <summary>A hand-written contract event claiming the same <c>[MessageContract]</c> wire name under a different type name suppresses the generated sibling so LiteBus never sees a duplicate contract registration at startup.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenContractEventWithSameWireNameSuppressesGeneratedSibling()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var handDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Contracts", "Loans", "Events");
+        Directory.CreateDirectory(handDir);
+        File.WriteAllText(
+            Path.Combine(handDir, "CustomLoanBorrowedModuleEvent.cs"),
+            """
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Library.Lending.Contracts.Loans.Events;
+
+            /// <summary>Custom hand-written module event.</summary>
+            /// <implements>module-event/lending.loan-borrowed</implements>
+            [MessageContract("lending.loan-borrowed.module", 1)]
+            public sealed record CustomLoanBorrowedModuleEvent(System.Guid LoanId);
+            """);
+
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "borrowed", "borrowed.yaml"),
+            """{"title": "Loan borrowed", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var moduleEvent = TestModel.Record(
+            "module-event",
+            "module-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "module-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent to a reader.", "translates": "domain-event/loan.borrowed", "fields": ["loanId"]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, moduleEvent);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "contract-events"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+    }
+
     /// <summary>The sync plan renders an integration record money field as primitive decimal and currency code fields.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

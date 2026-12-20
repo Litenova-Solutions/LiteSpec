@@ -1224,10 +1224,18 @@ static partial class SyncPlan
                 IsIntegrationEvent: false,
                 TranslatedDomainFields: domainFields);
 
+            var wireName = ContractEventsRenderer.ContractNameOf(contractEvent, eventNamespace);
+
             if (!ContractEventsRenderer.RegisterWireName(
                     emittedWireNames,
-                    ContractEventsRenderer.ContractNameOf(contractEvent, eventNamespace),
+                    wireName,
                     record.Id))
+            {
+                continue;
+            }
+
+            if (!CurrentOptions.BypassSuppression
+                && FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is not null)
             {
                 continue;
             }
@@ -1324,10 +1332,18 @@ static partial class SyncPlan
                 IsIntegrationEvent: true,
                 TranslatedDomainFields: domainFields);
 
+            var wireName = ContractEventsRenderer.ContractNameOf(contractEvent, eventNamespace);
+
             if (!ContractEventsRenderer.RegisterWireName(
                     emittedWireNames,
-                    ContractEventsRenderer.ContractNameOf(contractEvent, eventNamespace),
+                    wireName,
                     record.Id))
+            {
+                continue;
+            }
+
+            if (!CurrentOptions.BypassSuppression
+                && FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is not null)
             {
                 continue;
             }

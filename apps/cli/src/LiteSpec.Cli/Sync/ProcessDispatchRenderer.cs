@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
@@ -63,6 +65,16 @@ static class ProcessDispatchRenderer
         IReadOnlyList<string> UsingNamespaces,
         IReadOnlyList<CommandUsingAlias> Aliases,
         IReadOnlyList<string> DeclaredTypeNames);
+
+    /// <summary>Per-model cache of indexed C# source file paths and declared type names under each scanned root directory.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, ConcurrentDictionary<string, RootTypeFileIndex>> RootTypeFileCache = new();
+
+    /// <summary>Cached C# file index under one scanned directory root, avoiding repeated recursive walks and re-parsing of shared TypedIds files across dispatch factories.</summary>
+    /// <param name="FilesByFileName">File paths keyed case-insensitively by file name.</param>
+    /// <param name="TypedIdFiles">Paths of <c>TypedIds.generated.cs</c> / <c>TypedIds.cs</c> files with their parsed top-level type names.</param>
+    private sealed record RootTypeFileIndex(
+        Dictionary<string, List<string>> FilesByFileName,
+        List<(string Path, HashSet<string> TypeNames)> TypedIdFiles);
 
     /// <summary>The simple type names that need no declaration lookup when a Contracts dispatch factory names them: framework primitives, framework values, and generic wrappers.</summary>
     private static readonly HashSet<string> FrameworkTypeNames = new(StringComparer.OrdinalIgnoreCase)
@@ -1374,32 +1386,102 @@ static class ProcessDispatchRenderer
 
         foreach (var root in roots)
         {
-            foreach (var file in SourceTree.Files(root, ".cs"))
+            var rootIndex = GetRootTypeFileIndex(model, root);
+
+            foreach (var candidateName in new[] { token + ".cs", token + ".generated.cs" })
             {
-                if (!IsTypeFile(file) || SyncPlan.IsDeletedPath(file))
+                if (!rootIndex.FilesByFileName.TryGetValue(candidateName, out var candidateFiles))
                 {
                     continue;
                 }
 
-                string text;
+                foreach (var file in candidateFiles)
+                {
+                    if (SyncPlan.IsDeletedPath(file))
+                    {
+                        continue;
+                    }
 
-                try
-                {
-                    text = File.ReadAllText(file);
-                }
-                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                {
-                    continue;
-                }
+                    string text;
 
-                if (DeclaresType(CSharpSyntaxTree.ParseText(text, path: file).GetCompilationUnitRoot(), token))
+                    try
+                    {
+                        text = File.ReadAllText(file);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    if (DeclaresType(CSharpSyntaxTree.ParseText(text, path: file).GetCompilationUnitRoot(), token))
+                    {
+                        Add(Path.GetFullPath(file));
+                    }
+                }
+            }
+
+            foreach (var (typedIdFile, typeNames) in rootIndex.TypedIdFiles)
+            {
+                if (!SyncPlan.IsDeletedPath(typedIdFile) && typeNames.Contains(token))
                 {
-                    Add(Path.GetFullPath(file));
+                    Add(typedIdFile);
                 }
             }
         }
 
         return paths;
+    }
+
+    /// <summary>Returns the cached C# file-name and TypedIds index for one root directory under <paramref name="model"/>.</summary>
+    /// <param name="model">The built project model owning the cache.</param>
+    /// <param name="root">The normalized directory root to index.</param>
+    /// <returns>The cached <see cref="RootTypeFileIndex"/>.</returns>
+    private static RootTypeFileIndex GetRootTypeFileIndex(ProjectModel model, string root)
+    {
+        var cache = RootTypeFileCache.GetOrCreateValue(model);
+        return cache.GetOrAdd(root, static dir =>
+        {
+            var filesByFileName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            var typedIdFiles = new List<(string Path, HashSet<string> TypeNames)>();
+
+            foreach (var file in SourceTree.Files(dir, ".cs"))
+            {
+                var full = Path.GetFullPath(file);
+                var name = Path.GetFileName(full);
+
+                if (string.Equals(name, "TypedIds.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(name, "TypedIds.cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        var text = File.ReadAllText(full);
+                        var parsedRoot = CSharpSyntaxTree.ParseText(text, path: full).GetCompilationUnitRoot();
+                        var declared = new HashSet<string>(
+                            parsedRoot.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                                .Select(declaration => declaration.Identifier.ValueText)
+                                .Where(identifier => identifier.Length > 0),
+                            StringComparer.Ordinal);
+                        typedIdFiles.Add((full, declared));
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        // Ignore unreadable files.
+                    }
+
+                    continue;
+                }
+
+                if (!filesByFileName.TryGetValue(name, out var bucket))
+                {
+                    bucket = [];
+                    filesByFileName[name] = bucket;
+                }
+
+                bucket.Add(full);
+            }
+
+            return new RootTypeFileIndex(filesByFileName, typedIdFiles);
+        });
     }
 
     /// <summary>Whether one compilation unit declares one simple type name.</summary>

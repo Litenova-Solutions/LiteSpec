@@ -763,6 +763,7 @@ static partial class SyncPlan
     /// <param name="InsensitiveGenerated">Case-insensitive type-name to actual name and namespace map for <c>*.generated.cs</c> files.</param>
     /// <param name="MessageContracts">Case-insensitive contract-name to hand-written type declaration map for non-generated files.</param>
     /// <param name="DomainEvents">Case-insensitive domain-event record identifier to hand-written type name and namespace map for non-generated files.</param>
+    /// <param name="ContractEvents">Case-insensitive contract-event record identifier to hand-written type name and namespace map for non-generated files carrying both <c>&lt;implements&gt;</c> and <c>[MessageContract]</c>.</param>
     /// <param name="HasCode">Whether either folder exists on disk or holds parsed source trees.</param>
     private sealed record ModuleTypeIndex(
         Dictionary<string, string> ExactDeclared,
@@ -771,6 +772,7 @@ static partial class SyncPlan
         Dictionary<string, (string TypeName, string Namespace)> InsensitiveGenerated,
         Dictionary<string, MessageContractDeclaration> MessageContracts,
         Dictionary<string, (string TypeName, string Namespace)> DomainEvents,
+        Dictionary<string, (string TypeName, string Namespace)> ContractEvents,
         bool HasCode);
 
     /// <summary>
@@ -949,6 +951,35 @@ static partial class SyncPlan
 
         return index.MessageContracts.TryGetValue(contractName, out var declaration)
             ? declaration
+            : null;
+    }
+
+    /// <summary>
+    ///     Finds the declared C# type name and namespace of a hand-written contract event in
+    ///     non-<c>*.generated.cs</c> files carrying both <c>[MessageContract]</c> and
+    ///     <c>&lt;implements&gt;<paramref name="recordId" />&lt;/implements&gt;</c>, matched
+    ///     case-insensitively and cached per <see cref="ProjectModel" />.
+    /// </summary>
+    /// <param name="model">The optional built project model whose source trees and cache are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="recordId">The module-event or integration-event record identifier to locate.</param>
+    /// <returns>The declared type name and namespace when found; otherwise null.</returns>
+    internal static (string TypeName, string Namespace)? FindDeclaredContractEvent(
+        ProjectModel? model,
+        string moduleFolder,
+        string? contractsFolder,
+        string recordId)
+    {
+        if (string.IsNullOrWhiteSpace(recordId))
+        {
+            return null;
+        }
+
+        var index = GetModuleTypeIndex(model, moduleFolder, contractsFolder);
+
+        return index.ContractEvents.TryGetValue(recordId, out var declared)
+            ? declared
             : null;
     }
 
@@ -1150,6 +1181,7 @@ static partial class SyncPlan
         var insensitiveGenerated = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
         var messageContracts = new Dictionary<string, MessageContractDeclaration>(StringComparer.OrdinalIgnoreCase);
         var domainEvents = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
+        var contractEvents = new Dictionary<string, (string TypeName, string Namespace)>(StringComparer.OrdinalIgnoreCase);
 
         var roots = new List<string>();
         var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1226,18 +1258,29 @@ static partial class SyncPlan
                     exactDeclared.TryAdd(name, ns);
                     insensitiveDeclared.TryAdd(name, (name, ns));
 
-                    if (TryReadMessageContract(declaration, root, out var contractName, out var version))
+                    var hasMessageContract = TryReadMessageContract(declaration, root, out var contractName, out var version);
+
+                    if (hasMessageContract)
                     {
                         messageContracts.TryAdd(contractName, new MessageContractDeclaration(name, ns, version));
                     }
 
                     foreach (var mark in MarkReader.Read(declaration))
                     {
-                        if (mark.Verb == MarkVerb.Implements
-                            && mark.ProvesImplementation
-                            && mark.RecordId.StartsWith("domain-event/", StringComparison.OrdinalIgnoreCase))
+                        if (mark.Verb != MarkVerb.Implements || !mark.ProvesImplementation)
+                        {
+                            continue;
+                        }
+
+                        if (mark.RecordId.StartsWith("domain-event/", StringComparison.OrdinalIgnoreCase))
                         {
                             domainEvents.TryAdd(mark.RecordId, (name, ns));
+                        }
+                        else if (hasMessageContract
+                            && (mark.RecordId.StartsWith("module-event/", StringComparison.OrdinalIgnoreCase)
+                                || mark.RecordId.StartsWith("integration-event/", StringComparison.OrdinalIgnoreCase)))
+                        {
+                            contractEvents.TryAdd(mark.RecordId, (name, ns));
                         }
                     }
                 }
@@ -1312,7 +1355,7 @@ static partial class SyncPlan
             }
         }
 
-        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, messageContracts, domainEvents, hasCode);
+        return new ModuleTypeIndex(exactDeclared, insensitiveDeclared, exactGenerated, insensitiveGenerated, messageContracts, domainEvents, contractEvents, hasCode);
     }
 
     /// <summary>Extracts a <c>[MessageContract(name, version)]</c> attribute applied to <paramref name="declaration" />.</summary>
