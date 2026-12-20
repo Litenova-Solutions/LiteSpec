@@ -14,7 +14,7 @@ Whether a rule runs on a file comes down to four facts.
 
 The record layers the project claims in `layers` in `.litespec/project.yaml` decide which rules run at all. The build props read that block into the `LiteSpecImplementation` and `LiteSpecProof` properties and make them visible to the compiler, and a project can also set either property itself to name another practice.
 
-A project that claims neither layer runs no rule, and the generator writes no source and reports no diagnostic. A claim of Implementation with either practice runs the traceability rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5017`, and `LiteSpecImplementation` set to `litespec` also runs every architecture rule. A claim of Proof runs `LS4001` to `LS4010`. An absent property reads as `litespec`, which matches what a project with no `layers` block claims.
+A project that claims neither layer runs no rule, and the generator writes no source and reports no diagnostic. A claim of Implementation with either practice runs the traceability rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5018`, and `LiteSpecImplementation` set to `litespec` also runs every architecture rule. A claim of Proof runs `LS4001` to `LS4010`. An absent property reads as `litespec`, which matches what a project with no `layers` block claims.
 
 ### File Layers
 
@@ -48,7 +48,7 @@ Each rule runs only in the layers its provision covers:
 - `LS5012` runs in Domain, Application, Infrastructure, and WebApi, where the generator writes role entries.
 - `LS5014` runs in every layer, including Test, on each type a file declares with a development-shortcut tag.
 - `LS5015` runs in every claimed compilation, on each source file that resolves to no architecture layer or declares an unknown `LiteSpecLayer`.
-- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS2072` runs in every claimed production layer outside the owning module, as the [LS2072](rules/ls2072.md) page states. `LS2073`, `LS2074`, `LS2075`, and `LS2077` run on Application and Worker files, `LS2076` runs on Application files, and `LS2078` runs on Infrastructure, ReadModels, WebApi, and Mcp files. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states, and `LS5017` runs on claimed Application files, as the [LS5017](rules/ls5017.md) page states.
+- `LS2070` and `LS2071` run on Application, Infrastructure, and Worker files, as the [LS2070](rules/ls2070.md) and [LS2071](rules/ls2071.md) pages state. `LS2072` runs in every claimed production layer outside the owning module, as the [LS2072](rules/ls2072.md) page states. `LS2073`, `LS2074`, `LS2075`, and `LS2077` run on Application and Worker files, `LS2076` runs on Application files, and `LS2078` runs on Infrastructure, ReadModels, WebApi, and Mcp files. `LS5016` runs in every layer, as the [LS5016](rules/ls5016.md) page states, and `LS5017` runs on claimed Application files, as the [LS5017](rules/ls5017.md) page states. `LS5018` runs incremental spec-to-code parity checks when `litespec-model.json` is provided as an `AdditionalFile`, as the [LS5018](rules/ls5018.md) page states.
 
 The analyzers skip generated code.
 

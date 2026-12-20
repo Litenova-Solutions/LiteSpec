@@ -147,7 +147,7 @@ Rules `LS4001` to `LS4010` run in test projects only, and only in a project that
 
 ## Traceability Rules
 
-Rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5017` run across layers, as each page states.
+Rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5018` run across layers, as each page states.
 
 - [LS5003: Code Element Carries the Wrong Number of Marks](ls5003.md): reports an element whose mark count differs from what its kind takes.
 - [LS5004: Mark Uses the Undeclared Style](ls5004.md): reports a mark in the style the project did not declare.
@@ -159,3 +159,4 @@ Rules `LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS501
 - [LS5015: Code File Inside Claimed Root Resolves to No Layer](ls5015.md): reports a non-generated C# file inside a claimed source or test root that resolves to no architecture layer.
 - [LS5016: Mark Uses Invalid or Missing Facet](ls5016.md): reports a supporting artifact mark with a missing or invalid facet, or a primary mark with a facet.
 - [LS5017: Application Type Has No Recognized Role](ls5017.md): reports a top-level class or struct in a claimed Application folder outside exempt folders without a recognized role suffix.
+- [LS5018: Code Disagrees With Synced Model Bridge](ls5018.md): reports spec-to-code parity mismatches against the synced `litespec-model.json` Roslyn `AdditionalFile`.

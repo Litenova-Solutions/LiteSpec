@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
+using System.Text.Json;
+using LiteSpec.Cli.Model.Cache;
 using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Checks.Behavior;
 using LiteSpec.Cli.Model.Checks.Governance;
@@ -15,6 +18,7 @@ using LiteSpec.Cli.Model.Checks.RecordShape;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Model;
 
@@ -73,6 +77,9 @@ static partial class Checker
     /// <param name="run">The check delegate.</param>
     /// <returns>The check tagged Proof.</returns>
     private static TaggedCheck Proof(Action<ProjectModel, List<Finding>> run) => new(run, RecordLayer.Proof);
+
+    /// <summary>The findings cache format version: bumped whenever the key inputs or the cached findings layout change, so a scoped run never reuses findings an older checker stored.</summary>
+    private const string FindingsCacheVersion = "findings-cache-v3";
 
     /// <summary>The names of the checks that ran in the last timed check of each model, in reporting order.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, string[]> RanCheckNames = new();
@@ -297,11 +304,27 @@ static partial class Checker
     public static (IReadOnlyList<Finding> Findings, IReadOnlyList<Finding> Covered) Check(ProjectModel model, bool collectTimings = false)
     {
         var started = collectTimings ? Stopwatch.GetTimestamp() : 0;
+        var scope = ModelBuilder.ScopedModulesOf(model);
+
+        // A scoped check whose inputs still hash to the cached key reuses the findings the
+        // last scoped run stored under .litespec/.cache/ instead of re-evaluating the checks.
+        // Timed runs never read the cache, so their timings always measure real check work.
+        if (scope is not null
+            && !collectTimings
+            && TryReadFindingsCache(model, scope, out var cachedFindings, out var cachedCovered))
+        {
+            ModelBuilder.CacheStatsOf(model).FindingsCacheHits++;
+            return (cachedFindings, cachedCovered);
+        }
 
         // The checks only read the built model, so they run in parallel, each into its
         // own list, taking the next check as a thread frees; the lists join in the order above.
         // A check tagged with an unclaimed layer is skipped before it runs: every code it can
         // emit names that layer, so the layer filter below would discard each of its findings.
+        // A scoped check runs every check against the scoped model view instead: only the
+        // affected modules and their direct contract dependents (plus the records they cite)
+        // enter the view, so untouched modules are never scanned, on the first scoped run too.
+        var checkModel = scope is not null ? ModelBuilder.ScopedModelOf(model, scope) : model;
         var raised = new List<Finding>[Checks.Length];
         var checkMs = collectTimings ? new long[Checks.Length] : null;
 
@@ -315,12 +338,12 @@ static partial class Checker
         // not-yet-built index or the shared tree cache would otherwise hold the
         // other WideStack threads at its build, and that wait would land in
         // every waiting check's wall time under load.
-        _ = model.ById;
-        _ = model.RecordsByType;
+        _ = checkModel.ById;
+        _ = checkModel.RecordsByType;
 
-        if (model.Config.ReadsCode)
+        if (checkModel.Config.ReadsCode)
         {
-            _ = LiteSpec.Cli.Model.Checks.Review.ReviewSources.Trees(model);
+            _ = LiteSpec.Cli.Model.Checks.Review.ReviewSources.Trees(checkModel);
         }
 
         WideStack.ForEach(Checks.Length, index =>
@@ -335,7 +358,7 @@ static partial class Checker
 
             var own = new List<Finding>();
             var checkStart = collectTimings ? Stopwatch.GetTimestamp() : 0;
-            tagged.Run(model, own);
+            tagged.Run(checkModel, own);
 
             if (checkMs is not null)
             {
@@ -345,7 +368,7 @@ static partial class Checker
             raised[index] = own;
         });
 
-        var findings = new List<Finding>(model.Problems);
+        var findings = new List<Finding>(checkModel.Problems);
 
         foreach (var own in raised)
         {
@@ -354,6 +377,11 @@ static partial class Checker
 
         // A project reports only the findings its layer claims cover.
         findings.RemoveAll(finding => !model.Config.Layers.Covers(finding.Code, model.Config.Extensions));
+
+        // The model cache folder holds tool output the builder itself writes under
+        // .litespec/.cache/, so no finding may point at it: it is safe to delete at any
+        // time and never part of the closed folder set a consumer authors.
+        findings.RemoveAll(finding => IsCacheFinding(model, finding));
 
         findings.Sort((left, right) =>
         {
@@ -383,7 +411,21 @@ static partial class Checker
             .Select(group => group.First())
             .ToList();
 
+        // A scoped check reports only the findings of its affected modules and their direct
+        // contract dependents, exactly the findings a full run scopes to the same modules.
+        if (scope is not null)
+        {
+            findings.RemoveAll(finding => !ModelBuilder.InScope(model, finding, scope));
+        }
+
+        // Waivers partition against the full model, so a waiver recorded outside the scope
+        // still covers the in-scope finding it names, exactly as a full run partitions it.
         var result = Suppress(model, findings);
+
+        if (scope is not null && !collectTimings)
+        {
+            WriteFindingsCache(model, scope, result.Findings, result.Covered);
+        }
 
         if (collectTimings)
         {
@@ -391,6 +433,23 @@ static partial class Checker
         }
 
         return result;
+    }
+
+    /// <summary>Whether the finding sits on the model cache folder the builder writes under <c>.litespec/.cache/</c>.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="finding">The finding to test.</param>
+    /// <returns>True when the finding's path is the cache folder or sits under it.</returns>
+    private static bool IsCacheFinding(ProjectModel model, Finding finding)
+    {
+        if (finding.Path.Length == 0)
+        {
+            return false;
+        }
+
+        var relative = Path.GetRelativePath(model.Config.Root, Path.GetFullPath(finding.Path)).Replace('\\', '/');
+
+        return relative.Equals(ModelCacheStore.RelativeDirectory, StringComparison.Ordinal)
+            || relative.StartsWith(ModelCacheStore.RelativeDirectory + "/", StringComparison.Ordinal);
     }
 
     /// <summary>Stores the checks phase makespan and the eight slowest individual checks by wall time under parallel load on the model's timings.</summary>
@@ -438,6 +497,451 @@ static partial class Checker
     /// <returns>The type and method name of the check.</returns>
     private static string CheckName(Action<ProjectModel, List<Finding>> check) =>
         check.Method.DeclaringType is { } type ? $"{type.Name}.{check.Method.Name}" : check.Method.Name;
+
+    /// <summary>
+    ///     The findings cache key of one scoped check: the checker version and check set, the
+    ///     combined content hash of every file the checks read (records, problems, backend,
+    ///     screens, frontend facts, tests, the test run, the proof ledger and measures), the
+    ///     project and carried-release configuration, plus the scoped modules, the module
+    ///     filter, the changed files by content hash and the day, so any input change, any
+    ///     check-logic change or any waiver expiry date change misses the cache.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="scope">The affected and direct dependent module names.</param>
+    /// <returns>The combined SHA-256 cache key.</returns>
+    private static string FindingsCacheKey(ProjectModel model, HashSet<string> scope)
+    {
+        var config = model.Config;
+        var entries = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["checker-version"] = FindingsCacheVersion,
+            ["checks"] = ModelCacheStore.HashText(string.Join(",", Checks.Select(check => CheckName(check.Run)))),
+            ["scope"] = ModelCacheStore.HashText(string.Join(",", scope.OrderBy(name => name, StringComparer.Ordinal))),
+            ["only-module"] = model.OnlyModule ?? "",
+            ["date"] = DateTime.UtcNow.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["shape"] = config.Shape,
+            ["stacks"] = string.Join(",", config.Stacks),
+            ["extensions"] = string.Join(",", config.Extensions),
+            ["manifest"] = LiteSpecHome.Root is { } home
+                ? ModelCacheStore.HashFile(Path.Combine(home, LiteSpecHome.ManifestFile))
+                : "",
+        };
+
+        string Resolve(string path) => Path.IsPathRooted(path) ? path : Path.Combine(config.Root, path);
+
+        void AddFile(string file)
+        {
+            if (file.Length > 0)
+            {
+                // Frontend and test facts carry root-relative file paths; resolve them against
+                // the consumer root so their content hashes decide the key on every run.
+                var full = Resolve(file);
+                entries[RelativeToRoot(config.Root, full)] = ModelCacheStore.HashFile(full);
+            }
+        }
+
+        void AddText(string key, string text) => entries[key] = ModelCacheStore.HashText(text);
+
+        foreach (var file in model.Records
+            .Where(record => !record.Derived && record.File.Length > 0)
+            .Select(record => record.File)
+            .Distinct(StringComparer.Ordinal))
+        {
+            AddFile(file);
+        }
+
+        foreach (var problem in model.Problems)
+        {
+            AddFile(problem.Path);
+        }
+
+        foreach (var file in model.SourceTrees.Keys)
+        {
+            AddFile(file);
+        }
+
+        foreach (var screen in model.Screens)
+        {
+            AddFile(screen.File);
+        }
+
+        foreach (var comment in model.ScreenComments)
+        {
+            AddFile(comment.File);
+        }
+
+        foreach (var test in model.BrowserTests)
+        {
+            AddFile(test.File);
+        }
+
+        foreach (var test in model.Tests)
+        {
+            AddFile(test.File);
+        }
+
+        foreach (var comment in model.TestComments)
+        {
+            AddFile(comment.File);
+        }
+
+        foreach (var element in model.Code.Elements)
+        {
+            AddFile(element.File);
+        }
+
+        foreach (var handler in model.Code.Handlers)
+        {
+            AddFile(handler.File);
+        }
+
+        foreach (var reaction in model.Code.Reactions)
+        {
+            AddFile(reaction.File);
+        }
+
+        foreach (var job in model.Code.Jobs)
+        {
+            AddFile(job.File);
+        }
+
+        foreach (var codeEvent in model.Code.Events)
+        {
+            AddFile(codeEvent.File);
+        }
+
+        foreach (var decision in model.Code.OutboxDecisions)
+        {
+            AddFile(decision.File);
+        }
+
+        foreach (var producer in model.Code.EventProducers)
+        {
+            AddFile(producer.File);
+        }
+
+        foreach (var literal in model.Code.Literals)
+        {
+            AddFile(literal.File);
+        }
+
+        foreach (var stray in model.Code.StrayMarks)
+        {
+            AddFile(stray.File);
+        }
+
+        foreach (var seed in model.Code.Seeds)
+        {
+            AddFile(seed.File);
+        }
+
+        foreach (var comment in model.Code.Comments)
+        {
+            AddFile(comment.File);
+        }
+
+        foreach (var endpoint in model.Code.Endpoints)
+        {
+            AddFile(endpoint.File);
+        }
+
+        foreach (var method in model.Code.AggregateMethods)
+        {
+            AddFile(method.File);
+        }
+
+        foreach (var action in model.Code.AuditActions)
+        {
+            AddFile(action.File);
+        }
+
+        foreach (var type in model.Code.DomainTypes)
+        {
+            AddFile(type.File);
+        }
+
+        foreach (var implementation in model.Code.RepositoryImplementations)
+        {
+            AddFile(implementation.File);
+        }
+
+        foreach (var refusalSet in model.RefusalSets)
+        {
+            AddFile(refusalSet.File);
+        }
+
+        var facts = ModelBuilder.FrontendCodingFactsOf(model);
+
+        foreach (var fact in facts.Invalidations)
+        {
+            AddFile(fact.File);
+        }
+
+        foreach (var fact in facts.PrefetchCatches)
+        {
+            AddFile(fact.File);
+        }
+
+        foreach (var fact in facts.RefusalSwitches)
+        {
+            AddFile(fact.File);
+        }
+
+        foreach (var fact in facts.VitestTests)
+        {
+            AddFile(fact.File);
+        }
+
+        foreach (var flags in facts.TsConfigFlags.Values)
+        {
+            AddFile(flags.File);
+        }
+
+        AddFile(LiteSpec.Cli.Model.Proof.ProofLedger.PathOf(config));
+        AddText(
+            "ledger",
+            string.Join(
+                "\n",
+                model.Ledger.Entries
+                    .OrderBy(entry => entry.Key, StringComparer.Ordinal)
+                    .Select(entry => $"{entry.Key}={entry.Value.Commit}|{entry.Value.Outcome}|{entry.Value.Run}|{entry.Value.TreeHash}|{entry.Value.Plane ?? ""}")));
+
+        AddText(
+            "measures",
+            string.Join(
+                "\n",
+                model.Measures
+                    .OrderBy(measure => measure.Tool, StringComparer.Ordinal)
+                    .ThenBy(measure => measure.Check, StringComparer.Ordinal)
+                    .ThenBy(measure => measure.Source, StringComparer.Ordinal)
+                    .Select(measure => $"{measure.Tool}|{measure.Check}|{measure.Passed}|{measure.Value ?? ""}|{measure.Source}")));
+
+        foreach (var measure in model.Measures)
+        {
+            if (measure.Source.Length > 0 && File.Exists(Resolve(measure.Source)))
+            {
+                AddFile(Resolve(measure.Source));
+            }
+        }
+
+        if (model.TestRun is { } run)
+        {
+            foreach (var file in run.Files)
+            {
+                AddFile(Resolve(file));
+            }
+
+            var text = new StringBuilder();
+            text.Append(run.Total).Append('|').Append(run.Passed).Append('|').Append(run.Failed).Append('|').Append(run.Date ?? "").Append('\n');
+            text.AppendJoin('\n', run.Flaky.OrderBy(name => name, StringComparer.Ordinal)).Append('\n');
+
+            foreach (var (name, outcome) in run.OutcomeByTest.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                text.Append(name).Append('=').Append(outcome).Append('\n');
+            }
+
+            foreach (var (name, outcome) in run.OutcomeByMethod.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                text.Append(name).Append('=').Append(outcome).Append('\n');
+            }
+
+            foreach (var (name, outcome) in run.OutcomeByTitle.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                text.Append(name).Append('=').Append(outcome).Append('\n');
+            }
+
+            foreach (var (name, outcome) in run.OutcomeByScenario.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+            {
+                text.Append(name).Append('=').Append(outcome).Append('\n');
+            }
+
+            AddText("test-run", text.ToString());
+        }
+
+        AddFile(Path.Combine(config.Root, ".litespec", "project.yaml"));
+
+        var changed = ModelBuilder.ChangedFilesOf(model);
+
+        if (changed is not null)
+        {
+            foreach (var file in changed.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                var relative = RelativeToRoot(config.Root, file);
+
+                if (!relative.StartsWith(".litespec/.cache/", StringComparison.Ordinal))
+                {
+                    entries[$"changed:{relative}"] = ModelCacheStore.HashFile(file);
+                }
+            }
+        }
+
+        return ModelCacheStore.CombineHashes(entries.Select(entry => (entry.Key, entry.Value)));
+    }
+
+    /// <summary>The file path relative to the consumer root with forward slashes, for cache keys.</summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="file">The full file path.</param>
+    /// <returns>The relative path.</returns>
+    private static string RelativeToRoot(string root, string file) =>
+        Path.GetRelativePath(root, Path.GetFullPath(file)).Replace('\\', '/');
+
+    /// <summary>Loads the scoped findings an unchanged scoped run stored under <c>.litespec/.cache/</c>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="scope">The affected and direct dependent module names.</param>
+    /// <param name="findings">The standing findings the cache lists.</param>
+    /// <param name="covered">The covered findings the cache lists.</param>
+    /// <returns>True when a matching cache entry was loaded; otherwise false.</returns>
+    private static bool TryReadFindingsCache(
+        ProjectModel model,
+        HashSet<string> scope,
+        out IReadOnlyList<Finding> findings,
+        out IReadOnlyList<Finding> covered)
+    {
+        findings = [];
+        covered = [];
+        var key = FindingsCacheKey(model, scope);
+
+        if (!new ModelCacheStore(model.Config.Root).TryReadJson("check-findings", key, key, out var document)
+            || document is null)
+        {
+            return false;
+        }
+
+        using (document)
+        {
+            if (!document.RootElement.TryGetProperty("payload", out var payload)
+                || !payload.TryGetProperty("findings", out var findingsNode)
+                || findingsNode.ValueKind != JsonValueKind.Array
+                || !payload.TryGetProperty("covered", out var coveredNode)
+                || coveredNode.ValueKind != JsonValueKind.Array)
+            {
+                return false;
+            }
+
+            var standing = ReadFindings(findingsNode);
+            var waived = ReadFindings(coveredNode);
+
+            if (standing is null || waived is null)
+            {
+                return false;
+            }
+
+            findings = standing;
+            covered = waived;
+            return true;
+        }
+    }
+
+    /// <summary>Reads one cached findings array, or null when one entry is malformed.</summary>
+    /// <param name="array">The cached findings array.</param>
+    /// <returns>The findings, or null on a malformed entry.</returns>
+    private static List<Finding>? ReadFindings(JsonElement array)
+    {
+        var findings = new List<Finding>();
+
+        foreach (var entry in array.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object
+                || StringProperty(entry, "code") is not { Length: > 0 } code
+                || StringProperty(entry, "message") is not { } message
+                || StringProperty(entry, "path") is not { } path
+                || !entry.TryGetProperty("line", out var lineNode)
+                || lineNode.ValueKind != JsonValueKind.Number
+                || !lineNode.TryGetInt32(out var line))
+            {
+                return null;
+            }
+
+            findings.Add(new Finding(code, message, path, line, StringProperty(entry, "subject"))
+            {
+                Reader = StringProperty(entry, "reader"),
+                ReaderIsQualified = !entry.TryGetProperty("readerIsQualified", out var qualifiedNode)
+                    || qualifiedNode.ValueKind != JsonValueKind.False,
+            });
+        }
+
+        return findings;
+    }
+
+    /// <summary>Reads one string property of a cached JSON object, or null when it is missing, null or not a string.</summary>
+    /// <param name="entry">The cached JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The string value, or null.</returns>
+    private static string? StringProperty(JsonElement entry, string name) =>
+        entry.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+
+    /// <summary>Stores the scoped findings of one check under <c>.litespec/.cache/</c> keyed by the findings cache key.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="scope">The affected and direct dependent module names.</param>
+    /// <param name="findings">The standing findings to store.</param>
+    /// <param name="covered">The covered findings to store.</param>
+    private static void WriteFindingsCache(
+        ProjectModel model,
+        HashSet<string> scope,
+        IReadOnlyList<Finding> findings,
+        IReadOnlyList<Finding> covered)
+    {
+        var key = FindingsCacheKey(model, scope);
+        new ModelCacheStore(model.Config.Root).WriteJson("check-findings", key, key, writer =>
+        {
+            writer.WriteStartObject();
+            writer.WritePropertyName("findings");
+            writer.WriteStartArray();
+
+            foreach (var finding in findings)
+            {
+                WriteFinding(writer, finding);
+            }
+
+            writer.WriteEndArray();
+            writer.WritePropertyName("covered");
+            writer.WriteStartArray();
+
+            foreach (var finding in covered)
+            {
+                WriteFinding(writer, finding);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+        ModelBuilder.CacheStatsOf(model).FindingsCacheWrites++;
+    }
+
+    /// <summary>Writes one finding as one cached JSON object.</summary>
+    /// <param name="writer">The JSON writer.</param>
+    /// <param name="finding">The finding to write.</param>
+    private static void WriteFinding(Utf8JsonWriter writer, Finding finding)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("code", finding.Code);
+        writer.WriteString("message", finding.Message);
+        writer.WriteString("path", finding.Path);
+        writer.WriteNumber("line", finding.Line);
+
+        if (finding.Subject is null)
+        {
+            writer.WriteNull("subject");
+        }
+        else
+        {
+            writer.WriteString("subject", finding.Subject);
+        }
+
+        if (finding.Reader is null)
+        {
+            writer.WriteNull("reader");
+        }
+        else
+        {
+            writer.WriteString("reader", finding.Reader);
+        }
+
+        writer.WriteBoolean("readerIsQualified", finding.ReaderIsQualified);
+        writer.WriteEndObject();
+    }
 
     /// <summary>Partitions findings into the ones that stand and the ones a waiver covers.</summary>
     /// <param name="model">The built project model the findings belong to.</param>

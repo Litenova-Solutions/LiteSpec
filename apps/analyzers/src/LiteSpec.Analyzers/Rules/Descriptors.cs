@@ -1002,6 +1002,15 @@ internal static class Descriptors
         "'{0}' has no recognized Application role; name it with a role suffix or move it into an exempt folder",
         "Every top-level type in a claimed Application-classified file plays a recognized role: a command, query or event handler, a job, a schedule, a selection, a validator, a parser, a mappings class, a cursor, a context loader, a projection, an orchestrator, a state, options, an options validator, or a startup check. The rule follows the classified layer, not an Application path segment, and Contexts is not an exempt folder. Message parts live in Inputs and Outputs, definitions in Definitions, notifications in Notifications, and host wiring in Startup.");
 
+    /// <summary>The LS5018 descriptor: Code disagrees with the synced litespec-model.json AdditionalFile bridge.</summary>
+    public static readonly DiagnosticDescriptor LS5018 = Create("LS5018", TraceabilityCategory, PointToRecords,
+        "Code disagrees with synced model bridge",
+        "'{0}' disagrees with litespec-model.json: {1}",
+        "When litespec-model.json is supplied as a Roslyn AdditionalFile, handlers, reactions, audit definitions, and cross-module dispatches must match the synced records for marks, reaction event visibility, declared cross-module dispatches, and audit reason sources.");
+
+    /// <summary>The LS5018 descriptor under its semantic name: Code disagrees with the synced litespec-model.json AdditionalFile bridge.</summary>
+    public static readonly DiagnosticDescriptor SpecParity = LS5018;
+
     /// <summary>Creates a diagnostic descriptor.</summary>
     /// <param name="id">The diagnostic identifier, such as LS1001.</param>
     /// <param name="category">The diagnostic category name.</param>

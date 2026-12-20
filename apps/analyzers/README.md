@@ -15,7 +15,7 @@ The package reports 133 diagnostics in five categories:
 - `LiteSpec.Domain` (`LS1001` to `LS1028`) covers Domain only, except `LS1014`, which covers every layer, `LS1020`, which covers Domain and Application, and `LS1023`, which covers every production layer.
 - `LiteSpec.Layers` (`LS2001` and `LS2003` to `LS2078`) covers Application, Ports, Infrastructure, WebApi, and Worker as each rule states.
 - `LiteSpec.Style` (`LS3001` to `LS3010`) covers production files, and `LiteSpec.Tests` (`LS4001` to `LS4010`) covers test files only.
-- `LiteSpec.Traceability` (`LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5017`) covers every layer as each rule states.
+- `LiteSpec.Traceability` (`LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5018`) covers every layer as each rule states.
 
 Each diagnostic is an error by default, names the provision it enforces, and links to that provision on `litespec.dev` through its help link.
 
@@ -225,6 +225,7 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS5015` | `UnclassifiedCodeFileAnalyzer` | Every layer |
 | `LS5016` | `MarkFacetAnalyzer` | Every layer |
 | `LS5017` | `UnclassifiedApplicationRoleAnalyzer` | Application |
+| `LS5018` | `SpecParityAnalyzer` | Application, Domain, Infrastructure, WebApi |
 
 Each analyzer registers the narrowest action its rule can use. Declarations such as enums and exceptions get a symbol action, using directives and repository interfaces get a syntax-node action, throws and invocations get an operation action, and file names get a syntax-tree action.
 

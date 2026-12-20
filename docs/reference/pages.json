@@ -1657,6 +1657,18 @@
       ]
     },
     {
+      "file": "docs/analyzers/rules/ls5018.md",
+      "path": "analyzers/rules/ls5018",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS5018: Code Disagrees With Synced Model Bridge",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
       "file": "docs/core/README.md",
       "path": "core/README",
       "style": "index",

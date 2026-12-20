@@ -395,6 +395,12 @@ static partial class SyncPlan
         }
     }
 
+    /// <summary>Builds the deterministic <c>.litespec/generated/litespec-model.json</c> Roslyn <c>AdditionalFiles</c> bridge for the project model.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The rendered model bridge file.</returns>
+    internal static SyncedFile BuildModelBridge(ProjectModel model) =>
+        ModelBridgeRenderer.BuildFile(model);
+
     /// <summary>Whether the target names a supported kind, stack, and path combination.</summary>
     /// <param name="config">The consumer configuration used to validate frontend-relative paths.</param>
     /// <param name="target">The declared target.</param>

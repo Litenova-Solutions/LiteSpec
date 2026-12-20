@@ -68,8 +68,11 @@ sealed partial class ProjectModel
     /// <summary>Gets or sets why semantic mode was unavailable, or null when syntax was not a fallback.</summary>
     public string? SemanticUnavailableReason { get; set; }
 
-    /// <summary>Gets which backend reader mode ran: semantic when a compilation was built, else syntax.</summary>
-    public string BackendReaderMode => BackendSemantics is null ? BackendSemantics.SyntaxMode : BackendSemantics.SemanticMode;
+    /// <summary>Gets or sets a value indicating whether the no-semantic-compile fast path was selected for this build.</summary>
+    public bool NoSemanticCompileFastPath { get; set; }
+
+    /// <summary>Gets which backend reader mode ran: semantic when a compilation was built, no-semantic-compile on the fast path, else syntax.</summary>
+    public string BackendReaderMode => BackendSemantics.ResolveMode(BackendSemantics, NoSemanticCompileFastPath);
     /// <summary>Gets the route screens the frontend readers found.</summary>
     public List<CodeScreen> Screens { get; } = [];
     /// <summary>Gets the acceptance scenarios the test readers found.</summary>

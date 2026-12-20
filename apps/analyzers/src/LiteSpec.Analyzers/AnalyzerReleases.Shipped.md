@@ -140,3 +140,4 @@ LS5014 | LiteSpec.Traceability | Error | Descriptors
 LS5015 | LiteSpec.Traceability | Error | Descriptors
 LS5016 | LiteSpec.Traceability | Error | Descriptors
 LS5017 | LiteSpec.Traceability | Error | Descriptors
+LS5018 | LiteSpec.Traceability | Error | Descriptors

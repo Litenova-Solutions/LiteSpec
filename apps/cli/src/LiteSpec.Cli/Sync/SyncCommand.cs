@@ -212,6 +212,8 @@ static class SyncCommand
                     return CommandFailure.Fail($"Cannot delete '{PathText.Relative(config.Root, deleted.AbsolutePath)}': {exception.Message}", json: false, code: 1);
                 }
             }
+
+            ModelBridgeRenderer.WriteIfChanged(model);
         }
 
         var renderedRegions = GeneratedRegions.Render(model, check);

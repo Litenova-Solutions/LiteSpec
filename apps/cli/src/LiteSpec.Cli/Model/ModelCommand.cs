@@ -21,7 +21,7 @@ static partial class ModelCommand
     /// <summary>The usage text for the model command, printed on help and on usage errors.</summary>
     public const string Usage = """
         Usage:
-          litespec check --root <consumer> [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--verbose]
+          litespec check --root <consumer> [--format json] [--release] [--since <ref>] [--changed [<ref>]] [--module <module>] [--only-paths <paths...>] [--record-proof] [--group-by root-cause] [--brief] [--baseline <path>] [--tier <G|S|P>] [--no-semantic-compile] [--verbose]
           litespec check --review --root <consumer> [--intent] [--format json]
           litespec record query --root <consumer> <id>
           litespec record query --root <consumer> --search <text>
@@ -49,6 +49,8 @@ static partial class ModelCommand
         // value, so the check arguments split them out before parsing.
         var onlyPaths = (Paths: (IReadOnlyList<string>)[], Error: (string?)null);
         var changedOption = (Present: false, Base: "HEAD", Error: (string?)null);
+        var checkOptions = new ModelOptions.CheckFormattingOptions(null, false, null, null, false);
+        string? checkOptionsError = null;
         var checkArgs = args[1..];
 
         if (command == "check")
@@ -60,7 +62,15 @@ static partial class ModelCommand
             // as a flag or a required option, so it splits out before parsing too.
             var changedSplit = ModelOptions.SplitChanged(split.Remaining);
             changedOption = (changedSplit.Present, changedSplit.Base, changedSplit.Error);
-            checkArgs = changedSplit.Remaining;
+
+            // The v7 check flags split out before parsing too, so --group-by, --brief,
+            // --baseline and --tier reach the output shaping below instead of failing
+            // as unknown options. --no-semantic-compile splits out here as well; the
+            // semantic reader slice wires it into the model build.
+            var checkSplit = ModelOptions.SplitCheckOptions(changedSplit.Remaining);
+            checkOptions = checkSplit.Options;
+            checkOptionsError = checkSplit.Error;
+            checkArgs = checkSplit.Remaining;
         }
 
         var parsed = CliArgs.Parse(
@@ -90,7 +100,7 @@ static partial class ModelCommand
         var json = parsed.Json;
 
         // A usage error is reported before --help is honoured, so an unsupported --format value fails here too.
-        var usageError = onlyPaths.Error ?? changedOption.Error ?? parsed.Error ?? parsed.FormatError;
+        var usageError = onlyPaths.Error ?? changedOption.Error ?? checkOptionsError ?? parsed.Error ?? parsed.FormatError;
 
         if (parsed.Help && usageError is null)
         {
@@ -124,6 +134,35 @@ static partial class ModelCommand
                 // edit that left another module unparsable does not fail the run.
                 var verbose = parsed.Has("--verbose");
 
+                // A baseline file demotes the findings it names, like a --since base
+                // that already holds them: the check fails only on a finding the
+                // baseline lacks. The file is read before the model builds, so a
+                // missing or ill-shaped baseline fails fast as a usage error.
+                HashSet<(string Code, string Subject, string Message, string Path, int Line)>? fileBaseline = null;
+
+                if (checkOptions.BaselinePath is { } baselinePath)
+                {
+                    string baselineText;
+
+                    try
+                    {
+                        baselineText = File.ReadAllText(ModelOptions.Rooted(config, baselinePath));
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        return CommandFailure.UsageError($"Option --baseline file '{baselinePath}' could not be read.", Usage, json);
+                    }
+
+                    var (baselineKeys, baselineError) = CheckOutputFormatter.ParseBaseline(baselineText, config.Root);
+
+                    if (baselineError is not null)
+                    {
+                        return CommandFailure.UsageError($"Option --baseline file '{baselinePath}' is not a baseline: {baselineError}", Usage, json);
+                    }
+
+                    fileBaseline = baselineKeys;
+                }
+
                 // The consumer pass reads only files from disk and never the model, so it
                 // starts beside the model build and finishes while the checks run.
                 var consumerRun = new ConsumerRun(root);
@@ -147,7 +186,12 @@ static partial class ModelCommand
                     changedFiles = files;
                 }
 
-                var model = ModelBuilder.Build(config, parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null, collectTimings);
+                var model = ModelBuilder.Build(
+                    config,
+                    parsed.Value("--module") is { Length: > 0 } readModule ? readModule : null,
+                    collectTimings,
+                    forSync: false,
+                    noSemanticCompile: checkOptions.NoSemanticCompile);
 
                 if (onlyPaths.Paths.Count > 0 && model.OnlyModule is null)
                 {
@@ -180,13 +224,15 @@ static partial class ModelCommand
                 }
 
                 // Level R findings are prose quality for a person: model review reports them, never the check.
-                findings.RemoveAll(finding => finding.Tier == "R");
-                covered = covered.Where(finding => finding.Tier != "R").ToList();
+                // A --tier stage scopes the run to its cumulative levels instead, so stage
+                // P is the one check scope that also reports level R findings.
+                findings.RemoveAll(finding => !CheckOutputFormatter.InTierStage(checkOptions.Tier, finding.Tier));
+                covered = covered.Where(finding => CheckOutputFormatter.InTierStage(checkOptions.Tier, finding.Tier)).ToList();
 
                 var release = parsed.Has("--release");
                 var recordProof = parsed.Has("--record-proof");
                 var sinceRef = parsed.Value("--since");
-                HashSet<(string Code, string Subject, string Message)>? baseline = null;
+                HashSet<(string Code, string Subject, string Message)>? sinceBaseline = null;
                 string? baseError = null;
                 var newFindings = 0;
                 IReadOnlyList<Finding> breaks = [];
@@ -207,9 +253,9 @@ static partial class ModelCommand
                     {
                         using var checkout = DiffBase.Load(config, sinceRef);
                         var (baseStanding, _) = Collect(checkout.Model, checkout.Model.Config.Root);
-                        baseStanding.RemoveAll(finding => finding.Tier == "R");
-                        baseline = baseStanding.Select(SinceKey).ToHashSet();
-                        newFindings = findings.Count(finding => !baseline.Contains(SinceKey(finding)));
+                        baseStanding.RemoveAll(finding => !CheckOutputFormatter.InTierStage(checkOptions.Tier, finding.Tier));
+                        sinceBaseline = baseStanding.Select(SinceKey).ToHashSet();
+                        newFindings = findings.Count(finding => !sinceBaseline.Contains(SinceKey(finding)));
                         breaks = ContractBreaks.Find(checkout.Model, model);
                         proofDrift = ProofChanges.Find(checkout.Model, model);
                     }
@@ -224,28 +270,58 @@ static partial class ModelCommand
                 }
 
                 // A finding the base already holds is existing debt: it reports with the
-                // unchanged mark instead of blocking. Without a base every finding blocks.
-                var shown = findings
-                    .Select(finding => (Finding: finding, Severity: Decide(model, config, finding, release)))
-                    .Select(entry => baseline is not null
-                        && entry.Severity.Outcome == Outcome.Blocking
-                        && baseline.Contains(SinceKey(entry.Finding))
-                            ? (entry.Finding, Severity: new Severity(Outcome.Reported), Demoted: true)
-                            : (entry.Finding, entry.Severity, Demoted: false))
-                    .ToList();
-
-                // A breaking contract change is the point of --since, so it
-                // always stands: the base comparison never demotes it to reported. It
-                // runs only when the layer claims cover its code, like every finding.
-                foreach (var breaking in breaks.Where(finding => config.Layers.Covers(finding.Code, config.Extensions)))
+                // unchanged mark instead of blocking. A finding the baseline file names
+                // reports with the baselined mark instead, whether it would block or
+                // already reports. Without either, every finding blocks.
+                if (fileBaseline is not null)
                 {
-                    shown.Add((breaking, Decide(model, config, breaking, release), false));
+                    newFindings = findings.Count(finding =>
+                        !(sinceBaseline?.Contains(SinceKey(finding)) ?? false)
+                        && !fileBaseline.Contains(CheckOutputFormatter.BaselineKey(finding)));
                 }
 
-                // A proving test changed without its scenario blocks: the scenario must change with its proof.
-                foreach (var drift in proofDrift.Where(finding => config.Layers.Covers(finding.Code, config.Extensions)))
+                // --since break and proof-drift findings stand only inside the --tier
+                // stage that holds their level, like every other finding, so a stage G
+                // run never blocks on a level S break. A baseline that names one demotes
+                // it like any other finding, and the new-findings count includes every
+                // scoped break the base and the baseline lack.
+                var scopedBreaks = breaks
+                    .Where(finding => CheckOutputFormatter.InTierStage(checkOptions.Tier, finding.Tier)
+                        && config.Layers.Covers(finding.Code, config.Extensions))
+                    .ToList();
+                var scopedProofDrift = proofDrift
+                    .Where(finding => CheckOutputFormatter.InTierStage(checkOptions.Tier, finding.Tier)
+                        && config.Layers.Covers(finding.Code, config.Extensions))
+                    .ToList();
+                newFindings += scopedBreaks.Concat(scopedProofDrift).Count(finding =>
+                    !(sinceBaseline?.Contains(SinceKey(finding)) ?? false)
+                    && !(fileBaseline?.Contains(CheckOutputFormatter.BaselineKey(finding)) ?? false));
+
+                var shown = findings
+                    .Select(finding => (Finding: finding, Severity: Decide(model, config, finding, release)))
+                    .Select(entry => sinceBaseline is not null
+                        && entry.Severity.Outcome == Outcome.Blocking
+                        && sinceBaseline.Contains(SinceKey(entry.Finding))
+                            ? (entry.Finding, Severity: new Severity(Outcome.Reported), Demoted: true, Baselined: false)
+                            : fileBaseline is not null
+                                && entry.Severity.Outcome != Outcome.Covered
+                                && fileBaseline.Contains(CheckOutputFormatter.BaselineKey(entry.Finding))
+                                ? (entry.Finding, Severity: entry.Severity.Outcome == Outcome.Blocking ? new Severity(Outcome.Reported) : entry.Severity, Demoted: false, Baselined: true)
+                                : (entry.Finding, entry.Severity, Demoted: false, Baselined: false))
+                    .ToList();
+
+                // A breaking contract change is the point of --since, so the base
+                // comparison never demotes it to reported, and a proving test changed
+                // without its scenario blocks the same way. Both run only when the layer
+                // claims cover their code, like every finding. A baseline that names one
+                // demotes it to reported with the baselined mark.
+                foreach (var scoped in scopedBreaks.Concat(scopedProofDrift))
                 {
-                    shown.Add((drift, Decide(model, config, drift, release), false));
+                    var severity = Decide(model, config, scoped, release);
+                    var baselined = fileBaseline is not null
+                        && severity.Outcome != Outcome.Covered
+                        && fileBaseline.Contains(CheckOutputFormatter.BaselineKey(scoped));
+                    shown.Add((scoped, baselined && severity.Outcome == Outcome.Blocking ? new Severity(Outcome.Reported) : severity, false, baselined));
                 }
 
                 // A module check prints only the findings on that module's records and files,
@@ -293,6 +369,10 @@ static partial class ModelCommand
                     timings.TotalMs = ModelBuilder.ElapsedMs(openStart, Stopwatch.GetTimestamp());
                 }
 
+                var groups = checkOptions.GroupBy is "root-cause"
+                    ? CheckOutputFormatter.GroupByRootCause(shown)
+                    : null;
+
                 if (json)
                 {
                     var payload = new JsonObject();
@@ -312,8 +392,28 @@ static partial class ModelCommand
                         }
                     }
 
-                    payload["findings"] = new JsonArray([.. shown.Select(entry => (JsonNode?)AsJson(config, entry.Finding, entry.Severity, entry.Demoted))]);
-                    payload["covered"] = new JsonArray([.. covered.Select(finding => (JsonNode?)AsCoveredJson(config, finding))]);
+                    if (checkOptions.BaselinePath is not null)
+                    {
+                        payload["baseline"] = checkOptions.BaselinePath;
+
+                        if (baseError is null)
+                        {
+                            payload["newFindings"] = newFindings;
+                        }
+                    }
+
+                    if (checkOptions.Tier is not null)
+                    {
+                        payload["tier"] = checkOptions.Tier;
+                    }
+
+                    payload["findings"] = new JsonArray([.. shown.Select(entry => (JsonNode?)AsJson(config, entry.Finding, entry.Severity, entry.Demoted, entry.Baselined, checkOptions.Brief && groups is null))]);
+
+                    if (groups is not null)
+                    {
+                        payload["groups"] = new JsonArray([.. groups.Select(group => (JsonNode?)CheckOutputFormatter.GroupJson(config, group, checkOptions.Brief))]);
+                    }
+                    payload["covered"] = new JsonArray([.. covered.Select(finding => (JsonNode?)AsCoveredJson(config, finding, checkOptions.Brief))]);
                     payload["backendReader"] = model.BackendReaderMode;
 
                     if (model.SemanticUnavailableReason is { Length: > 0 } unavailable)
@@ -328,26 +428,56 @@ static partial class ModelCommand
                     if (sinceRef is not null)
                     {
                         CliHost.Out.WriteLine(baseError is not null
-                            ? $"Since {sinceRef}: {Stopped(baseError)} Every finding blocks."
+                            ? $"Since {sinceRef}: {Stopped(baseError)} {(fileBaseline is not null ? "Every finding not in the baseline blocks." : "Every finding blocks.")}"
                             : $"Since {sinceRef}: {newFindings} new findings.");
+                    }
+
+                    if (checkOptions.BaselinePath is not null)
+                    {
+                        CliHost.Out.WriteLine($"Baseline {checkOptions.BaselinePath}: {newFindings} new findings, {shown.Count(entry => entry.Baselined)} baselined.");
                     }
 
                     // Each finding prints once. The open blocking findings come first, so the lines
                     // that fail the run lead the output however many reported findings follow.
                     var blocking = shown.Where(entry => entry.Severity.Outcome == Outcome.Blocking).ToList();
 
-                    foreach (var entry in shown.Where(entry => entry.Severity.Outcome == Outcome.Blocking)
-                                 .Concat(shown.Where(entry => entry.Severity.Outcome != Outcome.Blocking)))
+                    if (groups is { Count: > 0 })
                     {
-                        CliHost.Out.WriteLine(FindingLine(config, entry.Finding, entry.Demoted));
+                        CliHost.Out.WriteLine("Findings by root cause:");
+
+                        foreach (var group in groups)
+                        {
+                            foreach (var line in CheckOutputFormatter.GroupTextLines(config, group, checkOptions.Brief))
+                            {
+                                CliHost.Out.WriteLine(line);
+                            }
+                        }
+                    }
+                    else if (groups is null)
+                    {
+                        foreach (var entry in shown.Where(entry => entry.Severity.Outcome == Outcome.Blocking)
+                                     .Concat(shown.Where(entry => entry.Severity.Outcome != Outcome.Blocking)))
+                        {
+                            CliHost.Out.WriteLine(FindingLine(config, entry.Finding, entry.Demoted, entry.Baselined));
+
+                            if (checkOptions.Brief)
+                            {
+                                CliHost.Out.WriteLine(CheckOutputFormatter.BriefText(config, entry.Finding));
+                            }
+                        }
                     }
 
                     foreach (var finding in covered)
                     {
                         CliHost.Out.WriteLine($"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [covered {finding.Tier}] [{finding.Code}] {finding.Message}");
+
+                        if (checkOptions.Brief)
+                        {
+                            CliHost.Out.WriteLine(CheckOutputFormatter.BriefText(config, finding));
+                        }
                     }
 
-                    if (shown.Count > 0)
+                    if (groups is null && shown.Count > 0)
                     {
                         CliHost.Out.WriteLine();
                         CliHost.Out.WriteLine("Findings by code:");
@@ -925,7 +1055,7 @@ static partial class ModelCommand
     /// <param name="config">The consumer configuration holding the declared frontends.</param>
     /// <param name="shown">The findings the run shows, with their decided severities.</param>
     /// <returns>The distinct unread frontend names in name order.</returns>
-    static IReadOnlyList<string> MissingReaders(ConsumerConfig config, IReadOnlyList<(Finding Finding, Severity Severity, bool Demoted)> shown)
+    static IReadOnlyList<string> MissingReaders(ConsumerConfig config, IReadOnlyList<(Finding Finding, Severity Severity, bool Demoted, bool Baselined)> shown)
     {
         var missing = shown
             .Select(entry => entry.Finding)
@@ -940,13 +1070,14 @@ static partial class ModelCommand
             .OrderBy(name => name, StringComparer.Ordinal)];
     }
 
-    /// <summary>How many shown level S findings report instead of blocking, setting the <c>--since</c> unchanged findings aside.</summary>
+    /// <summary>How many shown level S findings report instead of blocking, setting the <c>--since</c> unchanged and <c>--baseline</c> baselined findings aside.</summary>
     /// <param name="shown">The findings the run shows, with their decided severities.</param>
     /// <returns>The level S reported findings the missing readers held back.</returns>
-    static int NotBlocking(IReadOnlyList<(Finding Finding, Severity Severity, bool Demoted)> shown) =>
+    static int NotBlocking(IReadOnlyList<(Finding Finding, Severity Severity, bool Demoted, bool Baselined)> shown) =>
         shown.Count(entry => entry.Finding.Tier == "S"
             && entry.Severity.Outcome == Outcome.Reported
-            && !entry.Demoted);
+            && !entry.Demoted
+            && !entry.Baselined);
 
     /// <summary>The last line a check prints when a frontend reader was missing, or null when every reader ran.</summary>
     /// <param name="frontends">The unread frontend names in name order.</param>
@@ -995,9 +1126,10 @@ static partial class ModelCommand
     /// <param name="config">The consumer configuration, for the relative path.</param>
     /// <param name="finding">The finding to print.</param>
     /// <param name="demoted">Whether <c>--since</c> demoted the finding as unchanged.</param>
+    /// <param name="baselined">Whether <c>--baseline</c> demoted the finding as baselined.</param>
     /// <returns>The printed line for the finding.</returns>
-    static string FindingLine(ConsumerConfig config, Finding finding, bool demoted) =>
-        $"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [{LevelLabel(finding, demoted)}] [{finding.Code}] {finding.Message}";
+    static string FindingLine(ConsumerConfig config, Finding finding, bool demoted, bool baselined = false) =>
+        $"{PathText.Relative(config.Root, finding.Path)}:{finding.Line} [{LevelLabel(finding, demoted, baselined)}] [{finding.Code}] {finding.Message}";
 
     /// <summary>The sort rank of a level: G first, then S, then R.</summary>
     /// <param name="level">The level letter: G, S or R.</param>
@@ -1013,9 +1145,10 @@ static partial class ModelCommand
     /// <summary>The printed level: the level, plus unchanged when <c>--since</c> demoted the finding.</summary>
     /// <param name="finding">The finding whose level is printed.</param>
     /// <param name="demoted">Whether <c>--since</c> demoted the finding as unchanged.</param>
-    /// <returns>The level, with unchanged appended when the finding is demoted.</returns>
-    static string LevelLabel(Finding finding, bool demoted) =>
-        demoted ? finding.Tier + " unchanged" : finding.Tier;
+    /// <param name="baselined">Whether <c>--baseline</c> demoted the finding as baselined.</param>
+    /// <returns>The level, with unchanged or baselined appended when the finding is demoted.</returns>
+    static string LevelLabel(Finding finding, bool demoted, bool baselined = false) =>
+        demoted ? finding.Tier + " unchanged" : baselined ? finding.Tier + " baselined" : finding.Tier;
 
     /// <summary>The JSON name of a finding outcome: blocking, reported or covered.</summary>
     /// <param name="outcome">The outcome to name.</param>
@@ -1027,34 +1160,57 @@ static partial class ModelCommand
     /// <param name="finding">The finding to project.</param>
     /// <param name="severity">The decided outcome of the finding.</param>
     /// <param name="demoted">Whether <c>--since</c> demoted the finding as unchanged.</param>
+    /// <param name="baselined">Whether <c>--baseline</c> demoted the finding as baselined.</param>
+    /// <param name="brief">Whether the repair packet is attached to the finding.</param>
     /// <returns>The JSON object for the finding.</returns>
-    internal static JsonObject AsJson(ConsumerConfig config, Finding finding, Severity severity, bool demoted = false) => new()
+    internal static JsonObject AsJson(ConsumerConfig config, Finding finding, Severity severity, bool demoted = false, bool baselined = false, bool brief = false)
     {
-        ["code"] = finding.Code,
-        ["level"] = finding.Tier,
-        ["outcome"] = OutcomeName(severity.Outcome),
-        ["reason"] = demoted ? "unchanged" : null,
-        ["message"] = finding.Message,
-        ["path"] = PathText.Relative(config.Root, finding.Path),
-        ["line"] = finding.Line,
-        ["subject"] = finding.Subject,
-    };
+        var payload = new JsonObject
+        {
+            ["code"] = finding.Code,
+            ["level"] = finding.Tier,
+            ["outcome"] = OutcomeName(severity.Outcome),
+            ["reason"] = demoted ? "unchanged" : baselined ? "baseline" : null,
+            ["message"] = finding.Message,
+            ["path"] = PathText.Relative(config.Root, finding.Path),
+            ["line"] = finding.Line,
+            ["subject"] = finding.Subject,
+        };
+
+        if (brief)
+        {
+            payload["repair"] = CheckOutputFormatter.RepairJson(config, finding);
+        }
+
+        return payload;
+    }
 
     /// <summary>One covered finding as its JSON object, the shape every JSON covered list writes.</summary>
     /// <param name="config">The consumer configuration, for the relative path.</param>
     /// <param name="finding">The covered finding to project.</param>
+    /// <param name="brief">Whether the repair packet is attached to the covered finding.</param>
     /// <returns>The JSON object for the covered finding.</returns>
-    internal static JsonObject AsCoveredJson(ConsumerConfig config, Finding finding) => new()
+    internal static JsonObject AsCoveredJson(ConsumerConfig config, Finding finding, bool brief = false)
     {
-        ["code"] = finding.Code,
-        ["level"] = finding.Tier,
-        ["outcome"] = OutcomeName(Outcome.Covered),
-        ["reason"] = null,
-        ["message"] = finding.Message,
-        ["path"] = PathText.Relative(config.Root, finding.Path),
-        ["line"] = finding.Line,
-        ["subject"] = finding.Subject,
-    };
+        var payload = new JsonObject
+        {
+            ["code"] = finding.Code,
+            ["level"] = finding.Tier,
+            ["outcome"] = OutcomeName(Outcome.Covered),
+            ["reason"] = null,
+            ["message"] = finding.Message,
+            ["path"] = PathText.Relative(config.Root, finding.Path),
+            ["line"] = finding.Line,
+            ["subject"] = finding.Subject,
+        };
+
+        if (brief)
+        {
+            payload["repair"] = CheckOutputFormatter.RepairJson(config, finding);
+        }
+
+        return payload;
+    }
 
     /// <summary>Projects intent provenance advisories into a JSON array.</summary>
     /// <param name="advisories">The collected advisory tuples.</param>

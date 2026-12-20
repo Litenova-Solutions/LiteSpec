@@ -58,17 +58,19 @@ sealed class DotnetBackendReader : IBackendReader
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <param name="module">The module name the read keeps.</param>
     /// <param name="includeSemantics">Whether to build the Roslyn semantic compilation.</param>
+    /// <param name="noSemanticCompile">When true, skips in-process semantic compilation explicitly.</param>
     /// <returns>The code model of the module's projects and the reader problems.</returns>
-    public static BackendRead ReadForModule(ConsumerConfig config, string module, bool includeSemantics = true) =>
-        ReadWithProblems(config, onParsed: null, onlyModule: module, includeSemantics: includeSemantics);
+    public static BackendRead ReadForModule(ConsumerConfig config, string module, bool includeSemantics = true, bool noSemanticCompile = false) =>
+        ReadWithProblems(config, onParsed: null, onlyModule: module, includeSemantics: includeSemantics, noSemanticCompile: noSemanticCompile);
 
     /// <summary>Reads every configured source root, with its problems and a parse callback.</summary>
     /// <param name="config">The consumer configuration naming the source roots.</param>
     /// <param name="onParsed">Invoked with each file after it parses, or null for no callback.</param>
     /// <param name="onlyModule">The module the read is limited to, or null for every project.</param>
     /// <param name="includeSemantics">Whether to build the Roslyn semantic compilation.</param>
+    /// <param name="noSemanticCompile">When true, skips in-process semantic compilation explicitly.</param>
     /// <returns>The code model and the reader problems.</returns>
-    private static BackendRead ReadWithProblems(ConsumerConfig config, Action<string>? onParsed, string? onlyModule = null, bool includeSemantics = true)
+    public static BackendRead ReadWithProblems(ConsumerConfig config, Action<string>? onParsed, string? onlyModule = null, bool includeSemantics = true, bool noSemanticCompile = false)
     {
         var model = new CodeFacts();
 
@@ -112,7 +114,7 @@ sealed class DotnetBackendReader : IBackendReader
 
         var (trees, summaries, problems) = SyntaxTreeCache.ParseWithSummaries(config, files, onParsed);
         var semanticsTask = includeSemantics
-            ? System.Threading.Tasks.Task.Run(() => BackendSemantics.TryCreateWithReason(config, trees))
+            ? System.Threading.Tasks.Task.Run(() => BackendSemantics.TryCreateWithReason(config, trees, CliHost.Variable(BackendSemantics.ModeVariable), noSemanticCompile))
             : System.Threading.Tasks.Task.FromResult<(BackendSemantics? Semantics, string? Reason)>((null, null));
         var holdersTask = System.Threading.Tasks.Task.Run(() => RepositoryImplementationReader.RepositoryHoldersOf(summaries, files));
         var constantsTask = System.Threading.Tasks.Task.Run(() => ConstRefusalCodes.Collect(summaries));

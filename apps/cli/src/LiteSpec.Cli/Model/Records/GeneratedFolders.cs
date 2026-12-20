@@ -13,7 +13,7 @@ internal static class GeneratedFolders
     /// <summary>Gets the generated folder names, each directly under a record root.</summary>
     internal static IReadOnlySet<string> Names { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        "model", "book", "verify", "audit", "explore",
+        "model", "book", "verify", "audit", "explore", "generated", ".cache",
     };
 
     /// <summary>Whether the file sits in a generated folder under one of the record roots.</summary>

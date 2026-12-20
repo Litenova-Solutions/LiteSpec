@@ -242,4 +242,148 @@ static class ModelOptions
     /// <returns>True when the file sits under the module's projects.</returns>
     public static bool BelongsToModule(ConsumerConfig config, string file, string module) =>
         SourceRoots.ModulePath(config, file) is { Length: > 0 } segments && ModuleMatches(segments[0], module);
+
+    /// <summary>Parsed v7 check output, filtering, and semantic-compile flags.</summary>
+    /// <param name="GroupBy">Optional grouping mode (currently <c>root-cause</c>).</param>
+    /// <param name="Brief">Whether concise repair packets are attached to each group or finding.</param>
+    /// <param name="BaselinePath">Optional path to a baseline findings JSON file.</param>
+    /// <param name="Tier">Optional tier filter (<c>G</c>, <c>S</c>, or <c>P</c>).</param>
+    /// <param name="NoSemanticCompile">Whether to skip in-process Roslyn semantic compilation and rely on syntax/Fuse Roslyn analyzers.</param>
+    public sealed record CheckFormattingOptions(
+        string? GroupBy,
+        bool Brief,
+        string? BaselinePath,
+        string? Tier,
+        bool NoSemanticCompile);
+
+    /// <summary>
+    ///     Splits v7 check formatting and execution flags (<c>--group-by</c>, <c>--brief</c>,
+    ///     <c>--baseline</c>, <c>--tier</c>, and <c>--no-semantic-compile</c>) out of the check arguments.
+    /// </summary>
+    /// <param name="args">The command arguments after the subcommand.</param>
+    /// <returns>The parsed options, remaining arguments, and usage error or null.</returns>
+    public static (CheckFormattingOptions Options, string[] Remaining, string? Error) SplitCheckOptions(string[] args)
+    {
+        string? groupBy = null;
+        var brief = false;
+        string? baseline = null;
+        string? tier = null;
+        var noSemanticCompile = false;
+        var rest = new List<string>(args.Length);
+        string? error = null;
+
+        for (var index = 0; index < args.Length; index++)
+        {
+            var arg = args[index];
+
+            if (arg == "--brief")
+            {
+                brief = true;
+                continue;
+            }
+
+            if (arg == "--no-semantic-compile")
+            {
+                noSemanticCompile = true;
+                continue;
+            }
+
+            if (TryReadValueOption(args, ref index, "--group-by", out var groupValue, ref error))
+            {
+                if (groupValue is not null)
+                {
+                    if (!string.Equals(groupValue, "root-cause", StringComparison.Ordinal))
+                    {
+                        error ??= $"Unknown --group-by value '{groupValue}'. Use root-cause.";
+                    }
+                    else
+                    {
+                        groupBy = groupValue;
+                    }
+                }
+
+                continue;
+            }
+
+            if (TryReadValueOption(args, ref index, "--baseline", out var baselineValue, ref error))
+            {
+                if (baselineValue is not null)
+                {
+                    baseline = baselineValue;
+                }
+
+                continue;
+            }
+
+            if (TryReadValueOption(args, ref index, "--tier", out var tierValue, ref error))
+            {
+                if (tierValue is not null)
+                {
+                    var normalized = tierValue.Trim().ToUpperInvariant();
+                    if (normalized is not ("G" or "S" or "P"))
+                    {
+                        error ??= $"Unknown --tier value '{tierValue}'. Use G, S, or P.";
+                    }
+                    else
+                    {
+                        tier = normalized;
+                    }
+                }
+
+                continue;
+            }
+
+            rest.Add(arg);
+        }
+
+        return (new CheckFormattingOptions(groupBy, brief, baseline, tier, noSemanticCompile), [.. rest], error);
+    }
+
+    /// <summary>Reads a single value-taking option in <c>--flag value</c> or <c>--flag=value</c> form.</summary>
+    /// <param name="args">The full argument array.</param>
+    /// <param name="index">The current index, advanced past the value when consumed.</param>
+    /// <param name="flag">The option flag name.</param>
+    /// <param name="value">The parsed value, or null when missing.</param>
+    /// <param name="error">The first usage error encountered.</param>
+    /// <returns>True when the current argument matched <paramref name="flag" />.</returns>
+    private static bool TryReadValueOption(string[] args, ref int index, string flag, out string? value, ref string? error)
+    {
+        value = null;
+        var arg = args[index];
+
+        if (arg == flag)
+        {
+            if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+            {
+                error ??= $"Option {flag} needs a value.";
+                return true;
+            }
+
+            value = args[++index];
+            if (value.Length == 0)
+            {
+                error ??= $"Option {flag} needs a value.";
+                value = null;
+            }
+
+            return true;
+        }
+
+        if (arg.StartsWith(flag + "=", StringComparison.Ordinal))
+        {
+            var raw = arg[(flag.Length + 1)..];
+            if (raw.Length == 0)
+            {
+                error ??= $"Option {flag} needs a value.";
+            }
+            else
+            {
+                value = raw;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
 }
