@@ -954,9 +954,46 @@ static class ReadModelProjectorsRenderer
                 "ReadModels",
                 plural);
 
+            if (!SyncPlan.CurrentOptions.BypassSuppression && HasHandWrittenProjections(folder, pascal))
+            {
+                continue;
+            }
+
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, $"{pascal}Projector.generated.cs"),
                 RenderDotnet(projector, moduleNamespace + ".ReadModels." + plural, model, target)));
+        }
+    }
+
+    /// <summary>Whether a hand-written projector file or a <c>Projections/</c> folder with non-generated C# files already handles this read model.</summary>
+    /// <param name="readModelFolder">The resolved <c>ReadModels/{Plural}</c> folder.</param>
+    /// <param name="pascal">The PascalCase read model type stem.</param>
+    /// <returns>True when hand-written projections exist for this read model; otherwise false.</returns>
+    private static bool HasHandWrittenProjections(string readModelFolder, string pascal)
+    {
+        var handProjector = Path.Combine(readModelFolder, $"{pascal}Projector.cs");
+
+        if (File.Exists(handProjector) && !SyncPlan.IsDeletedPath(handProjector))
+        {
+            return true;
+        }
+
+        var projectionsDir = Path.Combine(readModelFolder, "Projections");
+
+        if (!Directory.Exists(projectionsDir))
+        {
+            return false;
+        }
+
+        try
+        {
+            return Directory.EnumerateFiles(projectionsDir, "*.cs", SearchOption.AllDirectories)
+                .Any(file => !file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && !SyncPlan.IsDeletedPath(file));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
         }
     }
 

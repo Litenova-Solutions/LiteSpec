@@ -1196,4 +1196,38 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("LoanRedactedDomainEvent", projector);
         Assert.DoesNotContain("LoanVoidedDomainEvent", projector);
     }
+
+    /// <summary>A read model with hand-written projection files in its <c>Projections/</c> subfolder suppresses generating a duplicate <c>{Pascal}Projector.generated.cs</c>.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenProjectionsFolderSuppressesGeneratedProjector()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var projectionsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "ReadModels", "LoanLedgers", "Projections");
+        Directory.CreateDirectory(projectionsDir);
+        File.WriteAllText(
+            Path.Combine(projectionsDir, "LoanLedgerOnRecordedProjection.cs"),
+            """
+            namespace Library.Lending.ReadModels.LoanLedgers.Projections;
+
+            internal sealed class LoanLedgerOnRecordedProjection;
+            """);
+
+        var recordedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.recorded",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-recorded.yaml"),
+            """{"title": "Loan recorded", "summary": "A loan was recorded.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true}]}""");
+        var readModel = TestModel.Record(
+            "read-model",
+            "read-model/lending.loan-ledger",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-ledger", "loan-ledger.yaml"),
+            """{"title": "Loan ledger", "summary": "Tracks loan notes.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.recorded#loanId", "classification": "public"}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true, "from": "domain-event/loan.recorded#readerName", "classification": "personal"}]}""");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), recordedEvent, readModel);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanLedgerProjector.generated.cs", StringComparison.Ordinal));
+    }
 }
