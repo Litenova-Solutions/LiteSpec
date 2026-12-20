@@ -1141,7 +1141,7 @@ static class ParsersRenderer
             // nullability the record states for the field.
             IReadOnlyList<string>? preservedIdNamespaces = null;
 
-            if (isTypedId && closedSetType is null && hasHandWrittenSource && handWrittenProps is not null)
+            if ((isTypedId || yamlType == "id") && closedSetType is null && hasHandWrittenSource && handWrittenProps is not null)
             {
                 if (ResolvePreservedTypedId(model, handWrittenProps, messageName, sourceType, required) is { } preserved)
                 {
@@ -1393,6 +1393,10 @@ static class ParsersRenderer
                     {
                         usings.Add(SyncPlan.TypedIdNamespaceOf(model, currentTarget, fallbackModule, actorName));
                     }
+                }
+                else if (PlatformTypeLocator.ResolveAnyTypeNamespace(model, idType) is { Length: > 0 } locatedNamespace)
+                {
+                    usings.Add(locatedNamespace);
                 }
             }
 

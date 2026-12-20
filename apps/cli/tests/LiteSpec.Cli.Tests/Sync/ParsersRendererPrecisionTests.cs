@@ -483,6 +483,68 @@ public sealed class ParsersRendererPrecisionTests
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParser.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>An opaque identifier input whose hand-written command property carries a strongly typed identifier preserves that identifier's namespace in <c>{UseCase}Parsed.generated.cs</c>.</summary>
+    [Fact]
+    public void OpaqueIdWithHandWrittenTypedIdPropertyImportsItsNamespaceInParsedFile()
+    {
+        using var temp = PrepareLibraryFixture(LibraryParsersSyncYaml);
+        var moduleFolder = LibraryModuleFolder(temp.Path);
+        var contractsFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
+
+        var idDir = Path.Combine(contractsFolder, "Loans", "Identifiers");
+        Directory.CreateDirectory(idDir);
+        File.WriteAllText(
+            Path.Combine(idDir, "ApprovalTicketId.cs"),
+            """
+            namespace Library.Lending.Contracts.Loans.Identifiers;
+
+            public readonly record struct ApprovalTicketId(System.Guid Value);
+            """);
+
+        var inputsDir = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "ApproveHold", "Inputs");
+        Directory.CreateDirectory(inputsDir);
+        File.WriteAllText(
+            Path.Combine(inputsDir, "ApproveHoldCommand.cs"),
+            """
+            using Library.Lending.Contracts.Loans.Identifiers;
+            using Library.Lending.Domain.Loans.Identifiers;
+
+            namespace Library.Lending.Application.UseCases.Loans.ApproveHold.Inputs;
+
+            internal sealed record ApproveHoldCommand
+            {
+                public required LoanId LoanId { get; init; }
+                public required ApprovalTicketId TicketId { get; init; }
+            }
+            """);
+
+        var loanAgg = AggregateRecord(temp.Path, "aggregate/lending.loan", "lending");
+        var approveHold = UseCaseRecord(
+            temp.Path,
+            "use-case/lending.approve-hold",
+            "lending",
+            """
+            {
+              "title": "Approve Hold",
+              "kind": "command",
+              "writes": ["aggregate/lending.loan"],
+              "inputs": [
+                {"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"},
+                {"name": "ticketId", "meaning": "The approval ticket.", "type": "id", "identifies": "term/approval-ticket", "held": "opaque", "required": true, "origin": "claim", "classification": "internal"}
+              ]
+            }
+            """,
+            "loans");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), loanAgg, approveHold);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+
+        Assert.Empty(plan.Errors);
+        var parsedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ApproveHoldParsed.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Lending.Contracts.Loans.Identifiers;", parsedFile.Content);
+        Assert.Contains("ApprovalTicketId TicketId", parsedFile.Content);
+    }
+
     /// <summary>The generated parser compiles and accepts a blank optional choice plus a default session value, and still refuses a present value outside the choice set.</summary>
     /// <returns>A task that completes when the assertions finish.</returns>
     [Fact]

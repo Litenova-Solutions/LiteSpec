@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.Text;
 
 namespace LiteSpec.Analyzers.ModelBridge;
 
@@ -18,6 +20,9 @@ internal sealed class LiteSpecModelIndex
 {
     /// <summary>The canonical AdditionalFile file name carrying the synced model bridge.</summary>
     internal const string FileName = "litespec-model.json";
+
+    /// <summary>Per-SourceText parse cache shared across analyzers within a compilation so the bridge JSON is parsed once.</summary>
+    private static readonly ConditionalWeakTable<SourceText, LiteSpecModelIndex> SourceTextCache = new();
 
     /// <summary>Gets an empty model index used when no <c>litespec-model.json</c> AdditionalFile is supplied.</summary>
     internal static LiteSpecModelIndex Empty { get; } = new(
@@ -241,13 +246,17 @@ internal sealed class LiteSpecModelIndex
                 continue;
             }
 
-            var text = file.GetText(cancellationToken)?.ToString();
-            if (string.IsNullOrWhiteSpace(text))
+            var sourceText = file.GetText(cancellationToken);
+            if (sourceText is null)
             {
                 return Empty;
             }
 
-            return Parse(text!);
+            return SourceTextCache.GetValue(sourceText, static text =>
+            {
+                var content = text.ToString();
+                return string.IsNullOrWhiteSpace(content) ? Empty : Parse(content);
+            });
         }
 
         return Empty;

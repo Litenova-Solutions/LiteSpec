@@ -384,6 +384,66 @@ public sealed class ProcessDispatchPrecisionTests
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    ///     A public command declared in Contracts whose required init properties reference
+    ///     typed identifiers declared inside combined <c>Generated/TypedIds.generated.cs</c>
+    ///     files (both its own Contracts project and another module's Contracts project)
+    ///     generates its dispatch factory cleanly with exact property names and usings.
+    /// </summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Fact(DisplayName = "Contracts command using combined TypedIds.generated.cs generates its dispatch factory")]
+    public Task ContractsCommandWithCombinedTypedIdsFileGeneratesDispatchFactory()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+        WriteCommandFile(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Notifications.Contracts", "Module", "SendReminder", "Inputs"),
+            "SendReminderCommand.cs",
+            """
+            using Library.Notifications.Contracts;
+            using Library.Tenancy.Contracts;
+
+            namespace Library.Notifications.Contracts.Module.SendReminder.Inputs;
+
+            public sealed record SendReminderCommand
+            {
+                public required TenantWorkspaceId Workspace { get; init; }
+                public required ReminderId ReminderId { get; init; }
+                public required string Note { get; init; }
+            }
+            """);
+        WriteCommandFile(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Notifications.Contracts", "Generated"),
+            "TypedIds.generated.cs",
+            """
+            namespace Library.Notifications.Contracts;
+
+            public readonly record struct ReminderId(System.Guid Value);
+            """);
+        WriteCommandFile(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Tenancy.Contracts", "Generated"),
+            "TypedIds.generated.cs",
+            """
+            namespace Library.Tenancy.Contracts;
+
+            public readonly record struct TenantWorkspaceId(System.Guid Value);
+            """);
+
+        var plan = BuildPlan(ContractsDerivedModel(temp.Path));
+
+        Assert.Empty(plan.Errors);
+        var factory = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("SendReminderCommandDispatch.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("using Library.Notifications.Contracts;", factory.Content);
+        Assert.Contains("using Library.Tenancy.Contracts;", factory.Content);
+        Assert.Contains("TenantWorkspaceId workspace,", factory.Content);
+        Assert.Contains("ReminderId reminderId,", factory.Content);
+        Assert.Contains("Workspace = workspace,", factory.Content);
+        Assert.Contains("ReminderId = reminderId,", factory.Content);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Builds a model whose lending processes dispatch a notifications command and complete with a lending command.</summary>
     /// <param name="root">The prepared fixture root folder.</param>
     /// <param name="declareVia">Whether the notifications command declares the lending module in <c>via</c>.</param>

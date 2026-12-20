@@ -1057,7 +1057,7 @@ static class ProcessDispatchRenderer
         {
             var matched = byProperty.TryGetValue(ScaffoldNaming.PropertyName(parameter.Name), out var input) ? input : null;
             fields.Add(new UseCaseMessagesRenderer.MessageField(
-                matched?.Name ?? parameter.Name,
+                parameter.Name,
                 matched?.Meaning ?? string.Empty,
                 parameter.TypeText,
                 matched?.Identifies));
@@ -1322,7 +1322,9 @@ static class ProcessDispatchRenderer
         {
             var name = Path.GetFileName(path);
             return string.Equals(name, token + ".cs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, token + ".generated.cs", StringComparison.OrdinalIgnoreCase);
+                || string.Equals(name, token + ".generated.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "TypedIds.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "TypedIds.cs", StringComparison.OrdinalIgnoreCase);
         }
 
         foreach (var file in files)
@@ -1361,6 +1363,8 @@ static class ProcessDispatchRenderer
 
         AddRoot(contractsFolder);
         AddRoot(moduleFolder);
+        AddRoot(Path.GetDirectoryName(contractsFolder));
+        AddRoot(Path.GetDirectoryName(moduleFolder));
         AddRoot(model.Config.KernelRoot);
 
         foreach (var modulesRoot in model.Config.ModulesRoots)
