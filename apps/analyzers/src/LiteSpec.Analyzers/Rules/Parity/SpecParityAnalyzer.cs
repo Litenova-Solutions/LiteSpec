@@ -114,7 +114,8 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
             }
         }
 
-        if (TryEventOf(type, out var eventName, out _))
+        if (TryEventOf(type, out var eventName, out var eventSymbol)
+            && eventSymbol?.TypeKind != TypeKind.Interface)
         {
             CheckReaction(context, index, type, eventName, marks);
         }

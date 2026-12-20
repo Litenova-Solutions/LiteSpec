@@ -582,6 +582,28 @@ public sealed class SpecParityAnalyzerTests
             [(".litespec/generated/litespec-model.json", Model(
                 UseCase("use-case/shop.renew-loan", "shop", "RenewLoanCommand", "\"message.ReaderName\"")))]);
 
+    /// <summary>LS5018 accepts a polymorphic base-interface event handler (such as <c>IEventHandler&lt;IIntegrationEvent&gt;</c>) covering a multi-trigger reaction.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a polymorphic interface event handler covering a multi-trigger reaction")]
+    public Task AcceptsPolymorphicInterfaceEventHandler() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Platform/Application/Source.cs", """
+                namespace Shop.Platform;
+
+                public interface IIntegrationEvent { }
+
+                public interface IEventHandler<TEvent> { }
+
+                /// <implements>reaction/operations.publish-record</implements>
+                internal sealed class PublishToTransportOnIntegrationEventHandler : IEventHandler<IIntegrationEvent>
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", Model(
+                eventsJson: Event("event/tasks.todo-item-added", "integration", "TodoItemAddedIntegrationEvent"),
+                reactionsJson: Reaction("reaction/operations.publish-record", "event/tasks.todo-item-added", "integration")))]);
+
     /// <summary>LS5018 accepts a reaction handler subscribed to a later trigger event of its synced multi-trigger reaction.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
