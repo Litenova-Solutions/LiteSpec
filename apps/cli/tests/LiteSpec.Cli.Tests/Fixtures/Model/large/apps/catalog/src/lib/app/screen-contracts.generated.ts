@@ -127,7 +127,7 @@ export const screens = {
     route: "/loans/{loan}",
     archetype: "detail",
     template: "DetailPage",
-    shell: null,
+    shell: "DetailScreenShell",
     transport: "api-client",
     offlineCapable: false,
     searchParameters: [] as const,

@@ -15,7 +15,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("alert-link-missing", check.Output, StringComparison.Ordinal);
@@ -29,7 +29,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertGrafana);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("alert-link-missing", check.Output, StringComparison.Ordinal);
@@ -43,7 +43,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("requirement: requirement/performance.list-loans-latency", "requirement:"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -61,7 +61,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("requirement/performance.list-loans-latency", "requirement/performance.no-such-thing"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -79,7 +79,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("requirement/performance.list-loans-latency", "requirement/borrowing.max-active-loans"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -95,7 +95,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("runbook: runbook/slow-listings", "runbook:"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -113,7 +113,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("runbook/slow-listings", "runbook/no-such-runbook"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -130,7 +130,7 @@ public sealed class OperationsAlertCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("runbook: runbook/slow-listings", "runbook: requirement/borrowing.max-active-loans"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 

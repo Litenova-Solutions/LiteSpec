@@ -529,7 +529,7 @@ public sealed class ProbeStrictTests
 
         // A primer probe run records the passing proof the model check reads, so the
         // full run below starts from a verified use case.
-        Assert.Equal(0, TestCli.Run(["verify", "--root", temp.Path, "--base-url", server.BaseUrl]).Status);
+        Assert.Equal(0, TestCli.Run(["verify", "--probes", "--root", temp.Path, "--base-url", server.BaseUrl]).Status);
 
         var result = FullVerifyCommandTests.RunFull(temp.Path, "--factory");
 

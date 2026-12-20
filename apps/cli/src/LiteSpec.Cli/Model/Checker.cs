@@ -240,8 +240,44 @@ static partial class Checker
         Any(ConventionChecks.RunFolder),
         Any(ConventionChecks.RunScope),
         Any(ConventionChecks.RunUnreached),
+        Any(RunEventVisibilityChecksBridge),
+        Any(RunHoldAndJobKindChecksBridge),
+        Any(RunSharedRefusalNamespaceChecksBridge),
         Implementation(RunAggregateStateParityBridge)
     ];
+
+    /// <summary>Invokes the event visibility and integration value checks when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    private static void RunEventVisibilityChecksBridge(ProjectModel model, List<Finding> findings) =>
+        RunEventVisibilityChecks(model, findings);
+
+    /// <summary>Runs the event visibility and integration value checks when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    static partial void RunEventVisibilityChecks(ProjectModel model, List<Finding> findings);
+
+    /// <summary>Invokes the hold duration and job kind checks when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    private static void RunHoldAndJobKindChecksBridge(ProjectModel model, List<Finding> findings) =>
+        RunHoldAndJobKindChecks(model, findings);
+
+    /// <summary>Runs the hold duration and job kind checks when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    static partial void RunHoldAndJobKindChecks(ProjectModel model, List<Finding> findings);
+
+    /// <summary>Invokes the shared refusal namespace checks when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    private static void RunSharedRefusalNamespaceChecksBridge(ProjectModel model, List<Finding> findings) =>
+        RunSharedRefusalNamespaceChecks(model, findings);
+
+    /// <summary>Runs the shared refusal namespace checks when linked.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="findings">The findings list to append to.</param>
+    static partial void RunSharedRefusalNamespaceChecks(ProjectModel model, List<Finding> findings);
 
     /// <summary>Invokes the aggregate state parity check when linked.</summary>
     /// <param name="model">The built project model.</param>

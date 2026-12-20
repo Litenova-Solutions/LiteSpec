@@ -3,7 +3,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check</c> writes the proof ledger only with <c>--record-proof</c>, after the check, and keeps the exit code of the plain check.</summary>
+/// <summary>Proves <c>litespec check</c> writes the proof ledger only with <c>--record-proof</c>, after the check, and keeps the exit code of the plain check.</summary>
 public sealed class ModelCheckRecordProofTests
 {
     const string Scenario = "scenario/borrow-copy.borrowing-an-available-copy-succeeds";
@@ -18,7 +18,7 @@ public sealed class ModelCheckRecordProofTests
         WriteProof(fixture.Path);
         var ledger = Path.Combine(fixture.Path, ".litespec", "proof", "proofs.json");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.NotEqual(2, result.Status);
         Assert.False(File.Exists(ledger));
@@ -36,7 +36,7 @@ public sealed class ModelCheckRecordProofTests
         File.WriteAllText(ledger, """{"scenario/library.quiet-close":{"commit":"abc","outcome":"Passed","run":"run-0"}}""" + "\n");
         var before = File.ReadAllBytes(ledger);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.NotEqual(2, result.Status);
         Assert.Equal(before, File.ReadAllBytes(ledger));
@@ -51,12 +51,12 @@ public sealed class ModelCheckRecordProofTests
         WriteProof(fixture.Path);
         var ledger = Path.Combine(fixture.Path, ".litespec", "proof", "proofs.json");
 
-        var plain = TestCli.Run("model", "check", "--root", fixture.Path);
+        var plain = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.NotEqual(2, plain.Status);
         Assert.False(File.Exists(ledger));
 
-        var recorded = TestCli.Run("model", "check", "--root", fixture.Path, "--record-proof");
+        var recorded = TestCli.Run("check", "--root", fixture.Path, "--record-proof");
 
         Assert.Equal(plain.Status, recorded.Status);
         Assert.True(File.Exists(ledger), recorded.Output);

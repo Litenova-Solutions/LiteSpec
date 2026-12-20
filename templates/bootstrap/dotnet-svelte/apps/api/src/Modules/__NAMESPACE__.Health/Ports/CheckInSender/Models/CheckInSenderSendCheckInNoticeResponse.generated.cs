@@ -5,5 +5,5 @@
 namespace __NAMESPACE__.Health.Ports.CheckInSender.Models;
 
 /// <summary>The response of the send-check-in-notice operation of the check-in-sender external system.</summary>
-internal sealed record CheckInSenderSendCheckInNoticeResponse(
+public sealed record CheckInSenderSendCheckInNoticeResponse(
     string DeliveryId);

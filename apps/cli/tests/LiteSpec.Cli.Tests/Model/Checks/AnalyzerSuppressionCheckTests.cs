@@ -344,7 +344,7 @@ public sealed class AnalyzerSuppressionCheckTests
         using var temp = ModelFixture.Prepare("small");
         Write(temp.Path, ".editorconfig", "[*.cs]\ndotnet_diagnostic.LS1001.severity = none\n");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').First(candidate => candidate.Contains("[analyzer-lowering-unrecorded]"));
 
         Assert.Equal(1, check.Status);

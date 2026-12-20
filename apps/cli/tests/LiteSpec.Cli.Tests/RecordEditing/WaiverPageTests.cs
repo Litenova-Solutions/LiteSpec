@@ -14,7 +14,7 @@ public sealed class WaiverPageTests
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "waiver", "payment-retries-later", "--root", fixture.Path);
+            "record", "new", "waiver", "payment-retries-later", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -33,7 +33,7 @@ public sealed class WaiverPageTests
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "exception", "payment-retries-later", "--root", fixture.Path);
+            "record", "new", "exception", "payment-retries-later", "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown type 'exception'.", result.Output);
@@ -47,7 +47,7 @@ public sealed class WaiverPageTests
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "deviation", "payment-retries-later", "--root", fixture.Path);
+            "record", "new", "deviation", "payment-retries-later", "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown type 'deviation'.", result.Output);
@@ -61,7 +61,7 @@ public sealed class WaiverPageTests
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "topic", "approval", "--root", fixture.Path);
+            "record", "new", "topic", "approval", "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown type 'topic'.", result.Output);
@@ -75,7 +75,7 @@ public sealed class WaiverPageTests
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "review-report", "october-review", "--root", fixture.Path);
+            "record", "new", "review-report", "october-review", "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown type 'review-report'.", result.Output);

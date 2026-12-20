@@ -214,7 +214,7 @@ public sealed class PersistenceCompatCommandTests
     /// <returns>The exit code and the two output streams of the run.</returns>
     static (int Status, string Stdout, string Stderr) RunCommand(params string[] args)
     {
-        var result = TestCli.Run(["verify", "persistence-compat", .. args]);
+        var result = TestCli.Run(["verify", "--persistence", .. args]);
 
         return (result.Status, result.Stdout, result.Stderr);
     }

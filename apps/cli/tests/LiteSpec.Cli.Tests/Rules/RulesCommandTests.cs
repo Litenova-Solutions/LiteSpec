@@ -12,7 +12,7 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesHelpPrintsUsage()
     {
-        var result = TestCli.Run("rules", "--help");
+        var result = TestCli.Run("record", "rules", "--help");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Usage:", result.Output);
@@ -23,7 +23,7 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesNoTargetPrintsUsage()
     {
-        var result = TestCli.Run("rules", "--root", TestCli.Fixture("rules-basic"));
+        var result = TestCli.Run("record", "rules", "--root", TestCli.Fixture("rules-basic"));
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Usage:", result.Output);
@@ -34,7 +34,7 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesUnknownOptionExits2()
     {
-        var result = TestCli.Run("rules", "--root", TestCli.Fixture("rules-basic"), "--diff", "apps/api/src/Demo/X.cs");
+        var result = TestCli.Run("record", "rules", "--root", TestCli.Fixture("rules-basic"), "--diff", "apps/api/src/Demo/X.cs");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option", result.Output);
@@ -46,7 +46,7 @@ public sealed class RulesCommandTests
     public void RulesMissingProjectFileExits2()
     {
         using var temp = TestCli.Temp("rules-no-project");
-        var result = TestCli.Run("rules", "--root", temp.Path, "apps/api/src/Demo/X.cs");
+        var result = TestCli.Run("record", "rules", "--root", temp.Path, "apps/api/src/Demo/X.cs");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("holds no .litespec/project.yaml", result.Output);
@@ -57,7 +57,7 @@ public sealed class RulesCommandTests
     [Fact]
     public void RulesUnknownTargetExits1()
     {
-        var result = TestCli.Run("rules", "--root", TestCli.Fixture("rules-basic"), "apps/api/src/Demo/NoSuchFile.cs");
+        var result = TestCli.Run("record", "rules", "--root", TestCli.Fixture("rules-basic"), "apps/api/src/Demo/NoSuchFile.cs");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("No file or record", result.Output);
@@ -71,7 +71,7 @@ public sealed class RulesCommandTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -94,7 +94,7 @@ public sealed class RulesCommandTests
     public void RulesCheckedProvisionsPrintOneSummaryLine()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -110,7 +110,7 @@ public sealed class RulesCommandTests
     public void RulesAllPrintsCheckedProvisionsOneLineEach()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs",
             "--all");
@@ -127,7 +127,7 @@ public sealed class RulesCommandTests
     public void RulesLayerWideProvisionsPrintByIdOnly()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs",
             "--all");
@@ -138,7 +138,7 @@ public sealed class RulesCommandTests
         Assert.DoesNotContain("Each command or query MUST own one use case folder", result.Output);
 
         var compact = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -153,7 +153,7 @@ public sealed class RulesCommandTests
     public void RulesFullPrintsCheckedAndLayerWideStatements()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs",
             "--full");
@@ -170,7 +170,7 @@ public sealed class RulesCommandTests
     {
         using var root = CopyFixtureWithClaim("rules-basic", "intent-and-behavior");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -186,7 +186,7 @@ public sealed class RulesCommandTests
     public void RulesIntentAndBehaviorRecordIdReturnsRecordsProvisions()
     {
         using var root = CopyFixtureWithClaim("rules-basic", "intent-and-behavior");
-        var result = TestCli.Run("rules", "--root", root.Path, "use-case/billing.send-invoice", "--all");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "use-case/billing.send-invoice", "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Rules for use-case/billing.send-invoice (concern: records, artifact: use-case)", result.Output);
@@ -201,7 +201,7 @@ public sealed class RulesCommandTests
     {
         using var root = CopyFixtureWithClaim("rules-basic", "own-code-and-proof");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -217,7 +217,7 @@ public sealed class RulesCommandTests
     {
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy", "--all");
+        var result = TestCli.Run("record", "rules", "--root", root, "use-case/lending.borrow-copy", "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Rules for use-case/lending.borrow-copy (concern: records, artifact: use-case)", result.Output);
@@ -233,9 +233,9 @@ public sealed class RulesCommandTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
-            "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs",
+            "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.generated.cs",
             "--full");
 
         Assert.Equal(0, result.Status);
@@ -250,7 +250,7 @@ public sealed class RulesCommandTests
     public void RulesConventionAppearsForMatchingPath()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -265,7 +265,7 @@ public sealed class RulesCommandTests
     public void RulesWaiverReplacesCoveredProvision()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs",
             "--all");
@@ -284,7 +284,7 @@ public sealed class RulesCommandTests
     public void RulesFullPrintsWaiverConsequences()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs",
             "--full");
@@ -301,7 +301,7 @@ public sealed class RulesCommandTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Hosts/Demo.WebApi/Program.cs", "sealed class Program;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Hosts/Demo.WebApi/Program.cs");
 

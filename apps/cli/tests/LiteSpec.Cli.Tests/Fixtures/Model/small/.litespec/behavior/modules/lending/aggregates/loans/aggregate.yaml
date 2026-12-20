@@ -6,17 +6,10 @@ states:
   meaning: The loan is open.
 - name: Returned
   meaning: The copy came back.
-- name: Overdue
-  meaning: The loan passed its due date.
 transitions:
 - from: "-"
   to: Active
   movedBy: use-case/lending.borrow-copy
 - from: Active
-  to: Overdue
-- from: Active
-  to: Returned
-  movedBy: use-case/lending.return-copy
-- from: Overdue
   to: Returned
   movedBy: use-case/lending.return-copy

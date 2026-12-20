@@ -893,7 +893,7 @@ static class InitCommand
     const string TemplateSuffix = ".template";
 
     /// <summary>The days a fresh starter's gap waiver holds: the time a new project has to run its gates and record the first passing proofs.</summary>
-    const int StarterGapDays = 90;
+    const int StarterGapDays = 30;
 
     /// <summary>Replaces the bootstrap tokens in starter text or a starter path segment.</summary>
     /// <param name="text">The template text holding the tokens.</param>

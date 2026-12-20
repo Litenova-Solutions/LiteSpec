@@ -5,16 +5,34 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check --since</c> blocks the findings the base lacks, and that <c>--staged</c> is rejected.</summary>
+/// <summary>Proves <c>litespec check --since</c> blocks the findings the base lacks, and that <c>--staged</c> is rejected.</summary>
 public sealed class ModelCheckSinceTests
 {
+    /// <summary>Writes a test-results file holding no tests and commits it with the fixture, so no test-results finding differs between the base and the working tree.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    internal static void WriteEmptyTestResults(string root)
+    {
+        var folder = Path.Combine(root, "TestResults");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "results.trx"),
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<TestRun name=\"since-fixture\" xmlns=\"http://microsoft.com/schemas/VisualStudio/TeamTest/2010\">\n"
+            + "  <Results>\n"
+            + "  </Results>\n"
+            + "  <ResultSummary outcome=\"Completed\">\n"
+            + "    <Counters total=\"0\" executed=\"0\" passed=\"0\" failed=\"0\" />\n"
+            + "  </ResultSummary>\n"
+            + "</TestRun>\n");
+    }
+
     /// <summary>A staged check is rejected as an unknown option.</summary>
     /// <proves>litespec/core/language#name-commands-as-verbs-and-flags-by-what-they-set</proves>
     [Fact]
     public void CheckStagedIsRejected()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--staged");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--staged");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--staged'.", result.Output);
@@ -54,7 +72,7 @@ public sealed class ModelCheckSinceTests
             Directory.CreateSymbolicLink(linked, fixture.Path);
         }
 
-        var since = TestCli.Run("model", "check", "--root", linked, "--since", "HEAD");
+        var since = TestCli.Run("check", "--root", linked, "--since", "HEAD");
 
         Assert.Equal(1, since.Status);
         Assert.Contains("write-undeclared", since.Output);
@@ -73,7 +91,7 @@ public sealed class ModelCheckSinceTests
         ModelCheckSinceSupport.CommitWork(fixture.Path, "paging break");
         ModelCheckSinceSupport.ApplyOverlay(fixture.Path, "write-undeclared");
 
-        var since = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "HEAD");
+        var since = TestCli.Run("check", "--root", fixture.Path, "--since", "HEAD");
 
         Assert.Equal(1, since.Status);
         Assert.Contains("Since HEAD:", since.Output);
@@ -82,7 +100,7 @@ public sealed class ModelCheckSinceTests
         Assert.Contains("write-undeclared", since.Output);
         Assert.Contains("[G unchanged]", since.Output);
 
-        var json = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", fixture.Path, "--since", "HEAD", "--format", "json");
         var (pagingOutcome, pagingReason) = ModelCheckSinceSupport.OutcomeOf(json.Stdout, "paging-undeclared");
         var (writeOutcome, _) = ModelCheckSinceSupport.OutcomeOf(json.Stdout, "write-undeclared");
 
@@ -94,7 +112,7 @@ public sealed class ModelCheckSinceTests
         Assert.Equal("unchanged", pagingReason);
         Assert.Equal("blocking", writeOutcome);
 
-        var full = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var full = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         var (fullPaging, _) = ModelCheckSinceSupport.OutcomeOf(full.Stdout, "paging-undeclared");
 
         Assert.Equal(1, full.Status);
@@ -107,10 +125,11 @@ public sealed class ModelCheckSinceTests
     public void CheckSinceWithNothingChangedExits0()
     {
         using var fixture = ModelFixture.Prepare("large", "write-undeclared");
+        WriteEmptyTestResults(fixture.Path);
 
         ModelCheckSinceSupport.CommitAll(fixture.Path);
 
-        var since = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "HEAD");
+        var since = TestCli.Run("check", "--root", fixture.Path, "--since", "HEAD");
 
         // When the trees differ, the message names what git sees as changed, so a
         // difference that appears on one operating system only can be read from the log.

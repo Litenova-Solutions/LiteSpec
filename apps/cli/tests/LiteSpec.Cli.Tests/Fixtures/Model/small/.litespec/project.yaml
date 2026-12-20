@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://litespec.dev/7.0.0/schemas/litespec-project.schema.yaml
-schemaVersion: 1
+schemaVersion: 2
 project:
   name: Fixture Library
 size: small

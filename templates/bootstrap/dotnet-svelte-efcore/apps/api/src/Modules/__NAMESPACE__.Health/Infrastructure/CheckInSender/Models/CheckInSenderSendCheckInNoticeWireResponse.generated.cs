@@ -5,5 +5,5 @@
 namespace __NAMESPACE__.Health.Infrastructure.CheckInSender.Models;
 
 /// <summary>The wire response of the send-check-in-notice operation of the check-in-sender external system.</summary>
-internal sealed record CheckInSenderSendCheckInNoticeWireResponse(
+public sealed record CheckInSenderSendCheckInNoticeWireResponse(
     string DeliveryId);

@@ -15,7 +15,7 @@ public sealed class ModelCheckUsageTests
     public void CutModelSubcommandIsRejected(string command)
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", command, "--root", fixture.Path);
+        var result = TestCli.Run(command, "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Unknown command '{command}'.", result.Output);
@@ -27,7 +27,7 @@ public sealed class ModelCheckUsageTests
     public void CheckAllOptionIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--all");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--all");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--all'.", result.Output);
@@ -40,7 +40,7 @@ public sealed class ModelCheckUsageTests
     public void CheckRecordProofOptionIsAccepted()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--record-proof");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--record-proof");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("[--record-proof]", LiteSpec.Cli.Model.ModelCommand.Usage, StringComparison.Ordinal);
@@ -52,7 +52,7 @@ public sealed class ModelCheckUsageTests
     public void RecordProofOnAnotherSubcommandIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--record-proof", "use-case/lending.borrow-copy");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--record-proof", "use-case/lending.borrow-copy");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--record-proof'.", result.Output);

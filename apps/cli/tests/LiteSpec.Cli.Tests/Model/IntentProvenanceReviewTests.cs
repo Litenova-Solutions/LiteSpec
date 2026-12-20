@@ -343,7 +343,7 @@ public sealed class IntentProvenanceReviewTests
     {
         using var fixture = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--intent", "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--intent", "--format", "json");
 
         Assert.Equal(0, result.Status);
         var parsed = (JsonObject)JsonNode.Parse(result.Stdout)!;
@@ -363,7 +363,7 @@ public sealed class IntentProvenanceReviewTests
     {
         using var fixture = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(0, result.Status);
         var parsed = (JsonObject)JsonNode.Parse(result.Stdout)!;
@@ -383,7 +383,7 @@ public sealed class IntentProvenanceReviewTests
     {
         using var fixture = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--intent");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--intent");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("intent provenance advisories, 0 blocking.", result.Output, StringComparison.Ordinal);

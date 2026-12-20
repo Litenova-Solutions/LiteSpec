@@ -14,7 +14,7 @@ public sealed class RulesDirectionsTests
         using var fixture = PrepareWithDirection();
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.cs");
 
@@ -33,7 +33,7 @@ public sealed class RulesDirectionsTests
         using var fixture = PrepareWithDirection();
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "decision/0001-loan-period");
 
@@ -50,7 +50,7 @@ public sealed class RulesDirectionsTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Infrastructure/TextGateway/TextGatewayAdapter.cs");
 

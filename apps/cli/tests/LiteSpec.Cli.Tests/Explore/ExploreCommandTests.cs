@@ -2,51 +2,51 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Explore;
 
-/// <summary>Tests for <c>litespec api explore</c> option parsing: usage, option errors, and the unreadable run.</summary>
+/// <summary>Tests for <c>litespec verify --explore</c> option parsing: usage, option errors, and the unreadable run.</summary>
 public sealed class ExploreCommandTests
 {
-    /// <summary>Api --help prints the usage text and exits zero.</summary>
+    /// <summary>Verify --explore --help prints the usage text and exits zero.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
-    [Fact(DisplayName = "api --help prints the usage text and exits zero")]
-    public void ApiHelpPrintsUsage()
+    [Fact(DisplayName = "verify --explore --help prints the usage text and exits zero")]
+    public void VerifyHelpPrintsUsage()
     {
-        var result = TestCli.Run("api", "--help");
+        var result = TestCli.Run("verify", "--explore", "--help");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("Usage: litespec api explore", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Usage: litespec verify --explore", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Api explore --help prints the usage text and exits zero without a running API.</summary>
+    /// <summary>Verify --explore --help prints the usage text and exits zero without a running API.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
-    [Fact(DisplayName = "api explore --help prints the usage text and exits zero without a running API")]
+    [Fact(DisplayName = "verify --explore --help prints the usage text and exits zero without a running API")]
     public void ExploreHelpPrintsUsage()
     {
-        var result = TestCli.Run("api", "explore", "--help");
+        var result = TestCli.Run("verify", "--explore", "--help");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("Usage: litespec api explore", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Usage: litespec verify --explore", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Api with no subcommand prints the usage text and exits 2.</summary>
+    /// <summary>Verify --explore with no options prints the usage text and exits 2.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
-    [Fact(DisplayName = "api with no subcommand prints the usage text and exits 2")]
-    public void ApiWithNoSubcommandPrintsUsage()
+    [Fact(DisplayName = "verify --explore with no options prints the usage text and exits 2")]
+    public void ExploreWithNoOptionsPrintsUsage()
     {
-        var result = TestCli.Run("api");
+        var result = TestCli.Run("verify", "--explore");
 
         Assert.Equal(2, result.Status);
-        Assert.Contains("Usage: litespec api explore", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Usage: litespec verify --explore", result.Stderr, StringComparison.Ordinal);
     }
 
-    /// <summary>An unknown subcommand is a usage error.</summary>
+    /// <summary>An unexpected argument is a usage error.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
-    [Fact(DisplayName = "an unknown subcommand is a usage error")]
-    public void UnknownSubcommandIsAUsageError()
+    [Fact(DisplayName = "an unexpected argument is a usage error")]
+    public void UnexpectedArgumentIsAUsageError()
     {
-        var result = TestCli.Run("api", "update");
+        var result = TestCli.Run("verify", "--explore", "update");
 
         Assert.Equal(2, result.Status);
-        Assert.Contains("Unknown command 'update'.", result.Stderr, StringComparison.Ordinal);
+        Assert.Contains("Unexpected argument 'update'.", result.Stderr, StringComparison.Ordinal);
     }
 
     /// <summary>A missing --base-url is a usage error.</summary>
@@ -54,7 +54,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a missing --base-url is a usage error")]
     public void MissingBaseUrlIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore");
+        var result = TestCli.Run("verify", "--explore");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --base-url needs a value.", result.Stderr, StringComparison.Ordinal);
@@ -68,7 +68,7 @@ public sealed class ExploreCommandTests
     [InlineData("ftp://files/expenses")]
     public void InvalidBaseUrlIsAUsageError(string baseUrl)
     {
-        var result = TestCli.Run("api", "explore", "--base-url", baseUrl);
+        var result = TestCli.Run("verify", "--explore", "--base-url", baseUrl);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Invalid base URL '{baseUrl}': use an absolute http or https URL.", result.Stderr, StringComparison.Ordinal);
@@ -79,7 +79,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a base URL outside loopback without --allow-remote is a usage error that says why")]
     public void RemoteBaseUrlWithoutAllowRemoteIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://example.com");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://example.com");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("is not loopback", result.Stderr, StringComparison.Ordinal);
@@ -95,7 +95,7 @@ public sealed class ExploreCommandTests
     [InlineData("many")]
     public void InvalidStepsIsAUsageError(string steps)
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--steps", steps);
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--steps", steps);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Invalid steps '{steps}': use a positive number.", result.Stderr, StringComparison.Ordinal);
@@ -106,7 +106,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a seed that is not a whole number is a usage error")]
     public void InvalidSeedIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--seed", "many");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--seed", "many");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Invalid seed 'many': use a whole number.", result.Stderr, StringComparison.Ordinal);
@@ -117,7 +117,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a header without a colon is a usage error")]
     public void HeaderWithoutColonIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--header", "Authorization");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--header", "Authorization");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Invalid header 'Authorization': use Name: value.", result.Stderr, StringComparison.Ordinal);
@@ -128,7 +128,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a Cookie header belongs in --cookie-file, not in --header")]
     public void CookieHeaderIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--header", "Cookie: session=abc");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--header", "Cookie: session=abc");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("comes from --cookie-file", result.Stderr, StringComparison.Ordinal);
@@ -139,7 +139,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a --deny without a method and a pattern is a usage error")]
     public void DenyWithoutPatternIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--deny", "POST");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--deny", "POST");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --deny needs a method and a path pattern.", result.Stderr, StringComparison.Ordinal);
@@ -150,7 +150,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "a deny method outside HTTP methods and * is a usage error")]
     public void InvalidDenyMethodIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--deny", "123", "/expenses");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--deny", "123", "/expenses");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Invalid deny method '123': use an HTTP method or *.", result.Stderr, StringComparison.Ordinal);
@@ -164,7 +164,7 @@ public sealed class ExploreCommandTests
         using var folder = TestCli.Temp("explore-bare");
         var missing = Path.Combine(folder.Path, "cookies.txt");
 
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--cookie-file", missing);
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--cookie-file", missing);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Cookie file '{missing}' does not exist.", result.Stderr, StringComparison.Ordinal);
@@ -179,7 +179,7 @@ public sealed class ExploreCommandTests
         var cookies = Path.Combine(folder.Path, "cookies.txt");
         File.WriteAllText(cookies, "session=abc\nnonsense\n");
 
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--cookie-file", cookies);
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--cookie-file", cookies);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("line 2 needs name=value.", result.Stderr, StringComparison.Ordinal);
@@ -190,7 +190,7 @@ public sealed class ExploreCommandTests
     [Fact(DisplayName = "an unknown option is a usage error")]
     public void UnknownOptionIsAUsageError()
     {
-        var result = TestCli.Run("api", "explore", "--base-url", "http://localhost:5000", "--headed");
+        var result = TestCli.Run("verify", "--explore", "--base-url", "http://localhost:5000", "--headed");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--headed'.", result.Stderr, StringComparison.Ordinal);
@@ -204,7 +204,7 @@ public sealed class ExploreCommandTests
         using var folder = TestCli.Temp("explore-bare");
 
         var result = TestCli.Run(
-            ["api", "explore", "--base-url", "http://127.0.0.1:44999", "--out", Path.Combine(folder.Path, "explore")],
+            ["verify", "--explore", "--base-url", "http://127.0.0.1:44999", "--out", Path.Combine(folder.Path, "explore")],
             folder.Path);
 
         Assert.Equal(1, result.Status);

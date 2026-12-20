@@ -14,6 +14,8 @@ transitions:
   movedBy: use-case/lending.borrow-copy
 - from: Active
   to: Overdue
+  movedBy: job/lending.nightly-due-scan
+  after: P30D
 - from: Active
   to: Returned
   movedBy: use-case/lending.return-copy

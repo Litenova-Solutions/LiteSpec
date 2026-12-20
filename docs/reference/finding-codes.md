@@ -381,6 +381,11 @@ Use this generated page to read what a finding code means and how to resolve it.
 | `screen-custom-bare` | G | behavior | no | - | A screen opts into custom shell, archetype, or forms without a matching *Because justification. | Add shellBecause, archetypeBecause, or formsBecause, or switch to a generated archetype/shell. |
 | `screen-offers-wide` | G | behavior | no | - | A non-workbench, non-home screen offers too many use cases or omits declared error/empty/loading states. | Split the screen by user job or declare the required display states. |
 | `sync-target-unproduced` | R | behavior | no | - | A configured sync target cannot render a record due to missing specification fields or an unsupported shape. | Complete the missing specification fields or record why the artifact stays hand-authored. |
+| `event-visibility-mismatch` | G | behavior | no | - | An event record declares a visibility that contradicts its event type, or a reaction triggers on an event whose visibility does not match the reaction boundary. | Align the event visibility with its record type and subscribe cross-module reactions to module or integration events matching the publisher visibility. |
+| `integration-event-value-invalid` | G | behavior | no | - | An integration event field uses a domain-only value object such as money instead of primitive wire fields. | Replace domain-only value objects on integration events with primitive amount and currency code fields. |
+| `hold-duration-invalid` | G | behavior | no | - | A command declares a consistency hold patience or holdDuration that parses to zero or a negative duration. | Set consistency.patience or consistency.holdDuration to a strictly positive ISO 8601 duration. |
+| `job-kind-invalid` | G | behavior | no | - | A job declares recurring-command or fan-out-worker with a schedule or effects configuration that contradicts its kind. | Declare a recurring schedule and command effect for recurring-command jobs, or schedule constants for fan-out-worker jobs. |
+| `shared-refusal-invalid` | G | behavior | no | - | A shared kernel refusal is declared inside a module refusal file instead of the shared refusal catalog, or collides with a module refusal code. | Declare shared.* refusals in the shared kernel refusal catalog and keep module refusal codes unique per module. |
 
 ## Notes
 

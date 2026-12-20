@@ -785,13 +785,13 @@ public sealed class DuplicateLogicCheckTests
         ModelCheckSinceSupport.CommitAll(temp.Path);
         File.AppendAllText(submit, "// touched after the base commit\n");
 
-        var touching = TestCli.Run("model", "check", "--root", temp.Path, "--changed", "--format", "json");
+        var touching = TestCli.Run("check", "--root", temp.Path, "--changed", "--format", "json");
         Assert.Contains("logic-duplicate", touching.Stdout);
 
         ModelCheckSinceSupport.CommitWork(temp.Path, "touch submit totals");
         File.WriteAllText(Path.Combine(temp.Path, "notes.txt"), "unrelated change\n");
 
-        var outside = TestCli.Run("model", "check", "--root", temp.Path, "--changed", "--format", "json");
+        var outside = TestCli.Run("check", "--root", temp.Path, "--changed", "--format", "json");
         Assert.DoesNotContain("logic-duplicate", outside.Stdout);
     }
 

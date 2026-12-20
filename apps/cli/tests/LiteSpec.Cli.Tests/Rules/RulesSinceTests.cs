@@ -15,7 +15,7 @@ public sealed class RulesSinceTests
         CommitAll(root.Path);
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceEndpoint.cs");
-        var result = TestCli.Run("rules", "--root", root.Path, "--since", "HEAD");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "--since", "HEAD");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Rules since HEAD (2 files, ", result.Output);
@@ -33,7 +33,7 @@ public sealed class RulesSinceTests
         CommitAll(root.Path);
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceEndpoint.cs");
-        var result = TestCli.Run("rules", "--root", root.Path, "--since", "HEAD");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "--since", "HEAD");
 
         Assert.Equal(0, result.Status);
         Assert.Equal(1, Occurrences(result.Output, "litespec/core/backend-api#keep-one-name-for-a-use-case-across-layers"));
@@ -48,7 +48,7 @@ public sealed class RulesSinceTests
         CommitAll(root.Path);
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceEndpoint.cs");
-        var result = TestCli.Run("rules", "--root", root.Path, "--since", "HEAD");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "--since", "HEAD");
 
         Assert.Equal(0, result.Status);
 
@@ -80,7 +80,7 @@ public sealed class RulesSinceTests
         WriteUnverifiedConvention(root.Path);
         CommitAll(root.Path);
         Touch(root.Path, "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
-        var result = TestCli.Run("rules", "--root", root.Path, "--since", "HEAD");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "--since", "HEAD");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- demo/conventions#unstated-verification (1 file): Every invoice render keeps one layout.", result.Output);
@@ -94,7 +94,7 @@ public sealed class RulesSinceTests
     {
         using var root = CopyFixture("rules-basic", "rules-since");
         CommitAll(root.Path);
-        var result = TestCli.Run("rules", "--root", root.Path, "--since", "no-such-ref");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "--since", "no-such-ref");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("names no commit", result.Output);
@@ -106,7 +106,7 @@ public sealed class RulesSinceTests
     public void SinceWithPositionalIsUsageError()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "--since", "HEAD",
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");

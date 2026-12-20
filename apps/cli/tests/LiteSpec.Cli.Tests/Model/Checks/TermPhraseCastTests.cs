@@ -13,7 +13,7 @@ public sealed class TermPhraseCastTests
         using var fixture = ModelFixture.Prepare("large");
         TermPhraseSupport.WritePhraseActors(fixture.Path, "charter", "The library follows the Public Lending Charter for every loan.");
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.Contains("'Public Lending Charter'", result.Output);
     }
@@ -31,7 +31,7 @@ public sealed class TermPhraseCastTests
             The team reviews Marina Archive Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Marina Archive Review'", result.Output);
     }
@@ -59,7 +59,7 @@ public sealed class TermPhraseCastTests
             The team reviews Marina Archive Review each quarter.
             """);
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Marina Archive Review'", result.Output);
     }
@@ -87,7 +87,7 @@ public sealed class TermPhraseCastTests
             The team reviews Harbor Pine Archive each quarter.
             """);
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Harbor Pine Archive'", result.Output);
     }
@@ -108,7 +108,7 @@ public sealed class TermPhraseCastTests
             ```
             """);
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("'Archive Annex'", result.Output);
     }
@@ -121,7 +121,7 @@ public sealed class TermPhraseCastTests
         using var fixture = ModelFixture.Prepare("large");
         TermPhraseSupport.WritePhraseActors(fixture.Path, "annex", "The team reviews Archive Annex each quarter.");
 
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.Contains("term-missing", result.Output);
         Assert.Contains("'Archive Annex'", result.Output);

@@ -13,7 +13,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandValidator.cs", "sealed class SendInvoiceCommandValidator;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandValidator.cs");
 
@@ -29,7 +29,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Domain/Invoicing/InvoiceRepository.cs", "sealed class InvoiceRepository;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Domain/Invoicing/InvoiceRepository.cs");
 
@@ -45,7 +45,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Contracts/Invoices/ReadInvoice/ReadInvoiceQuery.cs", "sealed record ReadInvoiceQuery;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Contracts/Invoices/ReadInvoice/ReadInvoiceQuery.cs");
 
@@ -61,7 +61,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Modules/Demo.Billing.Contracts/Invoices/ReadInvoice/ReadInvoiceQuery.cs", "sealed record ReadInvoiceQuery;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Modules/Demo.Billing.Contracts/Invoices/ReadInvoice/ReadInvoiceQuery.cs");
 
@@ -77,7 +77,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Modules/Demo.Billing/Ports/PayoutBank/IPayoutBank.cs", "interface IPayoutBank;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Modules/Demo.Billing/Ports/PayoutBank/IPayoutBank.cs");
 
@@ -93,7 +93,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommand.cs", "sealed class SendInvoiceCommand;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommand.cs");
 
@@ -109,7 +109,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Application/SendInvoice/NotifyOnInvoiceSentHandler.cs", "sealed class NotifyOnInvoiceSentHandler;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Application/SendInvoice/NotifyOnInvoiceSentHandler.cs");
 
@@ -125,7 +125,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Application/Notifications/InvoiceSent/NotifyOnInvoiceSentHandler.cs", "sealed class NotifyOnInvoiceSentHandler;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Application/Notifications/InvoiceSent/NotifyOnInvoiceSentHandler.cs");
 
@@ -141,7 +141,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Demo/Billing/Application/SendReminders/SendRemindersJob.cs", "sealed class SendRemindersJob;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Application/SendReminders/SendRemindersJob.cs");
 
@@ -158,7 +158,7 @@ public sealed class PathContextTests
         using var root = CopyFixtureWithFile(
             "apps/api/src/Rulebooks/Demo.Travel/PerDiem/PerDiemRate.cs", "sealed record PerDiemRate;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Rulebooks/Demo.Travel/PerDiem/PerDiemRate.cs");
 
@@ -177,7 +177,7 @@ public sealed class PathContextTests
         Directory.CreateDirectory(Path.GetDirectoryName(modelFile)!);
         File.WriteAllText(modelFile, "sealed class TravelRules;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Rulebooks/Demo.Travel.Germany/Germany.cs");
 
@@ -194,7 +194,7 @@ public sealed class PathContextTests
             "apps/api/src/Demo/Billing/Application/Processes/Renewal/RenewalOrchestrator.cs",
             "/// <implements>process/billing.renewal</implements>\nsealed class RenewalOrchestrator;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Application/Processes/Renewal/RenewalOrchestrator.cs");
 

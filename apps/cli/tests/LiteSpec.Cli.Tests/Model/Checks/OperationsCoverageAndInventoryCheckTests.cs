@@ -19,7 +19,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.AlertFile, OperationsCheckTests.AlertPassing);
         OperationsCheckTests.SetPaths(temp.Path, alerts: [OperationsCheckTests.AlertDir], checkResults: OperationsCheckTests.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
@@ -38,7 +38,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.CaddyFile, OperationsCheckTests.CaddyPassing);
         OperationsCheckTests.SetPaths(temp.Path, operations: [OperationsCheckTests.CaddyFile], checkResults: OperationsCheckTests.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("quality-alert-missing", check.Output, StringComparison.Ordinal);
@@ -55,7 +55,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.WriteRecord(temp.Path, OperationsCheckTests.DecisionFile, OperationsCheckTests.DecisionJson, OperationsCheckTests.DecisionExplanation);
         OperationsCheckTests.WriteRecord(temp.Path, OperationsCheckTests.WaiverFile, OperationsCheckTests.WaiverJson, OperationsCheckTests.WaiverExplanation);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
@@ -73,7 +73,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.WriteLatencyRequirement(temp.Path);
         OperationsCheckTests.WriteRecord(temp.Path, OperationsCheckTests.DecisionFile, OperationsCheckTests.DecisionJson, OperationsCheckTests.DecisionExplanation);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unalerted = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[quality-alert-missing]", StringComparison.Ordinal));
 
@@ -94,7 +94,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.CaddyFile, OperationsCheckTests.CaddyPassing);
         OperationsCheckTests.SetPaths(temp.Path, operations: [OperationsCheckTests.CaddyFile], checkResults: OperationsCheckTests.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unmeasured = check.Output.Split('\n').Where(candidate =>
             candidate.Contains("[requirement-measure-missing]", StringComparison.Ordinal));
 
@@ -114,7 +114,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.ResultFile, OperationsCheckTests.ResultPassing.Replace("\"passed\": true", "\"passed\": false"));
         OperationsCheckTests.SetPaths(temp.Path, checkResults: OperationsCheckTests.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
@@ -131,7 +131,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.CaddyFile, OperationsCheckTests.CaddyPassing);
         OperationsCheckTests.SetPaths(temp.Path, operations: [OperationsCheckTests.CaddyFile]);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("mark-missing", check.Output, StringComparison.Ordinal);
@@ -149,7 +149,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.CaddyFile, OperationsCheckTests.CaddyMissing);
         OperationsCheckTests.SetPaths(temp.Path, operations: [OperationsCheckTests.CaddyFile]);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var missing = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[mark-missing]", StringComparison.Ordinal));
 
@@ -169,7 +169,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.CaddyFile, OperationsCheckTests.CaddyPassing.Replace("decision/0002-loan-index", "decision/0099-no-such-thing"));
         OperationsCheckTests.SetPaths(temp.Path, operations: [OperationsCheckTests.CaddyFile]);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unresolved = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[mark-unknown]", StringComparison.Ordinal));
 
@@ -187,7 +187,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckTests.WriteRecord(temp.Path, OperationsCheckTests.DecisionFile, OperationsCheckTests.LonelyDecisionJson, OperationsCheckTests.DecisionExplanation);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("decision-unimplemented", check.Output, StringComparison.Ordinal);
@@ -202,7 +202,7 @@ public sealed class OperationsCoverageAndInventoryCheckTests
         OperationsCheckTests.WriteWatchedSetup(temp.Path, OperationsCheckTests.AlertPassing);
         OperationsCheckTests.Write(temp.Path, OperationsCheckTests.LimitsFile, OperationsCheckTests.LimitsPage);
 
-        var render = TestCli.Run("model", "render", "--root", temp.Path);
+        var render = TestCli.Run("sync", "--root", temp.Path);
         var limits = File.ReadAllText(Path.Combine(temp.Path, OperationsCheckTests.LimitsFile.Replace('/', Path.DirectorySeparatorChar)));
 
         Assert.True(render.Status == 0, render.Output);

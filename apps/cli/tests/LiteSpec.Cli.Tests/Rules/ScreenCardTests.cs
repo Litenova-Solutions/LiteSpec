@@ -37,7 +37,7 @@ public sealed class ScreenCardTests
     public void RulesForScreenPrintsRecordArchetypeAndOffers()
     {
         using var prepared = Prepare();
-        var result = TestCli.Run("rules", "--root", prepared.Path, ScreenId);
+        var result = TestCli.Run("record", "rules", "--root", prepared.Path, ScreenId);
 
         Assert.Equal(0, result.Status);
         Assert.Contains($"Screen: {ScreenId} - Loans", result.Output, StringComparison.Ordinal);
@@ -51,7 +51,7 @@ public sealed class ScreenCardTests
     public void RulesForCustomScreenPrintsArchetypeAndJob()
     {
         using var prepared = Prepare();
-        var result = TestCli.Run("rules", "--root", prepared.Path, CustomScreenId);
+        var result = TestCli.Run("record", "rules", "--root", prepared.Path, CustomScreenId);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("archetype: custom", result.Output, StringComparison.Ordinal);
@@ -63,7 +63,7 @@ public sealed class ScreenCardTests
     public void RulesForScreenWithoutRecordPrintsNoScreenCard()
     {
         using var prepared = Prepare();
-        var result = TestCli.Run("rules", "--root", prepared.Path, "screen/library-app.ghost");
+        var result = TestCli.Run("record", "rules", "--root", prepared.Path, "screen/library-app.ghost");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Screen: screen/library-app.ghost", result.Output, StringComparison.Ordinal);

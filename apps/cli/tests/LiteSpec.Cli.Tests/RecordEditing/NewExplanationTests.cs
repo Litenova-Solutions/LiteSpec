@@ -13,7 +13,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "problem", "expenses-wait-weeks", "--root", consumer.Path);
+            "record", "new", "problem", "expenses-wait-weeks", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -36,7 +36,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "goal", "faster-reimbursement", "--root", consumer.Path);
+            "record", "new", "goal", "faster-reimbursement", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -58,7 +58,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "direction", "contractor-expenses", "--root", consumer.Path);
+            "record", "new", "direction", "contractor-expenses", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -81,7 +81,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "feature", "expenses-wait-weeks.approval-reminders", "--root", consumer.Path);
+            "record", "new", "feature", "expenses-wait-weeks.approval-reminders", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -148,7 +148,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "reaction", "spending.notify-approver", "--root", consumer.Path);
+            "record", "new", "reaction", "spending.notify-approver", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -169,7 +169,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "reaction", "spending.notify-approver", "--root", consumer.Path);
+            "record", "new", "reaction", "spending.notify-approver", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -191,7 +191,7 @@ public sealed class NewExplanationTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "constraint", "tax-receipt-retention", "--root", consumer.Path);
+            "record", "new", "constraint", "tax-receipt-retention", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -214,7 +214,7 @@ public sealed class NewExplanationTests
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "problem", "expenses-wait-weeks", "--root", consumer.Path);
+            "record", "new", "problem", "expenses-wait-weeks", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -236,7 +236,7 @@ public sealed class NewExplanationTests
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
         var result = TestCli.Run(
-            "new", "research", "approval-time-benchmarks", "--root", consumer.Path);
+            "record", "new", "research", "approval-time-benchmarks", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 

@@ -28,7 +28,7 @@ public sealed class RequirementPageTests
                 title: Extra fee
             """);
 
-        var result = TestCli.Run("model", "check", "--root", folder.Path);
+        var result = TestCli.Run("check", "--root", folder.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("[record-invalid]", result.Output);
@@ -43,7 +43,7 @@ public sealed class RequirementPageTests
         using var folder = ConsumerFixture.Create();
         ConsumerFixture.MutateMeta(folder.Path, Requirement, meta => meta["id"] = "requirement/other.flat-fee");
 
-        var result = TestCli.Run("model", "check", "--root", folder.Path);
+        var result = TestCli.Run("check", "--root", folder.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("[identifier-invalid]", result.Output);

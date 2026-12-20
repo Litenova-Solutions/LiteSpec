@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
-/// <summary>Tests that <c>litespec ui audit</c> writes the route-suite check result the model check reads.</summary>
+/// <summary>Tests that <c>litespec verify --ui</c> writes the route-suite check result the check reads.</summary>
 [Collection("AuditBrowser")]
 public sealed class UiAuditCheckResultTests
 {
@@ -22,7 +22,7 @@ public sealed class UiAuditCheckResultTests
         try
         {
             var result = TestCli.RunInProcess(
-                "ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes,
+                "verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes,
                 "--root", consumer.Path, "--out", Path.Combine(consumer.Path, "ui-audit"));
 
             Assert.Equal(0, result.Status);
@@ -68,7 +68,7 @@ public sealed class UiAuditCheckResultTests
         {
             var outDir = Path.Combine(consumer.Path, "ui-audit");
             var result = TestCli.RunInProcess(
-                "ui", "audit", "--base-url", "http://localhost:4173",
+                "verify", "--ui", "--base-url", "http://localhost:4173",
                 "--states", "anonymous,authenticated",
                 "--widths", "1440", "--schemes", "light",
                 "--root", consumer.Path, "--out", outDir);
@@ -110,7 +110,7 @@ public sealed class UiAuditCheckResultTests
         try
         {
             var result = TestCli.RunInProcess(
-                "ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes,
+                "verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes,
                 "--root", consumer.Path, "--out", Path.Combine(consumer.Path, "ui-audit"));
 
             Assert.Equal(1, result.Status);
@@ -140,7 +140,7 @@ public sealed class UiAuditCheckResultTests
         try
         {
             var result = TestCli.RunInProcess(
-                "ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes,
+                "verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes,
                 "--fail-on", "none", "--root", consumer.Path, "--out", Path.Combine(consumer.Path, "ui-audit"));
 
             Assert.Equal(0, result.Status);

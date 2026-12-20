@@ -13,7 +13,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check reports skill-drift and sync rewrites the copy")]
     public void CheckReportsSkillDriftAndSyncRewritesIt()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         SyncAgents(fixture.Path);
         var entry = Join(fixture.Path, ".agents/skills/litespec/SKILL.md");
         Assert.True(File.Exists(entry), "sync writes the main skill copy");
@@ -41,7 +41,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check stays clean without a skill copy")]
     public void CheckStaysCleanWithoutASkillCopy()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
 
         var result = TestCli.Run("check", "--root", fixture.Path);
 
@@ -54,7 +54,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check ignores a skill copy without the marker")]
     public void CheckIgnoresAForeignSkillCopy()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         SyncAgents(fixture.Path);
         var folder = Join(fixture.Path, ".agents/skills/litespec");
         Directory.Delete(folder, recursive: true);
@@ -77,7 +77,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check ignores drift under a retired skill folder")]
     public void CheckIgnoresRetiredSkillFolders()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         SyncAgents(fixture.Path);
         var folder = Join(fixture.Path, ".claude/skills/litespec");
         Directory.CreateDirectory(folder);
@@ -96,7 +96,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "sync leaves a current skill copy alone")]
     public void SyncLeavesACurrentSkillCopyAlone()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         SyncAgents(fixture.Path);
         var entry = Join(fixture.Path, ".agents/skills/litespec/SKILL.md");
         var afterFirst = File.ReadAllText(entry);
@@ -113,7 +113,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check reports an extra file as skill-drift")]
     public void CheckReportsAnExtraFileAsDrift()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         SyncAgents(fixture.Path);
         var folder = Join(fixture.Path, ".agents/skills/litespec");
         File.WriteAllText(Path.Combine(folder, "stale.md"), "stale\n");
@@ -136,7 +136,7 @@ public sealed class AgentProtocolSkillTests
     [Fact(DisplayName = "check stays clean when CLAUDE.md does not import AGENTS.md")]
     public void CheckStaysCleanWhenClaudeDoesNotImport()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         SyncAgents(fixture.Path);
         File.WriteAllText(Path.Combine(fixture.Path, "CLAUDE.md"), "# Claude\n\nOur notes.\n");
 
@@ -231,5 +231,26 @@ public sealed class AgentProtocolSkillTests
         }
 
         throw new InvalidOperationException("The entry holds no closing frontmatter fence.");
+    }
+
+    /// <summary>Prepares the small fixture, removes the hand-written files that v7 sync renders as sealed generated files under Definitions and Inputs folders, and syncs so every generated file stands.</summary>
+    /// <returns>The prepared fixture folder.</returns>
+    static TempFolder PrepareSynced()
+    {
+        var fixture = ModelFixture.Prepare("small");
+        var modules = Path.Combine(fixture.Path, "apps", "api", "src", "Modules");
+        foreach (var file in Directory.GetFiles(modules, "*.cs", SearchOption.AllDirectories))
+        {
+            var segments = file.Split(Path.DirectorySeparatorChar);
+            if (!file.EndsWith(".generated.cs", StringComparison.Ordinal)
+                && (segments.Contains("Definitions") || segments.Contains("Inputs")))
+            {
+                File.Delete(file);
+            }
+        }
+
+        var synced = TestCli.Run("sync", "--root", fixture.Path);
+        Assert.True(synced.Status == 0, synced.Output);
+        return fixture;
     }
 }

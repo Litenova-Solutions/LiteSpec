@@ -2,7 +2,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model query --search</c> finds records by text across identifier, title, summary and statement.</summary>
+/// <summary>Proves <c>litespec record query --search</c> finds records by text across identifier, title, summary and statement.</summary>
 public sealed class ModelQuerySearchTests
 {
     /// <summary>Writes three records that each hold the search word in one field only: title, summary and statement.</summary>
@@ -43,7 +43,7 @@ public sealed class ModelQuerySearchTests
     {
         using var fixture = ModelFixture.Prepare("small");
         WriteSearchRecords(fixture.Path);
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--search", "quarry");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--search", "quarry");
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
@@ -67,7 +67,7 @@ public sealed class ModelQuerySearchTests
     {
         using var fixture = ModelFixture.Prepare("small");
         WriteSearchRecords(fixture.Path);
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--search", "QUARRY");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--search", "QUARRY");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("use-case/lending.ledger-review", result.Stdout, StringComparison.Ordinal);
@@ -81,7 +81,7 @@ public sealed class ModelQuerySearchTests
     public void SearchPrintsExactIdentifierFirst()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--search", "use-case/lending.borrow-copy");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--search", "use-case/lending.borrow-copy");
 
         Assert.Equal(0, result.Status);
         Assert.StartsWith("use-case/lending.borrow-copy - Borrow copy (", result.Stdout, StringComparison.Ordinal);
@@ -93,7 +93,7 @@ public sealed class ModelQuerySearchTests
     public void SearchWithNoMatchPrintsNothingAndExits0()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--search", "quarry-zzz-no-such-word");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--search", "quarry-zzz-no-such-word");
 
         Assert.Equal(0, result.Status);
         Assert.Equal("", result.Stdout);
@@ -105,7 +105,7 @@ public sealed class ModelQuerySearchTests
     public void SearchWithAnIdIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "use-case/lending.borrow-copy", "--search", "quarry");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "use-case/lending.borrow-copy", "--search", "quarry");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Query takes one of <id>, --search <text> or --list <type>.", result.Output, StringComparison.Ordinal);
@@ -117,7 +117,7 @@ public sealed class ModelQuerySearchTests
     public void SearchWithModuleIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--search", "quarry", "--module", "lending");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--search", "quarry", "--module", "lending");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --module needs --list.", result.Output, StringComparison.Ordinal);
@@ -129,7 +129,7 @@ public sealed class ModelQuerySearchTests
     public void SearchWithEmptyTextIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--search", "");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--search", "");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --search needs a value.", result.Output, StringComparison.Ordinal);

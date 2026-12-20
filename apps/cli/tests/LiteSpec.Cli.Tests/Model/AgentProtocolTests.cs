@@ -10,7 +10,7 @@ public sealed class AgentProtocolTests
     [Fact]
     public void SyncInsertsTheRegionAndTheCheckPasses()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         var agents = Path.Combine(fixture.Path, "AGENTS.md");
         File.WriteAllText(agents, "# Notes\n\nOur notes.\n");
 
@@ -38,7 +38,7 @@ public sealed class AgentProtocolTests
     [Fact]
     public void CheckReportsAMissingRegionAndSyncInsertsIt()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         var agents = Path.Combine(fixture.Path, "AGENTS.md");
         File.WriteAllText(agents, "# Notes\n\nOur notes.\n");
 
@@ -67,7 +67,7 @@ public sealed class AgentProtocolTests
     [Fact]
     public void CheckReportsDriftAndSyncRewritesIt()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         File.WriteAllText(Path.Combine(fixture.Path, "AGENTS.md"), "# Notes\n\nOur notes.\n");
         Assert.True(TestCli.Run("sync", "--root", fixture.Path).Status == 0);
 
@@ -95,7 +95,7 @@ public sealed class AgentProtocolTests
     [Fact]
     public void RegionFromAnotherInstallDoesNotDrift()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         File.WriteAllText(Path.Combine(fixture.Path, "AGENTS.md"), "# Notes\n\nOur notes.\n");
         Assert.True(TestCli.Run("sync", "--root", fixture.Path).Status == 0);
 
@@ -122,7 +122,7 @@ public sealed class AgentProtocolTests
     [Fact]
     public void SyncLeavesACurrentRegionAlone()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         File.WriteAllText(Path.Combine(fixture.Path, "AGENTS.md"), "# Notes\n\nOur notes.\n");
         var first = TestCli.Run("sync", "--root", fixture.Path);
         Assert.True(first.Status == 0, first.Output);
@@ -140,11 +140,32 @@ public sealed class AgentProtocolTests
     [Fact]
     public void CheckStaysCleanWithoutAnAgentContext()
     {
-        using var fixture = ModelFixture.Prepare("small");
+        using var fixture = PrepareSynced();
         Assert.False(File.Exists(Path.Combine(fixture.Path, "AGENTS.md")));
 
         var result = TestCli.Run("check", "--root", fixture.Path);
         Assert.True(result.Status == 0, result.Output);
         Assert.DoesNotContain("agent-protocol-drift", result.Output, StringComparison.Ordinal);
+    }
+
+    /// <summary>Prepares the small fixture, removes the hand-written files that v7 sync renders as sealed generated files under Definitions and Inputs folders, and syncs so every generated file stands.</summary>
+    /// <returns>The prepared fixture folder.</returns>
+    static TempFolder PrepareSynced()
+    {
+        var fixture = ModelFixture.Prepare("small");
+        var modules = Path.Combine(fixture.Path, "apps", "api", "src", "Modules");
+        foreach (var file in Directory.GetFiles(modules, "*.cs", SearchOption.AllDirectories))
+        {
+            var segments = file.Split(Path.DirectorySeparatorChar);
+            if (!file.EndsWith(".generated.cs", StringComparison.Ordinal)
+                && (segments.Contains("Definitions") || segments.Contains("Inputs")))
+            {
+                File.Delete(file);
+            }
+        }
+
+        var synced = TestCli.Run("sync", "--root", fixture.Path);
+        Assert.True(synced.Status == 0, synced.Output);
+        return fixture;
     }
 }

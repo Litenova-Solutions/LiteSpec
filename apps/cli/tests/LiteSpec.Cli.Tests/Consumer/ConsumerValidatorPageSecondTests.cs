@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
-/// <summary>Proves the heading, glossary, quality scenario and project file cases of the consumer pass inside <c>litespec model check</c> against the fixture consumer.</summary>
+/// <summary>Proves the heading, glossary, quality scenario and project file cases of the consumer pass inside <c>litespec check</c> against the fixture consumer.</summary>
 public sealed class ConsumerValidatorPageSecondTests
 {
     /// <summary>Reference page with no reference section.</summary>

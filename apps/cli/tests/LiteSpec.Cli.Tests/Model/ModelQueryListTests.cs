@@ -2,7 +2,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model query --list</c> prints every record of a type, optionally of one module.</summary>
+/// <summary>Proves <c>litespec record query --list</c> prints every record of a type, optionally of one module.</summary>
 public sealed class ModelQueryListTests
 {
     /// <summary>Declares the catalog module with one use case, so a module filter has a second module to keep.</summary>
@@ -33,7 +33,7 @@ public sealed class ModelQueryListTests
     public void ListPrintsEveryRecordOfTheType()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--list", "use-case");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--list", "use-case");
 
         Assert.Equal(0, result.Status);
         Assert.Contains(
@@ -52,7 +52,7 @@ public sealed class ModelQueryListTests
     {
         using var fixture = ModelFixture.Prepare("small");
         WriteCatalogModule(fixture.Path);
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--list", "use-case", "--module", "catalog");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--list", "use-case", "--module", "catalog");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("use-case/catalog.list-shelves - List shelves (", result.Stdout, StringComparison.Ordinal);
@@ -66,7 +66,7 @@ public sealed class ModelQueryListTests
     {
         using var fixture = ModelFixture.Prepare("small");
         WriteCatalogModule(fixture.Path);
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--list", "use-case", "--module", "lending");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--list", "use-case", "--module", "lending");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("use-case/lending.borrow-copy", result.Stdout, StringComparison.Ordinal);
@@ -79,7 +79,7 @@ public sealed class ModelQueryListTests
     public void ListUnknownTypeIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--list", "nope");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--list", "nope");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown record type 'nope'.", result.Output, StringComparison.Ordinal);
@@ -91,7 +91,7 @@ public sealed class ModelQueryListTests
     public void ListUnknownModuleIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--list", "use-case", "--module", "nope");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--list", "use-case", "--module", "nope");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown module 'nope'.", result.Output, StringComparison.Ordinal);
@@ -103,7 +103,7 @@ public sealed class ModelQueryListTests
     public void ListWithEmptyTypeIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "query", "--root", fixture.Path, "--list", "");
+        var result = TestCli.Run("record", "query", "--root", fixture.Path, "--list", "");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --list needs a value.", result.Output, StringComparison.Ordinal);

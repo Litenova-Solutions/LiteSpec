@@ -5,7 +5,7 @@
 namespace __NAMESPACE__.Health.WebApi.HealthChecks.RecordCheckIn;
 
 /// <summary>Record Check-in endpoint contract.</summary>
-internal static class RecordCheckInEndpointContract
+public static class RecordCheckInEndpointContract
 {
     /// <summary>Gets the HTTP method the endpoint answers on.</summary>
     public const string Method = "POST";

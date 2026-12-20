@@ -14,8 +14,10 @@ transitions:
   movedBy: use-case/lending.register-copy
 - from: Available
   to: OnLoan
+  movedBy: use-case/lending.borrow-copy
 - from: OnLoan
   to: Available
+  movedBy: use-case/lending.return-copy
 - from: Available
   to: Retired
   movedBy: use-case/lending.retire-copy

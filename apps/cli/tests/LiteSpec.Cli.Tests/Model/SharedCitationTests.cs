@@ -12,7 +12,7 @@ public sealed class SharedCitationTests
     /// <summary>The version the throwaway home pins and the fixture reviews, so the release check passes.</summary>
     const string PinnedVersion = "9.9.9";
 
-    /// <summary>A new-form citation that the carried release holds exits 0.</summary>
+    /// <summary>A new-form citation that the carried release holds exits 0, after sync stamps the generated files with the carried release.</summary>
     /// <proves>litespec/core/language#resolve-every-identifier-citation</proves>
     [Fact]
     public void SharedCitationThatResolvesPasses()
@@ -21,8 +21,12 @@ public sealed class SharedCitationTests
         using var home = WriteFixtureHome();
         PinReviewedVersion(temp.Path);
         AppendCitation(temp.Path, "litespec/core/principles#keep-one-authored-source");
+        var sync = TestCli.Run(
+            ["sync", "--root", temp.Path],
+            environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
+        Assert.True(sync.Status == 0, sync.Output);
         var result = TestCli.Run(
-            ["model", "check", "--root", temp.Path, "--format", "json"],
+            ["check", "--root", temp.Path, "--format", "json"],
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
         Assert.True(result.Status == 0, result.Output);
     }
@@ -37,7 +41,7 @@ public sealed class SharedCitationTests
         PinReviewedVersion(temp.Path);
         AppendCitation(temp.Path, "litespec/core/principles#no-such-provision");
         var result = TestCli.Run(
-            ["model", "check", "--root", temp.Path, "--format", "json"],
+            ["check", "--root", temp.Path, "--format", "json"],
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
         Assert.Equal(1, result.Status);
         Assert.Contains("reference-unknown", result.Output);

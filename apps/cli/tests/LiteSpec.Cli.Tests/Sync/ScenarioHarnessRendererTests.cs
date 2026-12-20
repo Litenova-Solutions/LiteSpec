@@ -178,6 +178,7 @@ public sealed class ScenarioHarnessRendererTests
     public void SyncWritesScenarioHarnessFileAndCheckPasses()
     {
         using var temp = ModelFixture.Prepare("small");
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "tests", "Library.IntegrationTests", "Support", "ScenarioHarness.generated.cs"));
 
         var drift = TestCli.Run("sync", "--root", temp.Path, "--check");
 
@@ -630,14 +631,14 @@ public sealed class ScenarioHarnessRendererTests
             return (inside, outside);
         }
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
         var (listInside, listOutside) = SplitGuard(File.ReadAllText(LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests.RoutePath(temp.Path, "loan-list")));
         Assert.Contains("data-litespec-screen=\"screen/library-app.loan-list\"", listInside);
         Assert.Contains("data-litespec-field=\"dueDate\"", listInside);
         Assert.DoesNotContain("data-litespec-action", listInside);
         Assert.DoesNotContain("data-litespec-", listOutside);
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
         var (formInside, formOutside) = SplitGuard(File.ReadAllText(LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests.RoutePath(temp.Path, "register-copy")));
         Assert.Contains("data-litespec-action=\"use-case/lending.register-copy\"", formInside);
         Assert.Contains("data-litespec-field=\"copyId\"", formInside);
@@ -645,19 +646,19 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain("data-litespec-", formOutside);
 
         LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests.WriteAboutScreen(temp.Path);
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.about", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.about", "--root", temp.Path).Status);
         var (customInside, customOutside) = SplitGuard(File.ReadAllText(LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests.RoutePath(temp.Path, "about")));
         Assert.Contains("data-litespec-screen=\"screen/library-app.about\"", customInside);
         Assert.DoesNotContain("data-litespec-", customOutside);
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-report", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-report", "--root", temp.Path).Status);
         var (reportInside, reportOutside) = SplitGuard(File.ReadAllText(LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests.RoutePath(temp.Path, "loan-report")));
         Assert.Contains("data-litespec-screen=\"screen/library-app.loan-report\"", reportInside);
         Assert.Contains("data-litespec-field=\"loan\"", reportInside);
         Assert.Contains("data-litespec-field=\"dueDate\"", reportInside);
         Assert.DoesNotContain("data-litespec-", reportOutside);
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-review", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-review", "--root", temp.Path).Status);
         var (workbenchInside, workbenchOutside) = SplitGuard(File.ReadAllText(LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests.RoutePath(temp.Path, "loans/[loanId]/review")));
         Assert.Contains("data-litespec-screen=\"screen/library-app.loan-review\"", workbenchInside);
         Assert.Contains("data-litespec-action=\"use-case/lending.extend-loan\"", workbenchInside);

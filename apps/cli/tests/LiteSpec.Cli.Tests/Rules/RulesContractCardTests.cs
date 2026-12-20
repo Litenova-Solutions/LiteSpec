@@ -19,7 +19,7 @@ public sealed class RulesContractCardTests
         File.AppendAllText(record, "writes:\n- aggregate/lending.loan\n");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -47,7 +47,7 @@ public sealed class RulesContractCardTests
     {
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy");
+        var result = TestCli.Run("record", "rules", "--root", root, "use-case/lending.borrow-copy");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Contract: use-case/lending.borrow-copy - Borrow copy", result.Output);
@@ -63,7 +63,7 @@ public sealed class RulesContractCardTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/ListLoans/ListLoansQueryHandler.cs");
 
@@ -80,7 +80,7 @@ public sealed class RulesContractCardTests
     {
         using var fixture = PrepareReactionFixture();
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "reaction/lending.send-due-notice-on-loan-borrowed");
+        var result = TestCli.Run("record", "rules", "--root", root, "reaction/lending.send-due-notice-on-loan-borrowed");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Contract: reaction/lending.send-due-notice-on-loan-borrowed - Send Due Notice on Loan Borrowed", result.Output);
@@ -97,7 +97,7 @@ public sealed class RulesContractCardTests
     {
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "job/lending.nightly-due-scan");
+        var result = TestCli.Run("record", "rules", "--root", root, "job/lending.nightly-due-scan");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Contract: job/lending.nightly-due-scan - Nightly due scan", result.Output);
@@ -114,7 +114,7 @@ public sealed class RulesContractCardTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs",
             "--all");
@@ -130,7 +130,7 @@ public sealed class RulesContractCardTests
     public void RulesAggregateFilePrintsNoCard()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/Domain/Invoice.cs");
 
@@ -144,7 +144,7 @@ public sealed class RulesContractCardTests
     public void RulesMissingRecordPrintsNoCard()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -159,7 +159,7 @@ public sealed class RulesContractCardTests
     {
         using var fixture = PrepareProcessFixture();
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "process/lending.reader-departure");
+        var result = TestCli.Run("record", "rules", "--root", root, "process/lending.reader-departure");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Contract: process/lending.reader-departure - Reader Departure", result.Output);

@@ -1138,6 +1138,7 @@ public sealed class UseCaseMessagesSyncTests
     public void HandWrittenMessageOrResultInApplicationOrSiblingContractsSuppressesGeneration()
     {
         using var temp = ModelFixture.Prepare("small");
+        WriteHandWrittenBorrowCopyMessage(temp.Path);
         var contractsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
         Directory.CreateDirectory(contractsDir);
         AppendUseCaseMessagesTarget(temp.Path);
@@ -1347,6 +1348,7 @@ public sealed class UseCaseMessagesSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
+        WriteHandWrittenBorrowCopyMessage(temp.Path);
         var model = TestModel.Model(TestModel.Config(temp.Path), [LoanAggregateRecord(temp.Path), .. BorrowCopyRecords(temp.Path)]);
 
         var suppressedAudit = new List<SyncPlan.SyncAuditEntry>();
@@ -1517,6 +1519,17 @@ public sealed class UseCaseMessagesSyncTests
             .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
             .Select(diagnostic => diagnostic.ToString())
             .ToList();
+    }
+
+    /// <summary>Writes the hand-written BorrowCopy command at the canonical Inputs folder and removes its generated counterpart, so generation is suppressed again.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    private static void WriteHandWrittenBorrowCopyMessage(string root)
+    {
+        var inputs = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs");
+        File.WriteAllText(
+            Path.Combine(inputs, "BorrowCopyCommand.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId, Guid ReaderId);\n");
+        File.Delete(Path.Combine(inputs, "BorrowCopyCommand.generated.cs"));
     }
 
     /// <summary>Deletes the hand-written BorrowCopy command the small fixture holds at the canonical Inputs folder, so the plan renders the generated message instead of suppressing it.</summary>

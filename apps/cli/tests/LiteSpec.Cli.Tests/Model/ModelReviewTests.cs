@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model review</c> lists the level R findings the check sets aside, never blocks, and omits every blocking finding.</summary>
+/// <summary>Proves <c>litespec check --review</c> lists the level R findings the check sets aside, never blocks, and omits every blocking finding.</summary>
 public sealed class ModelReviewTests
 {
     /// <summary>Review lists each level R finding with its counts and totals, and exits zero.</summary>
@@ -18,7 +18,7 @@ public sealed class ModelReviewTests
             ".litespec/implementation/add-a-pack.md",
             raw => raw.Replace("## Check", "## Notes", StringComparison.Ordinal));
 
-        var result = TestCli.Run("model", "review", "--root", folder.Path);
+        var result = TestCli.Run("check", "--review", "--root", folder.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("[R] [page-section-missing]", result.Output, StringComparison.Ordinal);
@@ -35,12 +35,12 @@ public sealed class ModelReviewTests
     {
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
 
-        var reviewed = TestCli.Run("model", "review", "--root", fixture.Path);
+        var reviewed = TestCli.Run("check", "--review", "--root", fixture.Path);
 
         Assert.Equal(0, reviewed.Status);
         Assert.DoesNotContain("[paging-undeclared]", reviewed.Output, StringComparison.Ordinal);
 
-        var check = TestCli.Run("model", "check", "--root", fixture.Path);
+        var check = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("[paging-undeclared]", check.Output, StringComparison.Ordinal);
@@ -57,12 +57,12 @@ public sealed class ModelReviewTests
             ".litespec/implementation/add-a-pack.md",
             raw => raw.Replace("## Check", "## Notes", StringComparison.Ordinal));
 
-        var check = TestCli.Run("model", "check", "--root", folder.Path);
+        var check = TestCli.Run("check", "--root", folder.Path);
 
         Assert.DoesNotContain("[page-section-missing]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("page-section-missing (level R)", check.Output, StringComparison.Ordinal);
 
-        var reviewed = TestCli.Run("model", "review", "--root", folder.Path);
+        var reviewed = TestCli.Run("check", "--review", "--root", folder.Path);
 
         Assert.Contains("[page-section-missing]", reviewed.Output, StringComparison.Ordinal);
     }
@@ -78,7 +78,7 @@ public sealed class ModelReviewTests
             ".litespec/implementation/add-a-pack.md",
             raw => raw.Replace("## Check", "## Notes", StringComparison.Ordinal));
 
-        var result = TestCli.Run("model", "review", "--root", folder.Path, "--format", "json");
+        var result = TestCli.Run("check", "--review", "--root", folder.Path, "--format", "json");
 
         Assert.Equal(0, result.Status);
         var parsed = (JsonObject)JsonNode.Parse(result.Stdout)!;
@@ -101,10 +101,10 @@ public sealed class ModelReviewTests
     public void ReviewUsageNamesReviewAndRejectsUnknownOptions()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "review", "--root", fixture.Path, "--all");
+        var result = TestCli.Run("check", "--review", "--root", fixture.Path, "--all");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--all'.", result.Output, StringComparison.Ordinal);
-        Assert.Contains("litespec model review", LiteSpec.Cli.Model.ModelCommand.Usage, StringComparison.Ordinal);
+        Assert.Contains("litespec check --review", LiteSpec.Cli.Model.ModelCommand.Usage, StringComparison.Ordinal);
     }
 }

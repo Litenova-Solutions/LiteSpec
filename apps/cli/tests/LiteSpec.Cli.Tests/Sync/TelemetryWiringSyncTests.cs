@@ -285,6 +285,7 @@ public sealed class TelemetryWiringSyncTests
         using var consumer = ModelFixture.Prepare("small");
         using var server = TestSmokeServer.Start(_ => (200, "{}"));
         ConfigureTelemetryAndProduction(consumer.Path, server.BaseUrl);
+        File.Delete(Path.Combine(consumer.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "TelemetryWiring.generated.cs"));
 
         var fake = new FakeProductionProcessRunner();
         var (status, stdout, _) = ProductionSmokeCommandTests.RunSmoke(
@@ -366,19 +367,20 @@ public sealed class TelemetryWiringSyncTests
         Assert.Contains("litespec.refusal", stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>litespec verify checks the telemetry wiring contract when a telemetry-wiring target is configured.</summary>
+    /// <summary>litespec verify --probes checks the telemetry wiring contract when a telemetry-wiring target is configured.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void VerifyCommandChecksTelemetryWiringWhenConfigured()
     {
         using var consumer = ModelFixture.Prepare("small");
+        File.Delete(Path.Combine(consumer.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "TelemetryWiring.generated.cs"));
 
-        var unsynced = TestCli.Run("verify", "--root", consumer.Path, "--allow-empty");
+        var unsynced = TestCli.Run("verify", "--probes", "--root", consumer.Path, "--allow-empty");
         Assert.Equal(1, unsynced.Status);
         Assert.Contains("[telemetry-wiring-failed]", unsynced.Stdout, StringComparison.Ordinal);
 
         Assert.Equal(0, TestCli.Run("sync", "--root", consumer.Path).Status);
-        var synced = TestCli.Run("verify", "--root", consumer.Path, "--allow-empty");
+        var synced = TestCli.Run("verify", "--probes", "--root", consumer.Path, "--allow-empty");
         Assert.Equal(0, synced.Status);
         Assert.DoesNotContain("[telemetry-wiring-failed]", synced.Stdout, StringComparison.Ordinal);
     }

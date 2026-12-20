@@ -17,7 +17,7 @@ public sealed class DependencyCheckLicenseTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.50.1", "AGPL-3.0-only", "pkg:nuget/Marten@9.50.1")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-license-unknown]"));
 
         Assert.Equal(1, check.Status);
@@ -38,7 +38,7 @@ public sealed class DependencyCheckLicenseTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.50.1", "MIT OR Apache-2.0", "pkg:nuget/Marten@9.50.1")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -52,7 +52,7 @@ public sealed class DependencyCheckLicenseTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.50.1", "MIT OR GPL-3.0-only", "pkg:nuget/Marten@9.50.1")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-license-unknown]"));
 
         Assert.Equal(1, check.Status);
@@ -70,7 +70,7 @@ public sealed class DependencyCheckLicenseTests
         DependencyCheckSupport.WriteDecision(temp.Path, DependencyCheckSupport.GplAdmits);
         DependencyCheckSupport.WriteFollower(temp.Path);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -86,7 +86,7 @@ public sealed class DependencyCheckLicenseTests
         DependencyCheckSupport.WriteDecision(temp.Path, DependencyCheckSupport.IncompleteAdmits);
         DependencyCheckSupport.WriteFollower(temp.Path);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[admission-invalid]"));
 
         Assert.Equal(1, check.Status);
@@ -110,7 +110,7 @@ public sealed class DependencyCheckLicenseTests
         DependencyCheckSupport.WriteDecision(temp.Path, DependencyCheckSupport.CompleteAdmits);
         DependencyCheckSupport.WriteFollower(temp.Path);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }

@@ -5,7 +5,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check --since</c> ignores tool output, and unknown revisions block every finding or none on a clean tree.</summary>
+/// <summary>Proves <c>litespec check --since</c> ignores tool output, and unknown revisions block every finding or none on a clean tree.</summary>
 public sealed class ModelCheckSinceRevisionTests
 {
     /// <summary>Files the tool writes under <c>.litespec/model</c> while it builds introduce no new since findings.</summary>
@@ -14,6 +14,7 @@ public sealed class ModelCheckSinceRevisionTests
     public void CheckSinceIgnoresTheToolOutputFolder()
     {
         using var fixture = ModelFixture.Prepare("large", "write-undeclared");
+        ModelCheckSinceTests.WriteEmptyTestResults(fixture.Path);
 
         ModelCheckSinceSupport.CommitAll(fixture.Path);
 
@@ -21,7 +22,7 @@ public sealed class ModelCheckSinceRevisionTests
         Directory.CreateDirectory(cache);
         File.WriteAllText(Path.Combine(cache, "svelte-cached.json"), "{}");
 
-        var since = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "HEAD");
+        var since = TestCli.Run("check", "--root", fixture.Path, "--since", "HEAD");
 
         Assert.Contains("Since HEAD: 0 new findings.", since.Output);
         Assert.Equal(0, since.Status);
@@ -36,14 +37,14 @@ public sealed class ModelCheckSinceRevisionTests
 
         ModelCheckSinceSupport.CommitAll(fixture.Path);
 
-        var since = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "no-such-ref");
+        var since = TestCli.Run("check", "--root", fixture.Path, "--since", "no-such-ref");
 
         Assert.Equal(1, since.Status);
         Assert.Contains("no-such-ref", since.Output);
         Assert.Contains("Every finding blocks.", since.Output);
         Assert.Contains("[S] [write-undeclared]", since.Output);
 
-        var json = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "no-such-ref", "--format", "json");
+        var json = TestCli.Run("check", "--root", fixture.Path, "--since", "no-such-ref", "--format", "json");
         var (outcome, reason) = ModelCheckSinceSupport.OutcomeOf(json.Stdout, "write-undeclared");
 
         Assert.Equal(1, json.Status);
@@ -58,10 +59,11 @@ public sealed class ModelCheckSinceRevisionTests
     public void CheckSinceWithUnknownRevisionOnACleanTreeExits0()
     {
         using var fixture = ModelFixture.Prepare("large");
+        ModelCheckSinceTests.WriteEmptyTestResults(fixture.Path);
 
         ModelCheckSinceSupport.CommitAll(fixture.Path);
 
-        var since = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "no-such-ref");
+        var since = TestCli.Run("check", "--root", fixture.Path, "--since", "no-such-ref");
 
         Assert.Equal(0, since.Status);
         Assert.Contains("no-such-ref", since.Output);
@@ -78,7 +80,7 @@ public sealed class ModelCheckSinceRevisionTests
         ModelCheckSinceSupport.CommitAll(fixture.Path);
         ModelCheckSinceSupport.RemovePermission(fixture.Path, "permission/borrow-copy");
 
-        var since = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "HEAD", "--format", "json");
+        var since = TestCli.Run("check", "--root", fixture.Path, "--since", "HEAD", "--format", "json");
 
         Assert.Equal(1, since.Status);
         var (outcome, reason) = ModelCheckSinceSupport.OutcomeOfSubject(since.Stdout, "reference-unknown", "use-case/lending.borrow-copy");
@@ -86,7 +88,7 @@ public sealed class ModelCheckSinceRevisionTests
         Assert.Equal("blocking", outcome);
         Assert.Null(reason);
 
-        var text = TestCli.Run("model", "check", "--root", fixture.Path, "--since", "HEAD");
+        var text = TestCli.Run("check", "--root", fixture.Path, "--since", "HEAD");
 
         Assert.Equal(1, text.Status);
         Assert.Contains("[reference-unknown]", text.Output);

@@ -14,7 +14,7 @@ public sealed class RulesLookupTests
         using var fixture = ModelFixture.Prepare("small");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage");
 
@@ -35,7 +35,7 @@ public sealed class RulesLookupTests
     {
         using var fixture = ModelFixture.Prepare("small");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "litespec/core/backend-application#no-such-provision");
+        var result = TestCli.Run("record", "rules", "--root", root, "litespec/core/backend-application#no-such-provision");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("No provision with ID 'litespec/core/backend-application#no-such-provision'", result.Output);
@@ -48,7 +48,7 @@ public sealed class RulesLookupTests
     {
         using var fixture = ModelFixture.Prepare("small");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "litespec/core/backend-application");
+        var result = TestCli.Run("record", "rules", "--root", root, "litespec/core/backend-application");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Rules for litespec/core/backend-application (", result.Output);
@@ -62,7 +62,7 @@ public sealed class RulesLookupTests
     {
         using var fixture = ModelFixture.Prepare("small");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "litespec/no-such-page");
+        var result = TestCli.Run("record", "rules", "--root", root, "litespec/no-such-page");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("No provisions on page 'litespec/no-such-page'", result.Output);

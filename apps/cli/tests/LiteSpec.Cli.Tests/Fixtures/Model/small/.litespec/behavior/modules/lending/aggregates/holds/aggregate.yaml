@@ -14,6 +14,7 @@ transitions:
   movedBy: use-case/lending.place-hold
 - from: Waiting
   to: Ready
+  movedBy: use-case/lending.return-copy
 - from: Waiting
   to: Canceled
   movedBy: use-case/lending.cancel-hold

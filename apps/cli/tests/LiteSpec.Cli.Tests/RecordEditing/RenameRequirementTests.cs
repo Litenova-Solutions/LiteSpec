@@ -16,7 +16,7 @@ public sealed class RenameRequirementTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "rename", "requirement/approval.nobody-approves-own-expense", "requirement/approval.self-approval-refused",
+            "record", "rename", "requirement/approval.nobody-approves-own-expense", "requirement/approval.self-approval-refused",
             "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
@@ -34,7 +34,7 @@ public sealed class RenameRequirementTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "rename", "feature/approval", "feature/expense-approval",
+            "record", "rename", "feature/approval", "feature/expense-approval",
             "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
@@ -57,7 +57,7 @@ public sealed class RenameRequirementTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "rename", "problem/waiting-for-money", "problem/waiting-less",
+            "record", "rename", "problem/waiting-for-money", "problem/waiting-less",
             "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);

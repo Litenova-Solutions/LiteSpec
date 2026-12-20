@@ -10,6 +10,7 @@ namespace __NAMESPACE__.Health;
 /// dispatcher registration and the check-in sender client the generated
 /// module root calls through its custom adapter hook.
 /// </summary>
+/// <follows>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</follows>
 public partial class HealthModule
 {
     /// <summary>Registers the notification dispatcher, the check-in sender HttpClient, and its bound options.</summary>

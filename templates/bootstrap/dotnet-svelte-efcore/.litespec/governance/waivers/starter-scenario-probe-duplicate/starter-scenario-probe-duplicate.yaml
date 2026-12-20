@@ -1,0 +1,13 @@
+type: waiver
+id: waiver/starter-scenario-probe-duplicate
+title: Starter Scenario Probe Duplicate
+summary: Each starter scenario probe is generated in both the acceptance and integration test projects.
+kind: lasting
+waives:
+- proves-duplicate
+appliesTo:
+- use-case/health.list-check-ins
+- use-case/health.read-check-in
+- use-case/health.record-check-in
+reason: The starter generates its HTTP scenario probes in both its acceptance and integration test projects, so each scenario is proved by two generated probe tests.
+consequences: Both probe projects keep proving the scenarios over HTTP; removing one generation removes the duplicate.

@@ -12,14 +12,14 @@ namespace LiteSpec.Cli.Tests.Model.Checks.Placement;
 /// <summary>Proves the code placement check matches the top-level read models layer: the module ReadModels folder beside Ports, its Persistence mappings, the strict module root files, and the Contracts project graph.</summary>
 public sealed class ReadModelsPlacementTests
 {
-    /// <summary>One module folder under the single modules project.</summary>
+    /// <summary>One module folder under the module's own project folder.</summary>
     /// <param name="root">The fixture root folder.</param>
-    /// <param name="segments">The path segments under the single modules project.</param>
+    /// <param name="segments">The path segments under the modules folder; the first segment names the module.</param>
     /// <returns>The full path to the folder.</returns>
     static string ModuleFolder(string root, params string[] segments)
     {
-        var parts = new List<string> { root, "apps", "api", "src", "Modules", "Library.Modules" };
-        parts.AddRange(segments);
+        var parts = new List<string> { root, "apps", "api", "src", "Modules", $"Library.{segments[0]}" };
+        parts.AddRange(segments.Skip(1));
 
         return Path.Combine([.. parts]);
     }
@@ -99,22 +99,28 @@ public sealed class ReadModelsPlacementTests
 
         var finding = Assert.Single(FolderDrift(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("holds only layer folders, 'LendingModule.cs' and generated sync files.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("holds only layer folders, 'LendingModule.cs', the project file and 'Generated/*.generated.cs' files.", finding.Message, StringComparison.Ordinal);
     }
 
-    /// <summary>The module entry class, the project file and the generated sync files at the module root report nothing.</summary>
+    /// <summary>The module entry class and the project file at the module root, with the generated sync files in Generated as '*.generated.cs', report nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ModuleEntryAndGeneratedSyncFilesAtRootPass()
+    public void ModuleEntryProjectFileAtRootAndGeneratedSyncFilesInGeneratedPass()
     {
         using var temp = TestCli.Temp("placement");
         var model = ReadModelsModel(temp.Path);
         var root = ModuleFolder(temp.Path, "Lending");
-        Directory.CreateDirectory(root);
+        var generated = ModuleFolder(temp.Path, "Lending", "Generated");
+        Directory.CreateDirectory(generated);
 
-        foreach (var file in new[] { "LendingModule.cs", "Library.Lending.csproj", "LendingRefusalCodes.cs", "LendingPermissions.cs", "LendingEventDecisions.cs", "LendingModuleWiring.cs", "LendingClosedSets.cs", "LendingRefusalCodes.generated.cs" })
+        foreach (var file in new[] { "LendingModule.cs", "Library.Lending.csproj" })
         {
             File.WriteAllText(Path.Combine(root, file), "<!-- root -->\n");
+        }
+
+        foreach (var file in new[] { "LendingRefusalCodes.generated.cs", "LendingPermissions.generated.cs", "LendingEventDecisions.generated.cs", "LendingModuleWiring.generated.cs", "LendingClosedSets.generated.cs" })
+        {
+            File.WriteAllText(Path.Combine(generated, file), "<!-- generated -->\n");
         }
 
         Assert.Empty(FolderDrift(model));
@@ -237,7 +243,7 @@ public sealed class ReadModelsPlacementTests
     static MarkedElement Projection(string file) =>
         new(CodeKind.EventHandler, "ReimbursedExpenseOnExpenseReimbursedProjection", null, file, 9, [new CodeMark("read-model/reporting.reimbursed-expense", MarkStyle.Xml, MarkVerb.Implements, file, 8)], InTests: false);
 
-    /// <summary>A model with the single modules project and the lending and reporting modules, with a declared read model when asked.</summary>
+    /// <summary>A model with one project per module for lending and reporting, with a declared read model when asked.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <param name="withReadModel">Whether the model declares the reporting read model.</param>
     /// <returns>The project model holding the records.</returns>
@@ -245,7 +251,7 @@ public sealed class ReadModelsPlacementTests
     {
         File.WriteAllText(
             Path.Combine(root, ".litespec/project.yaml"),
-            "{\"owners\": [\"lending-team\"], \"marks\": \"xml\", \"stackConfig\": {\"dotnet\": {\"modules\": \"apps/api/src/Modules/Library.Modules\", \"kernel\": \"apps/api/src/Library.Kernel\", \"platform\": \"apps/api/src/Library.Platform\"}}}");
+            "{\"owners\": [\"lending-team\"], \"marks\": \"xml\", \"stackConfig\": {\"dotnet\": {\"modules\": [\"apps/api/src/Modules/Library.Lending\", \"apps/api/src/Modules/Library.Reporting\"], \"kernel\": \"apps/api/src/Library.Kernel\", \"platform\": \"apps/api/src/Library.Platform\"}}}");
         var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
 
         model.Records.Add(Rec(RecordTypes.Module, "module/lending", "lending", root));
@@ -259,7 +265,7 @@ public sealed class ReadModelsPlacementTests
         return model;
     }
 
-    /// <summary>A model with the single modules project, the lending and reporting modules, and the declared reporting read model.</summary>
+    /// <summary>A model with one project per module for lending and reporting, and the declared reporting read model.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <returns>The project model holding the records.</returns>
     static ProjectModel ReadModelsModel(string root) => ModuleModel(root, withReadModel: true);

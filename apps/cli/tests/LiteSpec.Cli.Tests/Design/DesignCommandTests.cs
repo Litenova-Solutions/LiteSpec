@@ -36,7 +36,7 @@ public sealed class DesignCommandTests
         Assert.Equal(2, result.Status);
     }
 
-    /// <summary>The library fixture blocks in text form, naming its incomplete transitions and readiness.</summary>
+    /// <summary>The library fixture blocks in text form, naming its blocking design findings and projected sync readiness.</summary>
     [Fact(DisplayName = "Library fixture blocks in text form")]
     public void LibraryFixtureText()
     {
@@ -45,7 +45,7 @@ public sealed class DesignCommandTests
         var result = TestCli.Run("check", "--design", "--root", temp.Path);
 
         Assert.Equal(1, result.Status);
-        Assert.Contains("aggregate-transition-incomplete", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("command-output-missing", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("Projected sync readiness:", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("blocking", result.Stdout, StringComparison.Ordinal);
     }
@@ -66,9 +66,9 @@ public sealed class DesignCommandTests
         Assert.InRange(readiness["overallPercent"]!.GetValue<int>(), 1, 100);
         Assert.True(readiness["total"]!.GetValue<int>() > 0);
         var findings = Assert.IsType<JsonArray>(report["findings"]).OfType<JsonObject>().ToList();
-        Assert.Contains(findings, finding => finding["code"]!.GetValue<string>() == "aggregate-transition-incomplete");
+        Assert.Contains(findings, finding => finding["code"]!.GetValue<string>() == "command-output-missing");
         Assert.All(
-            findings.Where(finding => finding["code"]!.GetValue<string>() == "aggregate-transition-incomplete"),
+            findings.Where(finding => finding["code"]!.GetValue<string>() == "command-output-missing"),
             finding =>
             {
                 Assert.Equal("G", finding["level"]!.GetValue<string>());
@@ -124,7 +124,7 @@ public sealed class DesignCommandTests
         Assert.Equal(1, result.Status);
         var report = Assert.IsType<JsonObject>(JsonNode.Parse(result.Stdout));
         var findings = Assert.IsType<JsonArray>(report["findings"]).OfType<JsonObject>().ToList();
-        Assert.Contains(findings, finding => finding["code"]!.GetValue<string>() == "aggregate-transition-incomplete");
+        Assert.Contains(findings, finding => finding["code"]!.GetValue<string>() == "command-output-missing");
     }
 
     /// <summary>A minimal clean consumer written from records alone passes the gate.</summary>

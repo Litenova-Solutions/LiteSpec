@@ -1,11 +1,12 @@
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Cli.Tests.Verify.Adversarial;
+using LiteSpec.Cli.Tests.Verify.Full;
 using LiteSpec.Cli.Verify.Probes;
 
 namespace LiteSpec.Cli.Tests.Verify.Probes;
 
-/// <summary>Proves <c>litespec verify</c> and <c>litespec verify --adversarial</c> run multi-step probes with saved values.</summary>
+/// <summary>Proves <c>litespec verify --probes</c> and <c>litespec verify --adversarial</c> run multi-step probes with saved values.</summary>
 public sealed class ProbeStepsTests
 {
     /// <summary>A two-step probe saves a string id from the first response and resolves it in the second path and body.</summary>
@@ -551,18 +552,24 @@ public sealed class ProbeStepsTests
         Assert.Contains("record-invalid", emptyCheck.Output, StringComparison.Ordinal);
     }
 
-    /// <summary>Runs the verify command and captures its output without the command dispatch.</summary>
+    /// <summary>Syncs the derived files, then runs the probe lane and captures its output.</summary>
     /// <param name="root">The consumer root.</param>
     /// <param name="baseUrl">The base address.</param>
     /// <returns>The exit code and the two output streams.</returns>
-    static CliResult RunVerify(string root, string baseUrl) =>
-        TestCli.Run(["verify", "--root", root, "--base-url", baseUrl]);
+    static CliResult RunVerify(string root, string baseUrl)
+    {
+        // The probe lane also checks the derived telemetry wiring against the
+        // records, so the synced files must exist and match before it runs.
+        FullVerifyCommandTests.RunSync(root);
+
+        return TestCli.Run(["verify", "--probes", "--root", root, "--base-url", baseUrl]);
+    }
 
     /// <summary>Runs the model check and captures its output.</summary>
     /// <param name="root">The consumer root.</param>
     /// <returns>The exit code and the output.</returns>
     static CliResult RunModelCheck(string root) =>
-        TestCli.Run(["model", "check", "--root", root, "--format", "json"]);
+        TestCli.Run(["check", "--root", root, "--format", "json"]);
 
     /// <summary>Adds one scenario entry, holding a probe, to the use case.</summary>
     /// <param name="root">The fixture root.</param>

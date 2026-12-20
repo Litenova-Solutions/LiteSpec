@@ -18,7 +18,7 @@ public sealed class SeverityCheckTests
         using var fixture = ModelFixture.Prepare("small", "use-case-unimplemented");
         SetOnlyWebStacks(fixture.Path);
 
-        var json = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var json = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         var (outcome, reason) = OutcomeOf(json.Stdout, "use-case-unimplemented");
 
         Assert.Equal(1, json.Status);
@@ -34,7 +34,7 @@ public sealed class SeverityCheckTests
         using var fixture = ModelFixture.Prepare("large", "requirement-fulfillment-missing");
         SetClaim(fixture.Path, ConsumerFixture.Layers(null, null));
 
-        var local = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var local = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
         var (localOutcome, _) = OutcomeOf(local.Stdout, "requirement-fulfillment-missing");
 
         Assert.Equal(1, local.Status);
@@ -49,7 +49,7 @@ public sealed class SeverityCheckTests
         using var fixture = ModelFixture.Prepare("small");
         BreakMarks(fixture.Path, "yaml");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("project-invalid", result.Output);

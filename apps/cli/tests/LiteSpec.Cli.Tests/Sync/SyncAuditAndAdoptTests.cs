@@ -34,6 +34,16 @@ public sealed class SyncAuditAndAdoptTests
     const string GeneratedCommandRelative =
         "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Inputs/BorrowCopyCommand.generated.cs";
 
+    /// <summary>Restores the hand-written borrow-copy command suppressor and removes its generated counterpart the fixture now ships.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    static void RestoreHandWrittenBorrowCopyMessage(string root)
+    {
+        File.WriteAllText(
+            HandCommand(root),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId, Guid ReaderId);\n");
+        File.Delete(GeneratedCommand(root));
+    }
+
     /// <summary>Appends the use-case-messages sync target, with no namespace when the test names none.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <param name="withNamespace">Whether the target declares its namespace.</param>
@@ -50,6 +60,7 @@ public sealed class SyncAuditAndAdoptTests
     public void AuditBuildReportsSuppressedMessageAndGeneratedResult()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
         var report = SyncAudit.Build(
@@ -97,6 +108,7 @@ public sealed class SyncAuditAndAdoptTests
     public void SuppressedDiffShowsReplacementHunkAndWritesNothing()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
         var report = SyncAudit.Build(
@@ -147,6 +159,7 @@ public sealed class SyncAuditAndAdoptTests
     public void AdoptDryRunListsFilesAndChangesNothing()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
         var result = SyncAudit.Adopt(
@@ -170,6 +183,7 @@ public sealed class SyncAuditAndAdoptTests
     public void AdoptReplacesSuppressorAndPreservesCompanion()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var companion = Path.Combine(
             Path.GetDirectoryName(HandCommand(temp.Path))!, "BorrowCopyCommand.Note.cs");
         const string companionText =
@@ -203,6 +217,7 @@ public sealed class SyncAuditAndAdoptTests
     public void AdoptWithoutModuleAdoptsRepoWide()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
         var result = SyncAudit.Adopt(
@@ -223,6 +238,7 @@ public sealed class SyncAuditAndAdoptTests
     public void AdoptUnconfiguredKindRefuses()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
         var result = SyncAudit.Adopt(
@@ -241,6 +257,7 @@ public sealed class SyncAuditAndAdoptTests
     public void ShapeRefusedSliceIsAuditedAndAdoptRefuses()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
         var projectYaml = File.ReadAllText(projectPath)
             .Replace("- dotnet\n", "- dotnet\n- svelte\n", StringComparison.Ordinal)
@@ -275,6 +292,7 @@ public sealed class SyncAuditAndAdoptTests
     public void RemovedSyncOptionsAreUsageErrors()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
 
         foreach (var (option, value) in new[]
         {
@@ -375,6 +393,7 @@ public sealed class SyncAuditAndAdoptTests
         var suppressor = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.cs");
         var generated = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs");
         Assert.True(File.Exists(suppressor), "fixture ships hand-written exception file");
+        File.Delete(generated);
 
         var referencingHandler = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "BorrowCopy", "ThrowsCopyUnavailable.cs");
         const string handlerCode = """
@@ -451,6 +470,7 @@ public sealed class SyncAuditAndAdoptTests
     public void NonPartialSuppressorReportsSyncSuppressed()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreHandWrittenBorrowCopyMessage(temp.Path);
         AppendMessagesTarget(temp.Path);
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
 
@@ -756,6 +776,7 @@ public sealed class SyncAuditAndAdoptTests
         using var temp = ModelFixture.Prepare("small");
         AppendTarget(temp.Path, "module-wiring");
         var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        File.Delete(Path.Combine(moduleFolder, "LendingModule.cs"));
         var generatedDir = Path.Combine(moduleFolder, "Generated");
         Directory.CreateDirectory(generatedDir);
         File.WriteAllText(

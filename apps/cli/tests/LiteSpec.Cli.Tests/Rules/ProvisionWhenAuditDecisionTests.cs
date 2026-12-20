@@ -55,11 +55,11 @@ public sealed class ProvisionWhenAuditDecisionTests : IClassFixture<ProvisionWhe
     {
         var root = auditTrailFixture.Folder;
         var named = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/Audit/AuditTrailRenderer.cs");
         var other = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/Audit/InvoiceRenderer.cs");
 
@@ -78,8 +78,8 @@ public sealed class ProvisionWhenAuditDecisionTests : IClassFixture<ProvisionWhe
         var named = invoiceFixture.Folder;
         var other = auditTrailFixture.Folder;
         var marked = "apps/api/src/Demo/Billing/Invoicing/Audit/InvoiceRenderer.cs";
-        var namedResult = TestCli.Run("rules", "--root", named.Path, marked);
-        var otherResult = TestCli.Run("rules", "--root", other.Path, marked);
+        var namedResult = TestCli.Run("record", "rules", "--root", named.Path, marked);
+        var otherResult = TestCli.Run("record", "rules", "--root", other.Path, marked);
 
         Assert.Equal(0, namedResult.Status);
         Assert.Equal(0, otherResult.Status);
@@ -94,7 +94,7 @@ public sealed class ProvisionWhenAuditDecisionTests : IClassFixture<ProvisionWhe
     public void RulesDecisionRecordShowsAuditAdoptionCondition()
     {
         var root = auditTrailFixture.Folder;
-        var result = TestCli.Run("rules", "--root", root.Path, "decision/0008-render-invoices-as-pdf");
+        var result = TestCli.Run("record", "rules", "--root", root.Path, "decision/0008-render-invoices-as-pdf");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/audit#record-the-audit-adoption-decision:", result.Output);

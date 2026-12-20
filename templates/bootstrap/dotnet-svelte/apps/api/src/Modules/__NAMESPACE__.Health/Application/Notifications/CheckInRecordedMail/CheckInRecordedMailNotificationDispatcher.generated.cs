@@ -30,6 +30,7 @@ internal sealed class CheckInRecordedMailNotificationDispatcher
     internal async Task SendAsync(CheckInRecordedMailNotification notification, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(notification);
+
         var envelope = new NotificationEnvelope(
             TemplateKey: "check-in-recorded-health-visitor",
             Channels: new[] { "email" },
@@ -41,5 +42,4 @@ internal sealed class CheckInRecordedMailNotificationDispatcher
 
         await _messenger.SendAsync(envelope, cancellationToken).ConfigureAwait(false);
     }
-
 }

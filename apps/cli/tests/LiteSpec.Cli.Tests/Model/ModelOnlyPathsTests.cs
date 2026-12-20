@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check --only-paths</c> reports only the findings on the named paths and their records, and that <c>--module</c> limits the backend read to that module's projects.</summary>
+/// <summary>Proves <c>litespec check --only-paths</c> reports only the findings on the named paths and their records, and that <c>--module</c> limits the backend read to that module's projects.</summary>
 public sealed class ModelOnlyPathsTests
 {
     /// <summary>Declares the catalog module with one record file the reader refuses, so it reports a finding of its own.</summary>
@@ -44,13 +44,13 @@ public sealed class ModelOnlyPathsTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteCatalogWithBrokenFile(fixture.Path);
 
-        var catalog = TestCli.Run("model", "check", "--root", fixture.Path, "--only-paths", ".litespec/behavior/modules/catalog");
+        var catalog = TestCli.Run("check", "--root", fixture.Path, "--only-paths", ".litespec/behavior/modules/catalog");
 
         Assert.Equal(1, catalog.Status);
         Assert.Contains("[record-invalid]", catalog.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[paging-undeclared]", catalog.Output, StringComparison.Ordinal);
 
-        var lending = TestCli.Run("model", "check", "--root", fixture.Path, "--only-paths", ".litespec/behavior/modules/lending/aggregates/loans/use-cases/list-loans/list-loans.yaml");
+        var lending = TestCli.Run("check", "--root", fixture.Path, "--only-paths", ".litespec/behavior/modules/lending/aggregates/loans/use-cases/list-loans/list-loans.yaml");
 
         Assert.Equal(1, lending.Status);
         Assert.Contains("[paging-undeclared]", lending.Output, StringComparison.Ordinal);
@@ -65,7 +65,7 @@ public sealed class ModelOnlyPathsTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteCatalogWithBrokenFile(fixture.Path);
 
-        var catalog = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json", "--only-paths", ".litespec/behavior/modules/catalog");
+        var catalog = TestCli.Run("check", "--root", fixture.Path, "--format", "json", "--only-paths", ".litespec/behavior/modules/catalog");
 
         Assert.Equal(1, catalog.Status);
         Assert.Contains("record-invalid", catalog.Stdout, StringComparison.Ordinal);
@@ -81,7 +81,7 @@ public sealed class ModelOnlyPathsTests
         WriteCatalogWithBrokenFile(fixture.Path);
         WriteUnmarkedHelper(fixture.Path);
 
-        var helper = TestCli.Run("model", "check", "--root", fixture.Path, "--only-paths", "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/BorrowCopyHelper.cs");
+        var helper = TestCli.Run("check", "--root", fixture.Path, "--only-paths", "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/BorrowCopyHelper.cs");
 
         Assert.Equal(1, helper.Status);
         Assert.Contains("[mark-missing]", helper.Output, StringComparison.Ordinal);
@@ -96,12 +96,12 @@ public sealed class ModelOnlyPathsTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteUnmarkedHelper(fixture.Path);
 
-        var scoped = TestCli.Run("model", "check", "--root", fixture.Path, "--only-paths", ".litespec/behavior/modules/lending/aggregates/loans/use-cases/list-loans");
+        var scoped = TestCli.Run("check", "--root", fixture.Path, "--only-paths", ".litespec/behavior/modules/lending/aggregates/loans/use-cases/list-loans");
 
         Assert.Contains("[paging-undeclared]", scoped.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[mark-missing]", scoped.Output, StringComparison.Ordinal);
 
-        var module = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "lending");
+        var module = TestCli.Run("check", "--root", fixture.Path, "--module", "lending");
 
         Assert.Contains("[paging-undeclared]", module.Output, StringComparison.Ordinal);
         Assert.Contains("[mark-missing]", module.Output, StringComparison.Ordinal);
@@ -115,7 +115,7 @@ public sealed class ModelOnlyPathsTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteCatalogWithBrokenFile(fixture.Path);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "lending", "--only-paths", ".litespec/behavior/modules/catalog");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--module", "lending", "--only-paths", ".litespec/behavior/modules/catalog");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("[paging-undeclared]", result.Output, StringComparison.Ordinal);
@@ -128,7 +128,7 @@ public sealed class ModelOnlyPathsTests
     public void CheckOnlyPathsEmptyIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--only-paths");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--only-paths");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --only-paths needs a value.", result.Output, StringComparison.Ordinal);

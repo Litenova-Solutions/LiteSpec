@@ -24,7 +24,13 @@ public sealed class ModelCheckFixtureBrokenOverlayCodes41To48Tests
             WriteStandaloneLink(fixture.Path);
         }
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        if (code == "use-case-unimplemented")
+        {
+            // The overlay deletes the List Loans handler; deleting its generated endpoint too leaves the use case with no code behind it, since a generated endpoint counts as code on its own.
+            File.Delete(Path.Combine(fixture.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpoint.generated.cs"));
+        }
+
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
         Assert.Equal(1, result.Status);
         Assert.Contains(code, result.Output);
     }

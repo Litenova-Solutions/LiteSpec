@@ -14,7 +14,7 @@ public sealed class RenameHomesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "use-case/spending.submit-expense", "use-case/spending.file-expense", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "use-case/spending.submit-expense", "use-case/spending.file-expense", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var moved = Path.Combine(consumer.Path, Expenses, "use-cases", "file-expense", "file-expense.yaml");
@@ -30,7 +30,7 @@ public sealed class RenameHomesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "aggregate/spending.expense", "aggregate/spending.claim", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "aggregate/spending.expense", "aggregate/spending.claim", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var aggregates = Path.Combine(consumer.Path, ".litespec/behavior/modules/spending/aggregates");
@@ -46,7 +46,7 @@ public sealed class RenameHomesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var flows = Path.Combine(consumer.Path, ".litespec/intent/flows");
@@ -80,7 +80,7 @@ public sealed class RenameHomesTests
             }
             """);
 
-        var result = TestCli.Run("rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var moved = Path.Combine(consumer.Path, ".litespec/intent/flows/year-end/year-end.yaml");
@@ -96,7 +96,7 @@ public sealed class RenameHomesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "use-case/spending.submit-expense", "use-case/billing.submit-expense", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "use-case/spending.submit-expense", "use-case/billing.submit-expense", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("without --move", result.Stderr);
@@ -110,7 +110,7 @@ public sealed class RenameHomesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "use-case/spending.submit-expense", "use-case/billing.submit-expense", "--move", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "use-case/spending.submit-expense", "use-case/billing.submit-expense", "--move", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var moved = Path.Combine(consumer.Path, ".litespec/behavior/modules/billing/use-cases/submit-expense/submit-expense.yaml");
@@ -127,7 +127,7 @@ public sealed class RenameHomesTests
         var folder = Path.Combine(consumer.Path, ".litespec/intent/flows/close-the-year");
         File.WriteAllText(Path.Combine(folder, "fixtures.csv"), "reader,fare\n");
 
-        var result = TestCli.Run("rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.True(File.Exists(Path.Combine(consumer.Path, ".litespec/intent/flows/year-end/fixtures.csv")), result.Output);
@@ -141,7 +141,7 @@ public sealed class RenameHomesTests
         using var consumer = Consumer();
         Directory.CreateDirectory(Path.Combine(consumer.Path, ".litespec/intent/flows/year-end"));
 
-        var result = TestCli.Run("rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "flow/close-the-year", "flow/year-end", "--root", consumer.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("already exists", result.Stderr);

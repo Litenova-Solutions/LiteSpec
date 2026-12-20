@@ -69,7 +69,7 @@ public sealed class ScreenRenameAndRecordsTests
         Directory.CreateDirectory(Path.GetDirectoryName(spec)!);
         File.WriteAllText(spec, "test('loans', proves(\"scenario/list-loans.listing-succeeds\"), async () => {});\n");
 
-        var result = TestCli.Run("rename", "screen/library-app.loans", "screen/library-app.loan-list", "--root", root);
+        var result = TestCli.Run("record", "rename", "screen/library-app.loans", "screen/library-app.loan-list", "--root", root);
 
         Assert.Equal(0, result.Status);
         Assert.True(File.Exists(Path.Combine(screens, "library-app.loan-list", "library-app.loan-list.yaml")));
@@ -89,7 +89,7 @@ public sealed class ScreenRenameAndRecordsTests
         Directory.CreateDirectory(Path.GetDirectoryName(spec)!);
         File.WriteAllText(spec, "test('loans', proves(\"scenario/list-loans.listing-own-loans-succeeds\"), async () => {});\n");
 
-        var result = TestCli.Run("rename", "scenario/list-loans.listing-own-loans-succeeds", "scenario/list-loans.listing-all-loans-succeeds", "--root", root);
+        var result = TestCli.Run("record", "rename", "scenario/list-loans.listing-own-loans-succeeds", "scenario/list-loans.listing-all-loans-succeeds", "--root", root);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("scenario/list-loans.listing-all-loans-succeeds", File.ReadAllText(spec));

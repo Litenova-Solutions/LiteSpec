@@ -12,13 +12,13 @@ public sealed class RulesExtensionsTests
     {
         using var root = CopyFixtureWithExtension();
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Rulebooks/CountryTables.cs");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Project extensions:", result.Output);
-        Assert.Contains("- apps/api/src/Rulebooks: Concrete jurisdiction knowledge sets holding dated country law tables outside modules. [files *.cs; subfolders concept]", result.Output);
+        Assert.Contains("- apps/api/src/Rulebooks: Concrete jurisdiction knowledge sets holding dated country law tables outside modules. [files *Tables.cs; subfolders concept]", result.Output);
     }
 
     /// <summary>A path outside every declared extension prints no project extensions section.</summary>
@@ -28,7 +28,7 @@ public sealed class RulesExtensionsTests
     {
         using var root = CopyFixtureWithExtension();
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -57,7 +57,7 @@ public sealed class RulesExtensionsTests
                 - path: apps/api/src/Rulebooks
                   reason: Concrete jurisdiction knowledge sets holding dated country law tables outside modules.
                   files:
-                    - "*.cs"
+                    - "*Tables.cs"
                   subfolders: concept
             """);
 

@@ -16,7 +16,7 @@ public sealed class RenameMarksTests
         using var temp = TestCli.Temp("rename-marks");
         WriteConsumer(temp.Path);
 
-        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", Old, New, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.Contains($"<implements>{New}</implements>", File.ReadAllText(DocTag(temp.Path)));
@@ -35,7 +35,7 @@ public sealed class RenameMarksTests
         using var temp = TestCli.Temp("rename-marks");
         WriteConsumer(temp.Path);
 
-        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", Old, New, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.Contains($"public const string BorrowCopy = \"{Old}\";", File.ReadAllText(Unrelated(temp.Path)));
@@ -52,7 +52,7 @@ public sealed class RenameMarksTests
         using var temp = TestCli.Temp("rename-marks");
         WriteConsumer(temp.Path);
 
-        var result = TestCli.Run("rename", oldDecision, newDecision, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", oldDecision, newDecision, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.Contains($"<follows>{newDecision}</follows>", File.ReadAllText(FollowsTag(temp.Path)));
@@ -76,7 +76,7 @@ public sealed class RenameMarksTests
         Directory.CreateDirectory(technicalFolder);
         Directory.Move(Path.GetDirectoryName(intentPage)!, Path.Combine(technicalFolder, "0002-store-loans-as-documents"));
 
-        var result = TestCli.Run("rename", oldDecision, newDecision, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", oldDecision, newDecision, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Output);
         Assert.True(File.Exists(Path.Combine(technicalFolder, "0002-store-loans-as-files", "0002-store-loans-as-files.yaml")), result.Output);
@@ -94,7 +94,7 @@ public sealed class RenameMarksTests
         using var temp = TestCli.Temp("rename-marks");
         WriteConsumer(temp.Path);
 
-        var result = TestCli.Run("rename", oldRequirement, newRequirement, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", oldRequirement, newRequirement, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.True(File.Exists(Path.Combine(temp.Path, ".litespec", "intent", "problems", "slow-borrowing", "features", "performance", "requirements", "borrow-speed", "borrow-speed.yaml")), result.Output);
@@ -115,7 +115,7 @@ public sealed class RenameMarksTests
         using var temp = TestCli.Temp("rename-marks");
         WriteConsumer(temp.Path);
 
-        var result = TestCli.Run("rename", oldSystem, newSystem, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", oldSystem, newSystem, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.Contains($"<proves>{newSystem}</proves>", File.ReadAllText(ProvesTag(temp.Path)));
@@ -135,7 +135,7 @@ public sealed class RenameMarksTests
         using var temp = TestCli.Temp("rename-marks");
         WriteConsumer(temp.Path);
 
-        var result = TestCli.Run("rename", oldEvent, newEvent, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", oldEvent, newEvent, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.Contains($"<proves>{newEvent}</proves>", File.ReadAllText(ProvesTag(temp.Path)));
@@ -155,7 +155,7 @@ public sealed class RenameMarksTests
             export const litespec = { implements: ["use-case/lending.borrow-copy", "use-case/lending.list-loans"] } as const;
             """);
 
-        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", Old, New, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         Assert.Contains($"implements: [\"{New}\", \"use-case/lending.list-loans\"]", File.ReadAllText(FrontendArray(temp.Path)));
@@ -185,7 +185,7 @@ public sealed class RenameMarksTests
             </script>
             """);
 
-        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", Old, New, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         var multiline = File.ReadAllText(FrontendArrayMultiline(temp.Path));
@@ -208,7 +208,7 @@ public sealed class RenameMarksTests
             export const litespec = { implements: ["screen/web.expense-list", "use-case/lending.borrow-copy", 'use-case/lending.borrow-copy'] } as const;
             """);
 
-        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", Old, New, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         var text = File.ReadAllText(FrontendArrayLast(temp.Path));
@@ -229,7 +229,7 @@ public sealed class RenameMarksTests
             export const litespec = { implements: ["use-case/lending.borrow-copy-extra", "use-case/lending.list-loans"] } as const;
             """);
 
-        var result = TestCli.Run("rename", Old, New, "--root", temp.Path);
+        var result = TestCli.Run("record", "rename", Old, New, "--root", temp.Path);
 
         Assert.True(result.Status == 0, result.Stderr);
         var text = File.ReadAllText(FrontendArrayPrefix(temp.Path));

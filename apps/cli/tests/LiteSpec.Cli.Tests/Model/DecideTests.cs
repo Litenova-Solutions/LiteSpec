@@ -18,7 +18,7 @@ public sealed class DecideTests
         using var fixture = ModelFixture.Prepare("small");
         AddWebFrontend(fixture.Path);
 
-        string[] args = ["model", "check", "--root", fixture.Path, "--format", "json"];
+        string[] args = ["check", "--root", fixture.Path, "--format", "json"];
         var json = TestCli.Run(args, environment: new Dictionary<string, string>
         {
             ["CI"] = "true",
@@ -38,7 +38,7 @@ public sealed class DecideTests
         // The large fixture carries a controlled svelte frontend, whose screens the Node reader reads.
         using var fixture = ModelFixture.Prepare("large");
 
-        string[] args = ["model", "check", "--root", fixture.Path, "--format", "json"];
+        string[] args = ["check", "--root", fixture.Path, "--format", "json"];
         var json = TestCli.Run(args, environment: new Dictionary<string, string>
         {
             ["CI"] = "",
@@ -59,13 +59,13 @@ public sealed class DecideTests
         WriteScenario(fixture.Path);
         WriteEmptyTestResults(fixture.Path);
 
-        var plain = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var plain = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         var (plainOutcome, _) = OutcomeOf(plain.Stdout, "use-case-unverified");
 
         Assert.Equal(1, plain.Status);
         Assert.Equal("blocking", plainOutcome);
 
-        var strict = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json", "--release");
+        var strict = TestCli.Run("check", "--root", fixture.Path, "--format", "json", "--release");
         var (strictOutcome, _) = OutcomeOf(strict.Stdout, "use-case-unverified");
 
         Assert.Equal(1, strict.Status);
@@ -80,7 +80,7 @@ public sealed class DecideTests
         using var fixture = ModelFixture.Prepare("small");
         WriteScenario(fixture.Path);
 
-        var plain = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var plain = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         var (plainOutcome, _) = OutcomeOf(plain.Stdout, "test-results-missing");
 
         Assert.Equal(1, plain.Status);
@@ -93,7 +93,7 @@ public sealed class DecideTests
     public void JsonFindingsCarryLevelAndOutcome()
     {
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal("blocking", OutcomeOf(result.Stdout, "paging-undeclared").Outcome);
         Assert.Equal("G", LevelOf(result.Stdout, "paging-undeclared"));
@@ -101,13 +101,14 @@ public sealed class DecideTests
         using var proofFixture = ModelFixture.Prepare("small");
         WriteScenario(proofFixture.Path);
         WriteEmptyTestResults(proofFixture.Path);
-        var proof = TestCli.Run("model", "check", "--root", proofFixture.Path, "--format", "json");
+        var proof = TestCli.Run("check", "--root", proofFixture.Path, "--format", "json");
 
         Assert.Equal("blocking", OutcomeOf(proof.Stdout, "use-case-unverified").Outcome);
         Assert.Equal("S", LevelOf(proof.Stdout, "use-case-unverified"));
 
         using var readerFixture = ModelFixture.Prepare("small", "use-case-unimplemented");
-        var reader = TestCli.Run("model", "check", "--root", readerFixture.Path, "--format", "json");
+        RemoveListLoansEndpoint(readerFixture.Path);
+        var reader = TestCli.Run("check", "--root", readerFixture.Path, "--format", "json");
 
         Assert.Equal("blocking", OutcomeOf(reader.Stdout, "use-case-unimplemented").Outcome);
         Assert.Equal("S", LevelOf(reader.Stdout, "use-case-unimplemented"));
@@ -130,6 +131,13 @@ public sealed class DecideTests
         }
 
         throw new InvalidOperationException($"No finding carries '{code}'.");
+    }
+
+    /// <summary>Deletes the generated List Loans endpoint, so the overlay's handler deletion leaves the use case with no code behind it: a generated endpoint counts as code on its own.</summary>
+    /// <param name="root">The fixture consumer root folder.</param>
+    static void RemoveListLoansEndpoint(string root)
+    {
+        File.Delete(Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpoint.generated.cs"));
     }
 
     /// <summary>Writes a test-results file holding no tests, so a run exists and no use case is verified by it.</summary>

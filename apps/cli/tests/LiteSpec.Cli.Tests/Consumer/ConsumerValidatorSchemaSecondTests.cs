@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
-/// <summary>Proves the project shape, stack selection, page encoding and record link cases of the consumer pass inside <c>litespec model check</c> against the fixture consumer.</summary>
+/// <summary>Proves the project shape, stack selection, page encoding and record link cases of the consumer pass inside <c>litespec check</c> against the fixture consumer.</summary>
 public sealed class ConsumerValidatorSchemaSecondTests
 {
     /// <summary>Tutorial example longer than the bound.</summary>
@@ -226,28 +226,25 @@ public sealed class ConsumerValidatorSchemaSecondTests
         AssertClean(RunConsumer(folder.Path));
     }
 
-    /// <summary>Query-handlers sync target with tenantFilterMode validates against the project schema without project-invalid.</summary>
+    /// <summary>Project file carrying the retired sync target reports the unknown property.</summary>
     /// <proves>litespec/core/scope#write-every-hand-written-litespec-file-in-yaml</proves>
-    [Fact(DisplayName = "query-handlers sync target tenantFilterMode validates cleanly")]
-    public void QueryHandlersTenantFilterModeValidatesCleanly()
+    [Fact(DisplayName = "retired sync target in the project file")]
+    public void RetiredSyncTargetInTheProjectFile()
     {
-        foreach (var mode in new[] { "explicit-input", "ambient-context" })
+        using var folder = ConsumerFixture.Create();
+        ConsumerFixture.MutateProject(folder.Path, project =>
         {
-            using var folder = ConsumerFixture.Create();
-            ConsumerFixture.MutateProject(folder.Path, project =>
-            {
-                project["sync"] = new JsonArray(
-                    new JsonObject
-                    {
-                        ["kind"] = "query-handlers",
-                        ["stack"] = "dotnet",
-                        ["path"] = "apps/api/src/Modules/Claimwick.{Module}",
-                        ["namespace"] = "Claimwick.{Module}",
-                        ["tenantFilterMode"] = mode,
-                    });
-            });
+            project["sync"] = new JsonArray(
+                new JsonObject
+                {
+                    ["kind"] = "query-handlers",
+                    ["stack"] = "dotnet",
+                    ["path"] = "apps/api/src/Modules/Orders.{Module}",
+                    ["namespace"] = "Orders.{Module}",
+                    ["tenantFilterMode"] = "explicit-input",
+                });
+        });
 
-            AssertAbsent(RunConsumer(folder.Path), "project-invalid");
-        }
+        AssertProblem(RunConsumer(folder.Path), "unknown property 'sync'");
     }
 }

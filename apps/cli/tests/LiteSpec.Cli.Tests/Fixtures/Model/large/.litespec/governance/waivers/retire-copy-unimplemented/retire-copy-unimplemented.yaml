@@ -8,6 +8,6 @@ appliesTo:
 - use-case/lending.retire-copy
 reason: Retirement waits for the weeding policy.
 exitWhen: Retiring a copy has no handler yet. The gap closes when the weeding policy lands.
-expiresOn: 2035-06-01
+expiresOn: 2027-01-10
 closedBy:
 - use-case/lending.retire-copy

@@ -99,6 +99,10 @@ public sealed class TypedIdsSyncTests
     public void SyncWritesOneGeneratedFilePerAggregate()
     {
         using var temp = ModelFixture.Prepare("small");
+        var domainFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
+        File.Delete(Path.Combine(domainFolder, "Loans", "Identifiers", "LoanId.generated.cs"));
+        File.Delete(Path.Combine(domainFolder, "Copies", "Identifiers", "CopyId.generated.cs"));
+        File.Delete(Path.Combine(domainFolder, "Holds", "Identifiers", "HoldId.generated.cs"));
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 

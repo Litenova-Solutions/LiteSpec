@@ -145,11 +145,11 @@ public sealed class ConventionFilesTests
             "demo/conventions#review-command-handlers",
             "stack: dotnet; artifact: command-handler");
         var handler = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
         var endpoint = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceEndpoint.cs");
 

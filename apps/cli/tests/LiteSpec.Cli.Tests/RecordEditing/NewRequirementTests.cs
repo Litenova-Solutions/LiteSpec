@@ -16,7 +16,7 @@ public sealed class NewRequirementTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("new", "requirement", "approval.decided-within-five-days", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "requirement", "approval.decided-within-five-days", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/intent/problems/waiting-for-money/features/approval/requirements/decided-within-five-days/decided-within-five-days.yaml");
@@ -34,7 +34,7 @@ public sealed class NewRequirementTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("new", "requirement", "approval.late-fee-cap", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "requirement", "approval.late-fee-cap", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var folder = Path.Combine(consumer.Path, ".litespec/intent/problems/waiting-for-money/features/approval/requirements/late-fee-cap");
@@ -49,7 +49,7 @@ public sealed class NewRequirementTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("new", "requirement", "ghost.late-fee-cap", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "requirement", "ghost.late-fee-cap", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("No feature 'ghost' holds the requirement", result.Output);
@@ -64,7 +64,7 @@ public sealed class NewRequirementTests
         using var consumer = Consumer();
         var before = File.ReadAllText(Path.Combine(consumer.Path, ExistingFile));
 
-        var result = TestCli.Run("new", "requirement", "approval.nobody-approves-own-expense", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "requirement", "approval.nobody-approves-own-expense", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("already taken", result.Output);
@@ -78,7 +78,7 @@ public sealed class NewRequirementTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("new", "requirement", "late-fee-cap", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "requirement", "late-fee-cap", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/intent/requirements/late-fee-cap/late-fee-cap.yaml");
@@ -97,7 +97,7 @@ public sealed class NewRequirementTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "entry", FeatureFile, "requirement", "late-fee-cap", "--root", consumer.Path);
+            "record", "new", "entry", FeatureFile, "requirement", "late-fee-cap", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("use litespec new requirement <feature>.late-fee-cap", result.Output);

@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Audit;
 
-/// <summary>Tests for <c>litespec ui audit</c> option parsing: usage, option errors, and the no-route run.</summary>
+/// <summary>Tests for <c>litespec verify --ui</c> option parsing: usage, option errors, and the no-route run.</summary>
 public sealed class UiAuditCommandTests
 {
     /// <summary>Ui --help prints the usage text and exits zero.</summary>
@@ -15,20 +15,20 @@ public sealed class UiAuditCommandTests
         var result = TestCli.Run("ui", "--help");
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("Usage: litespec ui audit", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Usage: litespec ui registry list", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Ui audit --help prints the usage text and exits zero without a consumer.</summary>
+    /// <summary>Verify --ui --help prints the usage text and exits zero without a consumer.</summary>
     /// <proves>litespec/core/release#report-verification-exactly</proves>
-    [Fact(DisplayName = "ui audit --help prints the usage text and exits zero without a consumer")]
+    [Fact(DisplayName = "verify --ui --help prints the usage text and exits zero without a consumer")]
     public void AuditHelpPrintsUsage()
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--help", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--help", "--root", bare.Path);
 
         Assert.Equal(0, result.Status);
-        Assert.Contains("Usage: litespec ui audit", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Usage: litespec verify --ui", result.Stdout, StringComparison.Ordinal);
     }
 
     /// <summary>Ui with no subcommand prints the usage text and exits 2.</summary>
@@ -39,7 +39,7 @@ public sealed class UiAuditCommandTests
         var result = TestCli.Run("ui");
 
         Assert.Equal(2, result.Status);
-        Assert.Contains("Usage: litespec ui audit", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("Usage: litespec ui registry list", result.Stdout, StringComparison.Ordinal);
     }
 
     /// <summary>An unknown subcommand is a usage error.</summary>
@@ -60,7 +60,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --base-url needs a value.", result.Stderr, StringComparison.Ordinal);
@@ -76,7 +76,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", baseUrl, "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", baseUrl, "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Invalid base URL '{baseUrl}': use an absolute http or https URL.", result.Stderr, StringComparison.Ordinal);
@@ -94,7 +94,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--widths", widths, "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--widths", widths, "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Invalid width '{width}': use a positive number.", result.Stderr, StringComparison.Ordinal);
@@ -107,7 +107,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--schemes", "light,sepia", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--schemes", "light,sepia", "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown scheme 'sepia'. Use light or dark.", result.Stderr, StringComparison.Ordinal);
@@ -120,7 +120,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--fail-on", "sometimes", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--fail-on", "sometimes", "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown fail-on 'sometimes'. Use blocking or none.", result.Stderr, StringComparison.Ordinal);
@@ -133,7 +133,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--headed", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--headed", "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--headed'.", result.Stderr, StringComparison.Ordinal);
@@ -146,7 +146,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("holds no .litespec/project.yaml", result.Stderr, StringComparison.Ordinal);
@@ -161,7 +161,7 @@ public sealed class UiAuditCommandTests
         Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
         var missing = Path.Combine(consumer.Path, "routes.yaml");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--routes", missing, "--root", consumer.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--routes", missing, "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Routes file '{missing}' does not exist.", result.Stderr, StringComparison.Ordinal);
@@ -177,7 +177,7 @@ public sealed class UiAuditCommandTests
         var routes = Path.Combine(consumer.Path, "routes.json");
         File.WriteAllText(routes, "{oops");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes, "--root", consumer.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes, "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Routes file '{routes}' is not valid YAML or JSON", result.Stderr, StringComparison.Ordinal);
@@ -193,7 +193,7 @@ public sealed class UiAuditCommandTests
         var routes = Path.Combine(consumer.Path, "routes.yaml");
         File.WriteAllText(routes, "path: /expenses\n");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes, "--root", consumer.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes, "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Routes file '{routes}' holds no list of routes", result.Stderr, StringComparison.Ordinal);
@@ -209,7 +209,7 @@ public sealed class UiAuditCommandTests
         var routes = Path.Combine(consumer.Path, "routes.yaml");
         File.WriteAllText(routes, "- name: Expenses\n");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes, "--root", consumer.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes, "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Routes file '{routes}' entry 1 needs a path.", result.Stderr, StringComparison.Ordinal);
@@ -227,7 +227,7 @@ public sealed class UiAuditCommandTests
         var missing = Path.Combine(consumer.Path, "storage.json");
 
         var result = TestCli.Run(
-            "ui", "audit", "--base-url", "http://localhost:4173", "--routes", routes,
+            "verify", "--ui", "--base-url", "http://localhost:4173", "--routes", routes,
             "--storage-state", missing, "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
@@ -242,7 +242,7 @@ public sealed class UiAuditCommandTests
         using var consumer = TestCli.Temp("audit-consumer");
         Assert.Equal(0, TestCli.Run("init", "--preset", "records", "--size", "small", "--root", consumer.Path).Status);
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--root", consumer.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("No routes to audit.", result.Stdout, StringComparison.Ordinal);
@@ -382,7 +382,7 @@ public sealed class UiAuditCommandTests
     {
         using var bare = TestCli.Temp("audit-bare");
 
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--sensors", "gallery", "--root", bare.Path);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--sensors", "gallery", "--root", bare.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown option '--sensors'.", result.Stderr, StringComparison.Ordinal);

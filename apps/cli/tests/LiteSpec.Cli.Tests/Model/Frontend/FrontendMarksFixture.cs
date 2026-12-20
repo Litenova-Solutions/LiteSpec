@@ -1,7 +1,9 @@
+using System.Text.Json.Nodes;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Model.Frontend;
 
@@ -25,6 +27,36 @@ static class FrontendMarksFixture
             temp.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    ///     Declares the generated API client on the fixture's Svelte frontend and writes the current
+    ///     project schema version: the sync screen slices require a declared client contract and
+    ///     generated folder, and the project schema admits only schema version 2.
+    /// </summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    public static void DeclareApiClient(string root)
+    {
+        var file = Path.Combine(root, ".litespec/project.yaml");
+        var project = RecordText.Read(file)!.AsObject();
+        project["schemaVersion"] = 2;
+
+        if (project["frontends"] is JsonArray frontends)
+        {
+            foreach (var node in frontends)
+            {
+                if (node is JsonObject frontend && frontend["name"]?.GetValue<string>() == "web")
+                {
+                    frontend["client"] = new JsonObject
+                    {
+                        ["contract"] = "packages/api/openapi/openapi.json",
+                        ["generated"] = "packages/api/src/generated",
+                    };
+                }
+            }
+        }
+
+        File.WriteAllText(file, project.ToJsonString());
     }
 
     /// <summary>Builds the model for the prepared fixture.</summary>

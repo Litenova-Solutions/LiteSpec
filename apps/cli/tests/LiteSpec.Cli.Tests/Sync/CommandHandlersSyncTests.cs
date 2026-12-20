@@ -557,6 +557,8 @@ public sealed class CommandHandlersSyncTests
             "CatalogCopyCommand.cs",
             "namespace Library.Lending.Application.UseCases.Copies.CatalogCopy.Inputs;\n\npublic sealed record CatalogCopyCommand(string Shelf);\n");
 
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies", "Copy.generated.cs"));
+
         var text = GeneratedText(BuildPlan(temp.Path), "CatalogCopyCommandHandler.generated.cs");
 
         Assert.Contains("var copy = Copy.CatalogCopy(command.Shelf);", text);

@@ -2,7 +2,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model edges</c> reports the record links between modules and every mutual pair.</summary>
+/// <summary>Proves <c>litespec record edges</c> reports the record links between modules and every mutual pair.</summary>
 public sealed class ModelEdgesTests
 {
     /// <summary>Declares the catalog module with an aggregate and a use case that reads the lending loan aggregate.</summary>
@@ -56,7 +56,7 @@ public sealed class ModelEdgesTests
     public void EdgesWithOneModuleReportsNoLinks()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path);
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Module lending:", result.Stdout, StringComparison.Ordinal);
@@ -73,7 +73,7 @@ public sealed class ModelEdgesTests
         using var fixture = ModelFixture.Prepare("small");
         WriteCatalogLink(fixture.Path);
         WriteLendingLink(fixture.Path);
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path);
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -103,7 +103,7 @@ public sealed class ModelEdgesTests
               "effects": [{"queries": "use-case/lending.list-loans", "timing": "inline"}]
             }
             """);
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path, "--module", "catalog");
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path, "--module", "catalog");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("queries: 1 (lending: 1)", result.Stdout, StringComparison.Ordinal);
@@ -124,7 +124,7 @@ public sealed class ModelEdgesTests
               "effects": [{"runs": "use-case/lending.borrow-copy", "timing": "inline"}]
             }
             """);
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path, "--module", "catalog");
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path, "--module", "catalog");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("runs: 1 (lending: 1)", result.Stdout, StringComparison.Ordinal);
@@ -138,7 +138,7 @@ public sealed class ModelEdgesTests
         using var fixture = ModelFixture.Prepare("small");
         WriteCatalogLink(fixture.Path);
         WriteLendingLink(fixture.Path);
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path, "--module", "catalog");
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path, "--module", "catalog");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Module catalog:", result.Stdout, StringComparison.Ordinal);
@@ -160,7 +160,7 @@ public sealed class ModelEdgesTests
               "kind": "query"
             }
             """);
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path, "--module", "catalog");
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path, "--module", "catalog");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Module catalog:", result.Stdout, StringComparison.Ordinal);
@@ -173,7 +173,7 @@ public sealed class ModelEdgesTests
     public void EdgesUnknownModuleIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path, "--module", "nope");
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path, "--module", "nope");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown module 'nope'.", result.Output, StringComparison.Ordinal);
@@ -185,7 +185,7 @@ public sealed class ModelEdgesTests
     public void EdgesEmptyModuleIsRejected()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "edges", "--root", fixture.Path, "--module", "");
+        var result = TestCli.Run("record", "edges", "--root", fixture.Path, "--module", "");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --module needs a value.", result.Output, StringComparison.Ordinal);

@@ -17,7 +17,7 @@ public sealed class OperationsFileCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.CaddyFile, OperationsCheckSupport.CaddyMissing);
         OperationsCheckSupport.SetPaths(temp.Path, operations: [OperationsCheckSupport.CaddyFile]);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var missing = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[mark-missing]", StringComparison.Ordinal));
 
@@ -37,7 +37,7 @@ public sealed class OperationsFileCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.CaddyFile, OperationsCheckSupport.CaddyPassing.Replace("decision/0002-loan-index", "decision/0099-no-such-thing"));
         OperationsCheckSupport.SetPaths(temp.Path, operations: [OperationsCheckSupport.CaddyFile]);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unresolved = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[mark-unknown]", StringComparison.Ordinal));
 
@@ -55,7 +55,7 @@ public sealed class OperationsFileCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteRecord(temp.Path, OperationsCheckSupport.DecisionFile, OperationsCheckSupport.LonelyDecisionJson, OperationsCheckSupport.DecisionExplanation);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("decision-unimplemented", check.Output, StringComparison.Ordinal);
@@ -70,7 +70,7 @@ public sealed class OperationsFileCheckTests
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing);
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.LimitsFile, OperationsCheckSupport.LimitsPage);
 
-        var render = TestCli.Run("model", "render", "--root", temp.Path);
+        var render = TestCli.Run("sync", "--root", temp.Path);
         var limits = File.ReadAllText(Path.Combine(temp.Path, OperationsCheckSupport.LimitsFile.Replace('/', Path.DirectorySeparatorChar)));
 
         Assert.True(render.Status == 0, render.Output);

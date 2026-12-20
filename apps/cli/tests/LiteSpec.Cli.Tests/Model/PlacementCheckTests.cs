@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Tests.Model;
 /// <summary>Proves the code placement check against the broken overlay and module-layout models.</summary>
 public sealed class PlacementCheckTests
 {
-    /// <summary>The overlay reports one placement finding per drift: the handler folder, the namespace, the test, the stray module folder, the stray use case folder and the stray test folder, plus the base fixture's closed test suffix findings and its module-root wiring file.</summary>
+    /// <summary>The overlay reports one placement finding per drift: the handler folder, the namespace, the test, the stray module folder, the stray use case folder and the stray test folder, plus the one closed test suffix finding the overlay adds.</summary>
     /// <proves>litespec/core/backend-architecture#organize-code-by-module-aggregate-and-use-case</proves>
     [Fact]
     public void BrokenOverlayReportsEachPlacementDriftOnce()
@@ -26,9 +26,8 @@ public sealed class PlacementCheckTests
         ClosedFolderChecks.Run(model, findings);
         var placed = findings.Where(finding => finding.Code == "code-placement-drift").ToList();
 
-        Assert.Equal(24, placed.Count);
-                Assert.Equal(17, placed.Count(finding => finding.Message.Contains("carries no closed test suffix", StringComparison.Ordinal)));
-                Assert.Single(placed, finding => finding.Message == "File 'apps/api/src/Modules/Library.Lending/LendingModuleWiring.cs' sits directly in the module root, which holds only layer folders, 'LendingModule.cs', the project file and 'Generated/*.generated.cs' files.");
+        Assert.Equal(7, placed.Count);
+        Assert.Equal(1, placed.Count(finding => finding.Message.Contains("carries no closed test suffix", StringComparison.Ordinal)));
         Assert.Single(placed, finding => finding.Message == "Handler 'BorrowCopyCommandHandler' sits in folder 'BorrowCopy', but marks 'use-case/lending.borrow-copy', so it belongs in 'Lending/Application/UseCases/Loans/BorrowCopy/'.");
         Assert.Single(placed, finding => finding.Message == "Handler 'BorrowCopyRetryHandler' declares namespace 'Library.Billing.BorrowCopy', but 'use-case/lending.borrow-copy' places it under 'Library.Lending.Loans.BorrowCopy'.");
         Assert.Single(placed, finding => finding.Message == "Test 'BorrowCopyScenarios.Borrowing_an_available_copy_succeeds' sits in folder 'Holds', but marks 'scenario/borrow-copy.borrowing-an-available-copy-succeeds', so it belongs in 'Lending/Loans/BorrowCopy/'.");

@@ -16,7 +16,7 @@ public sealed class InputErrorTests
         using var folder = TestCli.Temp("model-json");
         File.WriteAllText(Path.Combine(folder.Path, ".litespec/project.yaml"), "{ not json");
 
-        var result = TestCli.Run("model", "check", "--root", folder.Path);
+        var result = TestCli.Run("check", "--root", folder.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains(".litespec/project.yaml is not valid YAML or JSON", result.Stderr, StringComparison.Ordinal);
@@ -29,7 +29,7 @@ public sealed class InputErrorTests
     {
         using var folder = TestCli.Temp("model-empty");
 
-        var result = TestCli.Run("model", "check", "--root", folder.Path);
+        var result = TestCli.Run("check", "--root", folder.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("holds no .litespec/project.yaml", result.Stderr, StringComparison.Ordinal);
@@ -42,7 +42,7 @@ public sealed class InputErrorTests
     {
         using var fixture = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("model", "check", "--root", Path.Combine(fixture.Path, ".litespec", "behavior"));
+        var result = TestCli.Run("check", "--root", Path.Combine(fixture.Path, ".litespec", "behavior"));
 
         Assert.NotEqual(2, result.Status);
         Assert.DoesNotContain("holds no .litespec/project.yaml", result.Stderr, StringComparison.Ordinal);

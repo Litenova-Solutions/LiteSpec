@@ -14,7 +14,7 @@ public sealed class RulesCollapseTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -32,7 +32,7 @@ public sealed class RulesCollapseTests
     {
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy", "--all");
+        var result = TestCli.Run("record", "rules", "--root", root, "use-case/lending.borrow-copy", "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/model#connect-every-behavior-record-to-intent:", result.Output);
@@ -47,7 +47,7 @@ public sealed class RulesCollapseTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             ".litespec/behavior/modules/lending/aggregates/loans/use-cases/borrow-copy/borrow-copy.yaml",
             "--all");
@@ -65,7 +65,7 @@ public sealed class RulesCollapseTests
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs",
             "--all");

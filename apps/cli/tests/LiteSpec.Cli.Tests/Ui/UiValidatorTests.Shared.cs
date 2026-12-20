@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 
 namespace LiteSpec.Cli.Tests.Ui;
@@ -66,10 +67,10 @@ public sealed partial class UiValidatorTests
     public void UIExceptionWithAnExpiredDate()
     {
         using var fixture = UiFixture.Create();
-        fixture.WriteWaiver("ui-authority", "litespec/packs/svelte/ui-package#build-pages-from-locked-primitives", "2020-01-01");
+        fixture.WriteWaiver("ui-authority", "ui-dependency-invalid", "2020-01-01");
         UiFixture.AssertProblem(
             fixture.Run(),
-            "[litespec/packs/svelte/ui-package#build-pages-from-locked-primitives] expiresOn 2020-01-01 has passed; renew the waiver or close the gap");
+            "Waiver 'waiver/ui-authority' stands past its expiresOn 2020-01-01.");
     }
 
     /// <summary>UI Exception With A Live Date.</summary>
@@ -78,7 +79,7 @@ public sealed partial class UiValidatorTests
     public void UIExceptionWithALiveDate()
     {
         using var fixture = UiFixture.Create();
-        fixture.WriteWaiver("ui-authority", "litespec/packs/svelte/ui-package#build-pages-from-locked-primitives", "2099-01-01");
+        fixture.WriteWaiver("ui-authority", "ui-dependency-invalid", LiveExpiry());
         UiFixture.AssertClean(fixture.Run());
     }
 
@@ -126,4 +127,8 @@ public sealed partial class UiValidatorTests
             Assert.Contains("[ui-dependency-invalid]", problem);
         });
     }
+
+    /// <summary>An expiry date fourteen days from today, inside the thirty-day gap span.</summary>
+    /// <returns>The live expiry date in year-month-day form.</returns>
+    static string LiveExpiry() => DateTime.UtcNow.Date.AddDays(14).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

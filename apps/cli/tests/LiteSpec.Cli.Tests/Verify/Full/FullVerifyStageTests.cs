@@ -1,6 +1,8 @@
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Cli.Verify.Full;
+using LiteSpec.Standards;
 
 namespace LiteSpec.Cli.Tests.Verify.Full;
 
@@ -53,6 +55,12 @@ public sealed class FullVerifyStageTests
     {
         using var temp = ModelFixture.Prepare("small");
         FullVerifyCommandTests.AddSyncTarget(temp.Path);
+
+        // The clean fixture already carries every rendered file up to date,
+        // so the appended target alone reports no drift. Deleting the
+        // rendered refusal codes file in this copy is the drift the
+        // sync-check stage must fail on.
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
         Assert.Equal(1, result.Status);
@@ -98,21 +106,21 @@ public sealed class FullVerifyStageTests
         Assert.Contains("No browser routes", uiAudit["detail"]!.GetValue<string>(), StringComparison.Ordinal);
     }
 
-    /// <summary>--adversarial beside --full or full is accepted, because the full run already includes the adversarial stage.</summary>
+    /// <summary>--adversarial beside --full or full is accepted by the full verification command, because the full run already includes the adversarial stage. The command dispatch routes a standalone --adversarial to the adversarial lane, so this case runs the full command directly.</summary>
     [Fact]
     public void FullWithAdversarialIsAccepted()
     {
         using var temp = ModelFixture.Prepare("small");
         FullVerifyCommandTests.AddStrictVerifyBlock(temp.Path);
 
-        var dashed = FullVerifyCommandTests.RunFull(temp.Path, "--adversarial");
+        var dashed = RunFullDirect("--full", "--root", temp.Path, "--adversarial");
 
-        Assert.Equal(1, dashed.Status);
+        Assert.Equal(1, dashed);
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "adversarial-probes")["status"]!.GetValue<string>());
 
-        var named = TestCli.Run(["verify", "full", "--adversarial", "--root", temp.Path]);
+        var named = RunFullDirect("full", "--adversarial", "--root", temp.Path);
 
-        Assert.Equal(1, named.Status);
+        Assert.Equal(1, named);
         Assert.Equal("skipped", FullVerifyCommandTests.StageOf(FullVerifyCommandTests.ReportOf(temp.Path), "adversarial-probes")["status"]!.GetValue<string>());
     }
 
@@ -149,5 +157,24 @@ public sealed class FullVerifyStageTests
         Assert.Equal(8, FullVerifyCommandTests.ReportOf(temp.Path)["stages"]!.AsArray().Count);
         Assert.Equal("pass", FullVerifyCommandTests.StageOf(printed, "backend-tests")["status"]!.GetValue<string>());
         Assert.Equal("pass", FullVerifyCommandTests.StageOf(printed, "persistence-compat")["status"]!.GetValue<string>());
+    }
+
+    /// <summary>Runs the full verification command directly, without the command dispatch, under one captured run.</summary>
+    /// <param name="args">The command arguments after <c>verify</c>.</param>
+    /// <returns>The exit code.</returns>
+    static int RunFullDirect(params string[] args)
+    {
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        var variables = new Dictionary<string, string>
+        {
+            ["LITESPEC_HOME"] = TestCli.Repository,
+            ["CI"] = "",
+        };
+        using var homeScope = LiteSpecHome.UseOverride(TestCli.Repository);
+
+        return CliHost.Run(
+            new CliRun(TextWriter.Synchronized(output), TextWriter.Synchronized(error), TestCli.Repository, variables),
+            () => FullVerifyCommand.Run(args));
     }
 }

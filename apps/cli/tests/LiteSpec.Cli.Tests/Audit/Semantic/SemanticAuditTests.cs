@@ -90,9 +90,9 @@ public sealed class SemanticAuditTests
     public void MarkerInTestFileReportsNothing()
     {
         using var temp = ModelFixture.Prepare("small");
-        var testFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Acceptance.Tests", "ExtraCheck.cs");
+        var testFile = Path.Combine(temp.Path, "apps", "api", "tests", "Library.AcceptanceTests", "ExtraCheck.cs");
         File.WriteAllText(testFile, "// TODO: cover the late return.\n");
-        var relative = "apps/api/tests/Library.Acceptance.Tests/ExtraCheck.cs";
+        var relative = "apps/api/tests/Library.AcceptanceTests/ExtraCheck.cs";
 
         var (status, _, _) = RunAudit(temp.Path, "HEAD~1", "", relative + "\0");
 

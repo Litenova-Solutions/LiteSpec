@@ -2,7 +2,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check --module</c> prints only the findings on that module, with the exit code over those findings.</summary>
+/// <summary>Proves <c>litespec check --module</c> prints only the findings on that module, with the exit code over those findings.</summary>
 public sealed class ModelCheckModuleTests
 {
     /// <summary>Declares the catalog module with one record file the reader refuses, so it reports a finding of its own.</summary>
@@ -33,13 +33,13 @@ public sealed class ModelCheckModuleTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteCatalogWithBrokenFile(fixture.Path);
 
-        var lending = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "lending");
+        var lending = TestCli.Run("check", "--root", fixture.Path, "--module", "lending");
 
         Assert.Equal(1, lending.Status);
         Assert.Contains("[paging-undeclared]", lending.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[record-invalid]", lending.Output, StringComparison.Ordinal);
 
-        var catalog = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "catalog");
+        var catalog = TestCli.Run("check", "--root", fixture.Path, "--module", "catalog");
 
         Assert.Equal(1, catalog.Status);
         Assert.Contains("[record-invalid]", catalog.Output, StringComparison.Ordinal);
@@ -54,13 +54,13 @@ public sealed class ModelCheckModuleTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteCatalogWithBrokenFile(fixture.Path);
 
-        var lending = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json", "--module", "lending");
+        var lending = TestCli.Run("check", "--root", fixture.Path, "--format", "json", "--module", "lending");
 
         Assert.Equal(1, lending.Status);
         Assert.Contains("paging-undeclared", lending.Stdout, StringComparison.Ordinal);
         Assert.DoesNotContain("record-invalid", lending.Stdout, StringComparison.Ordinal);
 
-        var catalog = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json", "--module", "catalog");
+        var catalog = TestCli.Run("check", "--root", fixture.Path, "--format", "json", "--module", "catalog");
 
         Assert.Equal(1, catalog.Status);
         Assert.Contains("record-invalid", catalog.Stdout, StringComparison.Ordinal);
@@ -85,13 +85,13 @@ public sealed class ModelCheckModuleTests
         WriteCatalogWithBrokenFile(fixture.Path);
         WriteUnmarkedHelper(fixture.Path);
 
-        var lending = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "lending");
+        var lending = TestCli.Run("check", "--root", fixture.Path, "--module", "lending");
 
         Assert.Equal(1, lending.Status);
         Assert.Contains("[mark-missing]", lending.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[record-invalid]", lending.Output, StringComparison.Ordinal);
 
-        var catalog = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "catalog");
+        var catalog = TestCli.Run("check", "--root", fixture.Path, "--module", "catalog");
 
         Assert.Equal(1, catalog.Status);
         Assert.Contains("[record-invalid]", catalog.Output, StringComparison.Ordinal);
@@ -104,7 +104,7 @@ public sealed class ModelCheckModuleTests
     public void CheckModuleUnknownIsRejected()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "nope");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--module", "nope");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Unknown module 'nope'.", result.Output, StringComparison.Ordinal);
@@ -116,7 +116,7 @@ public sealed class ModelCheckModuleTests
     public void CheckModuleEmptyIsRejected()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--module", "");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--module", "");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --module needs a value.", result.Output, StringComparison.Ordinal);

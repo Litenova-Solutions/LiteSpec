@@ -1,29 +1,35 @@
 using __NAMESPACE__.Health.Domain.HealthChecks.Events;
 using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
-using __NAMESPACE__.Health.Domain.HealthChecks.States;
-using __NAMESPACE__.Kernel.Values;
+using System;
 
 namespace __NAMESPACE__.Health.Domain.HealthChecks;
 
 /// <summary>
-/// Hand-written behavior of the check-in aggregate: the record act body the
-/// generated part declares.
+/// Hand-written behavior of the check-in aggregate: the record-check-in body
+/// the generated part declares, holding the recorded moment and note and
+/// raising the recorded event.
 /// </summary>
-internal partial class HealthCheck
+internal sealed partial class HealthCheck
 {
-    /// <summary>Records the check-in: turns away an unset moment, moves the check-in to the recorded state, and raises the recorded event.</summary>
-    /// <param name="id">The check-in identifier.</param>
+    /// <summary>The moment the check-in was recorded.</summary>
+    public DateTimeOffset RecordedAt { get; private set; }
+
+    /// <summary>The note recorded with the check-in, if any.</summary>
+    public string? Note { get; private set; }
+
+    /// <summary>Records the check-in: turns away an unset moment, holds the moment and note, and raises the recorded event.</summary>
+    /// <param name="checkInId">The check-in identifier.</param>
     /// <param name="recordedAt">The moment the check-in was recorded.</param>
     /// <param name="note">The note recorded with the check-in, if any.</param>
-    /// <param name="amount">The optional amount the check-in carries, if any.</param>
-    partial void RecordBody(HealthCheckId id, DateTimeOffset recordedAt, string? note, Money? amount)
+    private partial void RecordCheckInBody(HealthCheckId checkInId, DateTimeOffset recordedAt, string? note)
     {
         if (recordedAt == default)
         {
             throw new ArgumentOutOfRangeException(nameof(recordedAt), "The recorded moment is unset.");
         }
 
-        State = new HealthCheckRecordedState();
-        RaiseDomainEvent(new HealthCheckCheckInRecordedDomainEvent(id, recordedAt));
+        RecordedAt = recordedAt;
+        Note = note;
+        RaiseDomainEvent(new HealthCheckCheckInRecordedDomainEvent(checkInId, recordedAt));
     }
 }

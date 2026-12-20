@@ -6,6 +6,7 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Serve;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Cli.Tests.Verify.Full;
 using LiteSpec.Cli.Tests.Verify.Probes;
 
 namespace LiteSpec.Cli.Tests.Serve;
@@ -127,7 +128,7 @@ public sealed class VerifySliceRunnerTests
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, false);
 
-        Assert.False(isError);
+        Assert.False(isError, text);
         Assert.DoesNotContain("Execution verification:", text, StringComparison.Ordinal);
     }
 
@@ -138,11 +139,17 @@ public sealed class VerifySliceRunnerTests
     {
         using var prepared = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(prepared.Path);
+
+        // The clean fixture already carries the rendered result file, so it
+        // reports no drift as it stands. Deleting it in this copy makes the
+        // owned rendered file missing, which is the drift this case judges.
+        var renderedResult = Path.Combine(prepared.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Outputs", "BorrowCopyCommandResult.generated.cs");
+        File.Delete(renderedResult);
         using var state = OpenState(prepared);
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
 
-        Assert.True(isError);
+        Assert.True(isError, text);
         Assert.Contains("Execution verification:", text, StringComparison.Ordinal);
         Assert.Contains("BorrowCopyCommandResult.generated.cs", text, StringComparison.Ordinal);
         Assert.DoesNotContain("RegisterCopy", text, StringComparison.Ordinal);
@@ -159,12 +166,20 @@ public sealed class VerifySliceRunnerTests
 
         using var server = TestProbeServer.Start((request, body) => (200, """{"state":"lent"}"""));
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
+        FullVerifyCommandTests.RunSync(prepared.Path);
         using var state = OpenState(prepared);
-        ClearSyncTargets(state);
+
+        // Sync writes the derived files the child probe run checks, including
+        // the telemetry wiring. Replacing the warm targets with one target
+        // outside the owned paths then judges drift on that target alone, so
+        // fixture hand-written files that suppress a generated companion do
+        // not read as drift here. An empty target list would re-derive the
+        // convention targets instead.
+        ReplaceSyncTargets(state, new SyncTarget("use-case-messages", "svelte", "apps/web/src/lib/litespec", "", ""));
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
 
-        Assert.False(isError);
+        Assert.False(isError, text);
         Assert.Contains("- sync drift: none on owned paths.", text, StringComparison.Ordinal);
         Assert.Contains($"- probes: passed (1 for {BorrowId}).", text, StringComparison.Ordinal);
         Assert.Contains("All 1 probes passed.", text, StringComparison.Ordinal);
@@ -241,14 +256,22 @@ public sealed class VerifySliceRunnerTests
             return (200, """{"state":"lent"}""");
         });
         AppendVerifyBaseUrl(prepared.Path, server.BaseUrl);
+        FullVerifyCommandTests.RunSync(prepared.Path);
         using var state = OpenState(prepared);
-        ClearSyncTargets(state);
+
+        // Sync writes the derived files the child probe run checks, including
+        // the telemetry wiring. Replacing the warm targets with one target
+        // outside the owned paths then judges drift on that target alone, so
+        // fixture hand-written files that suppress a generated companion do
+        // not read as drift here. An empty target list would re-derive the
+        // convention targets instead.
+        ReplaceSyncTargets(state, new SyncTarget("use-case-messages", "svelte", "apps/web/src/lib/litespec", "", ""));
         var watch = Stopwatch.StartNew();
 
         var (text, isError) = ServeTools.VerifySliceText(state, BorrowId, true);
         watch.Stop();
 
-        Assert.False(isError);
+        Assert.False(isError, text);
         Assert.Contains($"- probes: passed (1 for {BorrowId}).", text, StringComparison.Ordinal);
         Assert.True(
             watch.Elapsed >= TimeSpan.FromMilliseconds(1500),

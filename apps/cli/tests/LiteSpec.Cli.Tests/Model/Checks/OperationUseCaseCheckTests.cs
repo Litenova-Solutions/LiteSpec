@@ -15,7 +15,7 @@ public sealed class OperationUseCaseCheckTests
         Write(temp.Path, ContractFile, RightContract);
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(0, check.Status);
         Assert.DoesNotContain("operation-use-case-drift", check.Output, StringComparison.Ordinal);
@@ -30,7 +30,7 @@ public sealed class OperationUseCaseCheckTests
         Write(temp.Path, ContractFile, MissingContract);
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var mismatch = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal)
             && candidate.Contains("BorrowCopy", StringComparison.Ordinal));
@@ -50,7 +50,7 @@ public sealed class OperationUseCaseCheckTests
         Write(temp.Path, ContractFile, WrongContract);
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var mismatch = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal)
             && candidate.Contains("BorrowCopy", StringComparison.Ordinal)
@@ -69,7 +69,7 @@ public sealed class OperationUseCaseCheckTests
     {
         using var temp = ModelFixture.Prepare("small");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(0, check.Status);
         Assert.DoesNotContain("operation-use-case-drift", check.Output, StringComparison.Ordinal);
@@ -83,7 +83,7 @@ public sealed class OperationUseCaseCheckTests
         using var temp = ModelFixture.Prepare("small");
         SetContract(temp.Path, "apps/api/openapi/missing.json");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var mismatches = check.Output.Split('\n')
             .Where(candidate => candidate.Contains("[operation-use-case-drift]", StringComparison.Ordinal))
             .ToList();

@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Scaffold;
 
-/// <summary>Proves <c>litespec scaffold</c> writes one use case as normal, single-file C# code.</summary>
+/// <summary>Proves <c>litespec sync --scaffold</c> writes one use case as normal, single-file C# code.</summary>
 public sealed class ScaffoldCommandTests
 {
     /// <summary>Scaffold writes the ten borrow-copy production files and names the aggregate act it expects.</summary>
@@ -46,10 +46,10 @@ public sealed class ScaffoldCommandTests
 
         var handler = Read(temp.Path, expected, "BorrowCopyCommandHandler.cs");
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;", handler);
-        Assert.Contains("await _loanRepository.GetByIdAsync(command.CopyId, cancellationToken)", handler);
-        Assert.Contains("loan.BorrowCopy(command.ReaderId);", handler);
-        Assert.Contains("_loanRepository.Store(loan);", handler);
-        Assert.Contains("new BorrowCopyCommandResult(loan.Id)", handler);
+        AssertCommandHandlerCompanion(handler, "BorrowCopyCommand", "Loan");
+        Assert.DoesNotContain("GetByIdAsync", handler);
+        Assert.DoesNotContain("loan.BorrowCopy(", handler);
+        Assert.DoesNotContain("new BorrowCopyCommandResult(", handler);
 
         var validator = Read(temp.Path, expected, "BorrowCopyCommandValidator.cs");
         Assert.Contains("internal sealed class BorrowCopyCommandValidator : ICommandValidator<BorrowCopyCommand>", validator);
@@ -146,8 +146,8 @@ public sealed class ScaffoldCommandTests
         Assert.Contains(") : IQuery<ListLoansQueryResult>;", query);
 
         var handler = Read(temp.Path, expected, "ListLoansQueryHandler.cs");
-        Assert.Contains("private readonly IQuerySession _session;", handler);
-        Assert.Contains("throw new NotImplementedException(\"Implement query projection.\");", handler);
+        AssertQueryHandlerCompanion(handler, "ListLoansQuery", "IMartenQueryable<TSource>");
+        Assert.DoesNotContain("Implement query projection.", handler);
         Assert.DoesNotContain("Task.FromResult", handler);
         Assert.DoesNotContain("new ListLoansQueryResult(", handler);
 
@@ -236,9 +236,9 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("namespace Library.Lending.WebApi.Module.CountLoans.Responses;", response);
     }
 
-    /// <summary>Scaffold emits IReadDbContext instead of IQuerySession for queries when stackConfig.dotnet.persistence.orm is efcore.</summary>
+    /// <summary>Scaffold emits the IQueryable query handler companion for queries when stackConfig.dotnet.persistence.orm is efcore.</summary>
     [Fact]
-    public void ScaffoldUsesReadDbContextForEfCoreQueries()
+    public void ScaffoldWritesQueryableHandlerCompanionForEfCoreQueries()
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
@@ -256,16 +256,15 @@ public sealed class ScaffoldCommandTests
 
         var expected = AppFiles("Loans", "ListLoans", "ListLoansQuery", query: true);
         var handler = Read(temp.Path, expected, "ListLoansQueryHandler.cs");
-        Assert.Contains("private readonly IReadDbContext _readContext;", handler);
-        Assert.Contains("public ListLoansQueryHandler(IReadDbContext readContext)", handler);
-        Assert.Contains("_readContext = readContext;", handler);
-        Assert.Contains("throw new NotImplementedException(\"Implement query projection.\");", handler);
+        AssertQueryHandlerCompanion(handler, "ListLoansQuery", "IQueryable<TSource>");
+        Assert.DoesNotContain("IReadDbContext", handler);
         Assert.DoesNotContain("IQuerySession", handler);
+        Assert.DoesNotContain("Implement query projection.", handler);
     }
 
-    /// <summary>A creation command creates its aggregate through the static factory act with the command arguments.</summary>
+    /// <summary>A creation command scaffolds the thin handler companion for the generated handler.</summary>
     [Fact]
-    public void ScaffoldCreatesAggregateThroughStaticFactoryForCreationCommand()
+    public void ScaffoldWritesHandlerCompanionForCreationCommand()
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
@@ -277,10 +276,10 @@ public sealed class ScaffoldCommandTests
 
         var handlerFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         var handler = File.ReadAllText(Path.Combine(temp.Path, handlerFolder, "BorrowCopyCommandHandler.cs"));
-        Assert.Contains("var loan = Loan.BorrowCopy(command.CopyId, command.ReaderId);", handler);
+        AssertCommandHandlerCompanion(handler, "BorrowCopyCommand", "Loan");
+        Assert.DoesNotContain("Loan.BorrowCopy(", handler);
         Assert.DoesNotContain("new Loan()", handler);
-        Assert.DoesNotContain("loan.Borrow();", handler);
-        Assert.Contains("_loanRepository.Store(loan);", handler);
+        Assert.DoesNotContain("_loanRepository.Store(", handler);
 
         var endpointFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
         var endpoint = File.ReadAllText(Path.Combine(temp.Path, endpointFolder, "BorrowCopyEndpoint.cs"));
@@ -293,9 +292,9 @@ public sealed class ScaffoldCommandTests
         Assert.DoesNotContain("TypedResults.Ok", endpoint);
     }
 
-    /// <summary>A creation command with a complex list input emits the wire-arguments stub instead of a factory call.</summary>
+    /// <summary>A creation command with a complex list input emits the thin handler companion instead of a factory call.</summary>
     [Fact]
-    public void ScaffoldThrowsForCreationCommandWithComplexInput()
+    public void ScaffoldWritesHandlerCompanionForCreationCommandWithComplexInput()
     {
         using var temp = ModelFixture.Prepare("small");
         RemoveStaleScaffoldOutputs(temp.Path);
@@ -314,11 +313,10 @@ public sealed class ScaffoldCommandTests
 
         var handlerFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         var handler = File.ReadAllText(Path.Combine(temp.Path, handlerFolder, "BorrowCopyCommandHandler.cs"));
-        Assert.Contains("throw new NotImplementedException(\"Wire aggregate factory arguments from command.\");", handler);
-        Assert.DoesNotContain("Loan.Borrow(command", handler);
+        AssertCommandHandlerCompanion(handler, "BorrowCopyCommand", "Loan");
+        Assert.DoesNotContain("Wire aggregate factory arguments from command.", handler);
+        Assert.DoesNotContain("Loan.BorrowCopy(", handler);
         Assert.DoesNotContain("new Loan()", handler);
-        Assert.DoesNotContain("loan.Borrow();", handler);
-        Assert.DoesNotContain("_loanRepository.Store(loan);", handler);
     }
 
     /// <summary>Derived inputs stay out of the HTTP request and are minted in the endpoint.</summary>
@@ -346,7 +344,8 @@ public sealed class ScaffoldCommandTests
         Assert.Contains("DateTimeOffset BorrowedAt", message);
 
         var handler = File.ReadAllText(Path.Combine(temp.Path, appFolder, "BorrowCopyCommandHandler.cs"));
-        Assert.Contains("loan.BorrowCopy(command.ReaderId, command.LoanId, command.BorrowedAt);", handler);
+        AssertCommandHandlerCompanion(handler, "BorrowCopyCommand", "Loan");
+        Assert.DoesNotContain("loan.BorrowCopy(", handler);
 
         var webFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
         var request = File.ReadAllText(Path.Combine(temp.Path, webFolder, "Requests", "BorrowCopyRequest.cs"));
@@ -384,7 +383,8 @@ public sealed class ScaffoldCommandTests
 
         var handlerFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy");
         var handler = File.ReadAllText(Path.Combine(temp.Path, handlerFolder, "BorrowCopyCommandHandler.cs"));
-        Assert.Contains("var loan = Loan.BorrowCopy(command.CopyId, command.ReaderId);", handler);
+        AssertCommandHandlerCompanion(handler, "BorrowCopyCommand", "Loan");
+        Assert.DoesNotContain("Loan.BorrowCopy(", handler);
 
         var endpointFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
         var endpoint = File.ReadAllText(Path.Combine(temp.Path, endpointFolder, "BorrowCopyEndpoint.cs"));
@@ -487,7 +487,7 @@ public sealed class ScaffoldCommandTests
         Assert.Equal(0, result.Status);
         Assert.Contains("Expects aggregate act Loan.BorrowCopy for use-case/lending.borrow-copy.", result.Stdout);
         Assert.Contains("BorrowCopyCommand.cs", result.Stdout);
-        Assert.Contains("loan.BorrowCopy(command.ReaderId);", result.Stdout);
+        Assert.Contains("internal sealed partial class BorrowCopyCommandHandler", result.Stdout);
         Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.cs")), "no file written");
     }
 
@@ -565,7 +565,8 @@ public sealed class ScaffoldCommandTests
         Assert.DoesNotContain("internal sealed record BorrowCopyCommand(", message);
 
         var handler = File.ReadAllText(Path.Combine(temp.Path, appFolder, "BorrowCopyCommandHandler.cs"));
-        Assert.Contains("loan.BorrowCopy(command.ReaderId, command.Extra1, command.Extra2, command.Extra3, command.Extra4, command.Extra5);", handler);
+        AssertCommandHandlerCompanion(handler, "BorrowCopyCommand", "Loan");
+        Assert.DoesNotContain("command.Extra1", handler);
 
         var webFolder = Path.Combine("apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "BorrowCopy");
         var endpoint = File.ReadAllText(Path.Combine(temp.Path, webFolder, "BorrowCopyEndpoint.cs"));
@@ -828,6 +829,33 @@ public sealed class ScaffoldCommandTests
         }
 
         return $"/// <implements>{useCaseId}</implements>";
+    }
+
+    /// <summary>Asserts one scaffolded command handler is the thin partial companion the generated handler complements.</summary>
+    /// <param name="handler">The handler file text.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="aggregate">The aggregate type name.</param>
+    private static void AssertCommandHandlerCompanion(string handler, string message, string aggregate)
+    {
+        var variable = char.ToLowerInvariant(aggregate[0]) + aggregate[1..];
+        Assert.Contains($"internal sealed partial class {message}Handler", handler);
+        Assert.Contains($"// partial void OnAfterAct({message} command, {aggregate} aggregate);", handler);
+        Assert.Contains($"// partial void ConfigureAudit({message} command, {aggregate} aggregate, IAuditScope auditScope);", handler);
+        Assert.DoesNotContain(": ICommandHandler<", handler);
+        Assert.DoesNotContain("HandleAsync", handler);
+        Assert.DoesNotContain($"_{variable}Repository", handler);
+    }
+
+    /// <summary>Asserts one scaffolded query handler is the thin partial companion the generated handler complements.</summary>
+    /// <param name="handler">The handler file text.</param>
+    /// <param name="message">The message type name.</param>
+    /// <param name="sourceType">The queryable source type the companion hook filters.</param>
+    private static void AssertQueryHandlerCompanion(string handler, string message, string sourceType)
+    {
+        Assert.Contains($"internal sealed partial class {message}Handler", handler);
+        Assert.Contains($"// partial void ApplyCustomFilter({message} query, ref {sourceType} source);", handler);
+        Assert.DoesNotContain(": IQueryHandler<", handler);
+        Assert.DoesNotContain("HandleAsync", handler);
     }
 
     /// <summary>Removes the pre-scaffold consumer code the fixture ships, so each case scaffolds into a clean tree.</summary>

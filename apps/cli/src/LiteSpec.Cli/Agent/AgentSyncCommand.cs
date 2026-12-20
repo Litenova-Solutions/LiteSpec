@@ -796,6 +796,7 @@ static partial class AgentSyncCommand
             $"Run these commands from the consumer root: `{command} sync`, `{command} check`, and `{command} verify`.",
             $"Start `{command} serve` once per session and call the four MCP tools: `litespec_task_packet`, `litespec_check`, `litespec_impact`, and `litespec_verify_slice`.",
             "Hand-written code belongs only in the eight hand-written slots of the 8-Slot Hand-Written Taxonomy: four partial hooks (aggregate root behavior, custom cross-field validation, custom non-declarative handler, custom module adapter wiring) and four pure slots (domain entities, values, policies, and rare domain services; complex read-model projections and SQL readers; external adapters, migrations, and schema upcasters; custom UI domain widgets and non-declarative proofs). Every other generated file is sealed.",
+            AgentProtocol.HandoverReadyGeneratedCode,
         };
 
         return string.Join("\n", body);

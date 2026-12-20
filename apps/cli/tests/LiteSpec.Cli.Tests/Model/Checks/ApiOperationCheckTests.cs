@@ -19,7 +19,7 @@ public sealed class ApiOperationCheckTests
         Write(temp.Path, ContractFile, ContractWith(MatchingExtensions));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(0, check.Status);
         Assert.DoesNotContain("x-litespec-permissions", check.Output, StringComparison.Ordinal);
@@ -43,7 +43,7 @@ public sealed class ApiOperationCheckTests
             """));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         var drift = check.Output.Split('\n').Single(candidate =>
@@ -69,7 +69,7 @@ public sealed class ApiOperationCheckTests
             """));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         var drift = check.Output.Split('\n').Single(candidate =>
@@ -96,7 +96,7 @@ public sealed class ApiOperationCheckTests
             """));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         var drift = check.Output.Split('\n').Single(candidate =>
@@ -117,7 +117,7 @@ public sealed class ApiOperationCheckTests
             """));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         var drift = check.Output.Split('\n').Single(candidate =>
@@ -144,7 +144,7 @@ public sealed class ApiOperationCheckTests
             """));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         var drift = check.Output.Split('\n').Single(candidate =>
@@ -169,7 +169,7 @@ public sealed class ApiOperationCheckTests
             """));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         var drift = check.Output.Split('\n').Single(candidate =>
@@ -328,7 +328,7 @@ public sealed class ApiOperationCheckTests
         Write(temp.Path, ContractFile, ContractWith(""));
         SetContract(temp.Path, ContractFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(0, check.Status);
         Assert.DoesNotContain("x-litespec-permissions", check.Output, StringComparison.Ordinal);

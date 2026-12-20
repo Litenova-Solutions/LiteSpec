@@ -183,6 +183,8 @@ public sealed class SyncKindAndWiringTests
     {
         using var temp = ModelFixture.Prepare("small");
         SetProductName(temp.Path);
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingModule.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingModuleWiring.generated.cs"));
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 

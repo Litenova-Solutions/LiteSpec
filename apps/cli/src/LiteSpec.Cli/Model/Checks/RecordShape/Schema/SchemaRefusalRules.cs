@@ -55,7 +55,8 @@ internal static class SchemaRefusalRules
             return;
         }
 
-        if (!model.RefusalSets.Any(entry => entry.Module == module && entry.Code == code))
+        var isShared = code.StartsWith("shared.", StringComparison.Ordinal);
+        if (!model.RefusalSets.Any(entry => entry.Code == code && (entry.Module == module || (isShared && entry.Module == "shared"))))
         {
             findings.Add(new Finding("reference-unknown", $"Record '{record.Id}' names refusal '{refusal}', which the refusal set of module '{module}' does not declare.", record.File, record.Line, SubjectOf(record)));
         }

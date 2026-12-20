@@ -15,7 +15,7 @@ public sealed class OperationsQualityCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("alert-threshold-drift", check.Output, StringComparison.Ordinal);
@@ -29,7 +29,7 @@ public sealed class OperationsQualityCheckTests
         using var temp = ModelFixture.Prepare("small");
         OperationsCheckSupport.WriteWatchedSetup(temp.Path, OperationsCheckSupport.AlertPassing.Replace("histogram_quantile(0.99, rate(list_loans_seconds_bucket[5m])) > 0.3", "up == 0"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var drift = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-threshold-drift]", StringComparison.Ordinal));
 
@@ -51,7 +51,7 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.AlertFile, OperationsCheckSupport.AlertPassing);
         OperationsCheckSupport.SetPaths(temp.Path, alerts: [OperationsCheckSupport.AlertDir], checkResults: OperationsCheckSupport.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
@@ -70,7 +70,7 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.CaddyFile, OperationsCheckSupport.CaddyPassing);
         OperationsCheckSupport.SetPaths(temp.Path, operations: [OperationsCheckSupport.CaddyFile], checkResults: OperationsCheckSupport.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("quality-alert-missing", check.Output, StringComparison.Ordinal);
@@ -85,9 +85,9 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.SelectDelivery(temp.Path);
         OperationsCheckSupport.WriteLatencyRequirement(temp.Path);
         OperationsCheckSupport.WriteRecord(temp.Path, OperationsCheckSupport.DecisionFile, OperationsCheckSupport.DecisionJson, OperationsCheckSupport.DecisionExplanation);
-        OperationsCheckSupport.WriteRecord(temp.Path, OperationsCheckSupport.WaiverFile, OperationsCheckSupport.WaiverJson, OperationsCheckSupport.WaiverExplanation);
+        OperationsCheckSupport.WriteRecord(temp.Path, OperationsCheckSupport.WaiverFile, OperationsCheckSupport.WaiverJson.Replace("2027-06-01", OperationsCheckTests.ExpiresSoon, StringComparison.Ordinal), OperationsCheckSupport.WaiverExplanation);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
@@ -105,7 +105,7 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.WriteLatencyRequirement(temp.Path);
         OperationsCheckSupport.WriteRecord(temp.Path, OperationsCheckSupport.DecisionFile, OperationsCheckSupport.DecisionJson, OperationsCheckSupport.DecisionExplanation);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unalerted = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[quality-alert-missing]", StringComparison.Ordinal));
 
@@ -126,7 +126,7 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.CaddyFile, OperationsCheckSupport.CaddyPassing);
         OperationsCheckSupport.SetPaths(temp.Path, operations: [OperationsCheckSupport.CaddyFile], checkResults: OperationsCheckSupport.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unmeasured = check.Output.Split('\n').Where(candidate =>
             candidate.Contains("[requirement-measure-missing]", StringComparison.Ordinal));
 
@@ -146,7 +146,7 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.ResultFile, OperationsCheckSupport.ResultPassing.Replace("\"passed\": true", "\"passed\": false"));
         OperationsCheckSupport.SetPaths(temp.Path, checkResults: OperationsCheckSupport.CheckResultsDir);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.Equal(1, check.Status);
         Assert.Contains("requirement-measure-missing", check.Output, StringComparison.Ordinal);
@@ -163,7 +163,7 @@ public sealed class OperationsQualityCheckTests
         OperationsCheckSupport.Write(temp.Path, OperationsCheckSupport.CaddyFile, OperationsCheckSupport.CaddyPassing);
         OperationsCheckSupport.SetPaths(temp.Path, operations: [OperationsCheckSupport.CaddyFile]);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("mark-missing", check.Output, StringComparison.Ordinal);

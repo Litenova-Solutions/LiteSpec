@@ -12,7 +12,7 @@ namespace __NAMESPACE__.Health.Infrastructure.CheckInSender;
 
 /// <summary>Registers the named HttpClient of the check-in-sender external system.</summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal static class CheckInSenderHttpClientRegistration
+public static class CheckInSenderHttpClientRegistration
 {
     /// <summary>Registers the check-in-sender HttpClient, binding its options from the CheckInSender configuration section.</summary>
     /// <param name="services">The service collection to register the HttpClient with.</param>
@@ -32,13 +32,9 @@ internal static class CheckInSenderHttpClientRegistration
             }
             httpClient.Timeout = TimeSpan.FromTicks(300000000);
         })
-        .ConfigurePrimaryHttpMessageHandler(() =>
-        {
-            return new HttpClientHandler();
-        });
+        .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler());
         client.AddStandardResilienceHandler();
 
         return services;
     }
-
 }

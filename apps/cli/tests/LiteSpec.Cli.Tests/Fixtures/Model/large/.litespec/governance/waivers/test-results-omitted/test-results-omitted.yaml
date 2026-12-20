@@ -3,7 +3,6 @@ id: waiver/test-results-omitted
 title: Test results omitted
 kind: gap
 waives:
-- use-case-unverified
 - test-results-missing
 appliesTo:
 - use-case/lending.borrow-copy
@@ -19,6 +18,6 @@ paths:
 - .litespec/project.yaml
 reason: The large fixture carries proves marks but no test results, so no scenario has a passing run.
 exitWhen: Test results land and every scenario gains a passing run, and the waiver is removed.
-expiresOn: 2035-06-01
+expiresOn: 2027-01-10
 closedBy:
 - use-case/lending.register-copy

@@ -24,7 +24,7 @@ using __NAMESPACE__.Health.Ports.CheckInSender;
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>The generated wiring the health module root calls: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
+/// <summary>The generated wiring of the health module: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
 public static class HealthModuleWiring
 {
     /// <summary>One message contract the module publishes, for the generated registration helper.</summary>
@@ -354,7 +354,7 @@ public static class HealthModuleWiring
         return services;
     }
 
-    /// <summary>Composable helper registering every generated service of the module from its partial module root.</summary>
+    /// <summary>Composable helper registering every generated service of the module, called by the generated module entry type.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection.</returns>
     public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddHealthGeneratedServices(services);

@@ -4,34 +4,41 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Scaffold;
 
-/// <summary>Proves <c>litespec scaffold screen/&lt;id&gt;</c> writes the page template of one screen, filled from its record.</summary>
+/// <summary>Proves <c>litespec sync --scaffold screen/&lt;id&gt;</c> writes the route of one screen: the generated shell of a CRUD archetype, else its mapped page template.</summary>
 public sealed class ScaffoldScreenTests
 {
     /// <summary>The page template import of a route: a template is a page component whose name ends in Page or PageFrame.</summary>
     internal static readonly Regex PageImport = new("from \"#lib/components/blocks/(\\w*Page(?:Frame)?)\\.svelte\"", RegexOptions.CultureInvariant);
 
-    /// <summary>Scaffold writes the page template its archetype maps to, and it imports no other page template.</summary>
+    /// <summary>Scaffold writes the generated shell of a list screen, and it imports no page template directly.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ScaffoldWritesTheTemplateItsArchetypeMapsTo()
     {
         using var temp = PrepareLibrary();
 
-        var result = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Template: ListPage", result.Stdout, StringComparison.Ordinal);
         var text = File.ReadAllText(RoutePath(temp.Path, "loan-list"));
         Assert.Equal("<script module lang=\"ts\">", text.Split('\n')[0]);
         Assert.Contains("export const litespec = { implements: \"screen/library-app.loan-list\" } as const satisfies LiteSpecMark;", text);
-        Assert.Contains("import ListPage, { type ListPageLabels, type ListRow } from \"#lib/components/blocks/ListPage.svelte\";", text);
-        Assert.Equal(new[] { "ListPage" }, PageTemplatesImported(text));
+        Assert.Contains("import ListScreenShell from \"#lib/screens/{screen}/ListScreenShell.generated.svelte\";", text);
+        Assert.Contains("<ListScreenShell ", text, StringComparison.Ordinal);
+        Assert.Contains("</ListScreenShell>", text, StringComparison.Ordinal);
+        Assert.Equal(Array.Empty<string>(), PageTemplatesImported(text));
 
         var slice = Path.Combine(temp.Path, "apps", "catalog", "src", "lib", "screens", "loan-list");
-        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "src", "routes", "loan-list", "+page.ts")), "page load file");
-        foreach (var sliceFile in new[] { "commands.ts", "queries.ts", "view.ts", "state.svelte.ts", "prefetch.ts", "view.test.ts" })
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "src", "routes", "loan-list", "+page.ts")), "page load file omitted");
+        foreach (var sliceFile in new[] { "view.ts", "state.svelte.ts", "view.test.ts" })
         {
             Assert.True(File.Exists(Path.Combine(slice, sliceFile)), $"screen slice file {sliceFile}");
+        }
+
+        foreach (var sliceFile in new[] { "commands.ts", "queries.ts", "prefetch.ts" })
+        {
+            Assert.False(File.Exists(Path.Combine(slice, sliceFile)), $"generated screen slice file {sliceFile}");
         }
 
         Assert.DoesNotContain("implements", File.ReadAllText(Path.Combine(slice, "view.ts")), StringComparison.Ordinal);
@@ -39,7 +46,7 @@ public sealed class ScaffoldScreenTests
         Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "tests", "routes", "loan-list.spec.ts")), "route test file");
     }
 
-    /// <summary>Each archetype's route imports the template its mapping names, and no other page template.</summary>
+    /// <summary>Each archetype's route imports its mapped page template, or the generated shell of a CRUD archetype, and no other page template directly.</summary>
     /// <param name="screen">The library screen id.</param>
     /// <param name="template">The template the archetype maps to, by component name.</param>
     /// <param name="folder">The route folder of the screen, relative to the web app's routes folder.</param>
@@ -55,11 +62,31 @@ public sealed class ScaffoldScreenTests
     {
         using var temp = PrepareLibrary();
 
-        var result = TestCli.Run("scaffold", screen, "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", screen, "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains($"Template: {template}", result.Stdout, StringComparison.Ordinal);
-        Assert.Equal(new[] { template }, PageTemplatesImported(File.ReadAllText(RoutePath(temp.Path, folder))));
+        var text = File.ReadAllText(RoutePath(temp.Path, folder));
+        var shell = template switch
+        {
+            "ListPage" => "ListScreenShell",
+            "DetailPage" => "DetailScreenShell",
+            "FormPage" => "FormScreenShell",
+            "SettingsPage" => "SettingsScreenShell",
+            _ => null,
+        };
+
+        if (shell is null)
+        {
+            Assert.Equal(new[] { template }, PageTemplatesImported(text));
+        }
+        else
+        {
+            Assert.Contains($"import {shell} from \"#lib/screens/{{screen}}/{shell}.generated.svelte\";", text);
+            Assert.Contains($"<{shell} ", text, StringComparison.Ordinal);
+            Assert.Contains($"</{shell}>", text, StringComparison.Ordinal);
+            Assert.Equal(Array.Empty<string>(), PageTemplatesImported(text));
+        }
     }
 
     /// <summary>The route looks its contract up by the screen id, from the generated contract file.</summary>
@@ -68,37 +95,37 @@ public sealed class ScaffoldScreenTests
     {
         using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
 
         var text = File.ReadAllText(RoutePath(temp.Path, "loan-list"));
-        Assert.Contains("import { screens, entryPointFormats } from \"#lib/app/screen-contracts.generated.ts\";", text);
+        Assert.Contains("import { screens } from \"#lib/app/screen-contracts.generated.ts\";", text);
         Assert.Contains("const contract = screens[\"screen/library-app.loan-list\"];", text);
     }
 
-    /// <summary>The labels of a list route name every column the contract names.</summary>
+    /// <summary>The labels of a list screen state name every column the contract names.</summary>
     [Fact]
     public void ScaffoldListLabelsNameEveryColumn()
     {
         using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
 
-        var labels = LabelsOf(File.ReadAllText(RoutePath(temp.Path, "loan-list")));
+        var labels = LabelsOf(File.ReadAllText(Path.Combine(temp.Path, "apps", "catalog", "src", "lib", "screens", "loan-list", "state.svelte.ts")));
         foreach (var column in new[] { "loan", "copy", "reader", "dueDate" })
         {
             Assert.Matches($"\\b{column}: \"", labels);
         }
     }
 
-    /// <summary>The labels of a form route name every field the submitted command takes.</summary>
+    /// <summary>The labels of a form screen state name every field the submitted command takes.</summary>
     [Fact]
     public void ScaffoldFormLabelsNameEveryField()
     {
         using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
 
-        var labels = LabelsOf(File.ReadAllText(RoutePath(temp.Path, "register-copy")));
+        var labels = LabelsOf(File.ReadAllText(Path.Combine(temp.Path, "apps", "catalog", "src", "lib", "screens", "register-copy", "state.svelte.ts")));
         foreach (var field in new[] { "copyId", "shelf" })
         {
             Assert.Matches($"\\b{field}: \\{{ label:", labels);
@@ -112,7 +139,7 @@ public sealed class ScaffoldScreenTests
         using var temp = PrepareLibrary();
         WriteAboutScreen(temp.Path);
 
-        var result = TestCli.Run("scaffold", "screen/library-app.about", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", "screen/library-app.about", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Template: PageFrame", result.Stdout, StringComparison.Ordinal);
@@ -127,13 +154,13 @@ public sealed class ScaffoldScreenTests
     public void ScaffoldSecondRunSkipsEveryFile()
     {
         using var temp = PrepareLibrary();
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path).Status);
 
-        var result = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
-        Assert.Contains("0 files written, 9 files skipped.", result.Stdout);
+        Assert.Contains("0 files written, 5 files skipped.", result.Stdout);
     }
 
     /// <summary>Prepares the large fixture copy, removes its page files, and writes the screens these tests scaffold.</summary>
@@ -204,14 +231,20 @@ public sealed class ScaffoldScreenTests
     internal static string[] PageTemplatesImported(string text) =>
         PageImport.Matches(text).Select(match => match.Groups[1].Value).Distinct(StringComparer.Ordinal).ToArray();
 
-    /// <summary>The labels object of a route: the text from its declaration to its closing brace line.</summary>
-    /// <param name="text">The route text.</param>
-    /// <returns>The labels object text.</returns>
+    /// <summary>The labels object of a route or screen state: the text from its declaration to its closing brace line.</summary>
+    /// <param name="text">The route or screen state text.</param>
+    /// <returns>The labels object text, or empty when the text declares no labels.</returns>
     internal static string LabelsOf(string text)
     {
-        var start = text.IndexOf("const labels", StringComparison.Ordinal);
+        var start = text.IndexOf("labels:", StringComparison.Ordinal);
+
+        if (start < 0)
+        {
+            return "";
+        }
+
         var end = text.IndexOf("\n  };", start, StringComparison.Ordinal);
-        return start < 0 || end < 0 ? "" : text[start..end];
+        return end < 0 ? text[start..] : text[start..end];
     }
 
     /// <summary>Writes a screen with no archetype, in the library-app entry point.</summary>

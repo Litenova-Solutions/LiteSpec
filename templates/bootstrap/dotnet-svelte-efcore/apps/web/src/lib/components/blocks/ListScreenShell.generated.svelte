@@ -203,7 +203,7 @@
 		...commands,
 		...(typeof exportable === 'object' && exportable !== null && exportable.onExport
 			? [{ id: 'export', label: exportable.label ?? 'Export', onclick: exportable.onExport }]
-			: [])
+			: []),
 		...(controllers === undefined
 			? []
 			: Object.entries(controllers).flatMap(([commandId, ctrl]) =>

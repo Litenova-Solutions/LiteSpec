@@ -124,14 +124,14 @@ public sealed class OpenApiMetadataReaderTests
         Assert.Empty(plan.Errors);
         Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("packages", "api", "src", "litespec", "refusals.ts"), StringComparison.Ordinal));
         Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("packages", "api", "src", "litespec", "permissions.ts"), StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("packages", "api", "src", "litespec", "capabilities.ts"), StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("packages", "api", "src", "litespec", "capabilities.generated.ts"), StringComparison.Ordinal));
 
-        var adminCaps = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("apps", "admin", "src", "lib", "app", "capabilities.ts"), StringComparison.Ordinal));
+        var adminCaps = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("apps", "admin", "src", "lib", "app", "capabilities.generated.ts"), StringComparison.Ordinal));
         Assert.Contains("\"/admin/loans\":", adminCaps.Content);
         Assert.DoesNotContain("\"/portal/holds\":", adminCaps.Content);
         Assert.Contains("from \"@claimwick/api/litespec/permissions\"", adminCaps.Content);
 
-        var portalCaps = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("apps", "portal", "src", "lib", "app", "capabilities.ts"), StringComparison.Ordinal));
+        var portalCaps = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("apps", "portal", "src", "lib", "app", "capabilities.generated.ts"), StringComparison.Ordinal));
         Assert.Contains("\"/portal/holds\":", portalCaps.Content);
         Assert.DoesNotContain("\"/admin/loans\":", portalCaps.Content);
     }

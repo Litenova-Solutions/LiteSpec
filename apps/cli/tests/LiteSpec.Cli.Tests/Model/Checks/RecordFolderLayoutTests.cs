@@ -389,7 +389,7 @@ public sealed class RecordFolderLayoutTests
         using var consumer = TestCli.Temp("record-layout");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec", "project.yaml"), "{}");
 
-        var result = TestCli.Run("new", "goal", "return-in-minutes", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "goal", "return-in-minutes", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         Assert.True(
@@ -412,7 +412,7 @@ public sealed class RecordFolderLayoutTests
         File.WriteAllText(Path.Combine(folder, "return-in-minutes.yaml"), "type: goal\nid: goal/return-in-minutes\ntitle: Return in minutes\n");
         File.WriteAllText(Path.Combine(folder, "return-in-minutes.md"), "# Return in Minutes\n");
 
-        var result = TestCli.Run("rename", "goal/return-in-minutes", "goal/return-faster", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "goal/return-in-minutes", "goal/return-faster", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var moved = Path.Combine(consumer.Path, ".litespec", "intent", "goals", "return-faster");

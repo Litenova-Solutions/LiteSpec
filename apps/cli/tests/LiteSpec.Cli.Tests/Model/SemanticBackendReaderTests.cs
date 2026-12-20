@@ -138,11 +138,11 @@ public sealed class SemanticBackendReaderTests
     public void CheckReportsSyntaxMode()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var text = TestCli.Run("model", "check", "--root", fixture.Path);
+        var text = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Contains("Backend reader: syntax.", text.Output, StringComparison.Ordinal);
 
-        var json = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var json = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal("syntax", JsonNode.Parse(json.Stdout)!["backendReader"]!.GetValue<string>());
     }
@@ -153,7 +153,7 @@ public sealed class SemanticBackendReaderTests
     public void CheckReportsSemanticModeWithAssets()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var syntax = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var syntax = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal("syntax", JsonNode.Parse(syntax.Stdout)!["backendReader"]!.GetValue<string>());
 
@@ -162,13 +162,13 @@ public sealed class SemanticBackendReaderTests
         Assert.NotEmpty(roots);
         WriteAssets(fixture.Path, Path.GetRelativePath(fixture.Path, roots[0]));
 
-        var text = TestCli.Run("model", "check", "--root", fixture.Path);
+        var text = TestCli.Run("check", "--root", fixture.Path);
         var match = Regex.Match(text.Output, @"Backend reader: semantic \((\d+) framework references, \d+ package references\)\.");
 
         Assert.True(match.Success, text.Output);
         Assert.True(int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) >= 1);
 
-        var semantic = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var semantic = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal("semantic", JsonNode.Parse(semantic.Stdout)!["backendReader"]!.GetValue<string>());
         Assert.Equal(FindingKeys(syntax.Stdout), FindingKeys(semantic.Stdout));

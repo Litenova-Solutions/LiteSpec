@@ -14,7 +14,7 @@ public sealed class RulesExplanationTests
         using var fixture = ModelFixture.Prepare("small");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             ".litespec/intent/problems/slow-desk-loans/slow-desk-loans.md",
             "--all");
@@ -35,7 +35,7 @@ public sealed class RulesExplanationTests
         using var fixture = ModelFixture.Prepare("small");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             ".litespec/intent/decisions/0001-loan-period/0001-loan-period.md",
             "--all");

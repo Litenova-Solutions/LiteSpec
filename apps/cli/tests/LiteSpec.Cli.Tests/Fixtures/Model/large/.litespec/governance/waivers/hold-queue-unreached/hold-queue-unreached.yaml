@@ -8,6 +8,6 @@ appliesTo:
 - feature/hold-queue
 reason: The hold queue ships after the borrowing flow proves out.
 exitWhen: The hold queue holds no requirement yet. The gap closes when its first requirement lands.
-expiresOn: 2035-06-01
+expiresOn: 2027-01-10
 closedBy:
 - feature/hold-queue

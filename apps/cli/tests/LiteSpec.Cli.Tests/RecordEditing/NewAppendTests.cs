@@ -54,7 +54,7 @@ public sealed class NewAppendTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "result", UseCase, "copy-on-loan",
+            "record", "new", "result", UseCase, "copy-on-loan",
             "--outcome", "refusal", "--code", "lending.copy-on-loan",
             "--root", fixture.Path);
 
@@ -84,7 +84,7 @@ public sealed class NewAppendTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path);
+            "record", "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -110,7 +110,7 @@ public sealed class NewAppendTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "scenario", UseCase, "borrowing-a-loaned-copy-is-refused",
+            "record", "new", "scenario", UseCase, "borrowing-a-loaned-copy-is-refused",
             "--result", "result/borrow-copy.copy-unavailable",
             "--root", fixture.Path);
 
@@ -139,7 +139,7 @@ public sealed class NewAppendTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "result", UseCase, "borrowed", "--outcome", "success", "--root", fixture.Path);
+            "record", "new", "result", UseCase, "borrowed", "--outcome", "success", "--root", fixture.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("already taken", result.Output);
@@ -154,7 +154,7 @@ public sealed class NewAppendTests
         using var fixture = ModelFixture.Prepare("small");
 
         var result = TestCli.Run(
-            "new", "scenario", "use-case/lending.no-such-case", "something-happens",
+            "record", "new", "scenario", "use-case/lending.no-such-case", "something-happens",
             "--result", "result/borrow-copy.borrowed",
             "--root", fixture.Path);
 
@@ -167,7 +167,7 @@ public sealed class NewAppendTests
     [Fact(DisplayName = "new help documents the append forms")]
     public void HelpDocumentsAppendForms()
     {
-        var result = TestCli.Run("new", "--help");
+        var result = TestCli.Run("record", "new", "--help");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("new result <use-case-id> <name>", result.Stdout);
@@ -179,7 +179,7 @@ public sealed class NewAppendTests
     [Fact(DisplayName = "new on a page type refuses the append options")]
     public void ScaffoldRefusesAppendOptions()
     {
-        var result = TestCli.Run("new", "use-case", "lending.borrow-copy", "--code", "lending.x");
+        var result = TestCli.Run("record", "new", "use-case", "lending.borrow-copy", "--code", "lending.x");
 
         Assert.Equal(2, result.Status);
         Assert.Contains("Option --code applies only to new result and new scenario", result.Output);

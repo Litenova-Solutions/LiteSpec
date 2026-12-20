@@ -27,7 +27,7 @@ public sealed class ReactionTriggerTests
         Assert.Equal("unfulfilled", completion.GetProperty("stage").GetString());
         Assert.Equal(0, completion.GetProperty("counts").GetProperty("code found").GetProperty("done").GetInt32());
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var missing = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("mark-missing") && candidate.Contains("NotifyReaderOnLoanBorrowedHandler.cs"));
 
@@ -47,7 +47,7 @@ public sealed class ReactionTriggerTests
 
         Assert.DoesNotContain(document.RootElement.GetProperty("links").GetProperty("implements").EnumerateArray(), link => link.GetProperty("path").GetString() == "apps/api/src/Modules/Library.Lending/Application/ListLoans/ListLoansJob.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unrecorded = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("job-unrecorded") && candidate.Contains("ListLoansJob.cs"));
 
@@ -68,7 +68,7 @@ public sealed class ReactionTriggerTests
         Write(temp.Path, "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedEvent.cs", DomainEventFile);
         Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/OnLoanBorrowed/NotifyReaderOnLoanBorrowedHandler.cs", MarkedReactionFile);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unhandled = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("reaction-trigger-unhandled") && candidate.Contains("reaction/lending.send-notice-on-loan-borrowed"));
 

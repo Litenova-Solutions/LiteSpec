@@ -17,30 +17,18 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
 internal sealed partial class RecordCheckInCommandValidator : ICommandValidator<RecordCheckInCommand>
 {
     /// <inheritdoc />
-    public Task<Validity> ValidateAsync(RecordCheckInCommand command, CancellationToken cancellationToken = default)
+    public Task<Validity> ValidateAsync(RecordCheckInCommand message, CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(message);
         var failures = new List<ValidationFailure>();
 
-        if (command.CheckInId == default)
-        {
-            failures.Add(new ValidationFailure(
-                "A check in id is required.", nameof(command.CheckInId), "required"));
-        }
-
-        if (command.RecordedAt == default)
-        {
-            failures.Add(new ValidationFailure(
-                "The recorded moment is required.", nameof(command.RecordedAt), "required"));
-        }
-
-        ValidateCrossFieldRules(command, failures);
+        ValidateCrossFieldRules(message, failures);
 
         return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));
     }
 
     /// <summary>Allows a hand-written partial companion to append cross-field checks.</summary>
-    /// <param name="command">The message under validation.</param>
+    /// <param name="message">The message under validation.</param>
     /// <param name="failures">The failure list to append to.</param>
-    partial void ValidateCrossFieldRules(RecordCheckInCommand command, List<ValidationFailure> failures);
+    partial void ValidateCrossFieldRules(RecordCheckInCommand message, List<ValidationFailure> failures);
 }

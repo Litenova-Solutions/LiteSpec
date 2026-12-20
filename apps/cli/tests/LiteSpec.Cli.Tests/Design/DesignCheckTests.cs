@@ -504,10 +504,8 @@ public sealed class DesignCheckTests
     public void SyncReadinessWithBogusTarget()
     {
         using var temp = TestCli.Temp("design");
-        Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec"));
-        File.WriteAllText(Path.Combine(temp.Path, ".litespec", "project.yaml"),
-            "schemaVersion: 1\nsync:\n- kind: bogus-kind\n  stack: dotnet\n  path: src\n  namespace: Fixture\n");
         var model = Model(temp, Aggregate(temp, LoanId, "{\"data\":[]}"));
+        ((List<SyncTarget>)model.Config.Sync).Add(new SyncTarget("bogus-kind", "dotnet", "src", "Fixture", "marten"));
 
         var relaxed = DesignChecks.Run(model, new DesignChecks.Options(IncludeSyncReadiness: true));
         Assert.Contains(relaxed.Findings, finding => finding.Code == "sync-target-unproduced");

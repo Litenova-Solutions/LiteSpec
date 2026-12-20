@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
-/// <summary>Proves the second half of the consumer pass inside litespec model check against the fixture consumer.</summary>
+/// <summary>Proves the second half of the consumer pass inside litespec check against the fixture consumer.</summary>
 public sealed class ConsumerValidatorExtraTests
 {
     /// <summary>A template placeholder left in the project file.</summary>

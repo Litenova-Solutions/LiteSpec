@@ -2,11 +2,12 @@ using System.Net;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
+using LiteSpec.Cli.Tests.Verify.Full;
 using LiteSpec.Cli.Verify.Probes;
 
 namespace LiteSpec.Cli.Tests.Verify.Probes;
 
-/// <summary>Proves <c>litespec verify</c> runs scenario probes against the running product.</summary>
+/// <summary>Proves <c>litespec verify --probes</c> runs scenario probes against the running product.</summary>
 public sealed class VerifyCommandTests
 {
     /// <summary>An anonymous probe passes when the host answers the expected status and fields.</summary>
@@ -247,7 +248,7 @@ public sealed class VerifyCommandTests
         Assert.Contains("0 probes", none.Stdout, StringComparison.Ordinal);
         Assert.Empty(server.Paths);
 
-        var allowed = TestCli.Run(["verify", "--root", temp.Path, "--base-url", server.BaseUrl, "--allow-empty"]);
+        var allowed = TestCli.Run(["verify", "--probes", "--root", temp.Path, "--base-url", server.BaseUrl, "--allow-empty"]);
 
         Assert.Equal(0, allowed.Status);
         Assert.Contains("All 0 probes passed.", allowed.Stdout, StringComparison.Ordinal);
@@ -576,7 +577,7 @@ public sealed class VerifyCommandTests
         Assert.Contains("[probe-cleanup-failed]", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Verify help lists the full, adversarial, persistence-compat and production-smoke forms and every full option.</summary>
+    /// <summary>Verify help lists the full form, its adversarial, factory and format options, and the persistence and production stages the full run includes.</summary>
     [Fact]
     public void HelpListsEveryVerifyFormAndFullOption()
     {
@@ -587,23 +588,27 @@ public sealed class VerifyCommandTests
         Assert.Contains("--adversarial", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("--ui-url", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("--concurrency", result.Stdout, StringComparison.Ordinal);
-        Assert.Contains("--skip-ui", result.Stdout, StringComparison.Ordinal);
-        Assert.Contains("--skip-filmstrip", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("every skip flag is refused", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("--factory", result.Stdout, StringComparison.Ordinal);
         Assert.Contains("--format json", result.Stdout, StringComparison.Ordinal);
-        Assert.Contains("persistence-compat", result.Stdout, StringComparison.Ordinal);
-        Assert.Contains("production-smoke", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("persistence compatibility check", result.Stdout, StringComparison.Ordinal);
+        Assert.Contains("production smoke", result.Stdout, StringComparison.Ordinal);
     }
 
-    /// <summary>Runs the verify command and captures its output without the command dispatch.</summary>
+    /// <summary>Syncs the derived files, then runs the probe lane and captures its output.</summary>
     /// <param name="root">The consumer root.</param>
     /// <param name="baseUrl">The base address.</param>
     /// <param name="useCase">The use-case filter, or null.</param>
     /// <returns>The exit code and the two output streams.</returns>
     static CliResult RunVerify(string root, string baseUrl, string? useCase = null)
     {
+        // The probe lane also checks the derived telemetry wiring against the
+        // records, so the synced files must exist and match before it runs.
+        FullVerifyCommandTests.RunSync(root);
+
         string[] args = useCase is null
-            ? ["verify", "--root", root, "--base-url", baseUrl]
-            : ["verify", "--root", root, "--base-url", baseUrl, "--use-case", useCase];
+            ? ["verify", "--probes", "--root", root, "--base-url", baseUrl]
+            : ["verify", "--probes", "--root", root, "--base-url", baseUrl, "--use-case", useCase];
 
         return TestCli.Run(args);
     }

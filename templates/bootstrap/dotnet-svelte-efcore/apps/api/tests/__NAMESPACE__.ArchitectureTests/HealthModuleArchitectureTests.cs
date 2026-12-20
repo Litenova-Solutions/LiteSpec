@@ -16,6 +16,7 @@ namespace __NAMESPACE__.ArchitectureTests;
 public sealed class HealthModuleArchitectureTests
 {
     /// <summary>The Health module root implements the platform module contract.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</proves>
     [Fact]
     public void Health_module_implements_the_module_contract()
     {
@@ -25,6 +26,7 @@ public sealed class HealthModuleArchitectureTests
     }
 
     /// <summary>No Health type carries a banned vague name or a factory suffix.</summary>
+    /// <proves>litespec/packs/dotnet/naming#name-every-folder-and-type-for-its-reason</proves>
     [Fact]
     public void Health_types_carry_no_banned_names()
     {

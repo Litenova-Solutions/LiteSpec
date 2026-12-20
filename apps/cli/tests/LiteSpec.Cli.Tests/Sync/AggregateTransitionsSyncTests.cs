@@ -174,6 +174,8 @@ public sealed class AggregateTransitionsSyncTests
     public void SyncWritesTransitionMatrixFilesAndReportsDrift()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreOverdueLoanState(temp.Path);
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs"));
         var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
         File.WriteAllText(
             projectPath,
@@ -211,6 +213,25 @@ public sealed class AggregateTransitionsSyncTests
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
         Assert.Equal(text, File.ReadAllText(file));
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Adds the overdue state and its transitions to the temp loan aggregate, which the small fixture no longer declares, so the guarded lifecycle under test exists.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void RestoreOverdueLoanState(string root)
+    {
+        var aggregate = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        var text = File.ReadAllText(aggregate);
+        Assert.Contains("- name: Returned\n  meaning: The copy came back.\n", text);
+        Assert.Contains("- from: Active\n  to: Returned\n", text);
+        text = text.Replace(
+            "- name: Returned\n  meaning: The copy came back.\n",
+            "- name: Returned\n  meaning: The copy came back.\n- name: Overdue\n  meaning: The loan passed its due date.\n",
+            StringComparison.Ordinal);
+        text = text.Replace(
+            "- from: Active\n  to: Returned\n  movedBy: use-case/lending.return-copy\n",
+            "- from: Active\n  to: Overdue\n- from: Active\n  to: Returned\n  movedBy: use-case/lending.return-copy\n- from: Overdue\n  to: Returned\n  movedBy: use-case/lending.return-copy\n",
+            StringComparison.Ordinal);
+        File.WriteAllText(aggregate, text);
     }
 
     /// <summary>Compiles the rendered file and loads one nested matrix class from the result.</summary>

@@ -13,7 +13,7 @@ Reference pages list the exact values the rules point to: the meaning of each te
 - [Project File](project-file.md): every field of `.litespec/project.yaml`, and what reads each one.
 - [Release Manifest](manifest.md): every field of `litespec.manifest.yaml`, and the versions it pins.
 - [Record Folders](folders.md): where each record type lives: its folder and file.
-- [Formats](formats.md): each file format, who writes it, its envelope, and the schema and command that check it.
+- [Formats](formats.md): each file format, who writes it, its envelope, the schema and command that check it, and the record schema v7 primitives for input fields, pipeline policies, event visibility, job kind, the shared refusal namespace, and handover-ready generated source code.
 - [Published URLs](published-urls.md): every URL the site serves, for agents and people.
 
 ## Decisions and Obligations

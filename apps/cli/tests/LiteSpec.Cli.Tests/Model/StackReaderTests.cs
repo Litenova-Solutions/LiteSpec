@@ -19,7 +19,7 @@ public sealed class StackReaderTests
     /// <proves>litespec/core/model#compute-proof-statuses-in-the-builder</proves>
     [Theory]
     [InlineData("small", 87, 7, 0, 0)]
-    [InlineData("large", 139, 8, 6, 8)]
+    [InlineData("large", 142, 8, 6, 8)]
     public void BuildReadsFixtureCounts(string fixture, int records, int handlers, int screens, int scenarios)
     {
         using var temp = ModelFixture.Prepare(fixture);
@@ -448,23 +448,21 @@ public sealed class StackReaderTests
 
     const string LoansSpec = """
         import { test, expect } from '@playwright/test';
+        import { assertScenarioTraffic } from '../../tests/generated/scenarios.gen';
 
-        test.describe('loans list', () => {
-          test('lists the loans', proves("scenario/review-loans.reviewing-loans-succeeds"), async ({ page }) => {
-            await page.goto('/loans');
-            await expect(page.getByText('The loans are listed.')).toBeVisible();
-          });
+        test('lists the loans', proves("scenario/review-loans.reviewing-loans-succeeds"), async ({ page }) => {
+          await page.goto('/loans');
+          await expect(page.getByText('The loans are listed.')).toBeVisible();
+          await assertScenarioTraffic(page);
         });
         """;
 
     const string LoansSpecAssertingAnotherString = """
         import { test, expect } from '@playwright/test';
 
-        test.describe('loans list', () => {
-          test('lists the loans', proves("scenario/review-loans.reviewing-loans-succeeds"), async ({ page }) => {
-            await page.goto('/loans');
-            await expect(page.getByText('Loans')).toBeVisible();
-          });
+        test('lists the loans', proves("scenario/review-loans.reviewing-loans-succeeds"), async ({ page }) => {
+          await page.goto('/loans');
+          await expect(page.getByText('Loans')).toBeVisible();
         });
         """;
 }

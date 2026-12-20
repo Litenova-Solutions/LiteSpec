@@ -159,7 +159,7 @@ internal static class AutomationChecks
     /// <summary>Decides whether a job carries a schedule a tool can read.</summary>
     /// <param name="job">The job record whose schedule field is inspected.</param>
     /// <returns>True when the schedule object names an interval, a cron form, or startup; otherwise false.</returns>
-    private static bool StructuredSchedule(Record job) =>
+    internal static bool StructuredSchedule(Record job) =>
         job.Raw.ValueKind == JsonValueKind.Object
         && job.Raw.TryGetProperty(RecordFields.Schedule, out var schedule)
         && schedule.ValueKind == JsonValueKind.Object

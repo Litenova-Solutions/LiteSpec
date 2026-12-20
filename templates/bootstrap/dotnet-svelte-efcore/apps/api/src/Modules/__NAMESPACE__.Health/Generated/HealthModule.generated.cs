@@ -6,26 +6,14 @@ using LiteBus.Commands;
 using LiteBus.Extensions.AspNetCore;
 using LiteBus.Messaging.Abstractions;
 using LiteBus.Outbox.Abstractions;
-using Microsoft.AspNetCore.Http;
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
-using __NAMESPACE__.Health.Domain.HealthChecks;
-using __NAMESPACE__.Health.Domain.HealthChecks.Events;
-using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
+using System;
 using __NAMESPACE__.Platform.Modules;
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>
-/// The Health module: one sample aggregate with one command and two queries,
-/// its EF Core configuration, its endpoints, its refusal codes and its outbox
-/// decisions. Endpoints are discovered from this assembly in deterministic
-/// type-name order, so the module declares no per-endpoint registration.
-/// </summary>
-/// <implements>module/health</implements>
-/// <follows>litespec/packs/dotnet/architecture#plug-modules-into-the-platform-through-contributions</follows>
+/// <summary>The generated entry type of the health module: it registers the module services, store, commands, refusals and outbox decisions through the platform <c>IModule</c> contract.</summary>
 public partial class HealthModule : IModule
 {
     /// <inheritdoc />
@@ -35,43 +23,38 @@ public partial class HealthModule : IModule
         ArgumentNullException.ThrowIfNull(configuration);
         services.AddHealthGeneratedServices();
         ConfigureCustomAdapters(services, configuration);
-        services.AddSingleton<Action<ModelBuilder>>(
-            _ => builder => builder.ApplyConfiguration(new HealthCheckConfiguration()));
     }
+
+    /// <summary>Registers the custom adapters the hand-written module file wires; the generated entry calls it from <see cref="AddServices" />.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The host configuration.</param>
+    partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);
 
     /// <inheritdoc />
     public void ContributeCommands(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        commands.Contracts.Register<RecordCheckInCommand>("health.record-check-in", 1);
+        HealthModuleWiring.AddRecurringJobs(commands);
     }
 
     /// <inheritdoc />
     public void ContributeRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        refusals.Map(HealthRefusalCodes.CheckInUnknown, RefusalKind.NotFound, "The check-in is unknown.", retryable: false, owner: "health");
+        HealthModuleWiring.ContributeGeneratedRefusals(refusals);
     }
 
     /// <inheritdoc />
     public void ContributeRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        catalog.Replace(HealthRefusalCodes.CheckInUnknown, StatusCodes.Status404NotFound, "The check-in is unknown.", "health");
+        HealthModuleWiring.ContributeGeneratedRefusalProblems(catalog);
     }
 
     /// <inheritdoc />
     public void ContributeOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        outbox.HarvestDomainEvents<HealthCheck>(
-            check => check.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
-            check => check.DrainDomainEvents());
-        outbox.IgnoreDomainEvent<HealthCheckCheckInRecordedDomainEvent>();
+        HealthModuleWiring.ConfigureGeneratedOutbox(outbox);
     }
-
-    /// <summary>Registers the module adapters the hand-written companion wires: the notification dispatcher and the check-in sender client.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <param name="configuration">The host configuration.</param>
-    partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);
 }

@@ -3,7 +3,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check</c> against the fixtures, one test per broken overlay.</summary>
+/// <summary>Proves <c>litespec check</c> against the fixtures, one test per broken overlay.</summary>
 public sealed class ModelCheckTests
 {
     /// <summary>Every finding code the builder emits, one entry per broken overlay.</summary>
@@ -83,7 +83,7 @@ public sealed class ModelCheckTests
     public void CleanSmallFixtureExits0()
     {
         using var fixture = ModelFixture.Prepare("small");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         Assert.True(result.Status == 0, result.Output);
     }
 
@@ -93,7 +93,7 @@ public sealed class ModelCheckTests
     public void CleanLargeFixtureExits0()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         Assert.True(result.Status == 0, result.Output);
     }
 
@@ -112,7 +112,7 @@ public sealed class ModelCheckTests
             WriteStandaloneLink(fixture.Path);
         }
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
         Assert.Equal(1, result.Status);
         Assert.Contains(code, result.Output);
     }

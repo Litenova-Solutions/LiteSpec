@@ -1257,4 +1257,46 @@ public static class RecordFields
 
     /// <summary>Gets the name of the `minPlane` field: the lowest proof plane required to confirm a scenario.</summary>
     public const string MinPlane = "minPlane";
+
+    /// <summary>Gets the name of the `optional` field: whether an input may be omitted.</summary>
+    public const string Optional = "optional";
+
+    /// <summary>Gets the name of the `nonEmpty` field: whether a required collection input must contain at least one element.</summary>
+    public const string NonEmpty = "nonEmpty";
+
+    /// <summary>Gets the name of the `min` field: minimum inclusive numeric bound.</summary>
+    public const string Min = "min";
+
+    /// <summary>Gets the name of the `max` field: maximum inclusive numeric bound.</summary>
+    public const string Max = "max";
+
+    /// <summary>Gets the name of the `exclusiveMin` field: minimum exclusive numeric bound.</summary>
+    public const string ExclusiveMin = "exclusiveMin";
+
+    /// <summary>Gets the name of the `exclusiveMax` field: maximum exclusive numeric bound.</summary>
+    public const string ExclusiveMax = "exclusiveMax";
+
+    /// <summary>Gets the name of the `minLength` field: minimum string length bound.</summary>
+    public const string MinLength = "minLength";
+
+    /// <summary>Gets the name of the `maxLength` field: maximum string length bound.</summary>
+    public const string MaxLength = "maxLength";
+
+    /// <summary>Gets the name of the `validationStatus` field: expected HTTP status for identity validation.</summary>
+    public const string ValidationStatus = "validationStatus";
+
+    /// <summary>Gets the name of the `orSystem` field: whether system execution identity is admitted alongside the grant.</summary>
+    public const string OrSystem = "orSystem";
+
+    /// <summary>Gets the name of the `targetProperty` field: message property carrying the audited target identifier.</summary>
+    public const string TargetProperty = "targetProperty";
+
+    /// <summary>Gets the name of the `reasonSource` field: whether audit reason comes from a message property or runtime handler.</summary>
+    public const string ReasonSource = "reasonSource";
+
+    /// <summary>Gets the name of the `visibility` field: declared event visibility scope.</summary>
+    public const string Visibility = "visibility";
+
+    /// <summary>Gets the name of the `holdDuration` field: explicit positive duration for a consistency hold.</summary>
+    public const string HoldDuration = "holdDuration";
 }

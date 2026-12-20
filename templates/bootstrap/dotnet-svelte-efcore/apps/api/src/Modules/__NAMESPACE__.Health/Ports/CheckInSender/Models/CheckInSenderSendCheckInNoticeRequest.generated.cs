@@ -8,7 +8,7 @@ using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 namespace __NAMESPACE__.Health.Ports.CheckInSender.Models;
 
 /// <summary>The request of the send-check-in-notice operation of the check-in-sender external system.</summary>
-internal sealed record CheckInSenderSendCheckInNoticeRequest(
+public sealed record CheckInSenderSendCheckInNoticeRequest(
     HealthCheckId CheckInId,
     DateTimeOffset RecordedAt,
     string? Note,

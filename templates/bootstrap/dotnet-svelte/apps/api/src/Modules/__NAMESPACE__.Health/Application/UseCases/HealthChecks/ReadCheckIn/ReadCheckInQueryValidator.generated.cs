@@ -33,7 +33,7 @@ internal sealed partial class ReadCheckInQueryValidator : IQueryValidator<ReadCh
         return Task.FromResult(failures.Count == 0 ? Validity.Valid : Validity.Invalid(failures));
     }
 
-    /// <summary>Allows a hand-written partial companion to append domain-adjacent structural checks.</summary>
+    /// <summary>Allows a hand-written partial companion to append cross-field checks.</summary>
     /// <param name="message">The message under validation.</param>
     /// <param name="failures">The failure list to append to.</param>
     partial void ValidateCrossFieldRules(ReadCheckInQuery message, List<ValidationFailure> failures);

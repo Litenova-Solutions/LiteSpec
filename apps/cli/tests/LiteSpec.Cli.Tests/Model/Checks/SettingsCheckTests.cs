@@ -16,7 +16,7 @@ public sealed class SettingsCheckTests
         TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/settings/max-renewals/max-renewals.yaml", SettingsCheckSupport.SettingJson(
             "setting/lending.max-renewals", "Max renewals", "operator", null));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "setting-key-missing", "setting/lending.max-renewals");
 
         Assert.Equal(1, check.Status);
@@ -32,7 +32,7 @@ public sealed class SettingsCheckTests
         TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/settings/max-renewals/max-renewals.yaml", SettingsCheckSupport.SettingJson(
             "setting/lending.max-renewals", "Max renewals", "operator", "Lending:MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[setting-key-missing]", check.Output, StringComparison.Ordinal);
     }
@@ -46,7 +46,7 @@ public sealed class SettingsCheckTests
         TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/settings/max-renewals/max-renewals.yaml", SettingsCheckSupport.SettingJson(
             "setting/lending.max-renewals", "Max renewals", "product", null));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[setting-key-missing]", check.Output, StringComparison.Ordinal);
     }
@@ -60,7 +60,7 @@ public sealed class SettingsCheckTests
         TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/settings/max-renewals/max-renewals.yaml", SettingsCheckSupport.SettingJson(
             "setting/lending.max-renewals", "Max renewals", "operator", "Lending:MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "setting-unimplemented", "setting/lending.max-renewals");
 
         Assert.Equal(1, check.Status);
@@ -78,7 +78,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/LendingOptions.cs", SettingsCheckSupport.OptionsClass(
             "setting/lending.max-renewals", "Lending", "MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[setting-unimplemented]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[setting-key-drift]", check.Output, StringComparison.Ordinal);
@@ -95,7 +95,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/LendingOptions.cs", SettingsCheckSupport.OptionsClass(
             "setting/lending.max-renewals", "Loans", "MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "setting-key-drift", "LendingOptions.cs");
 
         Assert.Equal(1, check.Status);
@@ -113,7 +113,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/LendingOptions.cs", SettingsCheckSupport.OptionsClass(
             "setting/lending.max-renewals", "Lending", "MaxLoans"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "setting-key-drift", "setting/lending.max-renewals");
 
         Assert.Equal(1, check.Status);
@@ -131,7 +131,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/LendingOptions.cs", SettingsCheckSupport.OptionsClass(
             "setting/lending.max-renewals", "Lending", "MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[setting-key-drift]", check.Output, StringComparison.Ordinal);
     }
@@ -147,7 +147,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/LendingOptions.cs", SettingsCheckSupport.OptionsClass(
             "setting/lending.max-renewals", "Lending:Loans", "MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[setting-key-drift]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[setting-unimplemented]", check.Output, StringComparison.Ordinal);
@@ -164,7 +164,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/LendingOptions.cs", SettingsCheckSupport.OptionsClass(
             "setting/lending.max-renewals", "Lending", "MaxRenewals"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[setting-unimplemented]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[setting-key-drift]", check.Output, StringComparison.Ordinal);
@@ -182,7 +182,7 @@ public sealed class SettingsCheckTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/BorrowCopyHelper.cs", SettingsCheckSupport.MethodlessHelper(
             "use-case/lending.borrow-copy", "BorrowCopyHelper"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "mark-unknown", "BorrowCopyHelper");
 
         Assert.Equal(1, check.Status);

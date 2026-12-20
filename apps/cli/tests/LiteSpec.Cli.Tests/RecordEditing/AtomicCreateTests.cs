@@ -22,8 +22,8 @@ public sealed class AtomicCreateTests
     {
         using var fixture = ModelFixture.Prepare("small");
 
-        var first = Task.Run(() => TestCli.Run("new", "requirement", "atomic-probe", "--root", fixture.Path));
-        var second = Task.Run(() => TestCli.Run("new", "requirement", "atomic-probe", "--root", fixture.Path));
+        var first = Task.Run(() => TestCli.Run("record", "new", "requirement", "atomic-probe", "--root", fixture.Path));
+        var second = Task.Run(() => TestCli.Run("record", "new", "requirement", "atomic-probe", "--root", fixture.Path));
         var results = await Task.WhenAll(first, second);
 
         Assert.Equal([0, 2], results.Select(result => result.Status).Order().ToArray());
@@ -40,8 +40,8 @@ public sealed class AtomicCreateTests
         using var consumer = TestCli.Temp("new-decision-parallel");
         File.WriteAllText(Path.Combine(consumer.Path, ".litespec/project.yaml"), "{}");
 
-        var first = Task.Run(() => TestCli.Run("new", "decision", "alpha-probe", "--root", consumer.Path));
-        var second = Task.Run(() => TestCli.Run("new", "decision", "beta-probe", "--root", consumer.Path));
+        var first = Task.Run(() => TestCli.Run("record", "new", "decision", "alpha-probe", "--root", consumer.Path));
+        var second = Task.Run(() => TestCli.Run("record", "new", "decision", "beta-probe", "--root", consumer.Path));
         var results = await Task.WhenAll(first, second);
 
         Assert.All(results, result => Assert.Equal(0, result.Status));
@@ -63,9 +63,9 @@ public sealed class AtomicCreateTests
         var page = UseCasePage(fixture.Path);
 
         var first = Task.Run(() => TestCli.Run(
-            "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path));
+            "record", "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path));
         var second = Task.Run(() => TestCli.Run(
-            "new", "result", UseCase, "copy-on-loan", "--outcome", "refusal", "--code", "lending.copy-on-loan", "--root", fixture.Path));
+            "record", "new", "result", UseCase, "copy-on-loan", "--outcome", "refusal", "--code", "lending.copy-on-loan", "--root", fixture.Path));
         var results = await Task.WhenAll(first, second);
 
         Assert.All(results, result => Assert.Equal(0, result.Status));
@@ -84,9 +84,9 @@ public sealed class AtomicCreateTests
         var page = UseCasePage(fixture.Path);
 
         var first = Task.Run(() => TestCli.Run(
-            "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path));
+            "record", "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path));
         var second = Task.Run(() => TestCli.Run(
-            "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path));
+            "record", "new", "result", UseCase, "renewed", "--outcome", "success", "--root", fixture.Path));
         var results = await Task.WhenAll(first, second);
 
         Assert.Equal([0, 2], results.Select(result => result.Status).Order().ToArray());

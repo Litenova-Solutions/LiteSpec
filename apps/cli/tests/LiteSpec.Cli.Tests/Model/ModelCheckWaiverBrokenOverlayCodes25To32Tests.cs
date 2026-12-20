@@ -24,7 +24,7 @@ public sealed class ModelCheckWaiverBrokenOverlayCodes25To32Tests
             WriteStandaloneLink(fixture.Path);
         }
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
         Assert.Equal(1, result.Status);
         Assert.Contains(code, result.Output);
     }

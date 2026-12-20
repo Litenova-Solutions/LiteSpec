@@ -52,7 +52,7 @@ public sealed class ScaffoldProcessTests
         Assert.Contains("[\"place-hold\"]", orchestrator);
         Assert.Contains("public async Task CompleteAsync(LoanFollowUpProcessState state, ICommandMediator commands, CancellationToken cancellationToken)", orchestrator);
         Assert.Equal(2, Count(orchestrator, "new SagaStep<LoanFollowUpProcessState>("));
-        Assert.Contains("2 files written, 0 files skipped.", result.Stdout);
+        Assert.Contains("3 files written, 0 files skipped.", result.Stdout);
     }
 
     /// <summary>A second run skips the orchestrator and leaves its file alone.</summary>
@@ -71,7 +71,7 @@ public sealed class ScaffoldProcessTests
 
         Assert.Equal(0, result.Status);
         Assert.Contains("Skipped (exists)", result.Stdout);
-        Assert.Contains("0 files written, 2 files skipped.", result.Stdout);
+        Assert.Contains("0 files written, 3 files skipped.", result.Stdout);
         Assert.Contains("//reader note", File.ReadAllText(Path.Combine(temp.Path, relative)));
     }
 

@@ -15,7 +15,7 @@ public sealed class ConsumerRootTests
     {
         using var folder = TestCli.Temp("root-new");
 
-        var result = TestCli.Run("new", "decision", "hold-notices", "--root", folder.Path);
+        var result = TestCli.Run("record", "new", "decision", "hold-notices", "--root", folder.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("holds no .litespec/project.yaml", result.Stderr, StringComparison.Ordinal);
@@ -29,7 +29,7 @@ public sealed class ConsumerRootTests
     {
         using var folder = TestCli.Temp("root-rename");
 
-        var result = TestCli.Run("rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", folder.Path);
+        var result = TestCli.Run("record", "rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", folder.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("holds no .litespec/project.yaml", result.Stderr, StringComparison.Ordinal);

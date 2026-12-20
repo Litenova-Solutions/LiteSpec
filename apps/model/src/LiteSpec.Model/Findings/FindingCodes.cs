@@ -1140,6 +1140,21 @@ public static class FindingCodes
         new("sync-target-unproduced", "R", RecordLayer.Behavior, trace: false,
             "A configured sync target cannot render a record due to missing specification fields or an unsupported shape.",
             "Complete the missing specification fields or record why the artifact stays hand-authored."),
+        new("event-visibility-mismatch", "G", RecordLayer.Behavior, trace: false,
+            "An event record declares a visibility that contradicts its event type, or a reaction triggers on an event whose visibility does not match the reaction boundary.",
+            "Align the event visibility with its record type and subscribe cross-module reactions to module or integration events matching the publisher visibility."),
+        new("integration-event-value-invalid", "G", RecordLayer.Behavior, trace: false,
+            "An integration event field uses a domain-only value object such as money instead of primitive wire fields.",
+            "Replace domain-only value objects on integration events with primitive amount and currency code fields."),
+        new("hold-duration-invalid", "G", RecordLayer.Behavior, trace: false,
+            "A command declares a consistency hold patience or holdDuration that parses to zero or a negative duration.",
+            "Set consistency.patience or consistency.holdDuration to a strictly positive ISO 8601 duration."),
+        new("job-kind-invalid", "G", RecordLayer.Behavior, trace: false,
+            "A job declares recurring-command or fan-out-worker with a schedule or effects configuration that contradicts its kind.",
+            "Declare a recurring schedule and command effect for recurring-command jobs, or schedule constants for fan-out-worker jobs."),
+        new("shared-refusal-invalid", "G", RecordLayer.Behavior, trace: false,
+            "A shared kernel refusal is declared inside a module refusal file instead of the shared refusal catalog, or collides with a module refusal code.",
+            "Declare shared.* refusals in the shared kernel refusal catalog and keep module refusal codes unique per module."),
     ];
 
 

@@ -16,7 +16,7 @@ public sealed class NewScopedRecordTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "rule", "expense.reimbursed-once", "--root", consumer.Path);
+            "record", "new", "rule", "expense.reimbursed-once", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/behavior/modules/spending/aggregates/expenses/rules/reimbursed-once/reimbursed-once.yaml");
@@ -35,7 +35,7 @@ public sealed class NewScopedRecordTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "rule", "spending.receipt-filed-once", "--root", consumer.Path);
+            "record", "new", "rule", "spending.receipt-filed-once", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/behavior/modules/spending/rules/receipt-filed-once/receipt-filed-once.yaml");
@@ -53,7 +53,7 @@ public sealed class NewScopedRecordTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "rule", "library.receipt-kept-once", "--root", consumer.Path);
+            "record", "new", "rule", "library.receipt-kept-once", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/behavior/rules/receipt-kept-once/receipt-kept-once.yaml");
@@ -69,7 +69,7 @@ public sealed class NewScopedRecordTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "setting", "spending.receipt-threshold", "--root", consumer.Path);
+            "record", "new", "setting", "spending.receipt-threshold", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/behavior/modules/spending/settings/receipt-threshold/receipt-threshold.yaml");
@@ -88,7 +88,7 @@ public sealed class NewScopedRecordTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "domain-event", "expense.reimbursed", "--root", consumer.Path);
+            "record", "new", "domain-event", "expense.reimbursed", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var file = Path.Combine(consumer.Path, ".litespec/behavior/modules/spending/aggregates/expenses/domain-events/reimbursed/reimbursed.yaml");
@@ -107,7 +107,7 @@ public sealed class NewScopedRecordTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "rule", "expense.reimbursed-once", "--root", consumer.Path);
+            "record", "new", "rule", "expense.reimbursed-once", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var record = Path.Combine(consumer.Path, ".litespec/behavior/modules/spending/aggregates/expenses/rules/reimbursed-once/reimbursed-once.yaml");
@@ -130,7 +130,7 @@ public sealed class NewScopedRecordTests
         var before = File.ReadAllText(existing);
 
         var result = TestCli.Run(
-            "new", "rule", "expense.reimbursed-once", "--root", consumer.Path);
+            "record", "new", "rule", "expense.reimbursed-once", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("already taken", result.Output);
@@ -150,7 +150,7 @@ public sealed class NewScopedRecordTests
         var before = File.ReadAllText(Path.Combine(consumer.Path, relative));
 
         var result = TestCli.Run(
-            "new", "setting", "spending.receipt-threshold", "--root", consumer.Path);
+            "record", "new", "setting", "spending.receipt-threshold", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("already taken", result.Output);
@@ -170,7 +170,7 @@ public sealed class NewScopedRecordTests
         var before = File.ReadAllText(Path.Combine(consumer.Path, relative));
 
         var result = TestCli.Run(
-            "new", "domain-event", "expense.reimbursed", "--root", consumer.Path);
+            "record", "new", "domain-event", "expense.reimbursed", "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("already taken", result.Output);

@@ -45,6 +45,7 @@ public sealed class CleanMarksTests
     public void Clean_Fixture_Reports_No(string code)
     {
         using var fixture = MarksFixture.Prepare("clean");
+        AlignGeneratedNames(fixture.Path);
         var findings = MarksFixture.Check(fixture.Path);
 
         Assert.DoesNotContain(code, findings.Select(finding => finding.Code));
@@ -61,5 +62,42 @@ public sealed class CleanMarksTests
         Assert.DoesNotContain(
             findings,
             finding => finding.Code == "refusal-unimplemented" && finding.Subject == "result/borrow-copy.copy-unavailable");
+    }
+
+    /// <summary>Renames the fixture copies that v7 placement expects as sealed generated files: port interfaces and the Inputs and Definitions files of a use case. It also moves the scenario test into the closed Library.AcceptanceTests project under its closed ScenarioTests suffix.</summary>
+    /// <param name="root">The prepared fixture folder holding the copies to rename.</param>
+    static void AlignGeneratedNames(string root)
+    {
+        foreach (var file in Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.EndsWith(".generated.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var segments = file.Split(Path.DirectorySeparatorChar);
+            var isPortInterface = segments.Contains("Ports") && Path.GetFileName(file).StartsWith('I');
+            if (isPortInterface || segments.Contains("Definitions") || segments.Contains("Inputs"))
+            {
+                File.Move(file, file[..^3] + ".generated.cs");
+            }
+        }
+
+        var tests = Path.Combine(root, "apps", "api", "tests", "Library.Acceptance.Tests");
+        var acceptance = Path.Combine(root, "apps", "api", "tests", "Library.AcceptanceTests");
+
+        if (Directory.Exists(tests))
+        {
+            Directory.Move(tests, acceptance);
+        }
+
+        var scenario = Path.Combine(acceptance, "Lending", "Loans", "BorrowCopy", "BorrowCopyScenarios.cs");
+
+        if (File.Exists(scenario))
+        {
+            var target = Path.Combine(Path.GetDirectoryName(scenario)!, "BorrowCopyScenarioTests.cs");
+            File.WriteAllText(target, File.ReadAllText(scenario).Replace("class BorrowCopyScenarios", "class BorrowCopyScenarioTests", StringComparison.Ordinal));
+            File.Delete(scenario);
+        }
     }
 }

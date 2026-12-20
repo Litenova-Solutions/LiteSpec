@@ -44,7 +44,7 @@ public sealed class NewEntryTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "entry", RequirementPage, "requirement", "decided-within-five-days",
+            "record", "new", "entry", RequirementPage, "requirement", "decided-within-five-days",
             "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
@@ -60,7 +60,7 @@ public sealed class NewEntryTests
         using var consumer = Consumer();
 
         var result = TestCli.Run(
-            "new", "entry", PermissionPage, "rule", "receipt-filed-once",
+            "record", "new", "entry", PermissionPage, "rule", "receipt-filed-once",
             "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
@@ -77,7 +77,7 @@ public sealed class NewEntryTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "entry", PermissionPage, "permission", "approve-expense",
+            "record", "new", "entry", PermissionPage, "permission", "approve-expense",
             "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
@@ -100,7 +100,7 @@ public sealed class NewEntryTests
         var before = File.ReadAllText(page);
 
         var result = TestCli.Run(
-            "new", "entry", PermissionPage, "permission", "submit-expense",
+            "record", "new", "entry", PermissionPage, "permission", "submit-expense",
             "--root", consumer.Path);
 
         Assert.Equal(2, result.Status);
@@ -113,7 +113,7 @@ public sealed class NewEntryTests
     [Fact(DisplayName = "new help documents the entry form")]
     public void HelpDocumentsEntryForm()
     {
-        var result = TestCli.Run("new", "--help");
+        var result = TestCli.Run("record", "new", "--help");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("new entry <page-id> <type> <name>", result.Stdout);
@@ -195,7 +195,7 @@ public sealed class NewEntryTests
 
         ConsumerFixture.WriteFile(folder.Path, ".litespec/releases/2026-08-21.md", filled);
 
-        var result = TestCli.Run("model", "check", "--root", folder.Path);
+        var result = TestCli.Run("check", "--root", folder.Path);
 
         Assert.NotEqual(2, result.Status);
         Assert.DoesNotContain("releases/2026-08-21.md", result.Output);

@@ -65,7 +65,7 @@ sealed class UiFixture : IDisposable
         File.WriteAllText(file, value!.ToJsonString(Indented) + "\n");
     }
 
-    /// <summary>One <c>model check</c> finding line: its path, line, level, code and message.</summary>
+    /// <summary>One <c>check</c> finding line: its path, line, level, code and message.</summary>
     static readonly Regex FindingLine = new(
         @"^(?<path>.+?):(?<line>\d+) \[(?<level>G|S|A)( unchanged)?\] \[(?<code>[a-z0-9-]+)\] (?<message>.*)$",
         RegexOptions.Compiled);
@@ -77,12 +77,12 @@ sealed class UiFixture : IDisposable
         "ui-import-invalid", "ui-dependency-invalid", "ui-route-suite-missing",
     };
 
-    /// <summary>Runs <c>litespec model check</c> against the fixture.</summary>
+    /// <summary>Runs <c>litespec check</c> against the fixture.</summary>
     /// <returns>The exit code and the two output streams of the run.</returns>
-    public CliResult Run() => TestCli.Run("model", "check", "--root", Root);
+    public CliResult Run() => TestCli.Run("check", "--root", Root);
 
     /// <summary>Every controlled UI finding line the run printed.</summary>
-    /// <param name="result">The completed model check run.</param>
+    /// <param name="result">The completed check run.</param>
     /// <returns>The finding lines whose code the controlled UI pass reports.</returns>
     public static List<string> Problems(CliResult result) => result.Output
         .Split('\n')
@@ -93,7 +93,7 @@ sealed class UiFixture : IDisposable
         .ToList();
 
     /// <summary>Asserts the run printed no controlled UI problem, showing the full output when it did.</summary>
-    /// <param name="result">The completed model check run.</param>
+    /// <param name="result">The completed check run.</param>
     public static void AssertClean(CliResult result)
     {
         var problems = Problems(result);
@@ -102,7 +102,7 @@ sealed class UiFixture : IDisposable
     }
 
     /// <summary>Asserts one controlled UI problem contains the expectation, showing the full output when none does.</summary>
-    /// <param name="result">The completed model check run.</param>
+    /// <param name="result">The completed check run.</param>
     /// <param name="expectation">The text one problem line must contain.</param>
     public static void AssertProblem(CliResult result, string expectation)
     {
@@ -134,12 +134,12 @@ sealed class UiFixture : IDisposable
 
     /// <summary>Writes one waiver record under the default waivers folder.</summary>
     /// <param name="name">The waiver file and record name.</param>
-    /// <param name="provision">The provision id the waiver covers.</param>
+    /// <param name="cover">The finding code or provision the waiver covers.</param>
     /// <param name="expiresOn">The date the waiver expires, in ISO form.</param>
     /// <returns>The full path to the waiver file.</returns>
-    public string WriteWaiver(string name, string provision, string expiresOn) =>
+    public string WriteWaiver(string name, string cover, string expiresOn) =>
         WriteWaiverFile($".litespec/governance/waivers/{name}.yaml",
-            WaiverMeta($"waiver/{name}", $"Fixture waiver {name}", provision, expiresOn));
+            WaiverMeta($"waiver/{name}", $"Fixture waiver {name}", cover, expiresOn));
 
     /// <summary>Writes one waiver record at a consumer-relative path.</summary>
     /// <param name="relative">The file path under the fixture root.</param>
@@ -151,22 +151,23 @@ sealed class UiFixture : IDisposable
     /// <summary>The fields of a fixture waiver record.</summary>
     /// <param name="id">The waiver record id.</param>
     /// <param name="title">The waiver title.</param>
-    /// <param name="provision">The provision id the waiver covers.</param>
+    /// <param name="cover">The finding code or provision the waiver covers.</param>
     /// <param name="expiresOn">The date the waiver expires, in ISO form.</param>
     /// <returns>The waiver record fields.</returns>
-    public static JsonObject WaiverMeta(string id, string title, string provision, string expiresOn) => new()
+    public static JsonObject WaiverMeta(string id, string title, string cover, string expiresOn) => new()
     {
         ["type"] = "waiver",
         ["id"] = id,
         ["title"] = title,
+        ["summary"] = "Fixture waiver.",
         ["kind"] = "gap",
-        ["waives"] = new JsonArray(provision),
-        ["paths"] = new JsonArray("packages/ui/**"),
+        ["waives"] = new JsonArray(cover),
+        ["paths"] = new JsonArray("packages/ui/package.json"),
         ["reason"] = "The fixture needs this waiver.",
         ["consequences"] = "The fixture ships with this waiver until it expires.",
         ["closedBy"] = new JsonArray(id),
         ["expiresOn"] = expiresOn,
-        ["exit"] = "The fixture closes this gap when the waiver expires.",
+        ["exitWhen"] = "The fixture closes this gap when the waiver expires.",
     };
 
     /// <summary>Mutates the consumer project file in place.</summary>

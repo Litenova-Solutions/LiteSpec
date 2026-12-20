@@ -3,7 +3,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check</c> prints blocking findings first, counts each code, and rejects dead options.</summary>
+/// <summary>Proves <c>litespec check</c> prints blocking findings first, counts each code, and rejects dead options.</summary>
 public sealed partial class ModelCheckSummaryTests
 {
     /// <summary>One count line under "Findings by code:", such as <c>     12  paging-undeclared (level G)</c>.</summary>
@@ -55,7 +55,7 @@ public sealed partial class ModelCheckSummaryTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteScenario(fixture.Path);
         WriteEmptyTestResults(fixture.Path);
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
 
@@ -96,7 +96,7 @@ public sealed partial class ModelCheckSummaryTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         WriteScenario(fixture.Path);
         WriteEmptyTestResults(fixture.Path);
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("[paging-undeclared]", result.Output, StringComparison.Ordinal);
@@ -113,7 +113,7 @@ public sealed partial class ModelCheckSummaryTests
         using var fixture = ModelFixture.Prepare("large", "paging-undeclared");
         SetReviewedVersion(fixture.Path, "6.0.0");
 
-        var text = TestCli.Run("model", "check", "--root", fixture.Path);
+        var text = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, text.Status);
         Assert.Contains("[paging-undeclared]", text.Output, StringComparison.Ordinal);
@@ -125,7 +125,7 @@ public sealed partial class ModelCheckSummaryTests
         Assert.Contains("7.0.0", first, StringComparison.Ordinal);
         Assert.Contains("dotnet tool update", first, StringComparison.Ordinal);
 
-        var json = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var json = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(1, json.Status);
 
@@ -145,7 +145,7 @@ public sealed partial class ModelCheckSummaryTests
     public void CheckDeadOptionIsRejected(string option, string value)
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, option, value);
+        var result = TestCli.Run("check", "--root", fixture.Path, option, value);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Unknown option '{option}'.", result.Output);
@@ -160,7 +160,7 @@ public sealed partial class ModelCheckSummaryTests
     public void CheckUnsupportedFormatIsAUsageError(string format)
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", format);
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", format);
 
         Assert.Equal(2, result.Status);
         Assert.Contains($"Unknown format '{format}'; use json or text.", result.Output);
@@ -178,15 +178,18 @@ public sealed partial class ModelCheckSummaryTests
         File.WriteAllText(project, text.Replace("reviewedLiteSpecVersion: 7.0.0", $"reviewedLiteSpecVersion: {version}", StringComparison.Ordinal));
     }
 
-    /// <summary>Writes a scenario for borrow-copy with no proving test, so a blocking S finding prints.</summary>
+    /// <summary>Writes a scenario for borrow-copy with no proving test and removes the waivers that park missing or unverified proof, so a blocking S finding prints and counts.</summary>
     /// <param name="root">The fixture consumer root folder.</param>
     static void WriteScenario(string root)
     {
-        var omitted = Path.Combine(root, ".litespec", "governance", "waivers", "test-results-omitted");
-
-        if (Directory.Exists(omitted))
+        foreach (var waiver in new[] { "test-results-omitted", "test-results-unverified" })
         {
-            Directory.Delete(omitted, true);
+            var omitted = Path.Combine(root, ".litespec", "governance", "waivers", waiver);
+
+            if (Directory.Exists(omitted))
+            {
+                Directory.Delete(omitted, true);
+            }
         }
 
         TestRecords.Write(root, ".litespec/behavior/modules/lending/aggregates/loans/borrow-copy-refused-scenario.yaml", """

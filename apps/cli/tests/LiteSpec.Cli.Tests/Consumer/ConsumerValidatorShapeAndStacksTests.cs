@@ -17,14 +17,15 @@ public sealed class ConsumerValidatorShapeAndStacksTests
         AssertClean(RunConsumer(folder.Path));
     }
 
-    /// <summary>Records server project with no stacks and no frontends.</summary>
+    /// <summary>Records-only project with no stacks and no frontends.</summary>
     /// <proves>litespec/core/scope#claim-the-record-layers-the-project-uses</proves>
-    [Fact(DisplayName = "intent and behavior server project with no stacks and no frontends")]
-    public void IntentAndBehaviorServerProjectWithNoStacksOrFrontends()
+    [Fact(DisplayName = "intent and behavior records-only project with no stacks and no frontends")]
+    public void IntentAndBehaviorRecordsOnlyProjectWithNoStacksOrFrontends()
     {
         using var folder = ConsumerFixture.Create();
         ConsumerFixture.MutateProject(folder.Path, project =>
         {
+            project["shape"] = "records-only";
             project["layers"] = ConsumerFixture.Layers(implementation: null, proof: null);
             project.Remove("stacks");
             project.Remove("frontends");

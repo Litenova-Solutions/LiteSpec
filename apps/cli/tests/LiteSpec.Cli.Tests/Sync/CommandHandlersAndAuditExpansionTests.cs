@@ -277,6 +277,10 @@ public sealed class CommandHandlersAndAuditExpansionTests
     public void DerivedMessagesSyncSuppressesHandWrittenMessage()
     {
         using var temp = ModelFixture.Prepare("small");
+        File.WriteAllText(
+            HandCommand(temp.Path),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed record BorrowCopyCommand(Guid CopyId, Guid ReaderId);\n");
+        File.Delete(Path.Combine(Path.GetDirectoryName(HandCommand(temp.Path))!, "BorrowCopyCommand.generated.cs"));
 
         var plan = SyncPlan.Build(
             ModelBuilder.Build(ConsumerConfig.Load(temp.Path)),

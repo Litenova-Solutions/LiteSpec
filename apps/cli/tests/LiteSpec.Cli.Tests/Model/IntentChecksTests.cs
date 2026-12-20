@@ -40,7 +40,7 @@ public sealed class IntentChecksTests
         problem["affects"] = new JsonArray("actor/platform-staff");
         Restamp(fixture.Path, ProblemFile, problem);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("problem-sufferer-invalid", result.Output);
@@ -56,7 +56,7 @@ public sealed class IntentChecksTests
         ((JsonArray)problem["evidence"]!)[0]!["kind"] = "assumed";
         Restamp(fixture.Path, ProblemFile, problem);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("problem-evidence-missing", result.Output);
@@ -82,7 +82,7 @@ public sealed class IntentChecksTests
             }
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Contains("actor-unused", result.Output);
     }
@@ -109,7 +109,7 @@ public sealed class IntentChecksTests
             }
             """);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("goal-mover-missing", result.Output);
@@ -144,7 +144,7 @@ public sealed class IntentChecksTests
         ((JsonArray)flow["steps"]!)[0]!["actor"] = "actor/mail-relay";
         Restamp(fixture.Path, FlowFile, flow);
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.Equal(1, result.Status);
         Assert.Contains("record-invalid", result.Output);
@@ -160,11 +160,11 @@ public sealed class IntentChecksTests
         AppendSummary(fixture.Path, ".litespec/intent/actors/reader/reader.yaml", "Design Partners borrow first each season.");
         AppendSummary(fixture.Path, ".litespec/intent/problems/overdue-loans-pile-up/overdue-loans-pile-up.yaml", "Design Partners report lost due dates at the desk.");
 
-        var review = TestCli.Run("model", "review", "--root", fixture.Path, "--format", "json");
+        var review = TestCli.Run("check", "--review", "--root", fixture.Path, "--format", "json");
 
         Assert.Contains("term-missing", review.Output);
 
-        var check = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var check = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
 
         Assert.DoesNotContain("term-missing", check.Output);
     }

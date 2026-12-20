@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Consumer;
 
-/// <summary>Proves the page, glossary and prose cases of the consumer pass inside <c>litespec model check</c> against the fixture consumer.</summary>
+/// <summary>Proves the page, glossary and prose cases of the consumer pass inside <c>litespec check</c> against the fixture consumer.</summary>
 public sealed class ConsumerValidatorPageTests
 {
     /// <summary>Product brief that omits its summary.</summary>

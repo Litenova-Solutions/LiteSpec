@@ -19,7 +19,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("UnknownLib", "1.0.0", "MIT", "pkg:nuget/UnknownLib@1.0.0")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-undeclared]"));
 
         Assert.Equal(1, check.Status);
@@ -42,7 +42,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.WriteDecision(temp.Path, DependencyCheckSupport.CompleteAdmits);
         DependencyCheckSupport.WriteFollower(temp.Path);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -56,7 +56,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.50.1", "MIT", "pkg:nuget/Marten@9.50.1")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -70,7 +70,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "1.0.0", "MIT", "pkg:nuget/Marten@1.0.0")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-version-drift]"));
 
         Assert.Equal(1, check.Status);
@@ -93,7 +93,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.50.2", "MIT", "pkg:nuget/Marten@9.50.2")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -107,7 +107,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.4.0", "MIT", "pkg:nuget/Marten@9.4.0")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -121,7 +121,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "10.0.0", "MIT", "pkg:nuget/Marten@10.0.0")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-version-drift]"));
 
         Assert.Equal(1, check.Status);
@@ -143,7 +143,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "9.51.0-rc.1", "MIT", "pkg:nuget/Marten@9.51.0-rc.1")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-version-drift]"));
 
         Assert.Equal(1, check.Status);
@@ -165,7 +165,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("LiteSpec.Analyzers", "7.0.0", "MIT", "pkg:nuget/LiteSpec.Analyzers@7.0.0")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         DependencyCheckSupport.AssertNoDependencyFindings(check);
     }
@@ -179,7 +179,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("LiteSpec.Analyzers", "5.1.1", "MIT", "pkg:nuget/LiteSpec.Analyzers@5.1.1")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-version-drift]"));
 
         Assert.Equal(1, check.Status);
@@ -201,7 +201,7 @@ public sealed class DependencyCheckTests
         DependencyCheckSupport.ConfigureSbom(temp.Path);
         DependencyCheckSupport.Write(temp.Path, ".litespec/proof/sbom/api.spdx.json", DependencyCheckSupport.SpdxDoc(("Marten", "", "MIT", "pkg:nuget/Marten")));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var finding = check.Output.Split('\n').Single(candidate => candidate.Contains("[dependency-version-drift]"));
 
         Assert.Equal(1, check.Status);

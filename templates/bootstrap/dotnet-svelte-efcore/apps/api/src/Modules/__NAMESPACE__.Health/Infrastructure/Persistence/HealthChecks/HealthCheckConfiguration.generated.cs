@@ -28,22 +28,14 @@ internal sealed class HealthCheckConfiguration : IEntityTypeConfiguration<Health
     public void Configure(EntityTypeBuilder<HealthCheck> builder)
     {
         ArgumentNullException.ThrowIfNull(builder);
-        builder.ToTable("health_checks");
-        builder.HasKey(entity => entity.Id);
+        builder.MapHybridAggregate<HealthCheck>("health_checks");
+        builder.IgnoreUnmappedProperties();
         builder.Property(entity => entity.Id)
-            .HasConversion(new ValueConverter<HealthCheckId, Guid>(
-                id => id.Value,
-                guid => guid == Guid.Empty ? default : HealthCheckId.From(guid)))
-            .ValueGeneratedNever();
+            .HasColumnName("id");
         builder.Property(entity => entity.State)
             .HasConversion(
                 state => state.Code,
                 code => HealthCheckState.FromCode(code),
                 StateComparer);
-        builder.Property(entity => entity.Version)
-            .IsConcurrencyToken()
-            .ValueGeneratedNever();
-        builder.Property(entity => entity.Amount)
-            .HasConversion(new MoneyValueConverter());
     }
 }

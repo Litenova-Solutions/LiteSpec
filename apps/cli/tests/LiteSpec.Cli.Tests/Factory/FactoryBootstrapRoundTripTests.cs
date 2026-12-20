@@ -6,7 +6,7 @@ namespace LiteSpec.Cli.Tests.Factory;
 ///     Proves each shipped bootstrap starter against its own records: a project made by
 ///     <c>litespec init --bootstrap</c> with either persistence pairing holds every
 ///     record-determined file exactly as <c>litespec sync</c> writes it and passes
-///     <c>litespec model check</c>, so a new project starts with nothing to regenerate
+///     <c>litespec check</c>, so a new project starts with nothing to regenerate
 ///     and nothing to explain, on Marten and on EF Core alike.
 /// </summary>
 public sealed class FactoryBootstrapRoundTripTests
@@ -122,7 +122,7 @@ public sealed class FactoryBootstrapRoundTripTests
         var sync = TestCli.Run("sync", "--root", root, "--check");
         Assert.True(sync.Status == 0, sync.Output);
 
-        var model = TestCli.Run("model", "check", "--root", root);
+        var model = TestCli.Run("check", "--root", root);
         Assert.True(model.Status == 0, model.Output);
     }
 }

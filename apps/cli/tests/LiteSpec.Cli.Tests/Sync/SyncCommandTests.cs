@@ -27,6 +27,9 @@ public sealed class SyncCommandTests
               namespace: Library.{Module}
             """);
 
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "Permissions.generated.cs"));
+
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
@@ -67,6 +70,8 @@ public sealed class SyncCommandTests
         Directory.CreateDirectory(folder);
         var old = Path.Combine(folder, "LendingRefusalCodes.generated.cs");
         File.WriteAllText(old, "// stale generated file\n");
+
+        File.Delete(Path.Combine(folder, "RefusalCodes.generated.cs"));
 
         var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(1, drifted.Status);
@@ -145,6 +150,8 @@ public sealed class SyncCommandTests
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "broken.yaml"),
             "type: rule\nid: rule/lending.broken\nmeaning: The statuses, each with the day it applies from: registered or exempt\n");
+
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 

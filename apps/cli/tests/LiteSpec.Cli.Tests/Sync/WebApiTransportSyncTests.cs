@@ -1943,6 +1943,7 @@ public sealed class WebApiTransportSyncTests
         using var temp = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
         DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ListLoans", "Inputs", "ListLoansQuery.generated.cs"));
 
         var postWithExplicitRoute = TestModel.Record(
             "use-case",
@@ -2230,6 +2231,23 @@ public sealed class WebApiTransportSyncTests
         using var temp = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(temp.Path, "Loans", "BorrowCopy");
         DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"));
+
+        // The derived copy input reaches the command only when a declaration on disk carries it, so the partial declares CopyId.
+        var inputsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs");
+        Directory.CreateDirectory(inputsDir);
+        File.WriteAllText(
+            Path.Combine(inputsDir, "BorrowCopyCommand.Derived.cs"),
+            """
+            using Library.Lending.Domain.Copies.Identifiers;
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;
+
+            public sealed partial record BorrowCopyCommand
+            {
+                public CopyId CopyId { get; init; }
+            }
+            """);
 
         var postUseCase = TestModel.Record(
             "use-case",

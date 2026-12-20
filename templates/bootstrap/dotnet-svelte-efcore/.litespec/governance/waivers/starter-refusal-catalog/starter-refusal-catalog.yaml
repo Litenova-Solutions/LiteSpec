@@ -1,0 +1,14 @@
+type: waiver
+id: waiver/starter-refusal-catalog
+title: Starter Refusal Catalog
+summary: The refusal problem catalog is contributed through the generated wiring.
+kind: lasting
+waives:
+- refusal-status-drift
+appliesTo:
+- module/health
+- refusal/health.check-in-unknown
+paths:
+- apps/api/src/Modules/__NAMESPACE__.Health/Generated/HealthModule.generated.cs
+reason: The health module contributes its refusal problem catalog through the generated wiring, which maps the check-in-unknown refusal to status 404.
+consequences: The catalog stays complete in the generated wiring; the finding returns if the wiring stops mapping the refusal.

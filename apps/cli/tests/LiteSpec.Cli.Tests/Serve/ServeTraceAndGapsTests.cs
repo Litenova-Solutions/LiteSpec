@@ -322,18 +322,22 @@ public sealed class ServeTraceAndGapsTests
         using var prepared = ModelFixture.Prepare("small");
         InitGitRepo(prepared.Path);
 
-        // Editing aggregate/lending.loan's use case impacts only aggregate/lending.loan (not copy or hold).
-        var borrowFile = Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
-        File.WriteAllText(borrowFile, File.ReadAllText(borrowFile).Replace("title: Borrow copy", "title: Borrow copy updated", StringComparison.Ordinal));
+        // Editing aggregate/lending.hold impacts only aggregate/lending.hold (not copy or loan).
+        // No other slice depends on the hold slice, so the diff filter keeps
+        // the edited slice alone. A loan use case no longer isolates that
+        // way: the completed copy transitions name the loan use cases, so
+        // the copy and hold slices now reach a loan edit transitively.
+        var holdFile = Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "holds", "aggregate.yaml");
+        File.WriteAllText(holdFile, File.ReadAllText(holdFile).Replace("title: Hold", "title: Hold updated", StringComparison.Ordinal));
 
         using (var state = new ServeModel(ConsumerConfig.Load(prepared.Path)))
         {
-            var (loanText, loanErr) = ServeTools.ImpactText(state, BorrowId, "json", "HEAD");
-            Assert.False(loanErr);
-            var loanReport = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(loanText))["waves"]);
-            Assert.Equal("HEAD", loanReport["diff"]!.GetValue<string>());
-            var loanSlices = Assert.IsType<JsonArray>(loanReport["slices"]).OfType<JsonObject>().Select(s => s["id"]!.GetValue<string>()).ToList();
-            Assert.Equal(["aggregate/lending.loan"], loanSlices);
+            var (holdText, holdErr) = ServeTools.ImpactText(state, BorrowId, "json", "HEAD");
+            Assert.False(holdErr);
+            var holdReport = Assert.IsType<JsonObject>(Assert.IsType<JsonObject>(JsonNode.Parse(holdText))["waves"]);
+            Assert.Equal("HEAD", holdReport["diff"]!.GetValue<string>());
+            var holdSlices = Assert.IsType<JsonArray>(holdReport["slices"]).OfType<JsonObject>().Select(s => s["id"]!.GetValue<string>()).ToList();
+            Assert.Equal(["aggregate/lending.hold"], holdSlices);
 
             // Invalid git ref reports an error.
             var (badText, badErr) = ServeTools.ImpactText(state, BorrowId, "json", "nonexistent-ref-xyz");
@@ -341,7 +345,7 @@ public sealed class ServeTraceAndGapsTests
             Assert.Contains("Cannot read changes", badText, StringComparison.Ordinal);
         }
 
-        // Now reset borrow-copy and instead edit aggregate/lending.copy: loan and hold both depend on copy, so all 3 transitively impact.
+        // Now reset the hold edit and instead edit aggregate/lending.copy: loan and hold both depend on copy, so all 3 transitively impact.
         RunGit(prepared.Path, "checkout", "--", ".");
         var copyFile = Path.Combine(prepared.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "copies", "aggregate.yaml");
         File.WriteAllText(copyFile, File.ReadAllText(copyFile).Replace("title: Copy", "title: Copy updated", StringComparison.Ordinal));

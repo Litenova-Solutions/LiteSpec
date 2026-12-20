@@ -19,7 +19,7 @@ public sealed class SettingsTemplateStoreTests
             ("hold-ready-reader", "A hold is ready.", "Hello, a hold is ready.")));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "template-unimplemented", "notification/lending.loan-due");
 
         Assert.Equal(1, check.Status);
@@ -38,7 +38,7 @@ public sealed class SettingsTemplateStoreTests
             ("loan-due-reader", "Your loan is due.", "Hello, your loan ends soon.")));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[template-unimplemented]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[template-unrecorded]", check.Output, StringComparison.Ordinal);
@@ -54,7 +54,7 @@ public sealed class SettingsTemplateStoreTests
             "notification/lending.loan-due", "Loan due", "loan-due-reader"));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "template-unimplemented", "MessageTemplates.cs");
 
         Assert.Equal(1, check.Status);
@@ -70,7 +70,7 @@ public sealed class SettingsTemplateStoreTests
         TestRecords.Write(temp.Path, ".litespec/behavior/modules/lending/notifications/loan-due.yaml", SettingsCheckSupport.NotificationJson(
             "notification/lending.loan-due", "Loan due", "loan-due-reader"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[template-unimplemented]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[template-unrecorded]", check.Output, StringComparison.Ordinal);
@@ -90,7 +90,7 @@ public sealed class SettingsTemplateStoreTests
             ("hold-ready-reader", "A hold is ready.", "Hello, a hold is ready.")));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "template-unrecorded", "MessageTemplates.cs");
 
         Assert.Equal(1, check.Status);
@@ -109,7 +109,7 @@ public sealed class SettingsTemplateStoreTests
             ("loan-due-reader", "Hello, your loan ends soon.")));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[template-unrecorded]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[template-unimplemented]", check.Output, StringComparison.Ordinal);
@@ -127,7 +127,7 @@ public sealed class SettingsTemplateStoreTests
             ("loan-due-reader", "Your loan is due, {{ReaderName}}.", "Hello {{ReaderName}}, your loan ends soon.")));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var line = SettingsCheckSupport.FindingLine(check.Output, "template-param-drift", "dueDate");
 
         Assert.Equal(1, check.Status);
@@ -146,7 +146,7 @@ public sealed class SettingsTemplateStoreTests
             ("loan-due-reader", "Your loan is due, {{ReaderName}}.", "Hello {{ReaderName}}, your loan ends soon.")));
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[template-param-drift]", check.Output, StringComparison.Ordinal);
     }
@@ -162,7 +162,7 @@ public sealed class SettingsTemplateStoreTests
         SettingsCheckSupport.Write(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs", SettingsCheckSupport.TemplateStore());
         SettingsCheckSupport.AddTemplateStore(temp.Path, "apps/api/src/Modules/Library.Lending/Application/Loans/BorrowCopy/MessageTemplates.cs");
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.DoesNotContain("[template-unimplemented]", check.Output, StringComparison.Ordinal);
         Assert.DoesNotContain("[template-unrecorded]", check.Output, StringComparison.Ordinal);

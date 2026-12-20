@@ -16,7 +16,8 @@ public sealed class FrontendRecordsTests
     public void RenderWritesTheRecordsFileIntoTheSvelteFrame()
     {
         using var fixture = FrontendMarksFixture.Prepare("clean");
-        var result = TestCli.Run("model", "render", "--root", fixture.Path);
+        FrontendMarksFixture.DeclareApiClient(fixture.Path);
+        var result = TestCli.Run("sync", "--root", fixture.Path);
         Assert.Equal(0, result.Status);
 
         var web = Path.Combine(fixture.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts");
@@ -43,7 +44,8 @@ public sealed class FrontendRecordsTests
     public void RenderLeavesOutUseCasesWithNoBrowserEntryPoint()
     {
         using var fixture = FrontendMarksFixture.Prepare("clean");
-        var result = TestCli.Run("model", "render", "--root", fixture.Path);
+        FrontendMarksFixture.DeclareApiClient(fixture.Path);
+        var result = TestCli.Run("sync", "--root", fixture.Path);
         Assert.Equal(0, result.Status);
 
         var web = Path.Combine(fixture.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts");
@@ -57,7 +59,7 @@ public sealed class FrontendRecordsTests
     public void CheckWritesNoRecordsFile()
     {
         using var fixture = FrontendMarksFixture.Prepare("clean");
-        TestCli.Run("model", "check", "--root", fixture.Path);
+        TestCli.Run("check", "--root", fixture.Path);
 
         Assert.False(File.Exists(Path.Combine(fixture.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts")));
         Assert.False(File.Exists(Path.Combine(fixture.Path, "apps", "console", "src", "app", "litespec-records.ts")));
@@ -131,7 +133,7 @@ public sealed class FrontendRecordsTests
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec/project.yaml"),
             """
-            schemaVersion: 1
+            schemaVersion: 2
             project:
               name: Library
             size: small

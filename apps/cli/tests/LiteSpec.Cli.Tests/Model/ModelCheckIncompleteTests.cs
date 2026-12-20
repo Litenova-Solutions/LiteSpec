@@ -3,7 +3,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check</c> names each missing reader on its last line and exits 3 when nothing blocks.</summary>
+/// <summary>Proves <c>litespec check</c> names each missing reader on its last line and exits 3 when nothing blocks.</summary>
 public sealed class ModelCheckIncompleteTests
 {
     /// <summary>Reads one finding's outcome and reason from the check JSON.</summary>
@@ -80,12 +80,12 @@ public sealed class ModelCheckIncompleteTests
             ["PATH"] = PathWithoutNode(),
         };
 
-        var text = TestCli.Run(["model", "check", "--root", fixture.Path], environment: hidden);
+        var text = TestCli.Run(["check", "--root", fixture.Path], environment: hidden);
 
         Assert.Equal(3, text.Status);
         Assert.Contains(" covered.", text.Stdout, StringComparison.Ordinal);
 
-        var json = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"], environment: hidden);
+        var json = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"], environment: hidden);
         var (outcome, _) = OutcomeOf(json.Stdout, "reader-missing");
         var waiting = ReportedLevelS(json.Stdout);
 
@@ -101,7 +101,7 @@ public sealed class ModelCheckIncompleteTests
     public void CheckWithReadersPresentPrintsNoIncompleteLine()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("inspection incomplete", result.Output, StringComparison.Ordinal);
@@ -115,7 +115,7 @@ public sealed class ModelCheckIncompleteTests
         using var fixture = ModelFixture.Prepare("large", "write-undeclared");
 
         var result = TestCli.Run(
-            ["model", "check", "--root", fixture.Path],
+            ["check", "--root", fixture.Path],
             environment: new Dictionary<string, string>
             {
                 ["CI"] = "",
@@ -134,7 +134,7 @@ public sealed class ModelCheckIncompleteTests
         using var fixture = ModelFixture.Prepare("large");
 
         var json = TestCli.Run(
-            ["model", "check", "--root", fixture.Path, "--format", "json", "--release"],
+            ["check", "--root", fixture.Path, "--format", "json", "--release"],
             environment: new Dictionary<string, string>
             {
                 ["CI"] = "",

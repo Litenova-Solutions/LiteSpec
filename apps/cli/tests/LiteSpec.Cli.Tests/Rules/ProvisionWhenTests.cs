@@ -34,7 +34,7 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
     {
         var root = large.Folder.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -51,7 +51,7 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
     {
         var root = large.Folder.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -100,7 +100,7 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
             "ReportCopyDamageCommandHandler");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Copies/ReportCopyDamage/ReportCopyDamageCommandHandler.cs");
 
@@ -130,7 +130,7 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
             "IssueLoanVoucherCommandHandler");
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/IssueLoanVoucher/IssueLoanVoucherCommandHandler.cs");
 
@@ -145,11 +145,11 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
     {
         var root = large.Folder.Path;
         var query = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/ListLoans/ListLoansQueryHandler.cs");
         var command = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -185,11 +185,11 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
             "EraseReaderDataCommandHandler");
         var root = fixture.Path;
         var erasure = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Readers/EraseReaderData/EraseReaderDataCommandHandler.cs");
         var plain = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs");
 
@@ -206,7 +206,7 @@ public sealed class ProvisionWhenTests : IClassFixture<ProvisionWhenTests.LargeF
     public void RulesRecordIdShowsWhenCondition()
     {
         var root = large.Folder.Path;
-        var result = TestCli.Run("rules", "--root", root, "use-case/lending.list-loans", "--all");
+        var result = TestCli.Run("record", "rules", "--root", root, "use-case/lending.list-loans", "--all");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("- litespec/core/backend-application#validate-query-input:", result.Output);

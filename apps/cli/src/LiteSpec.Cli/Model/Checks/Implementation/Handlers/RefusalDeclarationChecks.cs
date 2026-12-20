@@ -161,7 +161,8 @@ internal static class RefusalDeclarationChecks
             .GroupBy(entry => entry.Module, StringComparer.Ordinal)
             .ToDictionary(
                 group => group.Key,
-                group => group.ToDictionary(entry => entry.Code, entry => entry, StringComparer.Ordinal),
+                group => group.GroupBy(entry => entry.Code, StringComparer.Ordinal)
+                    .ToDictionary(entries => entries.Key, entries => entries.First(), StringComparer.Ordinal),
                 StringComparer.Ordinal);
 
         var thrown = ThrownCatalogCodes(model);

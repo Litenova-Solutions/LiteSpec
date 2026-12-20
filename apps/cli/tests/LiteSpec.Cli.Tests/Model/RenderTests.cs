@@ -12,7 +12,8 @@ public sealed class RenderTests
     public void RenderWritesTheRecordsFileIntoTheSvelteFrame()
     {
         using var temp = FrontendMarksFixture.Prepare("clean");
-        var result = TestCli.Run("model", "render", "--root", temp.Path);
+        FrontendMarksFixture.DeclareApiClient(temp.Path);
+        var result = TestCli.Run("sync", "--root", temp.Path);
         Assert.Equal(0, result.Status);
 
         var relative = Path.Combine("apps", "web", "src", "lib", "app", "litespec-records.ts");
@@ -34,6 +35,7 @@ public sealed class RenderTests
     public void RenderFillsTheKnownRegionsAndLeavesTheRestUntouched()
     {
         using var temp = FrontendMarksFixture.Prepare("clean");
+        FrontendMarksFixture.DeclareApiClient(temp.Path);
 
         var runbooks = Path.Combine(temp.Path, ".litespec", "runbooks");
         Directory.CreateDirectory(runbooks);
@@ -59,7 +61,7 @@ public sealed class RenderTests
             <!-- /generated:census -->
             """);
 
-        var result = TestCli.Run("model", "render", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--root", temp.Path);
         Assert.Equal(0, result.Status);
 
         var rendered = File.ReadAllText(page);
@@ -81,7 +83,7 @@ public sealed class RenderTests
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "broken.yaml"),
             "type: rule\nid: rule/lending.broken\nmeaning: The statuses, each with the day it applies from: registered or exempt\n");
 
-        var result = TestCli.Run("model", "render", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("broken.yaml", result.Output, StringComparison.Ordinal);
@@ -94,11 +96,12 @@ public sealed class RenderTests
     public void RenderWritesWhenARecordFileParsesButHoldsNoRecord()
     {
         using var temp = FrontendMarksFixture.Prepare("clean");
+        FrontendMarksFixture.DeclareApiClient(temp.Path);
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "untyped.yaml"),
             "type: not-a-record-type\nid: untyped\ntitle: Untyped\n");
 
-        var result = TestCli.Run("model", "render", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts")));

@@ -12,14 +12,19 @@ namespace LiteSpec.Cli.Model.Refusals;
 ///     The refusal sets of the model and the generic refusals it derives. Each aggregate declares the refusals
 ///     its rules raise in <c>behavior/modules/&lt;m&gt;/aggregates/&lt;a&gt;/refusals.yaml</c>, and the module
 ///     declares only refusals no aggregate raises in <c>behavior/modules/&lt;m&gt;/refusals.yaml</c>, each under
-///     the <c>refusals</c> list. The seven generic refusals are derived from a use case's access, inputs, kind
-///     and rulebook reads, and are never written.
+///     the <c>refusals</c> list. The shared kernel declares its refusals, named <c>refusal/shared.&lt;name&gt;</c>
+///     and written <c>shared.*</c>, in <c>behavior/shared/refusals.yaml</c> or in <c>behavior/refusals.yaml</c>
+///     under <c>scope: shared</c>, owned by the shared kernel rather than any single module. The seven generic
+///     refusals are derived from a use case's access, inputs, kind and rulebook reads, and are never written.
 /// </summary>
 /// <follows>litespec/core/use-cases#declare-each-modules-refusals-once</follows>
 /// <follows>litespec/core/use-cases#derive-generic-refusals-instead-of-writing-them</follows>
 /// <follows>litespec/core/rulebooks#refuse-a-missing-rule-with-a-reason</follows>
 static class RefusalSetReader
 {
+    /// <summary>The home of the shared kernel refusal namespace: codes named <c>shared.&lt;name&gt;</c>, owned by no module.</summary>
+    public const string SharedHome = "shared";
+
     /// <summary>The generic refusal codes the model derives for a use case, which no file writes.</summary>
     public static readonly IReadOnlyList<string> DerivedCodes =
     [
@@ -31,13 +36,17 @@ static class RefusalSetReader
         @"\brule-table/[a-z0-9][a-z0-9-]*\.[a-z0-9][a-z0-9-]*\b",
         RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
-    /// <summary>Reads every aggregate's and every module's refusal set.</summary>
+    /// <summary>Reads the shared kernel refusal catalog, then every aggregate's and every module's refusal set.</summary>
     /// <param name="config">The consumer configuration holding the behavior folder.</param>
     /// <param name="problems">The findings a set that does not read or holds a malformed refusal is reported into.</param>
-    /// <returns>The declared refusals, in module then aggregate then file order.</returns>
+    /// <returns>The declared refusals, in shared catalog, module then aggregate then file order.</returns>
     public static List<RefusalEntry> Read(ConsumerConfig config, List<Finding> problems)
     {
         var entries = new List<RefusalEntry>();
+
+        ReadFile(SharedHome, null, Path.Combine(config.BehaviorDocs, "shared", "refusals.yaml"), entries, problems, sharedCatalog: true);
+        ReadFile(SharedHome, null, Path.Combine(config.BehaviorDocs, "refusals.yaml"), entries, problems, sharedCatalog: true);
+
         var modules = Path.Combine(config.BehaviorDocs, "modules");
 
         if (!Directory.Exists(modules))
@@ -48,7 +57,7 @@ static class RefusalSetReader
         foreach (var folder in Directory.GetDirectories(modules).OrderBy(folder => folder, StringComparer.Ordinal))
         {
             var module = Path.GetFileName(folder);
-            ReadFile(module, null, Path.Combine(folder, "refusals.yaml"), entries, problems);
+            ReadFile(module, null, Path.Combine(folder, "refusals.yaml"), entries, problems, sharedCatalog: false);
 
             var aggregates = Path.Combine(folder, "aggregates");
 
@@ -59,7 +68,7 @@ static class RefusalSetReader
 
             foreach (var aggregateFolder in Directory.GetDirectories(aggregates).OrderBy(candidate => candidate, StringComparer.Ordinal))
             {
-                ReadFile(module, Path.GetFileName(aggregateFolder), Path.Combine(aggregateFolder, "refusals.yaml"), entries, problems);
+                ReadFile(module, Path.GetFileName(aggregateFolder), Path.Combine(aggregateFolder, "refusals.yaml"), entries, problems, sharedCatalog: false);
             }
         }
 
@@ -67,12 +76,13 @@ static class RefusalSetReader
     }
 
     /// <summary>Reads one refusal set file into entries, reporting a file that does not read.</summary>
-    /// <param name="module">The module that holds the file.</param>
-    /// <param name="aggregate">The aggregate folder that holds the file, or null for a module-level file.</param>
+    /// <param name="module">The module that holds the file, or <see cref="SharedHome" /> for a shared catalog file.</param>
+    /// <param name="aggregate">The aggregate folder that holds the file, or null for a module-level or shared catalog file.</param>
     /// <param name="file">The refusal set file path.</param>
     /// <param name="entries">The entries read so far, appended in place.</param>
     /// <param name="problems">The findings a set that does not read or holds a malformed refusal is reported into.</param>
-    private static void ReadFile(string module, string? aggregate, string file, List<RefusalEntry> entries, List<Finding> problems)
+    /// <param name="sharedCatalog">Whether the file is the shared kernel refusal catalog, which holds only <c>shared.*</c> codes.</param>
+    private static void ReadFile(string module, string? aggregate, string file, List<RefusalEntry> entries, List<Finding> problems, bool sharedCatalog)
     {
         if (!File.Exists(file))
         {
@@ -99,19 +109,36 @@ static class RefusalSetReader
             return;
         }
 
+        var expectedScope = sharedCatalog ? SharedHome : aggregate is null ? "module" : "aggregate";
+
+        if (root.TryGetProperty(RecordFields.Scope, out var scopeValue)
+            && scopeValue.GetString() != expectedScope)
+        {
+            problems.Add(new Finding(
+                "record-invalid",
+                $"Refusal set '{file}' declares scope '{scopeValue.GetString()}' but sits in a {expectedScope} refusal catalog.",
+                file,
+                scopeValue.Line,
+                null));
+            return;
+        }
+
         foreach (var item in list.Items)
         {
             var id = TextOf(item, RecordFields.Id);
             var meaning = TextOf(item, RecordFields.Meaning);
 
+            // A shared.* code in a module file reads as an entry under that module, so the
+            // shared refusal namespace check, not this reader, reports its placement.
             if (!LiteSpec.Model.Identifiers.TrySplit(id, out var prefix, out var home, out var name)
                 || prefix != "refusal"
-                || home != module
-                || name.Length == 0)
+                || home is null
+                || name.Length == 0
+                || (home != module && (sharedCatalog || home != SharedHome)))
             {
                 problems.Add(new Finding(
                     "record-invalid",
-                    $"Refusal '{id}' in '{file}' needs an id named refusal/<module>.<name>.",
+                    $"Refusal '{id}' in '{file}' needs an id named refusal/{module}.<name>.",
                     file,
                     item.Line,
                     null));

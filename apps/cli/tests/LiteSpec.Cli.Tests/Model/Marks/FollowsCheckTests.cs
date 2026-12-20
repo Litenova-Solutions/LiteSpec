@@ -195,6 +195,7 @@ public sealed class FollowsCheckTests
     public void ExclusionsReportNothing()
     {
         using var temp = MarksFixture.Prepare("follows");
+        AlignGeneratedNames(temp.Path);
 
         var findings = MarksFixture.Check(temp.Path);
 
@@ -305,4 +306,24 @@ public sealed class FollowsCheckTests
 
     static string FileName(Finding finding) =>
         Path.GetFileName(finding.Path);
+
+    /// <summary>Renames the fixture copies that v7 placement expects as sealed generated files: port interfaces and the Inputs and Definitions files of a use case.</summary>
+    /// <param name="root">The prepared fixture folder holding the copies to rename.</param>
+    static void AlignGeneratedNames(string root)
+    {
+        foreach (var file in Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories))
+        {
+            if (file.EndsWith(".generated.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var segments = file.Split(Path.DirectorySeparatorChar);
+            var isPortInterface = segments.Contains("Ports") && Path.GetFileName(file).StartsWith('I');
+            if (isPortInterface || segments.Contains("Definitions") || segments.Contains("Inputs"))
+            {
+                File.Move(file, file[..^3] + ".generated.cs");
+            }
+        }
+    }
 }

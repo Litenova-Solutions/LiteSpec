@@ -22,10 +22,10 @@ public sealed class NewEveryTypeTests
         // A requirement is written in its feature's folder, so the feature exists first.
         if (type == "requirement")
         {
-            Assert.Equal(0, TestCli.Run("new", "feature", "waiting-for-money.approval", "--root", consumer.Path).Status);
+            Assert.Equal(0, TestCli.Run("record", "new", "feature", "waiting-for-money.approval", "--root", consumer.Path).Status);
         }
 
-        var result = TestCli.Run("new", type, argument, "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", type, argument, "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 
@@ -59,7 +59,7 @@ public sealed class NewEveryTypeTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("new", "use-case", "spending.list-expenses", "--kind", "query", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "use-case", "spending.list-expenses", "--kind", "query", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 

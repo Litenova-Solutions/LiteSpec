@@ -12,7 +12,7 @@ public sealed class ToolchainChecksTests
     {
         using var fixture = ModelFixture.Prepare("small");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         // The exit code follows every other finding on the fixture; this check's silence is the absence of its code.
         Assert.DoesNotContain("toolchain-drift", result.Output, StringComparison.Ordinal);
@@ -26,7 +26,7 @@ public sealed class ToolchainChecksTests
         using var fixture = ModelFixture.Prepare("small");
         WriteToolManifest(fixture.Path, RunningVersion());
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.DoesNotContain("toolchain-drift", result.Output, StringComparison.Ordinal);
     }
@@ -39,7 +39,7 @@ public sealed class ToolchainChecksTests
         using var fixture = ModelFixture.Prepare("small");
         WriteToolManifest(fixture.Path, "0.0.0");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("[toolchain-drift]", result.Output, StringComparison.Ordinal);
@@ -55,7 +55,7 @@ public sealed class ToolchainChecksTests
         using var fixture = ModelFixture.Prepare("small");
         WriteCentralPackages(fixture.Path, RunningVersion());
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.DoesNotContain("toolchain-drift", result.Output, StringComparison.Ordinal);
     }
@@ -68,7 +68,7 @@ public sealed class ToolchainChecksTests
         using var fixture = ModelFixture.Prepare("small");
         WriteCentralPackages(fixture.Path, "0.0.0");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("[toolchain-drift]", result.Output, StringComparison.Ordinal);
@@ -85,7 +85,7 @@ public sealed class ToolchainChecksTests
         WriteToolManifest(fixture.Path, RunningVersion());
         WriteCentralPackages(fixture.Path, "0.0.0");
 
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, result.Status);
         Assert.Contains("[toolchain-drift]", result.Output, StringComparison.Ordinal);
@@ -101,13 +101,13 @@ public sealed class ToolchainChecksTests
         using var fixture = ModelFixture.Prepare("small");
         WriteProject(fixture.Path, RunningVersion());
 
-        var clean = TestCli.Run("model", "check", "--root", fixture.Path);
+        var clean = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.DoesNotContain("toolchain-drift", clean.Output, StringComparison.Ordinal);
 
         WriteProject(fixture.Path, "0.0.0");
 
-        var drifted = TestCli.Run("model", "check", "--root", fixture.Path);
+        var drifted = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(1, drifted.Status);
         Assert.Contains("[toolchain-drift]", drifted.Output, StringComparison.Ordinal);

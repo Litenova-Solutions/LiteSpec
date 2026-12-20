@@ -10,7 +10,7 @@ namespace __NAMESPACE__.Health.Ports.CheckInSender;
 
 /// <summary>The check-in sender sends the check-in recorded message to the visitor.</summary>
 /// <implements>external-system/check-in-sender</implements>
-internal interface ICheckInSender
+public interface ICheckInSender
 {
     /// <summary>Sends the send-check-in-notice operation of the check-in-sender external system.</summary>
 /// <implements>external-system/check-in-sender#send-check-in-notice</implements>

@@ -33,7 +33,7 @@ public sealed class ClosedFolderSyncIntegrationTests
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpointContract.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
-        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingRefusalFields.generated.cs")));
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalFields.generated.cs")));
         Assert.Empty(Run(model));
     }
 

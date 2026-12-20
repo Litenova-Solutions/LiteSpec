@@ -283,9 +283,13 @@ public sealed class AggregateTransitionGuardsSyncTests
     public void SyncWritesRootCompanionsForFixtureAggregates()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreOverdueLoanState(temp.Path);
         RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
         RemoveHandWrittenRoot(temp.Path, "Copies", "Copy.cs");
         RemoveHandWrittenRoot(temp.Path, "Holds", "Hold.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Loans", "Loan.generated.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Copies", "Copy.generated.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Holds", "Hold.generated.cs");
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -366,6 +370,7 @@ public sealed class AggregateTransitionGuardsSyncTests
         using var temp = ModelFixture.Prepare("small");
         var aggregate = Path.Combine(
             temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        RestoreOverdueLoanState(temp.Path);
         File.AppendAllText(
             aggregate,
             """
@@ -404,6 +409,7 @@ public sealed class AggregateTransitionGuardsSyncTests
               fields: []
             """);
         RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Loans", "Loan.generated.cs");
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -755,8 +761,11 @@ public sealed class AggregateTransitionGuardsSyncTests
         File.AppendAllText(
             returnCopy,
             "\n- id: result/return-copy.copy-unavailable\n  title: Copy unavailable\n  outcome: refusal\n  meaning: The copy is not available.\n  refusal: refusal/lending.copy-not-available\n");
+        RestoreOverdueLoanState(temp.Path);
         RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
         RemoveHandWrittenRoot(temp.Path, "Copies", "Copy.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Loans", "Loan.generated.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Copies", "Copy.generated.cs");
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -790,6 +799,7 @@ public sealed class AggregateTransitionGuardsSyncTests
     public void AggregateScaffoldWritesOnlyCustomBodyStubs()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreOverdueLoanState(temp.Path);
         var folder = Path.Combine(
             temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans");
 
@@ -987,6 +997,33 @@ public sealed class AggregateTransitionGuardsSyncTests
 
         return (string)state.GetType().GetProperty("Code")!.GetValue(state)!;
     }
+
+    /// <summary>Adds the overdue state and its transitions to the temp loan aggregate, which the small fixture no longer declares, so the guarded lifecycle under test exists.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void RestoreOverdueLoanState(string root)
+    {
+        var aggregate = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        var text = File.ReadAllText(aggregate);
+        Assert.Contains("- name: Returned\n  meaning: The copy came back.\n", text);
+        Assert.Contains("- from: Active\n  to: Returned\n", text);
+        text = text.Replace(
+            "- name: Returned\n  meaning: The copy came back.\n",
+            "- name: Returned\n  meaning: The copy came back.\n- name: Overdue\n  meaning: The loan passed its due date.\n",
+            StringComparison.Ordinal);
+        text = text.Replace(
+            "- from: Active\n  to: Returned\n  movedBy: use-case/lending.return-copy\n",
+            "- from: Active\n  to: Overdue\n- from: Active\n  to: Returned\n  movedBy: use-case/lending.return-copy\n- from: Overdue\n  to: Returned\n  movedBy: use-case/lending.return-copy\n",
+            StringComparison.Ordinal);
+        File.WriteAllText(aggregate, text);
+    }
+
+    /// <summary>Deletes one generated root companion the fixture ships, so sync recreates it from the restored record.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="plural">The plural aggregate folder.</param>
+    /// <param name="fileName">The generated companion file name.</param>
+    static void DeleteGeneratedRootCompanion(string root, string plural, string fileName) =>
+        File.Delete(Path.Combine(
+            root, "apps", "api", "src", "Modules", "Library.Lending", "Domain", plural, fileName));
 
     /// <summary>Removes one stale hand-written root file the fixture ships, so sync sees no non-partial root beside the companion.</summary>
     /// <param name="root">The prepared fixture folder.</param>

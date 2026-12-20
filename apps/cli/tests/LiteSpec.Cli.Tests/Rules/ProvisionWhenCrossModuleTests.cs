@@ -73,7 +73,7 @@ public sealed class ProvisionWhenCrossModuleTests : IClassFixture<ProvisionWhenC
     {
         var root = queriesFixture.Folder;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/ReimburseExpense/ReimburseExpenseCommandHandler.cs",
             "--all");
@@ -92,7 +92,7 @@ public sealed class ProvisionWhenCrossModuleTests : IClassFixture<ProvisionWhenC
     {
         var root = plainFixture.Folder;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/ReimburseExpense/ReimburseExpenseCommandHandler.cs");
 
@@ -112,9 +112,9 @@ public sealed class ProvisionWhenCrossModuleTests : IClassFixture<ProvisionWhenC
         var queries = queriesFixture.Folder;
         var plain = plainFixture.Folder;
         var handler = "apps/api/src/Demo/Billing/Invoicing/ReimburseExpense/ReimburseExpenseCommandHandler.cs";
-        var commandsResult = TestCli.Run("rules", "--root", commands.Path, handler);
-        var queriesResult = TestCli.Run("rules", "--root", queries.Path, handler);
-        var plainResult = TestCli.Run("rules", "--root", plain.Path, handler);
+        var commandsResult = TestCli.Run("record", "rules", "--root", commands.Path, handler);
+        var queriesResult = TestCli.Run("record", "rules", "--root", queries.Path, handler);
+        var plainResult = TestCli.Run("record", "rules", "--root", plain.Path, handler);
 
         Assert.Equal(0, commandsResult.Status);
         Assert.Equal(0, queriesResult.Status);
@@ -140,7 +140,7 @@ public sealed class ProvisionWhenCrossModuleTests : IClassFixture<ProvisionWhenC
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/PlainCommandHandler.cs",
             "namespace Demo.Billing.Invoicing.SendInvoice;\ninternal sealed class PlainCommandHandler;\n");
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/PlainCommandHandler.cs");
 

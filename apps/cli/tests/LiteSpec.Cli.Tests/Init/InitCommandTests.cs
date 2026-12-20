@@ -85,7 +85,7 @@ public sealed class InitCommandTests
         var project = RecordText.Read(Path.Combine(consumer.Path, ".litespec/project.yaml"))!.AsObject();
         Assert.Equal(2, project["layers"]!.AsObject().Count);
         Assert.Equal("litespec", project["layers"]!["behavior"]!.GetValue<string>());
-        Assert.Equal("server", project["shape"]!.GetValue<string>());
+        Assert.Equal("records-only", project["shape"]!.GetValue<string>());
         Assert.False(project.ContainsKey("stacks"));
         var paths = project["paths"]!.AsObject();
         Assert.False(project.ContainsKey("frontends"));
@@ -406,7 +406,7 @@ public sealed class InitCommandTests
         Assert.Equal(0, result.Status);
         var agents = File.ReadAllText(Path.Combine(consumer.Path, "AGENTS.md"));
         Assert.Contains(
-            $"Release 9.9.9 size small shape server stacks none extensions none layers intent and behavior: litespec docs {AgentProtocol.DocsFor(Path.Combine(home.Path, "docs"), consumer.Path)} command dotnet litespec.",
+            $"Release 9.9.9 size small shape records-only stacks none extensions none layers intent and behavior: litespec docs {AgentProtocol.DocsFor(Path.Combine(home.Path, "docs"), consumer.Path)} command dotnet litespec.",
             agents,
             StringComparison.Ordinal);
     }
@@ -433,7 +433,7 @@ public sealed class InitCommandTests
             "# Ours\n\n"
             + "<!-- generated:litespec -->\n"
             + "When dotnet litespec disagrees, the tool wins.\n"
-            + $"Release 9.9.9 size small shape server stacks none extensions none layers intent and behavior: litespec docs {AgentProtocol.DocsFor(Path.Combine(home.Path, "docs"), consumer.Path)} command dotnet litespec.\n"
+            + $"Release 9.9.9 size small shape records-only stacks none extensions none layers intent and behavior: litespec docs {AgentProtocol.DocsFor(Path.Combine(home.Path, "docs"), consumer.Path)} command dotnet litespec.\n"
             + "<!-- /generated:litespec -->\n"
             + "\nOur notes.\n",
             File.ReadAllText(agents));

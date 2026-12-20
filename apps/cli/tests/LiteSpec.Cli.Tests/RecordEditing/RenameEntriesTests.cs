@@ -14,7 +14,7 @@ public sealed class RenameEntriesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var moved = Path.Combine(consumer.Path, Loans, "borrow-item", "borrow-item.yaml");
@@ -51,7 +51,7 @@ public sealed class RenameEntriesTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("rename", "use-case/lending.post", "use-case/lending.article", "--root", consumer.Path);
+        var result = TestCli.Run("record", "rename", "use-case/lending.post", "use-case/lending.article", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
         var moved = Path.Combine(consumer.Path, Loans, "article", "article.yaml");

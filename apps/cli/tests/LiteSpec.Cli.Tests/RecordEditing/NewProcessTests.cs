@@ -10,7 +10,7 @@ public sealed class NewProcessTests
     [Fact(DisplayName = "new help names the read-model and process homes")]
     public void HelpNamesReadModelAndProcessHomes()
     {
-        var result = TestCli.Run("new", "--help");
+        var result = TestCli.Run("record", "new", "--help");
 
         Assert.Equal(0, result.Status);
         Assert.Contains("a read-model under modules/<module>/read-models/", result.Stdout, StringComparison.Ordinal);
@@ -26,7 +26,7 @@ public sealed class NewProcessTests
     {
         using var consumer = Consumer();
 
-        var result = TestCli.Run("new", "process", "spending.account-closure", "--root", consumer.Path);
+        var result = TestCli.Run("record", "new", "process", "spending.account-closure", "--root", consumer.Path);
 
         Assert.Equal(0, result.Status);
 

@@ -129,14 +129,17 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
 
         var loan = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.loan");
         var copy = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.copy");
+        var hold = Assert.Single(slices, slice => slice["id"]!.GetValue<string>() == "aggregate/lending.hold");
 
         var loanWave = loan["wave"]!.GetValue<int>();
         var copyWave = copy["wave"]!.GetValue<int>();
-        Assert.Equal(1, copyWave);
-        Assert.True(copyWave < loanWave, $"copies wave {copyWave} prints before loans wave {loanWave}");
+        Assert.Equal(1, loanWave);
+        Assert.Equal(2, copyWave);
+        Assert.Equal(3, hold["wave"]!.GetValue<int>());
+        Assert.True(loanWave < copyWave, $"loans wave {loanWave} prints before copies wave {copyWave}");
 
         Assert.Contains("aggregate/lending.copy", StringsOf(loan["depends"]));
-        Assert.Empty(StringsOf(copy["depends"]));
+        Assert.Contains("aggregate/lending.loan", StringsOf(copy["depends"]));
 
         var owns = StringsOf(loan["owns"]);
         Assert.Contains(".litespec/behavior/modules/lending/aggregates/loans/**", owns);
@@ -166,7 +169,7 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         Assert.Contains("Wave partitioning:", text, StringComparison.Ordinal);
         Assert.Contains("aggregate/lending.loan (wave ", text, StringComparison.Ordinal);
         Assert.Contains("depends aggregate/lending.copy", text, StringComparison.Ordinal);
-        Assert.Contains("aggregate/lending.copy (wave 1): depends none", text, StringComparison.Ordinal);
+        Assert.Contains("aggregate/lending.copy (wave 2): depends aggregate/lending.loan", text, StringComparison.Ordinal);
         Assert.Contains("- wave 1:", text, StringComparison.Ordinal);
         Assert.Contains("apps/api/src/Modules/Library.Lending/Domain/Loans/**", text, StringComparison.Ordinal);
         Assert.Contains("Frozen:", text, StringComparison.Ordinal);
@@ -250,10 +253,10 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
         Assert.False(isError);
-        Assert.Contains("Owned implementation and tests (6 implementation, 0 tests,", text, StringComparison.Ordinal);
+        Assert.Contains("Owned implementation and tests (14 implementation, 0 tests, 6 synced):", text, StringComparison.Ordinal);
         Assert.Contains("- synced: ", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
-        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.generated.cs", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.cs", text, StringComparison.Ordinal);
     }
 
@@ -266,7 +269,7 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
         Assert.False(isError);
-        Assert.Contains("- test: apps/api/tests/Library.Acceptance.Tests/Lending/Loans/BorrowCopy/BorrowCopyScenarios.cs", text, StringComparison.Ordinal);
+        Assert.Contains("- test: apps/api/tests/Library.AcceptanceTests/Lending/Loans/BorrowCopy/BorrowCopyScenarioTests.cs", text, StringComparison.Ordinal);
         Assert.DoesNotContain("- test: scenario/", text, StringComparison.Ordinal);
     }
 
@@ -377,6 +380,23 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         if (File.Exists(handWrittenCommand))
         {
             File.Delete(handWrittenCommand);
+        }
+
+        // The clean fixture already carries the rendered command and result
+        // files, which the packet then lists as implementation files that are
+        // on disk. Deleting them in this copy leaves the packet to list them
+        // as the synced files the declared target renders.
+        foreach (var rendered in new[]
+        {
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Inputs/BorrowCopyCommand.generated.cs",
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/Outputs/BorrowCopyCommandResult.generated.cs",
+        })
+        {
+            var renderedPath = Path.Combine(prepared.Path, rendered.Replace('/', Path.DirectorySeparatorChar));
+            if (File.Exists(renderedPath))
+            {
+                File.Delete(renderedPath);
+            }
         }
 
         File.AppendAllText(

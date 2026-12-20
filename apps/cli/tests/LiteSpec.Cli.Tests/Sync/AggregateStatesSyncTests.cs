@@ -180,6 +180,8 @@ public sealed class AggregateStatesSyncTests
     public void SyncWritesAggregateStateFilesForFixtureAggregates()
     {
         using var temp = ModelFixture.Prepare("small");
+        RestoreOverdueLoanState(temp.Path);
+        DeleteGeneratedStateFiles(temp.Path);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -215,6 +217,35 @@ public sealed class AggregateStatesSyncTests
         Assert.Equal(0, again.Status);
         Assert.Equal(loanText, File.ReadAllText(loan));
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Adds the overdue state and its transitions to the temp loan aggregate, which the small fixture no longer declares, so the guarded lifecycle under test exists.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void RestoreOverdueLoanState(string root)
+    {
+        var aggregate = Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        var text = File.ReadAllText(aggregate);
+        Assert.Contains("- name: Returned\n  meaning: The copy came back.\n", text);
+        Assert.Contains("- from: Active\n  to: Returned\n", text);
+        text = text.Replace(
+            "- name: Returned\n  meaning: The copy came back.\n",
+            "- name: Returned\n  meaning: The copy came back.\n- name: Overdue\n  meaning: The loan passed its due date.\n",
+            StringComparison.Ordinal);
+        text = text.Replace(
+            "- from: Active\n  to: Returned\n  movedBy: use-case/lending.return-copy\n",
+            "- from: Active\n  to: Overdue\n- from: Active\n  to: Returned\n  movedBy: use-case/lending.return-copy\n- from: Overdue\n  to: Returned\n  movedBy: use-case/lending.return-copy\n",
+            StringComparison.Ordinal);
+        File.WriteAllText(aggregate, text);
+    }
+
+    /// <summary>Deletes the generated state files the fixture ships, so sync recreates them.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    private static void DeleteGeneratedStateFiles(string root)
+    {
+        var domain = Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
+        File.Delete(Path.Combine(domain, "Loans", "States", "LoanState.generated.cs"));
+        File.Delete(Path.Combine(domain, "Copies", "States", "CopyState.generated.cs"));
+        File.Delete(Path.Combine(domain, "Holds", "States", "HoldState.generated.cs"));
     }
 
     /// <summary>Declaring a payload-bearing state case emits TryFromCode only, omits FromCode, and compiles on its own.</summary>

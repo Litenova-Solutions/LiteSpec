@@ -18,7 +18,7 @@ public sealed class FrontendPermissionCheckTests
             export const Unknown = 'permission/print-receipts';
             """);
 
-        var result = TestCli.Run("model", "check", "--root", root.Path);
+        var result = TestCli.Run("check", "--root", root.Path);
 
         Assert.DoesNotContain("names permission 'permission/borrow-copy'", result.Output);
         Assert.Contains("names permission 'permission/print-receipts'", result.Output);

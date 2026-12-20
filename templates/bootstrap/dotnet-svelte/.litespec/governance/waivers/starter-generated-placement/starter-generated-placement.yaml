@@ -1,0 +1,17 @@
+type: waiver
+id: waiver/starter-generated-placement
+title: Starter Generated Placement
+summary: Sync writes the stored contract catalog and the Marten repository base outside the closed module and persistence folders.
+kind: gap
+waives:
+- code-placement-drift
+appliesTo:
+- module/health
+paths:
+- apps/api/src/Modules/__NAMESPACE__
+- apps/api/src/Modules/__NAMESPACE__.Health/Infrastructure/Persistence/MartenDocumentRepositoryBase.generated.cs
+reason: Sync writes the stored contract catalog into the namespace root folder under Modules and the Marten repository base at the Health Persistence root; the closed folder rules admit neither place.
+exitWhen: Sync writes the catalog and the repository base into folders the closed folder rules admit.
+expiresOn: __GAP_EXPIRES_ON__
+closedBy:
+- module/health

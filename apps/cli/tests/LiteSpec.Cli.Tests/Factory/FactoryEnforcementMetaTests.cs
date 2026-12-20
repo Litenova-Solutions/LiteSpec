@@ -21,8 +21,12 @@ public sealed class FactoryEnforcementMetaTests
     const string CopiesAggregatePath = ".litespec/behavior/modules/lending/aggregates/copies/aggregate.yaml";
     const string BorrowCopyPath = ".litespec/behavior/modules/lending/aggregates/loans/use-cases/borrow-copy/borrow-copy.yaml";
     const string BorrowCopyHandlerPath = "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs";
-    const string BorrowCopyEndpointPath = "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs";
+    const string BorrowCopyEndpointPath = "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.generated.cs";
     const string LoanBorrowedEventPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedDomainEvent.cs";
+    const string LoanGeneratedPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.generated.cs";
+    const string LendingModulePath = "apps/api/src/Modules/Library.Lending/LendingModule.cs";
+    const string LendingModuleWiringPath = "apps/api/src/Modules/Library.Lending/Generated/LendingModuleWiring.generated.cs";
+    const string OutboxWiringPath = "apps/api/src/Modules/Library.Lending/Generated/OutboxWiring.generated.cs";
 
     /// <summary>The output of building one scratch project that plants every new analyzer violation.</summary>
     static readonly Lazy<string> ScratchBuildOutput = new(BuildScratchProject);
@@ -69,6 +73,11 @@ public sealed class FactoryEnforcementMetaTests
             temp.Path,
             "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/RefusalProblems.cs",
             "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\npublic static class RefusalProblems\n{\n    public static void ContributeRefusalProblems()\n    {\n    }\n}\n");
+        ReplaceInFile(
+            temp.Path,
+            LendingModulePath,
+            "        catalog.Replace(LendingRefusalCodes.CopyNotAvailable, 409, \"The copy is on loan or on hold for another reader.\", \"lending\");\n",
+            string.Empty);
 
         var findings = FindingsOf(temp.Path);
 
@@ -154,6 +163,7 @@ public sealed class FactoryEnforcementMetaTests
     public void DeclaredPartWithoutTypeReportsPartDrift()
     {
         using var temp = ModelFixture.Prepare("small");
+        DeleteGeneratedLoanRoot(temp.Path);
         AppendTo(temp.Path, LoansAggregatePath, "\nparts:\n- name: borrower\n  identity: false\n");
 
         var findings = FindingsOf(temp.Path);
@@ -188,6 +198,7 @@ public sealed class FactoryEnforcementMetaTests
             temp.Path,
             "apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.cs",
             "using Library.Lending.Domain.Loans.Events;\n\nnamespace Library.Lending.Domain.Loans;\n\n/// <implements>aggregate/lending.loan</implements>\npublic sealed class Loan : AggregateRoot<Guid>\n{\n    public Guid Id { get; init; }\n\n    public object State { get; private set; } = new object();\n\n    /// <implements>use-case/lending.borrow-copy</implements>\n    public void Borrow()\n    {\n        State = new LoanActiveState();\n        RaiseDomainEvent(new LoanBorrowedDomainEvent(Id, Guid.Empty, Guid.Empty, new DateOnly(2026, 1, 1)));\n    }\n\n    /// <implements>use-case/lending.extend-loan</implements>\n    public void Extend()\n    {\n        RaiseDomainEvent(new LoanExtendedDomainEvent(Id, new DateOnly(2026, 2, 1)));\n    }\n\n    /// <implements>use-case/lending.return-copy</implements>\n    public void Return()\n    {\n        State = new LoanReturnedState();\n        RaiseDomainEvent(new LoanReturnedDomainEvent(Id, DateTimeOffset.UtcNow));\n    }\n\n    public void MarkOverdue()\n    {\n        State = new LoanOverdueState();\n    }\n}\n");
+        DeleteGeneratedLoanRoot(temp.Path);
         AppendTo(temp.Path, LoansAggregatePath, "- from: Returned\n  to: Active\n  event: domain-event/loan.loan-returned\n");
 
         var findings = FindingsOf(temp.Path);
@@ -342,7 +353,7 @@ public sealed class FactoryEnforcementMetaTests
         using var temp = ModelFixture.Prepare("large");
         Write(
             temp.Path,
-            "apps/catalog/src/lib/litespec/use-case-hooks.generated.ts",
+            "packages/api/src/litespec/use-case-hooks.generated.ts",
             "export const borrowCopyContract = { id: \"use-case/lending.borrow-copy\", kind: \"command\", invalidates: [\"use-case/lending.list-loans\"] };\n");
 
         var findings = FindingsOf(temp.Path);
@@ -457,10 +468,31 @@ public sealed class FactoryEnforcementMetaTests
     public void UnharvestedAggregateReportsHarvestMissing()
     {
         using var temp = ModelFixture.Prepare("small");
+        DeleteGeneratedLoanRoot(temp.Path);
         ReplaceInFile(
             temp.Path,
-            "apps/api/src/Modules/Library.Lending/LendingModuleWiring.cs",
-            "        Harvest<Loan>();\n",
+            LendingModuleWiringPath,
+            "        outbox.HarvestDomainEvents<Loan>(\n            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),\n            aggregate => aggregate.DrainDomainEvents());\n",
+            string.Empty);
+        ReplaceInFile(
+            temp.Path,
+            OutboxWiringPath,
+            "        outbox.HarvestDomainEvents<Library.Lending.Domain.Loans.Loan>(\n            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),\n            aggregate => aggregate.DrainDomainEvents());\n",
+            string.Empty);
+        ReplaceInFile(
+            temp.Path,
+            OutboxWiringPath,
+            "        outbox.IgnoreDomainEvent<LoanBorrowedDomainEvent>();\n",
+            string.Empty);
+        ReplaceInFile(
+            temp.Path,
+            OutboxWiringPath,
+            "        outbox.IgnoreDomainEvent<LoanExtendedDomainEvent>();\n",
+            string.Empty);
+        ReplaceInFile(
+            temp.Path,
+            OutboxWiringPath,
+            "        outbox.IgnoreDomainEvent<LoanReturnedDomainEvent>();\n",
             string.Empty);
 
         var findings = DirectFindings(temp.Path, PersistenceMappingChecks.Run);
@@ -631,6 +663,11 @@ public sealed class FactoryEnforcementMetaTests
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path, text);
     }
+
+    /// <summary>Deletes the sealed generated Loan root from the prepared fixture folder, leaving the hand-written Loan root as the sole declaration carrying the aggregate mark.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    static void DeleteGeneratedLoanRoot(string root) =>
+        File.Delete(Path.Combine(root, LoanGeneratedPath.Replace('/', Path.DirectorySeparatorChar)));
 
     /// <summary>Appends text to one text file under the prepared fixture folder.</summary>
     /// <param name="root">The prepared fixture folder.</param>

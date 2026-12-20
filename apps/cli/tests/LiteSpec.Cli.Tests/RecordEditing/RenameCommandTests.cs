@@ -16,7 +16,7 @@ public sealed class RenameCommandTests
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
         File.WriteAllText(source, "/// <implements>use-case/lending.borrow-copy</implements>\ninternal sealed class BorrowCopyOnRequestReaction;\n");
 
-        var result = TestCli.Run("rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", fixture.Path);
+        var result = TestCli.Run("record", "rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         Assert.Contains("use-case/lending.borrow-item", File.ReadAllText(source));
@@ -33,7 +33,7 @@ public sealed class RenameCommandTests
         var linking = Path.Combine(fixture.Path, ".litespec", "behavior", "modules", "lending", "notes.md");
         File.WriteAllText(linking, "---\ntype: reference\nid: notes\ntitle: Notes\n---\n\n# Notes\n\nSee [borrowing](use-case/lending.borrow-copy).\n");
 
-        var result = TestCli.Run("rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", fixture.Path);
+        var result = TestCli.Run("record", "rename", "use-case/lending.borrow-copy", "use-case/lending.borrow-item", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         Assert.True(File.Exists(Path.Combine(loans, "borrow-item", "borrow-item.yaml")));

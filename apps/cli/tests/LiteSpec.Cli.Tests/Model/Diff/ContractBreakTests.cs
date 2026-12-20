@@ -288,7 +288,7 @@ public sealed class ContractBreakTests
             Path.Combine(folder.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml"),
             "result/borrow-copy.copy-unavailable");
 
-        var json = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
         var breaks = BreaksOf(json.Stdout);
 
         Assert.Equal(1, json.Status);
@@ -296,7 +296,7 @@ public sealed class ContractBreakTests
         Assert.Equal("S", breaking.Level);
         Assert.Equal("blocking", breaking.Outcome);
 
-        var text = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD");
+        var text = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD");
 
         Assert.Equal(1, text.Status);
         Assert.Contains("[contract-break]", text.Output);
@@ -314,7 +314,7 @@ public sealed class ContractBreakTests
         var file = Path.Combine(folder.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "loan-shipped", "loan-shipped.yaml");
         File.WriteAllText(file, File.ReadAllText(file).Replace("The lent loan.", "The shipped loan.", StringComparison.Ordinal));
 
-        var json = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
         var breaks = BreaksOf(json.Stdout);
 
         Assert.Equal(1, json.Status);
@@ -332,7 +332,7 @@ public sealed class ContractBreakTests
         CopyBase(folder.Path);
         CommitAll(folder.Path);
 
-        var json = TestCli.Run("model", "check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
+        var json = TestCli.Run("check", "--root", folder.Path, "--since", "HEAD", "--format", "json");
 
         Assert.Empty(BreaksOf(json.Stdout));
     }

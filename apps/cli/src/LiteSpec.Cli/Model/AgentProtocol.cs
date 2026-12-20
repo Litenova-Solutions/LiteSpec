@@ -19,6 +19,13 @@ static partial class AgentProtocol
     /// <summary>The agent context file name at the consumer root.</summary>
     internal const string FileName = "AGENTS.md";
 
+    /// <summary>
+    ///     The handover-ready generated source code line of the generated region: Factory Law item 6, carried in the
+    ///     consumer agent context under <c>litespec/core/principles#generate-handover-ready-enterprise-source-code</c>.
+    /// </summary>
+    internal const string HandoverReadyGeneratedCode =
+        "Generated source code is handover-ready enterprise source code (`litespec/core/principles#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.";
+
     /// <summary>The expected project-scope skill files from the carried release, or null when the release carries none.</summary>
     /// <returns>Every file of the copy with its forward-slash path and text, or null.</returns>
     internal static IReadOnlyList<(string RelativePath, string Text)>? ExpectedSkills()
@@ -263,7 +270,8 @@ static partial class AgentProtocol
             .Replace("__EXTENSIONS__", extensions, StringComparison.Ordinal)
             .Replace("__LAYERS__", layers, StringComparison.Ordinal)
             .Replace("__LITESPEC_DOCS__", docs, StringComparison.Ordinal)
-            .Replace("__LITESPEC_COMMAND__", command, StringComparison.Ordinal);
+            .Replace("__LITESPEC_COMMAND__", command, StringComparison.Ordinal)
+            .Replace("__HANDOVER_READY_GENERATED_CODE__", HandoverReadyGeneratedCode, StringComparison.Ordinal);
 
     /// <summary>The persistence and extensions segment as the region names it at template fill time. The fill carries no persistence pairing, so a dotnet selection takes the default pairing and <c>litespec sync</c> writes the pairing the project file declares.</summary>
     /// <param name="stacks">The selected stack keys, comma and space separated, or none.</param>

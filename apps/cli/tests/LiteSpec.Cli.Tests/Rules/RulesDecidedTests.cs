@@ -14,7 +14,7 @@ public sealed class RulesDecidedTests
         using var fixture = PrepareRendererFixture();
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Infrastructure/TextGateway/OverdueNoticeRenderer.cs");
 
@@ -33,7 +33,7 @@ public sealed class RulesDecidedTests
     public void RulesCoveringWaiverPrintsUnderDecided()
     {
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", TestCli.Fixture("rules-basic"),
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -67,7 +67,7 @@ public sealed class RulesDecidedTests
             consequences: The handler folders never split.
             """);
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/SendInvoice/SendInvoiceCommandHandler.cs");
 
@@ -115,7 +115,7 @@ public sealed class RulesDecidedTests
             internal sealed class RenderService;
             """);
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/Render/RenderService.cs");
 
@@ -144,7 +144,7 @@ public sealed class RulesDecidedTests
             internal sealed class UnknownRenderService;
             """);
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root.Path,
             "apps/api/src/Demo/Billing/Invoicing/Render/UnknownRenderService.cs");
 
@@ -160,7 +160,7 @@ public sealed class RulesDecidedTests
     {
         using var fixture = ModelFixture.Prepare("large");
         var root = fixture.Path;
-        var result = TestCli.Run("rules", "--root", root, "use-case/lending.borrow-copy");
+        var result = TestCli.Run("record", "rules", "--root", root, "use-case/lending.borrow-copy");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Decided:", result.Output);
@@ -174,7 +174,7 @@ public sealed class RulesDecidedTests
         using var fixture = PrepareRendererFixture();
         var root = fixture.Path;
         var result = TestCli.Run(
-            "rules",
+            "record", "rules",
             "--root", root,
             "apps/api/src/Modules/Library.Lending/Infrastructure/TextGateway/OverdueNoticeRenderer.cs",
             "--full");

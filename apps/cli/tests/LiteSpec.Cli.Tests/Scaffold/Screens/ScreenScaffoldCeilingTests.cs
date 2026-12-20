@@ -6,9 +6,9 @@ using static LiteSpec.Cli.Tests.Scaffold.ScaffoldScreenTests;
 namespace LiteSpec.Cli.Tests.Scaffold.Screens;
 
 /// <summary>
-///     Proves <c>litespec scaffold screen/&lt;id&gt;</c> produces <c>thin-route-script</c>-compliant routes,
-///     omits placeholder slice files when <c>screen-data-slices</c> is active (unless <c>slices: custom</c>),
-///     and scaffolds snippet-composed <c>*ScreenShell.generated.svelte</c> routes when <c>shell: generated</c>.
+///     Proves <c>litespec sync --scaffold screen/&lt;id&gt;</c> produces <c>thin-route-script</c>-compliant routes,
+///     omits placeholder slice files when the derived <c>screen-data-slices</c> target is active,
+///     and scaffolds snippet-composed <c>*ScreenShell.generated.svelte</c> routes for CRUD archetypes.
 /// </summary>
 public sealed class ScreenScaffoldCeilingTests
 {
@@ -51,7 +51,7 @@ public sealed class ScreenScaffoldCeilingTests
         WriteScreen(temp.Path, "library-app.loan-wizard", "Loan Wizard", "/loans/new-wizard", "wizard", ["use-case/lending.register-copy"]);
         WriteScreen(temp.Path, "library-app.sign-in", "Sign In", "/sign-in", "auth", ["use-case/lending.register-copy"]);
 
-        var result = TestCli.Run("scaffold", screenId, "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", screenId, "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         var pageText = File.ReadAllText(RoutePath(temp.Path, routeFolder));
@@ -70,7 +70,7 @@ public sealed class ScreenScaffoldCeilingTests
     {
         using var temp = PrepareLibrary();
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.loan-extend", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.loan-extend", "--root", temp.Path).Status);
         var pageText = File.ReadAllText(RoutePath(temp.Path, "loans/[loanId]/extend"));
         AssertThinRouteScript(pageText);
         Assert.DoesNotContain("$app/state", pageText, StringComparison.Ordinal);
@@ -81,7 +81,7 @@ public sealed class ScreenScaffoldCeilingTests
         Assert.Contains("\"use-case/lending.extend-loan\": { loanId: page.params.loanId }", boundState, StringComparison.Ordinal);
         Assert.Contains("const payload: FormValues = { ...submitted, ...fromRoute[\"use-case/lending.extend-loan\"] };", boundState, StringComparison.Ordinal);
 
-        Assert.Equal(0, TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "screen/library-app.register-copy", "--root", temp.Path).Status);
         var unboundState = File.ReadAllText(SlicePath(temp.Path, "register-copy", "state.svelte.ts"));
         Assert.DoesNotContain("$app/state", unboundState, StringComparison.Ordinal);
         Assert.DoesNotContain("fromRoute", unboundState, StringComparison.Ordinal);
@@ -103,7 +103,7 @@ public sealed class ScreenScaffoldCeilingTests
               path: apps/catalog/src/lib/screens/{screen}
             """);
 
-        var listResult = TestCli.Run("scaffold", "screen/library-app.loan-list", "--root", temp.Path);
+        var listResult = TestCli.Run("sync", "--scaffold", "screen/library-app.loan-list", "--root", temp.Path);
         Assert.Equal(0, listResult.Status);
         Assert.Contains("5 files written, 0 files skipped.", listResult.Stdout, StringComparison.Ordinal);
 
@@ -124,7 +124,7 @@ public sealed class ScreenScaffoldCeilingTests
         Assert.Contains("listLoansQueryOptions", listState, StringComparison.Ordinal);
         Assert.DoesNotContain("forms.generated.svelte.ts", listState, StringComparison.Ordinal);
 
-        var formResult = TestCli.Run("scaffold", "screen/library-app.register-copy", "--root", temp.Path);
+        var formResult = TestCli.Run("sync", "--scaffold", "screen/library-app.register-copy", "--root", temp.Path);
         Assert.Equal(0, formResult.Status);
         var formState = File.ReadAllText(SlicePath(temp.Path, "register-copy", "state.svelte.ts"));
         Assert.Contains("from \"./queries.generated.ts\"", formState, StringComparison.Ordinal);
@@ -134,10 +134,10 @@ public sealed class ScreenScaffoldCeilingTests
         Assert.Contains("useQueryClient", formState, StringComparison.Ordinal);
     }
 
-    /// <summary>When slices is custom or transport is server-session or offlineCapable, scaffold respects opt-out boundaries.</summary>
+    /// <summary>The derived screen-data-slices target serves every screen, retired slices markers included, and a server-session transport skips browser command and form imports.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void CustomSlicesKeepsStandaloneFilesAndServerSessionSkipsBrowserCommandAndFormImports()
+    public void DerivedDataSlicesServeCustomMarkedScreenAndServerSessionSkipsBrowserCommandAndFormImports()
     {
         using var temp = PrepareLibrary();
         AppendSync(temp.Path, """
@@ -166,17 +166,20 @@ public sealed class ScreenScaffoldCeilingTests
             ["use-case/lending.register-copy"],
             transport: "server-session");
 
-        var customResult = TestCli.Run("scaffold", "screen/library-app.custom-list", "--root", temp.Path);
+        var customResult = TestCli.Run("sync", "--scaffold", "screen/library-app.custom-list", "--root", temp.Path);
         Assert.Equal(0, customResult.Status);
-        Assert.Contains("9 files written, 0 files skipped.", customResult.Stdout, StringComparison.Ordinal);
-        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "src", "routes", "custom-list", "+page.ts")), "custom slices keeps +page.ts");
-        Assert.True(File.Exists(SlicePath(temp.Path, "custom-list", "queries.ts")), "custom slices keeps queries.ts");
-        Assert.True(File.Exists(SlicePath(temp.Path, "custom-list", "commands.ts")), "custom slices keeps commands.ts");
-        Assert.True(File.Exists(SlicePath(temp.Path, "custom-list", "prefetch.ts")), "custom slices keeps prefetch.ts");
+        Assert.Contains("5 files written, 0 files skipped.", customResult.Stdout, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "catalog", "src", "routes", "custom-list", "+page.ts")), "data slices omits +page.ts");
+        Assert.False(File.Exists(SlicePath(temp.Path, "custom-list", "queries.ts")), "data slices omits queries.ts");
+        Assert.False(File.Exists(SlicePath(temp.Path, "custom-list", "commands.ts")), "data slices omits commands.ts");
+        Assert.False(File.Exists(SlicePath(temp.Path, "custom-list", "prefetch.ts")), "data slices omits prefetch.ts");
         var customState = File.ReadAllText(SlicePath(temp.Path, "custom-list", "state.svelte.ts"));
-        Assert.DoesNotContain(".generated.", customState, StringComparison.Ordinal);
+        Assert.Contains("from \"./queries.generated.ts\"", customState, StringComparison.Ordinal);
+        Assert.Contains("customListPermissions", customState, StringComparison.Ordinal);
+        Assert.Contains("listLoansQueryOptions", customState, StringComparison.Ordinal);
+        Assert.DoesNotContain("forms.generated.svelte.ts", customState, StringComparison.Ordinal);
 
-        var bffResult = TestCli.Run("scaffold", "screen/library-app.bff-form", "--root", temp.Path);
+        var bffResult = TestCli.Run("sync", "--scaffold", "screen/library-app.bff-form", "--root", temp.Path);
         Assert.Equal(0, bffResult.Status);
         Assert.Contains("5 files written, 0 files skipped.", bffResult.Stdout, StringComparison.Ordinal);
         var bffState = File.ReadAllText(SlicePath(temp.Path, "bff-form", "state.svelte.ts"));
@@ -247,16 +250,16 @@ public sealed class ScreenScaffoldCeilingTests
               path: apps/catalog/src/lib/screens/{screen}
             - kind: screen-shells
               stack: svelte
-              path: apps/catalog/src/lib/components/shells
+              path: apps/catalog/src/lib/screens/{screen}
             """);
         WriteScreenWithOptions(temp.Path, name, "Shell Screen", route, archetype, offers, shell: "generated");
 
-        var result = TestCli.Run("scaffold", $"screen/{name}", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--scaffold", $"screen/{name}", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         var pageText = File.ReadAllText(RoutePath(temp.Path, routeFolder));
         AssertThinRouteScript(pageText);
-        Assert.Contains($"import {expectedShell} from \"#lib/components/shells/{expectedShell}.generated.svelte\";", pageText, StringComparison.Ordinal);
+        Assert.Contains($"import {expectedShell} from \"#lib/screens/{{screen}}/{expectedShell}.generated.svelte\";", pageText, StringComparison.Ordinal);
         Assert.Contains($"<{expectedShell} ", pageText, StringComparison.Ordinal);
         Assert.Contains("screen={screenState.shellContext()}", pageText, StringComparison.Ordinal);
         Assert.Contains($"</{expectedShell}>", pageText, StringComparison.Ordinal);
@@ -310,13 +313,13 @@ public sealed class ScreenScaffoldCeilingTests
             [],
             shell: "generated");
 
-        var workbenchResult = TestCli.Run("scaffold", "screen/library-app.shell-workbench", "--root", temp.Path);
+        var workbenchResult = TestCli.Run("sync", "--scaffold", "screen/library-app.shell-workbench", "--root", temp.Path);
         Assert.Equal(0, workbenchResult.Status);
         var workbenchPage = File.ReadAllText(RoutePath(temp.Path, "loans/[loanId]/shell-workbench"));
         Assert.Equal(new[] { "WorkbenchPage" }, PageTemplatesImported(workbenchPage));
         Assert.DoesNotContain("ScreenShell", workbenchPage, StringComparison.Ordinal);
 
-        var brokenResult = TestCli.Run("scaffold", "screen/library-app.broken-shell-form", "--root", temp.Path);
+        var brokenResult = TestCli.Run("sync", "--scaffold", "screen/library-app.broken-shell-form", "--root", temp.Path);
         Assert.Equal(1, brokenResult.Status);
         Assert.Contains("submits no command", brokenResult.Stderr, StringComparison.Ordinal);
     }

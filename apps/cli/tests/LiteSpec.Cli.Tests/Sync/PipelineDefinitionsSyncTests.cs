@@ -282,6 +282,16 @@ public sealed class PipelineDefinitionsSyncTests
     public void SyncPlanCollectsDefinitionsUnderAggregateFolders()
     {
         using var temp = ModelFixture.Prepare("small");
+        var borrowDefinitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Definitions");
+        File.WriteAllText(
+            Path.Combine(borrowDefinitions, "BorrowCopyCommandAuthorizationDefinition.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Definitions;\n\n/// <implements>use-case/lending.borrow-copy#authorization</implements>\ninternal sealed class BorrowCopyCommandAuthorizationDefinition : IAuthorizationDefinition<BorrowCopyCommand>\n{\n    public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"borrow-copy\"));\n}\n");
+        File.Delete(Path.Combine(borrowDefinitions, "BorrowCopyCommandAuthorizationDefinition.generated.cs"));
+        var listDefinitions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "UseCases", "Loans", "ListLoans", "Definitions");
+        File.WriteAllText(
+            Path.Combine(listDefinitions, "ListLoansQueryAuthorizationDefinition.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.ListLoans.Definitions;\n\n/// <implements>use-case/lending.list-loans#authorization</implements>\ninternal sealed class ListLoansQueryAuthorizationDefinition : IAuthorizationDefinition<ListLoansQuery>\n{\n    public AuthorizationDeclaration Authorization => AuthorizationDeclaration.Authorized(AccessPolicies.Permission(\"read-loans\"));\n}\n");
+        File.Delete(Path.Combine(listDefinitions, "ListLoansQueryAuthorizationDefinition.generated.cs"));
         File.AppendAllText(
             Path.Combine(temp.Path, ".litespec", "project.yaml"),
             """

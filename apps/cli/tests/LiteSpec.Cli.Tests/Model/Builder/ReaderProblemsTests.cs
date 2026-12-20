@@ -202,7 +202,7 @@ public sealed class ReaderProblemsTests
         }
 
         var check = TestCli.Run(
-            ["model", "check", "--root", consumer.Path],
+            ["check", "--root", consumer.Path],
             environment: new Dictionary<string, string> { ["LITESPEC_HOME"] = home.Path });
 
         Assert.Contains("reader-missing", check.Output);

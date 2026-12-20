@@ -691,6 +691,9 @@ $defs:
       runsAs:
         enum:
         - system
+      orSystem:
+        description: True when the system execution identity may invoke this use case alongside the declared grant.
+        type: boolean
       callerKinds:
         description: The caller kinds admitted to the use case, beside the grant.
         type: array
@@ -1387,6 +1390,9 @@ $defs:
       patience:
         description: The maximum duration the command waits to acquire the hold before refusing.
         $ref: '#/$defs/isoDuration'
+      holdDuration:
+        description: The explicit positive duration the command holds or waits for the lock.
+        $ref: '#/$defs/isoDuration'
   conflictsObject:
     description: How a command resolves a write that conflicts with another, under the concurrency extension.
     type: object
@@ -1592,6 +1598,7 @@ $defs:
         - key
         - state
         - none
+        - create-conflict
       key:
         $ref: '#/$defs/nonEmptyString'
       scope:
@@ -1653,6 +1660,16 @@ $defs:
         not:
           required:
           - replay
+    - if:
+        required:
+        - mode
+        properties:
+          mode:
+            const: create-conflict
+      then:
+        not:
+          required:
+          - replay
   auditObject:
     type: object
     additionalProperties: false
@@ -1692,6 +1709,13 @@ $defs:
         - $ref: '#/$defs/auditTargetTemplate'
       targetKind:
         $ref: '#/$defs/nonEmptyString'
+      targetProperty:
+        description: The message property name carrying the audited target identifier.
+        $ref: '#/$defs/nonEmptyString'
+      reasonSource:
+        description: Where the audit reason originates, either a message property as message.<PropertyName> or runtime inside the handler.
+        type: string
+        pattern: '^(runtime|message\.[A-Za-z_][A-Za-z0-9_]*)$'
       properties:
         description: The field names the audit trail records for the use case.
         type: array
@@ -1748,6 +1772,10 @@ $defs:
             - reasonTemplate
           - required:
             - reasonFromOutput
+          - required:
+            - targetProperty
+          - required:
+            - reasonSource
   auditTargetFromOutput:
     description: The outputs field carrying the audited record when the handler determines the target.
     type: object
@@ -2806,6 +2834,48 @@ $defs:
         type: boolean
       required:
         type: boolean
+      optional:
+        description: True when the caller may omit the input; optional inputs are never over-validated as required or non-empty.
+        type: boolean
+      nonEmpty:
+        description: True when a required collection input must contain at least one element.
+        type: boolean
+      source:
+        description: Where the transport layer binds this input. Server-bound sources (session, clock, system) are excluded from HTTP request and query-string DTOs.
+        enum:
+        - body
+        - route
+        - query
+        - session
+        - header
+        - clock
+        - system
+      min:
+        description: Minimum inclusive numeric value.
+        type: number
+      max:
+        description: Maximum inclusive numeric value.
+        type: number
+      exclusiveMin:
+        description: Minimum exclusive numeric value.
+        type: number
+      exclusiveMax:
+        description: Maximum exclusive numeric value.
+        type: number
+      minLength:
+        description: Minimum string length.
+        type: integer
+        minimum: 0
+      maxLength:
+        description: Maximum string length.
+        type: integer
+        minimum: 1
+      validationStatus:
+        description: HTTP status expected when an identity input fails validation; 422 defers empty-identity checks to domain rules instead of HTTP 400.
+        type: integer
+        enum:
+        - 400
+        - 422
       rules:
         $ref: '#/$defs/ruleIdArray'
         x-reads-as: is checked by
@@ -3624,6 +3694,12 @@ $defs:
           $ref: '#/$defs/domainEventField'
       ignored:
         type: boolean
+      visibility:
+        description: Explicit visibility scope of the event; defaults to domain for domain-event records.
+        enum:
+        - domain
+        - module
+        - integration
   mcpUseCase:
     $comment: Composed from schemas/fragments/ext/ai-mcp.schema.yaml, the home of the ai-mcp extension schema.
     description: "The MCP tool exposure of the use case: the tool name, what it does and whether it changes state."
@@ -5049,6 +5125,8 @@ $defs:
         enum:
         - scheduled
         - one-off
+        - recurring-command
+        - fan-out-worker
       schedule:
         $ref: '#/$defs/scheduleObject'
       selection:
@@ -5370,6 +5448,12 @@ $defs:
         x-read-back-as: is translated by
       compatibility:
         $ref: '#/$defs/nonEmptyString'
+      visibility:
+        description: Explicit visibility scope of the event; defaults to module for module-event records.
+        enum:
+        - domain
+        - module
+        - integration
   integrationEventPage:
     type: object
     additionalProperties: false
@@ -5437,6 +5521,12 @@ $defs:
         $ref: '#/$defs/nonEmptyString'
       compatibility:
         $ref: '#/$defs/nonEmptyString'
+      visibility:
+        description: Explicit visibility scope of the event; defaults to integration for integration-event records.
+        enum:
+        - domain
+        - module
+        - integration
     allOf:
     - if:
         required:
@@ -6435,6 +6525,12 @@ $defs:
         $ref: '#/$defs/termIdArray'
         x-reads-as: uses
         x-read-back-as: is used by
+      scope:
+        description: Whether the refusal set belongs to a module, an aggregate, or the shared kernel namespace.
+        enum:
+        - module
+        - aggregate
+        - shared
       refusals:
         description: The refusals of the set, each with its status and the message a person reads.
         type: array

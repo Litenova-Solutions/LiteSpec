@@ -39,7 +39,7 @@ public sealed class AuditSensorsAndStatesTests
     [InlineData("guest", "Unknown state 'guest'. Use anonymous, authenticated, or no-workspace.")]
     public void RejectsInvalidStates(string raw, string expected)
     {
-        var result = TestCli.Run("ui", "audit", "--base-url", "http://localhost:4173", "--states", raw);
+        var result = TestCli.Run("verify", "--ui", "--base-url", "http://localhost:4173", "--states", raw);
 
         Assert.Equal(2, result.Status);
         Assert.Contains(expected, result.Stderr, StringComparison.Ordinal);

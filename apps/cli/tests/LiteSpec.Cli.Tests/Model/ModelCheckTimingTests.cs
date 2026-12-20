@@ -4,7 +4,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Model;
 
-/// <summary>Proves <c>litespec model check --verbose</c> prints the Timings block, and the default and JSON outputs stay unchanged.</summary>
+/// <summary>Proves <c>litespec check --verbose</c> prints the Timings block, and the default and JSON outputs stay unchanged.</summary>
 public sealed class ModelCheckTimingTests
 {
     /// <summary>The load phase, compute phase, checks, and total labels the Timings block prints, in order.</summary>
@@ -15,7 +15,7 @@ public sealed class ModelCheckTimingTests
     public void VerboseCheckPrintsTimingsBlockAtTheEnd()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--verbose");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--verbose");
 
         Assert.Equal(0, result.Status);
 
@@ -60,7 +60,7 @@ public sealed class ModelCheckTimingTests
     public void DefaultCheckOmitsTimingsBlock()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path);
+        var result = TestCli.Run("check", "--root", fixture.Path);
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Timings:", result.Stdout, StringComparison.Ordinal);
@@ -71,7 +71,7 @@ public sealed class ModelCheckTimingTests
     public void VerboseJsonCheckKeepsJsonSchema()
     {
         using var fixture = ModelFixture.Prepare("large");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--verbose", "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--verbose", "--format", "json");
 
         Assert.Equal(0, result.Status);
         Assert.DoesNotContain("Timings:", result.Stdout, StringComparison.Ordinal);

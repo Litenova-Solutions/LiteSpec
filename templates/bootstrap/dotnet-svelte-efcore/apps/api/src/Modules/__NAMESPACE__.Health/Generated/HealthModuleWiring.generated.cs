@@ -17,14 +17,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Infrastructure.CheckInSender;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 using __NAMESPACE__.Health.Ports.CheckInSender;
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>The generated wiring the health module root calls: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
+/// <summary>The generated wiring of the health module: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
 public static class HealthModuleWiring
 {
     /// <summary>One message contract the module publishes, for the generated registration helper.</summary>
@@ -104,7 +103,6 @@ public static class HealthModuleWiring
     /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>
     public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>
     {
-        new OutboxHarvestEntry("HealthCheck"),
     };
 
     /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>
@@ -160,9 +158,6 @@ public static class HealthModuleWiring
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        outbox.HarvestDomainEvents<HealthCheck>(
-            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
-            aggregate => aggregate.DrainDomainEvents());
     }
 
     /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
@@ -341,10 +336,6 @@ public static class HealthModuleWiring
         ArgumentNullException.ThrowIfNull(services);
         services.AddScoped<ICheckInSender, CheckInSenderAdapter>();
         services.AddScoped<IHealthCheckRepository, EfCoreHealthCheckRepository>();
-        foreach (var entry in OutboxHarvestEntries)
-        {
-            services.AddSingleton(entry);
-        }
         foreach (var entry in RefusalProblemCatalog)
         {
             services.AddSingleton(entry);
@@ -354,7 +345,7 @@ public static class HealthModuleWiring
         return services;
     }
 
-    /// <summary>Composable helper registering every generated service of the module from its partial module root.</summary>
+    /// <summary>Composable helper registering every generated service of the module, called by the generated module entry type.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection.</returns>
     public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddHealthGeneratedServices(services);

@@ -65,7 +65,7 @@ public sealed class RulesRetrievalTests : IClassFixture<RulesRetrievalTests.Larg
         {
             AddFile(prepared, evaluationFile.Relative, evaluationFile.Contents);
         }
-        var result = TestCli.Run("rules", "--root", root, target, "--all");
+        var result = TestCli.Run("record", "rules", "--root", root, target, "--all");
 
         Assert.Equal(0, result.Status);
 
@@ -297,6 +297,7 @@ public sealed class RulesRetrievalTests : IClassFixture<RulesRetrievalTests.Larg
         "backend-state-record" => ("apps/api/src/Modules/Library.Lending/Domain/Loans/States/LoanState.cs", "namespace Library.Lending.Domain.Loans.States;\n\n/// <summary>One lifecycle state of a loan.</summary>\ninternal abstract record LoanState;\n"),
         "backend-value-object" => ("apps/api/src/Library.Kernel/Values/ShelfMark.cs", "namespace Library.Kernel.Values;\n\n/// <summary>One exact shelf mark for a copy.</summary>\npublic sealed record ShelfMark\n{\n    private ShelfMark(string code) => Code = code;\n    public string Code { get; }\n    public static ShelfMark Create(string code) => new(code);\n}\n"),
         "backend-domain-abstraction" => ("apps/api/src/Library.Kernel/Domain/IDomainEvent.cs", "namespace Library.Kernel.Domain;\n\n/// <summary>One immutable business fact an aggregate raised.</summary>\npublic interface IDomainEvent;\n"),
+        "backend-endpoint" => ("apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.cs", "namespace Library.Lending.WebApi.Loans.BorrowCopy;\n\n/// <summary>Borrow copy endpoint.</summary>\n/// <implements>use-case/lending.borrow-copy</implements>\npublic sealed class BorrowCopyEndpoint;\n"),
         "operations-proxy" => ("deploy/Caddyfile", "# <follows>decision/0001-loan-period</follows>\n# The library serves readers behind one proxy.\n\nloans.example {\n\treverse_proxy localhost:8080\n}\n"),
         _ => null,
     };

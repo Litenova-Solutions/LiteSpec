@@ -8,7 +8,7 @@ namespace __NAMESPACE__.Health.Infrastructure.CheckInSender;
 
 /// <summary>Configuration of the check-in-sender adapter.</summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal sealed class CheckInSenderAdapterOptions
+public sealed class CheckInSenderAdapterOptions
 {
     /// <summary>The configuration section binding the check-in-sender adapter options.</summary>
     public const string SectionName = "CheckInSender";

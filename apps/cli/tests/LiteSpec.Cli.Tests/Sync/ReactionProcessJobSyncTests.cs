@@ -1070,9 +1070,9 @@ public sealed class ReactionProcessJobSyncTests
               required: true
             """);
 
-        Assert.Equal(0, TestCli.Run("scaffold", "reaction/lending.send-borrow-notice", "--root", temp.Path).Status);
-        Assert.Equal(0, TestCli.Run("scaffold", "process/lending.loan-follow-up", "--root", temp.Path).Status);
-        Assert.Equal(0, TestCli.Run("scaffold", "job/lending.expire-loans", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "reaction/lending.send-borrow-notice", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "process/lending.loan-follow-up", "--root", temp.Path).Status);
+        Assert.Equal(0, TestCli.Run("sync", "--scaffold", "job/lending.expire-loans", "--root", temp.Path).Status);
 
         var reactionPath = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Reactions", "OnLoanBorrowed", "SendBorrowNoticeOnLoanBorrowedEventHandler.cs");
         var orchestratorPath = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Processes", "LoanFollowUp", "LoanFollowUpProcessOrchestrator.cs");

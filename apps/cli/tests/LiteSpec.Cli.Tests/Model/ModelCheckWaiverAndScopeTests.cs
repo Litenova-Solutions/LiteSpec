@@ -1,3 +1,4 @@
+using System.Globalization;
 using static LiteSpec.Cli.Tests.Model.ModelCheckTests;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
@@ -23,20 +24,57 @@ public sealed class ModelCheckWaiverAndScopeTests
         }
     }
 
-    /// <summary>An open waiver turns its findings into exit 0.</summary>
+    /// <summary>Open waivers, one per finding code, turn their findings into exit 0.</summary>
     /// <proves>litespec/core/waivers#record-accepted-gaps-as-waivers</proves>
     [Fact]
     public void OpenWaiverTurnsItsFindingsIntoExit0()
     {
         using var fixture = ModelFixture.Prepare("large", "use-case-unimplemented");
+        // The overlay deletes the List Loans handler; deleting its generated endpoint too leaves no code behind it, since a generated endpoint counts as code on its own.
+        File.Delete(Path.Combine(fixture.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansEndpoint.generated.cs"));
+        var expiresOn = DateOnly.FromDateTime(DateTime.Today).AddDays(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         WriteWaiver(
             fixture.Path,
             "waiver/list-loans-unimplemented",
             "List Loans Unimplemented",
-            ["use-case-unimplemented", "use-case-endpoint-missing", "screen-offers-drift", "behavior-unrecorded", "step-implementation-missing"],
-            ["use-case/lending.list-loans", "screen/library-app.loans", "step/borrow-and-return.review-loans"],
-            "2035-06-01");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+            ["use-case-unimplemented"],
+            ["use-case/lending.list-loans"],
+            expiresOn);
+        WriteWaiver(
+            fixture.Path,
+            "waiver/list-loans-endpoint-missing",
+            "List Loans Endpoint Missing",
+            ["use-case-endpoint-missing"],
+            ["use-case/lending.list-loans"],
+            expiresOn);
+        WriteWaiver(
+            fixture.Path,
+            "waiver/list-loans-screen-calls",
+            "List Loans Screen Calls",
+            ["behavior-unrecorded"],
+            ["screen/library-app.loans"],
+            expiresOn);
+        WriteWaiver(
+            fixture.Path,
+            "waiver/list-loans-screen-offers",
+            "List Loans Screen Offers",
+            ["screen-offers-drift"],
+            ["screen/library-app.loans"],
+            expiresOn);
+        WriteWaiver(
+            fixture.Path,
+            "waiver/list-loans-endpoint-file",
+            "List Loans Endpoint File",
+            ["sync-drift"],
+            ["use-case/lending.list-loans"],
+            expiresOn);
+        var endpointWaiver = Path.Combine(fixture.Path, ".litespec", "governance", "waivers", "list-loans-endpoint-file", "list-loans-endpoint-file.yaml");
+        // paths sits in canonical field order, after appliesTo and before reason, so the file carries no format drift.
+        var waiverLines = File.ReadAllLines(endpointWaiver).ToList();
+        var reasonIndex = waiverLines.FindIndex(line => line.StartsWith("reason:", StringComparison.Ordinal));
+        waiverLines.InsertRange(reasonIndex, ["paths:", "- apps/api/src/Modules/Library.Lending/WebApi/Loans/ListLoans/ListLoansEndpoint.generated.cs"]);
+        File.WriteAllLines(endpointWaiver, waiverLines);
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         Assert.True(result.Status == 0, result.Output);
     }
 
@@ -53,7 +91,7 @@ public sealed class ModelCheckWaiverAndScopeTests
             ["use-case-unimplemented"],
             ["use-case/lending.list-loans"],
             "2020-01-01");
-        var result = TestCli.Run("model", "check", "--root", fixture.Path, "--format", "json");
+        var result = TestCli.Run("check", "--root", fixture.Path, "--format", "json");
         Assert.Equal(1, result.Status);
     }
 
@@ -72,7 +110,7 @@ public sealed class ModelCheckWaiverAndScopeTests
             WriteStandaloneLink(fixture.Path);
         }
 
-        var result = TestCli.Run(["model", "check", "--root", fixture.Path, "--format", "json"]);
+        var result = TestCli.Run(["check", "--root", fixture.Path, "--format", "json"]);
         Assert.Equal(1, result.Status);
         Assert.Contains(code, result.Output);
     }

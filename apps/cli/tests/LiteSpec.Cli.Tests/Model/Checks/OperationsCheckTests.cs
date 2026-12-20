@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Standards;
@@ -15,7 +16,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("alert-link-missing", check.Output, StringComparison.Ordinal);
@@ -29,7 +30,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertGrafana);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("alert-link-missing", check.Output, StringComparison.Ordinal);
@@ -43,7 +44,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("requirement: requirement/performance.list-loans-latency", "requirement:"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -61,7 +62,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("requirement/performance.list-loans-latency", "requirement/performance.no-such-thing"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -79,7 +80,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("requirement/performance.list-loans-latency", "requirement/borrowing.max-active-loans"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -95,7 +96,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("runbook: runbook/slow-listings", "runbook:"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -113,7 +114,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("runbook/slow-listings", "runbook/no-such-runbook"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -130,7 +131,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("runbook: runbook/slow-listings", "runbook: requirement/borrowing.max-active-loans"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var unlinked = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-link-missing]", StringComparison.Ordinal));
 
@@ -146,7 +147,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing);
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
 
         Assert.True(check.Status == 0, check.Output);
         Assert.DoesNotContain("alert-threshold-drift", check.Output, StringComparison.Ordinal);
@@ -160,7 +161,7 @@ public sealed class OperationsCheckTests
         using var temp = ModelFixture.Prepare("small");
         WriteWatchedSetup(temp.Path, AlertPassing.Replace("histogram_quantile(0.99, rate(list_loans_seconds_bucket[5m])) > 0.3", "up == 0"));
 
-        var check = TestCli.Run("model", "check", "--root", temp.Path);
+        var check = TestCli.Run("check", "--root", temp.Path);
         var drift = check.Output.Split('\n').Single(candidate =>
             candidate.Contains("[alert-threshold-drift]", StringComparison.Ordinal));
 
@@ -532,7 +533,13 @@ public sealed class OperationsCheckTests
         }
         """;
 
-    internal const string WaiverJson = """
+    /// <summary>Gets the day ten days from today, in ISO form: inside the 30-day span a gap waiver may claim.</summary>
+    internal static string ExpiresSoon => DateOnly.FromDateTime(DateTime.Today).AddDays(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Gets the latency waiver record, expiring inside the gap-waiver span from the day the check runs.</summary>
+    internal static string WaiverJson => WaiverTemplate.Replace("__EXPIRES__", ExpiresSoon, StringComparison.Ordinal);
+
+    const string WaiverTemplate = """
         {
           "type": "waiver",
           "id": "waiver/list-loans-latency-unwatched",
@@ -547,7 +554,7 @@ public sealed class OperationsCheckTests
           "closedBy": [
             "requirement/performance.list-loans-latency"
           ],
-          "expiresOn": "2027-06-01",
+          "expiresOn": "__EXPIRES__",
           "reason": "The listing alert ships with the search index.",
           "exitWhen": "The listing-latency-high alert ships and watches the requirement."
         }

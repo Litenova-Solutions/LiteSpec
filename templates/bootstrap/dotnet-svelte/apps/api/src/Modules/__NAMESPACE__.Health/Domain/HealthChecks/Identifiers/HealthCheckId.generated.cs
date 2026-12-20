@@ -9,7 +9,7 @@ using __NAMESPACE__.Kernel.Values;
 namespace __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 
 /// <summary>The identifier of the health-check aggregate.</summary>
-internal readonly record struct HealthCheckId : ITypedId, IParsable<HealthCheckId>
+public readonly record struct HealthCheckId : ITypedId, IParsable<HealthCheckId>
 {
     private HealthCheckId(Guid value)
     {

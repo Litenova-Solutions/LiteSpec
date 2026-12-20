@@ -811,7 +811,7 @@ public sealed class SyncScreenContractTests
             + "offers:\n"
             + "- use-case/catalog.list-titles\n");
 
-        var result = TestCli.Run("model", "render", "--root", temp.Path);
+        var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
         var records = File.ReadAllText(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "litespec-records.ts"));

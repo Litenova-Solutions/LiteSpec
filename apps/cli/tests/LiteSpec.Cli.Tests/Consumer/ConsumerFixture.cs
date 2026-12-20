@@ -48,9 +48,21 @@ static class ConsumerFixture
             {"type":"goal","id":"goal/faster-delivery","title":"Faster Delivery","summary":"Orders reach customers within two days.","statement":"Every order reaches its customer within two days.","measure":"Median days from order to delivery.","target":"Under two days."}
             """,
             null),
+        new(".litespec/intent/flows/submit-and-reimburse/submit-and-reimburse.yaml",
+            """
+            {"type":"flow","id":"flow/submit-and-reimburse","title":"Submit and Reimburse","actor":"actor/customer","serves":["goal/faster-delivery"],"summary":"A customer submits a claim and is reimbursed.","finishedWhen":"The customer holds the reimbursement.","startedWhen":"The customer has a claim to submit.","steps":[{"id":"step/submit-and-reimburse.submit-claim","title":"Submit Claim","statement":"The customer submits the order.","actor":"actor/customer","carries":["requirement/pricing.flat-fee"],"branches":[{"when":"The shop refuses the claim.","ends":"The claim is refused and nothing is reimbursed."}]}]}
+            """,
+            """
+            # Submit and Reimburse
+
+            ## Example
+
+            Alex submits a claim on Monday and is reimbursed by Friday.
+
+            """),
         new(".litespec/intent/problems/slow-delivery/slow-delivery.yaml",
             """
-            {"type":"problem","id":"problem/slow-delivery","title":"Slow Delivery","summary":"Orders take weeks to arrive.","statement":"Orders take weeks to arrive.","affects":["actor/customer"],"failureCases":["An order waits weeks for delivery while the customer asks the shop where it is.","The customer cancels the order after waiting past the promised date."],"workaround":"Customers call the shop to ask where the order is. The shop answers from memory with no record of the wait.","cost":"Each waiting order costs the shop one support call and risks one canceled order.","resolutionCriteria":["Every order reaches its customer within two days.","The customer sees the delivery date without asking the shop."]}
+            {"type":"problem","id":"problem/slow-delivery","title":"Slow Delivery","summary":"Orders take weeks to arrive.","statement":"Orders take weeks to arrive.","evidence":[{"claim":"Orders take weeks to arrive while customers wait for delivery.","source":"Support log from the last sale week.","readOn":"2026-01-01","kind":"observed"}],"affects":["actor/customer"],"failureCases":["An order waits weeks for delivery while the customer asks the shop where it is.","The customer cancels the order after waiting past the promised date."],"workaround":"Customers call the shop to ask where the order is. The shop answers from memory with no record of the wait.","cost":"Each waiting order costs the shop one support call and risks one canceled order.","resolutionCriteria":["Every order reaches its customer within two days.","The customer sees the delivery date without asking the shop."]}
             """,
             null),
         new(".litespec/product.yaml",
@@ -158,7 +170,7 @@ static class ConsumerFixture
             null),
         new(".litespec/behavior/modules/orders/aggregates/order-claims/domain-events/order-canceled/order-canceled.yaml",
             """
-            {"type":"domain-event","id":"domain-event/order-claim.order-canceled","title":"Order canceled","meaning":"An order claim was canceled.","fields":[{"name":"orderId","type":"text"}]}
+            {"type":"domain-event","id":"domain-event/order-claim.order-canceled","title":"Order canceled","meaning":"An order claim was canceled.","fields":[{"name":"orderId","type":"text"}],"ignored":true}
             """,
             null),
         new(".litespec/behavior/modules/orders/aggregates/order-claims/aggregate.yaml",
@@ -187,7 +199,7 @@ static class ConsumerFixture
             """),
         new(".litespec/behavior/modules/orders/aggregates/order-claims/use-cases/cancel-order/cancel-order.yaml",
             """
-            {"type":"use-case","id":"use-case/orders.cancel-order","title":"Cancel order","kind":"command","summary":"A customer cancels an order claim before shipment.","access":{"grant":"permission/cancel-order","tenant":"own"},"via":["entry-point/web"],"inputs":[{"name":"orderId","meaning":"The order the customer cancels.","type":"id","identifies":"aggregate/orders.order-claim","required":true,"origin":"caller","classification":"internal"}],"writes":["aggregate/orders.order-claim"],"idempotency":{"mode":"key","key":"{orderId}","scope":"tenant","replay":"returns-first-result"},"audit":{"level":"required","category":"monetary-action","targetKind":"order claim"},"raises":["domain-event/order-claim.order-canceled"],"fulfills":["requirement/pricing.flat-fee"],"steps":[{"statement":"The customer sends the order identifier.","cites":["aggregate/orders.order-claim"]},{"statement":"Orders checks the cancel rule against the shipment.","cites":["rule/order-claim.cancel-before-shipment-only"]},{"statement":"Orders refuses the cancel with `orders.cancel-refused` when the shipment already left.","cites":["result/cancel-order.cancel-refused","rule/order-claim.cancel-before-shipment-only"]},{"statement":"Orders cancels the claim and raises the canceled event.","cites":["result/cancel-order.order-canceled","domain-event/order-claim.order-canceled","aggregate/orders.order-claim"]}],"results":[{"id":"result/cancel-order.order-canceled","title":"Order canceled","outcome":"success","meaning":"The order claim was canceled."},{"id":"result/cancel-order.cancel-refused","title":"Cancel refused","outcome":"refusal","refusal":"refusal/orders.cancel-refused","message":"The shipment already left, so the cancel is refused."}]}
+            {"type":"use-case","id":"use-case/orders.cancel-order","title":"Cancel order","kind":"command","summary":"A customer cancels an order claim before shipment.","access":{"grant":"permission/cancel-order","tenant":"own"},"via":["entry-point/web"],"http":{"method":"POST","route":"/orders/{orderId}/cancel"},"inputs":[{"name":"orderId","meaning":"The order the customer cancels.","type":"id","identifies":"aggregate/orders.order-claim","required":true,"origin":"caller","classification":"internal"}],"writes":["aggregate/orders.order-claim"],"idempotency":{"mode":"key","key":"{orderId}","scope":"tenant","replay":"returns-first-result"},"audit":{"level":"required","category":"monetary-action","targetKind":"aggregate/orders.order-claim","target":"orderId"},"raises":["domain-event/order-claim.order-canceled"],"fulfills":["requirement/pricing.flat-fee"],"steps":[{"statement":"The customer sends the order identifier.","cites":["aggregate/orders.order-claim"]},{"statement":"Orders checks the cancel rule against the shipment.","cites":["rule/order-claim.cancel-before-shipment-only"]},{"statement":"Orders refuses the cancel with `orders.cancel-refused` when the shipment already left.","cites":["result/cancel-order.cancel-refused","rule/order-claim.cancel-before-shipment-only"]},{"statement":"Orders cancels the claim and raises the canceled event.","cites":["result/cancel-order.order-canceled","domain-event/order-claim.order-canceled","aggregate/orders.order-claim"]}],"results":[{"id":"result/cancel-order.order-canceled","title":"Order canceled","outcome":"success","meaning":"The order claim was canceled."},{"id":"result/cancel-order.cancel-refused","title":"Cancel refused","outcome":"refusal","refusal":"refusal/orders.cancel-refused","message":"The shipment already left, so the cancel is refused."}]}
             """,
             null),
     ];
@@ -417,7 +429,7 @@ static class ConsumerFixture
         // so the controlled UI validator stays out of these cases.
         var project = new JsonObject
         {
-            ["schemaVersion"] = 1,
+            ["schemaVersion"] = 2,
             ["project"] = new JsonObject { ["name"] = "fixture" },
             ["size"] = "small",
             ["stacks"] = new JsonArray("dotnet"),
