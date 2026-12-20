@@ -44,17 +44,3 @@ internal abstract record LoanState
             ? result
             : throw new ArgumentException($"The loan state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The loan is open.</summary>
-internal sealed record LoanActiveState : LoanState
-{
-    /// <inheritdoc />
-    public override string Code => ActiveCode;
-}
-
-/// <summary>The copy came back.</summary>
-internal sealed record LoanReturnedState : LoanState
-{
-    /// <inheritdoc />
-    public override string Code => ReturnedCode;
-}

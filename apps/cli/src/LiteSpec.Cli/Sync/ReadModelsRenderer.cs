@@ -15,7 +15,8 @@ namespace LiteSpec.Cli.Sync;
 ///     Contracts project, internal otherwise, carrying the typed fields its
 ///     record states, with the typed identifier of the aggregate it is keyed by
 ///     as its identity when no declared field already carries that identity, one
-///     composite key struct when the record keys the model by a tuple of fields,
+///     composite key struct in its own file when the record keys the model by a
+///     tuple of fields,
 ///     that composite key as the <c>Id</c> identity of a tuple-keyed model, and a
 ///     <c>Version</c> concurrency property when the closed EF Core binding
 ///     requires one. Under that binding the document is instead a sealed class
@@ -47,13 +48,14 @@ static class ReadModelsRenderer
         bool UseClassStyle = false);
 
     /// <summary>
-    ///     Renders one read model as C#: the composite key struct when the record keys
-    ///     the model by a tuple, then a sealed record with one positional parameter
+    ///     Renders one read model as C#: a sealed record with one positional parameter
     ///     per declared field in record order, public when the model is keyed because
     ///     its cross-module reader interface is public and internal otherwise, the
     ///     keyed aggregate's typed identifier first when no declared field already
     ///     carries it, the composite key as <c>Id</c> first on a tuple-keyed model, and a
-    ///     <c>Version</c> parameter last when the dialect requires one. With
+    ///     <c>Version</c> parameter last when the dialect requires one. The composite
+    ///     key struct of a tuple-keyed model renders into its own file through
+    ///     <see cref="RenderKeyDotnet" />. With
     ///     <see cref="ReadModel.UseClassStyle" /> the document renders as a sealed
     ///     class with one private-set property per parameter and a
     ///     constructor taking every parameter, for EF Core projection updates. An
@@ -74,19 +76,7 @@ static class ReadModelsRenderer
         bool isPublic = false)
     {
         var pascal = SyncNaming.ModulePascal(model.Name);
-        // A keyed model is returned by the public cross-module reader interface
-        // in the Contracts namespace, so the document, its composite key struct,
-        // and its nested records must be public too. An internal document behind
-        // a public interface does not compile (CS0050). An unkeyed model gets no
-        // reader, so it stays internal unless a Contracts placement applies.
-        var emitPublic = isPublic
-            || @namespace.Contains(".Contracts.", StringComparison.Ordinal)
-            || model.KeyType is not null
-            || model.KeyFields.Count > 0
-            || (projectModel is not null
-                && Identifiers.TrySplit(model.RecordId, out _, out var home, out var rmName)
-                && SyncPlan.HasSeparateContractsProject(projectModel, home ?? rmName));
-        var visibility = emitPublic ? "public" : "internal";
+        var visibility = VisibilityOf(model, @namespace, projectModel, isPublic);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -99,9 +89,6 @@ static class ReadModelsRenderer
         usings.UnionWith(projectModel is not null && target is not null
             ? SyncPlan.FieldUsingsOf(model.Fields, @namespace, projectModel, target)
             : SyncPlan.FieldUsingsOf(model.Fields, @namespace));
-        usings.UnionWith(projectModel is not null && target is not null
-            ? SyncPlan.FieldUsingsOf(model.KeyFields, @namespace, projectModel, target)
-            : SyncPlan.FieldUsingsOf(model.KeyFields, @namespace));
 
         if (model.KeyNamespace is { Length: > 0 })
         {
@@ -119,25 +106,6 @@ static class ReadModelsRenderer
         }
 
         lines.Add($"namespace {@namespace};");
-
-        if (model.KeyFields.Count > 0)
-        {
-            lines.Add("");
-            lines.Add($"/// <summary>The composite key of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))} read model.</summary>");
-            lines.Add($"{visibility} readonly record struct {pascal}Key(");
-
-            var keyTaken = new HashSet<string>(StringComparer.Ordinal);
-
-            for (var index = 0; index < model.KeyFields.Count; index++)
-            {
-                var field = model.KeyFields[index];
-                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), keyTaken);
-                var comma = index + 1 < model.KeyFields.Count ? "," : ");";
-
-                lines.Add($"    {field.CSharpType} {parameter}{comma}");
-            }
-        }
-
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(model.Summary.Length > 0 ? model.Summary : model.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(model.RecordId));
@@ -176,6 +144,94 @@ static class ReadModelsRenderer
         }
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the composite key struct of a tuple-keyed read model as C#: one
+    ///     <c>readonly record struct</c> holding only the tuple key parts, in the
+    ///     document's folder and namespace, carrying the document's visibility. The
+    ///     caller emits it beside the document file only when the model declares
+    ///     tuple key parts.
+    /// </summary>
+    /// <param name="model">The read model, its fields and its key.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project; a keyed model is public regardless, because its reader interface is public.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderKeyDotnet(
+        ReadModel model,
+        string @namespace,
+        ProjectModel? projectModel = null,
+        SyncTarget? target = null,
+        bool isPublic = false)
+    {
+        var pascal = SyncNaming.ModulePascal(model.Name);
+        var visibility = VisibilityOf(model, @namespace, projectModel, isPublic);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        usings.UnionWith(projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(model.KeyFields, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(model.KeyFields, @namespace));
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add($"/// <summary>The composite key of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))} read model.</summary>");
+        lines.Add($"{visibility} readonly record struct {pascal}Key(");
+
+        var keyTaken = new HashSet<string>(StringComparer.Ordinal);
+
+        for (var index = 0; index < model.KeyFields.Count; index++)
+        {
+            var field = model.KeyFields[index];
+            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), keyTaken);
+            var comma = index + 1 < model.KeyFields.Count ? "," : ");";
+
+            lines.Add($"    {field.CSharpType} {parameter}{comma}");
+        }
+
+        if (model.KeyFields.Count == 0)
+        {
+            lines[^1] = $"{visibility} readonly record struct {pascal}Key();";
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The visibility of one read-model document and its composite key: public when the model is keyed because its cross-module reader interface is public or when a Contracts placement applies, and internal otherwise. A keyed model is returned by the public cross-module reader interface in the Contracts namespace, so the document, its composite key struct, and its nested records must be public too; an internal document behind a public interface does not compile. An unkeyed model gets no reader, so it stays internal unless a Contracts placement applies.</summary>
+    /// <param name="model">The read model being judged.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project.</param>
+    /// <returns>The accessibility modifier (<c>public</c> or <c>internal</c>).</returns>
+    private static string VisibilityOf(ReadModel model, string @namespace, ProjectModel? projectModel, bool isPublic)
+    {
+        var emitPublic = isPublic
+            || @namespace.Contains(".Contracts.", StringComparison.Ordinal)
+            || model.KeyType is not null
+            || model.KeyFields.Count > 0
+            || (projectModel is not null
+                && Identifiers.TrySplit(model.RecordId, out _, out var home, out var rmName)
+                && SyncPlan.HasSeparateContractsProject(projectModel, home ?? rmName));
+
+        return emitPublic ? "public" : "internal";
     }
 
     /// <summary>Adds the sealed class form of one read model: a constructor taking every parameter, one private-set property per parameter, and an <c>ApplyUpdate</c> method so an EF Core projection mutates a tracked instance in place.</summary>
@@ -394,7 +450,7 @@ static class ReadModelsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated read-model document files when linked. Any hand-written read model declaring the document type in the target folder, partial or non-partial, suppresses its generated document, so the two never collide as duplicate types. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
+    /// <summary>Collects generated read-model document files when linked. Any hand-written read model declaring the document type in the target folder, partial or non-partial, suppresses its generated document, so the two never collide as duplicate types; the composite key file of a tuple-keyed model is suppressed independently by a hand-written type of its own name. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -433,8 +489,9 @@ static partial class SyncPlan
                 UseClassStyle: usesEfCore);
             var (folder, readModelNamespace, _, separateContracts) = ReadModelHomeOf(model, target, module, name);
             var targetPath = Path.Combine(folder, $"{pascal}.generated.cs");
+            var bypass = CurrentOptions.BypassSuppression;
 
-            if (!CurrentOptions.BypassSuppression
+            if (!bypass
                 && HandWrittenSuppressorOf(folder, pascal) is { } suppressor)
             {
                 RecordAudit(new SyncAuditEntry(
@@ -446,13 +503,39 @@ static partial class SyncPlan
                     RelativeTo(model.Config.Root, suppressor.Path),
                     suppressor.Trigger,
                     $"Hand-written read model '{pascal}' suppresses the generated document."));
-
-                continue;
+            }
+            else
+            {
+                files.Add(new SyncedFile(
+                    targetPath,
+                    ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target, separateContracts)));
             }
 
-            files.Add(new SyncedFile(
-                targetPath,
-                ReadModelsRenderer.RenderDotnet(readModel, readModelNamespace, model, target, separateContracts)));
+            if (keyFields.Count > 0)
+            {
+                var keyPascal = pascal + "Key";
+                var keyPath = Path.Combine(folder, $"{keyPascal}.generated.cs");
+
+                if (!bypass
+                    && HandWrittenSuppressorOf(folder, keyPascal) is { } keySuppressor)
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        RelativeTo(model.Config.Root, keyPath),
+                        "suppressed",
+                        RelativeTo(model.Config.Root, keySuppressor.Path),
+                        keySuppressor.Trigger,
+                        $"Hand-written composite key '{keyPascal}' suppresses the generated composite key."));
+                }
+                else
+                {
+                    files.Add(new SyncedFile(
+                        keyPath,
+                        ReadModelsRenderer.RenderKeyDotnet(readModel, readModelNamespace, model, target, separateContracts)));
+                }
+            }
         }
     }
 

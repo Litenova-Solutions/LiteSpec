@@ -88,6 +88,125 @@ public sealed class SyncCommandTests
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
+    /// <summary>Sync writes no file into a phantom test folder that no project file anchors when a real test project file exists beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncSkipsPhantomTestFolderWhenProjectFilesExist()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendGenerate(temp.Path, """
+            sync:
+            - kind: refusal-codes
+              stack: dotnet
+              path: apps/api/tests/Library.Billing.UnitTests/Generated
+              namespace: Library.Billing.UnitTests.Generated
+            """);
+        var phantomFolder = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Billing.UnitTests");
+        Assert.False(Directory.Exists(phantomFolder), "precondition: no phantom test folder stands on disk");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.False(Directory.Exists(phantomFolder), "no phantom test folder is invented");
+    }
+
+    /// <summary>Sync writes no file into a phantom module folder that no project file anchors when a real module project file exists beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncSkipsPhantomModuleFolderWhenProjectFilesExist()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendGenerate(temp.Path, """
+            sync:
+            - kind: refusal-codes
+              stack: dotnet
+              path: apps/api/src/Modules/Library.Billing
+              namespace: Library.Billing.{Module}
+            """);
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        File.WriteAllText(Path.Combine(moduleFolder, "Library.Lending.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        var phantomFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing");
+        Assert.False(Directory.Exists(phantomFolder), "precondition: no phantom module folder stands on disk");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.False(Directory.Exists(phantomFolder), "no phantom module folder is invented");
+    }
+
+    /// <summary>Sync deletes an orphan generated file in a retired subfolder the current plan no longer writes into, and prunes the empty folder afterward.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncDeletesOrphanGeneratedFilesInRetiredFoldersAndPrunesThem()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendGenerate(temp.Path, """
+            sync:
+            - kind: refusal-codes
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var retiredFolder = Path.Combine(moduleFolder, "Retired");
+        var orphanFolder = Path.Combine(retiredFolder, "OldGenerated");
+        Directory.CreateDirectory(orphanFolder);
+        var orphan = Path.Combine(orphanFolder, "Orphan.generated.cs");
+        File.WriteAllText(orphan, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n// stale generated file\n");
+        File.Delete(Path.Combine(moduleFolder, "Generated", "RefusalCodes.generated.cs"));
+
+        var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
+        Assert.Equal(1, drifted.Status);
+        Assert.Contains("Orphan.generated.cs", drifted.Stdout);
+        Assert.True(File.Exists(orphan), "check mode deletes nothing");
+        Assert.True(Directory.Exists(orphanFolder), "check mode prunes nothing");
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        Assert.False(File.Exists(orphan), "the orphan generated file is deleted");
+        Assert.False(Directory.Exists(orphanFolder), "the empty retired subfolder is pruned");
+        Assert.False(Directory.Exists(retiredFolder), "the empty retired folder is pruned");
+        Assert.True(Directory.Exists(moduleFolder), "the module folder itself is kept");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "RefusalCodes.generated.cs")), "the synced file is written");
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>Sync resolves the withheld tests target to the existing withheld project folder on disk instead of inventing a second folder beside it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncResolvesWithheldTestsToTheExistingWithheldProjectFolder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var withheldRoot = Path.Combine(temp.Path, ".litespec", "proof", "withheld");
+        var withheldProject = Path.Combine(withheldRoot, "Library.Withheld.Tests");
+        Directory.CreateDirectory(withheldProject);
+        File.WriteAllText(Path.Combine(withheldProject, "Library.Withheld.Tests.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(withheldRoot, "late-fee-cases.yaml"),
+            "cases:\n- cites: rule/loan.late-fee-totals\n  days: 3\n  fee: 1.5\n");
+
+        var config = ConsumerConfig.Load(temp.Path);
+        var model = ModelBuilder.Build(config);
+
+        var withheldTarget = Assert.Single(SyncPlan.DeriveTargets(model), target => target.Kind == "withheld-tests");
+        Assert.Equal(".litespec/proof/withheld/Library.Withheld.Tests", withheldTarget.Path);
+
+        var plan = SyncPlan.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(FilterKind: "withheld-tests", SkipDeletions: true));
+
+        Assert.Empty(plan.Errors);
+        var files = plan.Files
+            .Where(file => file.AbsolutePath.Contains("withheld", StringComparison.OrdinalIgnoreCase))
+            .ToList();
+        Assert.NotEmpty(files);
+        Assert.All(files, file => Assert.Contains("Library.Withheld.Tests", file.AbsolutePath));
+        Assert.All(files, file => Assert.Contains("namespace Library.Withheld.Tests;", file.Content));
+        Assert.DoesNotContain(
+            plan.Files,
+            file => file.AbsolutePath.Contains("Library.WithheldTests" + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+    }
+
     /// <summary>Sync --check exits 1 listing the drifted file, and a resync clears it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

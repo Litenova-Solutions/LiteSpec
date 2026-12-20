@@ -48,24 +48,3 @@ internal abstract record HoldState
             ? result
             : throw new ArgumentException($"The hold state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The reader gave up the hold.</summary>
-internal sealed record HoldCanceledState : HoldState
-{
-    /// <inheritdoc />
-    public override string Code => CanceledCode;
-}
-
-/// <summary>The copy waits on the pickup shelf.</summary>
-internal sealed record HoldReadyState : HoldState
-{
-    /// <inheritdoc />
-    public override string Code => ReadyCode;
-}
-
-/// <summary>The hold waits for its copy.</summary>
-internal sealed record HoldWaitingState : HoldState
-{
-    /// <inheritdoc />
-    public override string Code => WaitingCode;
-}

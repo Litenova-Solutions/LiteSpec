@@ -48,24 +48,3 @@ internal abstract record CopyState
             ? result
             : throw new ArgumentException($"The copy state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The copy sits on its shelf.</summary>
-internal sealed record CopyAvailableState : CopyState
-{
-    /// <inheritdoc />
-    public override string Code => AvailableCode;
-}
-
-/// <summary>A reader holds the copy.</summary>
-internal sealed record CopyOnLoanState : CopyState
-{
-    /// <inheritdoc />
-    public override string Code => OnLoanCode;
-}
-
-/// <summary>The copy left lending.</summary>
-internal sealed record CopyRetiredState : CopyState
-{
-    /// <inheritdoc />
-    public override string Code => RetiredCode;
-}

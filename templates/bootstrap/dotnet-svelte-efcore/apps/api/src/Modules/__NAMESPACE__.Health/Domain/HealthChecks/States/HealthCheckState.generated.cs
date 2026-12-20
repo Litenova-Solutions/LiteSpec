@@ -40,10 +40,3 @@ internal abstract record HealthCheckState
             ? result
             : throw new ArgumentException($"The health-check state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The check-in is stored with its time and note.</summary>
-internal sealed record HealthCheckRecordedState : HealthCheckState
-{
-    /// <inheritdoc />
-    public override string Code => RecordedCode;
-}

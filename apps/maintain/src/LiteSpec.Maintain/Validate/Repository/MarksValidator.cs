@@ -54,6 +54,12 @@ internal sealed class MarksValidator
 
                 foreach (var project in Directory.GetFiles(kindRoot, "*.csproj", SearchOption.AllDirectories).OrderBy(name => name, StringComparer.Ordinal))
                 {
+                    var relative = PathText.Relative(kindRoot, project);
+                    if (relative.Split('/').Any(segment => segment is "bin" or "obj" or "Fixtures"))
+                    {
+                        continue;
+                    }
+
                     projects.Add((Path.GetDirectoryName(project)!, source));
                 }
             }

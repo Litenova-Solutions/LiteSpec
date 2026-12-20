@@ -466,6 +466,7 @@ public sealed class PlacementV7ContractTests
     {
         using var temp = TestCli.Temp("placement");
         var model = TestStubModel(temp.Path, null);
+        WriteSource(TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.IntegrationTests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
             "namespace Library.IntegrationTests.Support.Ports;\n\npublic sealed class ReceiptPortStub\n{\n}\n");
@@ -502,6 +503,7 @@ public sealed class PlacementV7ContractTests
     {
         using var temp = TestCli.Temp("placement");
         var model = TestStubModel(temp.Path, null);
+        WriteSource(TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.IntegrationTests", "Support", "Ports", "ReceiptPortStub.generated.cs"),
             "namespace Library.IntegrationTests.Support.Ports;\n\npublic sealed partial class ReceiptPortStub\n{\n}\n");
@@ -608,6 +610,7 @@ public sealed class PlacementV7ContractTests
         WriteSource(
             ModuleFile(temp.Path, "Domain", "Expenses", "Expense.cs"),
             "namespace Library.Spending.Domain.Expenses;\n\npublic sealed class Expense\n{\n}\n");
+        WriteSource(TestFile(temp.Path, "Library.Spending.UnitTests", "Library.Spending.UnitTests.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.Spending.UnitTests", "Expenses", "ExpenseDomainTests.cs"),
             "namespace Library.Spending.UnitTests.Expenses;\n\npublic sealed class ExpenseDomainTests\n{\n}\n");
@@ -622,6 +625,7 @@ public sealed class PlacementV7ContractTests
     {
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
+        WriteSource(TestFile(temp.Path, "Library.ArchitectureTests", "Library.ArchitectureTests.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.ArchitectureTests", "LayerBoundaryArchitectureTests.cs"),
             "namespace Library.ArchitectureTests;\n\npublic sealed class LayerBoundaryArchitectureTests\n{\n}\n");
@@ -637,6 +641,7 @@ public sealed class PlacementV7ContractTests
     {
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
+        WriteSource(TestFile(temp.Path, "Library.Kernel.UnitTests", "Library.Kernel.UnitTests.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.Kernel.UnitTests", "Domain", "MoneyDomainTests.cs"),
             "namespace Library.Kernel.UnitTests.Domain;\n\npublic sealed class MoneyDomainTests\n{\n}\n");
@@ -652,6 +657,7 @@ public sealed class PlacementV7ContractTests
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
         WriteSource(Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel", "Library.Travel.csproj"), "<Project></Project>\n");
+        WriteSource(TestFile(temp.Path, "Library.Travel.UnitTests", "Library.Travel.UnitTests.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.Travel.UnitTests", "Travel", "TravelRatesDomainTests.cs"),
             "namespace Library.Travel.UnitTests.Travel;\n\npublic sealed class TravelRatesDomainTests\n{\n}\n");
@@ -753,6 +759,7 @@ public sealed class PlacementV7ContractTests
     {
         using var temp = TestCli.Temp("placement");
         var model = BackendModel(temp.Path);
+        WriteSource(TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Library.IntegrationTests.TestKit.csproj"), "<Project></Project>\n");
         WriteSource(
             TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Host", "ComposedTestHost.cs"),
             "namespace Library.IntegrationTests.TestKit.Host;\n\npublic sealed class ComposedTestHost\n{\n}\n");

@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
@@ -571,7 +572,7 @@ static class DomainExceptionsRenderer
                 plural,
                 "Exceptions");
             if (!SyncPlan.CurrentOptions.BypassSuppression
-                && HasHandWrittenException(folder, shell.ClassName))
+                && HasHandWrittenException(folder, shell))
             {
                 continue;
             }
@@ -585,11 +586,23 @@ static class DomainExceptionsRenderer
         }
     }
 
-    /// <summary>Whether a hand-written exception file anywhere under the aggregate Exceptions folder declares the exception class with a parameterized constructor (such as custom context arguments) that a generated parameterless shell cannot replace.</summary>
+    /// <summary>
+    ///     Whether a hand-written exception file anywhere under the aggregate Exceptions
+    ///     folder suppresses the generated shell of one refusal. A declaration suppresses
+    ///     the shell when it cannot be replaced by the generated class without losing
+    ///     hand-written behavior: it declares a parameterized constructor, such as custom
+    ///     context arguments, or it does not carry the refusal code as an override returning
+    ///     the shell code. A complete hand-written exception with no parameterized
+    ///     constructor that already overrides <c>Code</c> with the shell code does not
+    ///     suppress generation, so its generated shell stands beside it and no
+    ///     sync-suppressed finding names the pair. A parameterless declaration with no
+    ///     <c>Code</c> override suppresses the shell, so no second declaration of the
+    ///     sealed, non-partial class is generated beside it.
+    /// </summary>
     /// <param name="exceptionsFolder">The aggregate Exceptions folder the generated exception file would land in.</param>
-    /// <param name="exceptionName">The exception class name a generated shell would declare.</param>
-    /// <returns>True when a non-generated file under the folder declares the exception class with at least one constructor parameter; otherwise false.</returns>
-    private static bool HasHandWrittenException(string exceptionsFolder, string exceptionName)
+    /// <param name="shell">The exception shell a generated file would declare.</param>
+    /// <returns>True when a non-generated file under the folder declares a suppressing exception class; otherwise false.</returns>
+    private static bool HasHandWrittenException(string exceptionsFolder, DomainExceptionShell shell)
     {
         if (!Directory.Exists(exceptionsFolder))
         {
@@ -601,7 +614,8 @@ static class DomainExceptionsRenderer
             foreach (var file in Directory.GetFiles(exceptionsFolder, "*.cs", SearchOption.AllDirectories)
                 .OrderBy(path => path, StringComparer.Ordinal))
             {
-                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || SyncPlan.IsDeletedPath(file))
                 {
                     continue;
                 }
@@ -619,18 +633,9 @@ static class DomainExceptionsRenderer
 
                 foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
-                    if (declaration.Parent is TypeDeclarationSyntax
-                        || !string.Equals(declaration.Identifier.ValueText, exceptionName, StringComparison.Ordinal))
-                    {
-                        continue;
-                    }
-
-                    var hasParameterizedCtor = declaration.Members
-                        .OfType<ConstructorDeclarationSyntax>()
-                        .Any(ctor => ctor.ParameterList.Parameters.Count > 0)
-                        || (declaration.ParameterList is { Parameters.Count: > 0 });
-
-                    if (hasParameterizedCtor)
+                    if (declaration.Parent is not TypeDeclarationSyntax
+                        && string.Equals(declaration.Identifier.ValueText, shell.ClassName, StringComparison.Ordinal)
+                        && SuppressesShell(declaration, shell.Code))
                     {
                         return true;
                     }
@@ -643,6 +648,91 @@ static class DomainExceptionsRenderer
         }
 
         return false;
+    }
+
+    /// <summary>Whether one hand-written exception declaration suppresses its generated shell: it declares a parameterized constructor a generated shell cannot replace, or it does not carry the refusal code as an override returning the shell code.</summary>
+    /// <param name="declaration">The hand-written exception type declaration.</param>
+    /// <param name="code">The refusal code the generated shell carries.</param>
+    /// <returns>True when the declaration suppresses the generated shell; otherwise false.</returns>
+    private static bool SuppressesShell(TypeDeclarationSyntax declaration, string code)
+    {
+        var hasParameterizedCtor = declaration.Members
+            .OfType<ConstructorDeclarationSyntax>()
+            .Any(ctor => ctor.ParameterList.Parameters.Count > 0)
+            || (declaration.ParameterList is { Parameters.Count: > 0 });
+
+        return hasParameterizedCtor || !CarriesCode(declaration, code);
+    }
+
+    /// <summary>Whether one hand-written exception declaration carries the refusal code as an override property returning the code as a string literal.</summary>
+    /// <param name="declaration">The hand-written exception type declaration.</param>
+    /// <param name="code">The refusal code to match.</param>
+    /// <returns>True when a <c>Code</c> override returns the refusal code literal; otherwise false.</returns>
+    private static bool CarriesCode(TypeDeclarationSyntax declaration, string code)
+    {
+        foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            if (!string.Equals(property.Identifier.ValueText, "Code", StringComparison.Ordinal)
+                || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.OverrideKeyword)))
+            {
+                continue;
+            }
+
+            if (string.Equals(StringLiteralOf(property), code, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The string literal a property returns through an expression body or a getter return, unwrapping parentheses, or null when it returns no single string literal.</summary>
+    /// <param name="property">The property declaration to read.</param>
+    /// <returns>The returned string literal value, or null when the property returns no single string literal.</returns>
+    private static string? StringLiteralOf(PropertyDeclarationSyntax property)
+    {
+        if (property.ExpressionBody is { } expressionBody)
+        {
+            return StringLiteralOf(expressionBody.Expression);
+        }
+
+        var getter = property.AccessorList?.Accessors
+            .FirstOrDefault(accessor => accessor.Keyword.IsKind(SyntaxKind.GetKeyword));
+
+        if (getter is null)
+        {
+            return null;
+        }
+
+        if (getter.ExpressionBody is { } getterBody)
+        {
+            return StringLiteralOf(getterBody.Expression);
+        }
+
+        var returnStatement = getter.Body?.Statements.OfType<ReturnStatementSyntax>().FirstOrDefault();
+
+        return returnStatement?.Expression is { } returned ? StringLiteralOf(returned) : null;
+    }
+
+    /// <summary>The string literal value of one expression, unwrapping parentheses, or null when the expression is not a single string literal.</summary>
+    /// <param name="expression">The expression to read.</param>
+    /// <returns>The string literal value, or null when the expression is not a single string literal.</returns>
+    private static string? StringLiteralOf(ExpressionSyntax expression)
+    {
+        var current = expression;
+
+        while (current is ParenthesizedExpressionSyntax parenthesized)
+        {
+            current = parenthesized.Expression;
+        }
+
+        if (current is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
+        {
+            return literal.Token.ValueText;
+        }
+
+        return null;
     }
 
 }

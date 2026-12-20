@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Text.Json;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Cache;
 using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Checks.Behavior;
@@ -138,6 +139,7 @@ static partial class Checker
         Implementation(ClosedTestFolderChecks.Run),
         Implementation(FrontendPlacementChecks.Run),
         Implementation(ClosedFolderChecks.Run),
+        Any(ClosedWorkspaceChecks.Run),
         Implementation(IdentifierPlacementChecks.Run),
         Implementation(DefinitionChecks.Run),
         Implementation(IdempotencyReplayChecks.Run),
@@ -412,10 +414,15 @@ static partial class Checker
             .ToList();
 
         // A scoped check reports only the findings of its affected modules and their direct
-        // contract dependents, exactly the findings a full run scopes to the same modules.
+        // contract dependents, exactly the findings a full run scopes to the same modules. A
+        // finding whose attributed module no record declares is global, so a scoped run never
+        // drops it for naming a module outside the declared set.
         if (scope is not null)
         {
-            findings.RemoveAll(finding => !ModelBuilder.InScope(model, finding, scope));
+            var declaredModules = ClosedFolderChecks.DeclaredModules(model);
+            findings.RemoveAll(finding =>
+                !IsUndeclaredModuleFinding(model, finding, declaredModules)
+                && !ModelBuilder.InScope(model, finding, scope));
         }
 
         // Waivers partition against the full model, so a waiver recorded outside the scope
@@ -433,6 +440,100 @@ static partial class Checker
         }
 
         return result;
+    }
+
+    /// <summary>Whether the finding belongs to a module no record declares, so every scope reports it as a global finding.</summary>
+    /// <param name="model">The built project model resolving the finding subject and the declared modules.</param>
+    /// <param name="finding">The finding to test.</param>
+    /// <param name="declaredModules">The module names the records declare.</param>
+    /// <returns>True when the finding attributes to a module outside the declared set; otherwise false.</returns>
+    private static bool IsUndeclaredModuleFinding(ProjectModel model, Finding finding, List<string> declaredModules)
+    {
+        var module = AttributedModuleOf(model, finding);
+
+        return module is { Length: > 0 }
+            && !declaredModules.Any(declared => ModelOptions.ModuleMatches(declared, module));
+    }
+
+    /// <summary>The module a finding belongs to: its subject record's module, else its record file's module folder, else its code file's module folder.</summary>
+    /// <param name="model">The built project model resolving the finding subject.</param>
+    /// <param name="finding">The finding to attribute.</param>
+    /// <returns>The attributed module name, or null when no module attributes the finding.</returns>
+    private static string? AttributedModuleOf(ProjectModel model, Finding finding)
+    {
+        Record? subject = null;
+
+        if (finding.Subject is not null
+            && model.ById.TryGetValue(Identifiers.BaseId(finding.Subject), out var found))
+        {
+            subject = found;
+        }
+
+        string? codeModule = null;
+
+        if (finding.Path.Length > 0
+            && LiteSpec.Cli.Model.Readers.Dotnet.SourceRoots.ModulePath(model.Config, finding.Path) is { Length: > 0 } segments)
+        {
+            codeModule = segments[0];
+        }
+
+        return subject?.Module
+            ?? (finding.Path.Length > 0 ? RecordPlacement.ModuleOf(finding.Path, model.Config) : null)
+            ?? codeModule;
+    }
+
+    /// <summary>The directory and <c>*.csproj</c> listing under the consumer root, excluding build outputs and the model cache, so a stray folder or project invalidates the findings cache.</summary>
+    /// <param name="root">The consumer root to list.</param>
+    /// <returns>The sorted listing lines joined by line breaks, or empty when the root does not exist.</returns>
+    private static string WorkspaceListing(string root)
+    {
+        if (!Directory.Exists(root))
+        {
+            return "";
+        }
+
+        var lines = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(root);
+
+        while (pending.Count > 0)
+        {
+            var folder = pending.Pop();
+
+            try
+            {
+                foreach (var project in Directory.EnumerateFiles(folder, "*.csproj"))
+                {
+                    lines.Add("proj:" + RelativeToRoot(root, project));
+                }
+
+                foreach (var child in Directory.EnumerateDirectories(folder))
+                {
+                    var relative = RelativeToRoot(root, child);
+
+                    if (relative.Equals(ModelCacheStore.RelativeDirectory, StringComparison.Ordinal)
+                        || relative.StartsWith(ModelCacheStore.RelativeDirectory + "/", StringComparison.Ordinal)
+                        || SourceTree.IsSkippedAt(root, child))
+                    {
+                        continue;
+                    }
+
+                    lines.Add("dir:" + relative);
+                    pending.Push(child);
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                if (!string.Equals(folder, root, StringComparison.Ordinal))
+                {
+                    lines.Add("unreadable:" + RelativeToRoot(root, folder));
+                }
+            }
+        }
+
+        lines.Sort(StringComparer.Ordinal);
+
+        return string.Join("\n", lines);
     }
 
     /// <summary>Whether the finding sits on the model cache folder the builder writes under <c>.litespec/.cache/</c>.</summary>
@@ -758,6 +859,7 @@ static partial class Checker
             AddText("test-run", text.ToString());
         }
 
+        AddText("workspace-listing", WorkspaceListing(config.Root));
         AddFile(Path.Combine(config.Root, ".litespec", "project.yaml"));
 
         var changed = ModelBuilder.ChangedFilesOf(model);

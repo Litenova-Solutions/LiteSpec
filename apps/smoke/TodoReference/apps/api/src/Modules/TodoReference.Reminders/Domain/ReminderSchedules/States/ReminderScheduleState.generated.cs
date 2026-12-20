@@ -44,17 +44,3 @@ internal abstract record ReminderScheduleState
             ? result
             : throw new ArgumentException($"The reminder-schedule state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The reminder is queued for delivery.</summary>
-internal sealed record ReminderSchedulePendingState : ReminderScheduleState
-{
-    /// <inheritdoc />
-    public override string Code => PendingCode;
-}
-
-/// <summary>The reminder has been dispatched.</summary>
-internal sealed record ReminderScheduleSentState : ReminderScheduleState
-{
-    /// <inheritdoc />
-    public override string Code => SentCode;
-}

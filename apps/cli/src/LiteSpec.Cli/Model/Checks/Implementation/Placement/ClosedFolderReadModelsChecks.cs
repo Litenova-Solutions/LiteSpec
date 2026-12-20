@@ -35,7 +35,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, readModels)}' names no read model of the module; only a module declaring a read model keeps a ReadModels/ folder.", readModels, 1, null));
         }
 
-        foreach (var child in ChildFolders(readModels))
+        foreach (var child in ChildFolders(readModels, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -48,7 +48,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no read model of the module.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(readModels))
+        foreach (var file in ChildFiles(readModels, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in ReadModels/, which holds only one folder per read model.", file, 1, null));
         }
@@ -65,7 +65,7 @@ internal static partial class ClosedFolderChecks
         var plural = Path.GetFileName(readModel);
         var singular = SingularOf(plural);
 
-        foreach (var child in ChildFolders(readModel))
+        foreach (var child in ChildFolders(readModel, findings))
         {
             var part = Path.GetFileName(child);
 
@@ -83,7 +83,7 @@ internal static partial class ClosedFolderChecks
         var reader = "I" + singular + "ReadModelReader.cs";
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in ChildFiles(readModel))
+        foreach (var file in ChildFiles(readModel, findings))
         {
             var fileName = Path.GetFileName(file);
             seen.Add(fileName);
@@ -108,7 +108,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder under one read model Projections folder, which holds files only, and every projection file that names no projection suffix.</summary>
+    /// <summary>Reports every subfolder under one read model Projections folder, which holds files only, every non-C# file under it, and every projection file that names no projection suffix: a projection, its generated projection, or its generated event handler.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="projections">The absolute Projections folder under one read model.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -116,15 +116,18 @@ internal static partial class ClosedFolderChecks
     private static void CheckReadModelProjectionsLevel(ConsumerConfig config, string projections, List<Finding> findings, ProjectModel? model = null)
     {
         CheckUseCaseFilesOnly(config, projections, "read model subfolder", findings);
+        CheckCodeFilesOnly(config, projections, findings);
 
-        foreach (var file in ChildFiles(projections))
+        foreach (var file in ChildFiles(projections, findings))
         {
             var fileName = Path.GetFileName(file);
 
             if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                && !fileName.EndsWith("Projection.cs", StringComparison.Ordinal))
+                && !fileName.EndsWith("Projection.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("Projection.generated.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("EventHandler.generated.cs", StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Projections/', which holds only '*Projection.cs' files.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Projections/', which holds only '*Projection.cs' files, '*Projection.generated.cs' files and '*EventHandler.generated.cs' files.", file, 1, null));
             }
 
             foreach (var nested in ReadModelNestedTypesOf(file, model))

@@ -252,7 +252,7 @@ public sealed class PipelineDefinitionsSyncTests
 
         var text = Render(record, "ListLoansQuery");
 
-        Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ListLoans.Definitions;", text);
+        Assert.Equal(string.Empty, text);
         Assert.DoesNotContain("Definition :", text);
         Assert.DoesNotContain("AuthorizationDeclaration", text);
         Assert.DoesNotContain("AuditDeclaration", text);
@@ -1390,11 +1390,19 @@ public sealed class PipelineDefinitionsSyncTests
     {
         var stem = message.EndsWith("Command", StringComparison.Ordinal) ? message[..^"Command".Length] : message[..^"Query".Length];
 
-        return PipelineDefinitionsRenderer.RenderDotnet(
-            record,
-            message,
-            $"Library.Lending.Application.UseCases.Loans.{stem}.Definitions",
-            $"Library.Lending.Application.UseCases.Loans.{stem}.Inputs");
+        var definitionsNamespace = $"Library.Lending.Application.UseCases.Loans.{stem}.Definitions";
+        var inputsNamespace = $"Library.Lending.Application.UseCases.Loans.{stem}.Inputs";
+        var parts = new List<string>();
+
+        foreach (var concern in new[] { "Authorization", "Audit", "Tenancy", "Idempotency", "Hold" })
+        {
+            if (PipelineDefinitionsRenderer.RenderConcernDotnet(record, message, concern, definitionsNamespace, inputsNamespace) is { } text)
+            {
+                parts.Add(text);
+            }
+        }
+
+        return string.Concat(parts);
     }
 
     /// <summary>When hand-written message and result records live in non-default namespaces, pipeline definitions import those declared namespaces.</summary>

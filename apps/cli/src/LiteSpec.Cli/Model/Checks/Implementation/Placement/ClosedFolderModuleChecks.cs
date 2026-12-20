@@ -34,6 +34,7 @@ internal static partial class ClosedFolderChecks
             {
                 if (IsCoveredByStructureExtension(config, module))
                 {
+                    CheckStructureExtensionFiles(config, module, moduleFindings);
                     return;
                 }
 
@@ -44,7 +45,7 @@ internal static partial class ClosedFolderChecks
             CheckModuleLevel(config, module, name, modules, aggregates, useCases, publicUseCases, homes, facts, portMarks, externalNames, aggregateMarked, model, nestedContracts: true, moduleFindings);
         }
 
-        var moduleFolders = ChildFolders(modulesRoot);
+        var moduleFolders = ChildFolders(modulesRoot, findings);
 
         if (moduleFolders.Count < ParallelThreshold)
         {
@@ -103,6 +104,7 @@ internal static partial class ClosedFolderChecks
         {
             if (IsCoveredByStructureExtension(config, modulesRoot))
             {
+                CheckStructureExtensionFiles(config, modulesRoot, findings);
                 return;
             }
 
@@ -132,6 +134,7 @@ internal static partial class ClosedFolderChecks
         {
             if (IsCoveredByStructureExtension(config, contracts))
             {
+                CheckStructureExtensionFiles(config, contracts, findings);
                 return;
             }
 
@@ -166,7 +169,7 @@ internal static partial class ClosedFolderChecks
         string? ports = null;
         string? infrastructure = null;
 
-        var moduleChildren = ChildFolders(module);
+        var moduleChildren = ChildFolders(module, findings);
 
         foreach (var child in moduleChildren)
         {
@@ -182,10 +185,10 @@ internal static partial class ClosedFolderChecks
 
         var portNames = ports is null
             ? []
-            : ChildFolders(ports).Select(child => Path.GetFileName(child)).ToList();
+            : ChildFolders(ports, findings).Select(child => Path.GetFileName(child)).ToList();
         var adapterNames = infrastructure is null
             ? []
-            : ChildFolders(infrastructure).Select(child => Path.GetFileName(child)).Where(name => !InfrastructureFolders.Contains(name)).ToList();
+            : ChildFolders(infrastructure, findings).Select(child => Path.GetFileName(child)).Where(name => !InfrastructureFolders.Contains(name)).ToList();
 
         foreach (var child in moduleChildren)
         {
@@ -231,11 +234,47 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (IsCoveredByStructureExtension(config, child))
+            {
+                CheckStructureExtensionFiles(config, child, findings);
+                continue;
+            }
+
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no module folder.", child, 1, null));
         }
 
         CheckModuleRootFiles(config, module, moduleName, findings);
     }
+
+    /// <summary>Reports every file directly in one extension folder that matches no declared file glob of a covering <c>structure.extensions</c> entry: the extension admits its folder and its declared files, nothing beside them.</summary>
+    /// <param name="config">The project configuration holding the declared structure extensions.</param>
+    /// <param name="folder">The absolute extension folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckStructureExtensionFiles(ConsumerConfig config, string folder, List<Finding> findings)
+    {
+        var relative = PathText.Relative(config.Root, folder);
+        var covering = config.StructureExtensions.Where(extension => extension.CoversFolder(relative)).ToList();
+
+        if (covering.Count == 0 || covering.All(extension => extension.Files.Count == 0))
+        {
+            return;
+        }
+
+        var globs = string.Join(", ", covering.SelectMany(extension => extension.Files).Distinct(StringComparer.OrdinalIgnoreCase).Select(glob => "'" + glob + "'"));
+
+        foreach (var file in ChildFiles(folder, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (IsProjectBuildFile(fileName) || covering.Any(extension => extension.MatchesFileName(fileName)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in extension folder '{relative}/', which holds only files matching {globs}.", file, 1, null));
+        }
+    }
+
 
     /// <summary>Whether a folder under a modules root is covered by a declared <c>structure.extensions</c> entry.</summary>
     /// <param name="config">The project configuration holding the declared structure extensions.</param>

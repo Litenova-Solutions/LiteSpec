@@ -12,16 +12,28 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the per-slice message context and context loader of every use case
-///     whose <c>reads</c> name an aggregate outside its <c>writes</c>: one sealed
-///     record <c>{UseCase}Context</c> carrying one read-only property per read
-///     aggregate and one sealed class <c>{UseCase}ContextLoader</c> implementing
+///     Renders the strictly optional per-slice message context and context loader.
+///     <c>IMessageContextLoader&lt;{Message}, {UseCase}Context&gt;</c> is reserved for
+///     two genuine cases only: a read snapshot shared across two or more LiteBus
+///     pipeline stages, such as an authorization or policy check and the handler, or a
+///     complex multi-aggregate or cross-module read snapshot that keeps a command
+///     handler focused on its write transition. An ordinary single-aggregate command
+///     or query MUST NOT introduce a boilerplate <c>{UseCase}Context</c> and
+///     <c>{UseCase}ContextLoader</c> pair just to move repository reads out of the
+///     handler; the handler injects its repositories or readers directly instead.
+///     Generation therefore renders the pair only for a use case whose <c>reads</c>
+///     name an aggregate outside its <c>writes</c> and whose hand-written shape has
+///     not already opted out: one sealed record <c>{UseCase}Context</c> carrying one
+///     read-only property per read aggregate and one sealed class
+///     <c>{UseCase}ContextLoader</c> implementing
 ///     <c>IMessageContextLoader&lt;{Message}, {UseCase}Context&gt;</c> so LiteBus
 ///     8.3.0 loads the context at <c>PreStage.ContextLoad</c>, after holds and
-///     parsing, inside the use-case folder under
+///     parsing, inside its single use-case folder under
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> or
-///     <c>Application/UseCases/Module/{Stem}/</c>. No shared
-///     <c>Application/Contexts/</c> folder is ever written. A command whose record sets
+///     <c>Application/UseCases/Module/{Stem}/</c>. Legacy shared
+///     <c>Application/Contexts/</c> folders are retired and forbidden
+///     (<c>code-placement-drift</c>), and no shared contexts folder is ever written.
+///     A command whose record sets
 ///     <c>customHandler: true</c> generates no context or loader file because the hand-written
 ///     handler owns its loading, and a hand-written context or loader type skips generation
 ///     cleanly with no suppressed audit entry. A hand-written message handler that does not

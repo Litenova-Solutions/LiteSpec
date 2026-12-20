@@ -224,6 +224,8 @@ static class SyncCommand
                 }
             }
 
+            PruneEmptyParents(plan.Deletions, config);
+
             ModelBridgeRenderer.WriteIfChanged(model);
         }
 
@@ -294,6 +296,95 @@ static class SyncCommand
         return exit;
     }
 
+
+    /// <summary>
+    ///     Prunes the empty parent folders that deleting orphan generated files leaves
+    ///     behind, walking up from each deleted file until a folder still holds something,
+    ///     a configured root folder is reached, or the consumer root is reached. Configured
+    ///     roots (the module folders, the tests folder, the sources folder, and the
+    ///     <c>.litespec</c> folder) are never removed, and only empty folders are removed.
+    /// </summary>
+    /// <param name="deletions">The deleted files whose parent folders may now be empty.</param>
+    /// <param name="config">The consumer declaration holding the configured root folders.</param>
+    private static void PruneEmptyParents(IReadOnlyList<SyncPlan.DeletedFile> deletions, ConsumerConfig config)
+    {
+        var root = Path.GetFullPath(config.Root);
+        var protectedFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
+        var protectedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Modules",
+            "tests",
+            "src",
+            ".litespec",
+        };
+
+        void Protect(string? folder)
+        {
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                protectedFolders.Add(Path.GetFullPath(folder));
+            }
+        }
+
+        foreach (var folder in config.ModulesRoots)
+        {
+            Protect(folder);
+        }
+
+        foreach (var folder in config.WebApiRoots)
+        {
+            Protect(folder);
+        }
+
+        foreach (var folder in config.WorkerRoots)
+        {
+            Protect(folder);
+        }
+
+        foreach (var folder in config.TestRoots)
+        {
+            Protect(folder);
+        }
+
+        Protect(config.KernelRoot);
+        Protect(config.PlatformRoot);
+        Protect(Path.Combine(root, ".litespec", "proof", "withheld"));
+
+        foreach (var deleted in deletions)
+        {
+            for (var folder = Path.GetDirectoryName(Path.GetFullPath(deleted.AbsolutePath));
+                 folder is { Length: > 0 };
+                 folder = Path.GetDirectoryName(folder))
+            {
+                var full = Path.GetFullPath(folder);
+
+                if (protectedFolders.Contains(full)
+                    || protectedNames.Contains(Path.GetFileName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))))
+                {
+                    break;
+                }
+
+                if (!Directory.Exists(full))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    if (Directory.EnumerateFileSystemEntries(full).Any())
+                    {
+                        break;
+                    }
+
+                    Directory.Delete(full, recursive: false);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    break;
+                }
+            }
+        }
+    }
 
     /// <summary>
     ///     Runs each configured client's OpenAPI export and regeneration steps in

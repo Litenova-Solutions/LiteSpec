@@ -20,7 +20,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckDomainLevel(ConsumerConfig config, string domain, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, ProjectModel model, IReadOnlyDictionary<string, string> aggregateMarked, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(domain))
+        foreach (var child in ChildFolders(domain, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -51,7 +51,9 @@ internal static partial class ClosedFolderChecks
             CheckAggregateLevel(config, child, moduleName, useCases, model, findings);
         }
 
-        foreach (var file in ChildFiles(domain))
+        CheckCodeFilesOnly(config, domain, findings);
+
+        foreach (var file in ChildFiles(domain, findings))
         {
             if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
                 && aggregateMarked.TryGetValue(file, out var expected))
@@ -72,7 +74,8 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckAggregateLevel(ConsumerConfig config, string aggregate, string moduleName, IReadOnlyList<(string Module, string? Aggregate, string Name)> useCases, ProjectModel model, List<Finding> findings)
     {
-        var children = ChildFolders(aggregate);
+        CheckCodeFilesOnly(config, aggregate, findings);
+        var children = ChildFolders(aggregate, findings);
         var aggregateName = Path.GetFileName(aggregate);
         var root = SingularOf(aggregateName);
 
@@ -126,7 +129,7 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        foreach (var file in ChildFiles(aggregate))
+        foreach (var file in ChildFiles(aggregate, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -174,7 +177,7 @@ internal static partial class ClosedFolderChecks
             .Concat(WritingUseCases(model, moduleName, aggregate))
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var child in ChildFolders(useCasesRoot))
+        foreach (var child in ChildFolders(useCasesRoot, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -187,7 +190,7 @@ internal static partial class ClosedFolderChecks
             CheckDomainUseCaseFolder(config, child, model, findings);
         }
 
-        foreach (var file in ChildFiles(useCasesRoot))
+        foreach (var file in ChildFiles(useCasesRoot, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in UseCases/, which holds only one folder per declared use case.", file, 1, null));
         }
@@ -228,6 +231,7 @@ internal static partial class ClosedFolderChecks
     private static void CheckDomainUseCaseFolder(ConsumerConfig config, string folder, ProjectModel model, List<Finding> findings)
     {
         CheckUseCaseFilesOnly(config, folder, "use case", findings);
+        CheckCodeFilesOnly(config, folder, findings);
 
         var marked = ImplementsUseCasesOf(model, folder).ToList();
 
@@ -254,7 +258,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckLooseUseCasePartials(ConsumerConfig config, string aggregate, ProjectModel model, List<Finding> findings)
     {
-        foreach (var file in ChildFiles(aggregate))
+        foreach (var file in ChildFiles(aggregate, findings))
         {
             if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
@@ -315,7 +319,7 @@ internal static partial class ClosedFolderChecks
     {
         var faces = new HashSet<string>(StringComparer.Ordinal);
 
-        foreach (var file in ChildFiles(aggregate))
+        foreach (var file in ChildFiles(aggregate, findings))
         {
             if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
@@ -344,7 +348,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckGroupingEventFiles(ConsumerConfig config, string grouping, List<Finding> findings)
     {
-        foreach (var file in ChildFiles(grouping))
+        foreach (var file in ChildFiles(grouping, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -389,7 +393,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEventsLevel(ConsumerConfig config, string events, string root, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(events))
+        foreach (var child in ChildFolders(events, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Events/', which stays flat and holds only '<Root><Fact>DomainEvent.cs' files.", child, 1, null));
         }
@@ -404,7 +408,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckEventsFiles(ConsumerConfig config, string events, string root, List<Finding> findings)
     {
-        foreach (var file in ChildFiles(events))
+        foreach (var file in ChildFiles(events, findings))
         {
             var fileName = CheckedFileName(Path.GetFileName(file));
 
@@ -431,7 +435,7 @@ internal static partial class ClosedFolderChecks
         CheckUseCaseFilesOnly(config, states, "grouping", findings);
         CheckGroupingEventFiles(config, states, findings);
 
-        foreach (var file in ChildFiles(states))
+        foreach (var file in ChildFiles(states, findings))
         {
             var fileName = CheckedFileName(Path.GetFileName(file));
 
@@ -455,9 +459,10 @@ internal static partial class ClosedFolderChecks
     private static void CheckEntitiesLevel(ConsumerConfig config, string entities, string root, List<Finding> findings)
     {
         CheckUseCaseFilesOnly(config, entities, "grouping", findings);
+        CheckCodeFilesOnly(config, entities, findings);
         CheckGroupingEventFiles(config, entities, findings);
 
-        foreach (var file in ChildFiles(entities))
+        foreach (var file in ChildFiles(entities, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -481,9 +486,10 @@ internal static partial class ClosedFolderChecks
     private static void CheckPoliciesLevel(ConsumerConfig config, string policies, string root, List<Finding> findings)
     {
         CheckUseCaseFilesOnly(config, policies, "grouping", findings);
+        CheckCodeFilesOnly(config, policies, findings);
         CheckGroupingEventFiles(config, policies, findings);
 
-        foreach (var file in ChildFiles(policies))
+        foreach (var file in ChildFiles(policies, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -507,7 +513,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckExceptionsFiles(ConsumerConfig config, string exceptions, string root, List<Finding> findings)
     {
-        foreach (var file in ChildFiles(exceptions))
+        foreach (var file in ChildFiles(exceptions, findings))
         {
             var fileName = CheckedFileName(Path.GetFileName(file));
 
@@ -531,7 +537,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckValuesLevel(ConsumerConfig config, string values, string root, List<Finding> findings)
     {
-        var children = ChildFolders(values);
+        var children = ChildFolders(values, findings);
 
         foreach (var child in children)
         {
@@ -559,7 +565,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckValuesPrefix(ConsumerConfig config, string values, string root, List<Finding> findings)
     {
-        foreach (var file in ChildFiles(values))
+        CheckCodeFilesOnly(config, values, findings);
+
+        foreach (var file in ChildFiles(values, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -582,7 +590,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckExceptionsLevel(ConsumerConfig config, string exceptions, string root, List<Finding> findings)
     {
-        var children = ChildFolders(exceptions);
+        var children = ChildFolders(exceptions, findings);
 
         foreach (var child in children)
         {
@@ -595,8 +603,9 @@ internal static partial class ClosedFolderChecks
             }
 
             CheckUseCaseFilesOnly(config, child, "concept", findings);
+            CheckCodeFilesOnly(config, child, findings);
 
-            foreach (var file in ChildFiles(child))
+            foreach (var file in ChildFiles(child, findings))
             {
                 var fileName = Path.GetFileName(file);
 
@@ -633,14 +642,15 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckDomainServicesLevel(ConsumerConfig config, string services, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(services))
+        foreach (var child in ChildFolders(services, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Services/', which holds only flat '*DomainService.cs' files; a Services/ folder holds no concept subfolder and no 'Models/' subfolder.", child, 1, null));
         }
 
+        CheckCodeFilesOnly(config, services, findings);
         CheckDomainServiceSuffix(config, services, findings);
 
-        var count = ChildFiles(services).Count(file => Path.GetFileName(file).EndsWith("DomainService.cs", StringComparison.Ordinal));
+        var count = ChildFiles(services, findings).Count(file => Path.GetFileName(file).EndsWith("DomainService.cs", StringComparison.Ordinal));
 
         if (count > 5)
         {
@@ -654,7 +664,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckDomainServiceSuffix(ConsumerConfig config, string folder, List<Finding> findings)
     {
-        foreach (var file in ChildFiles(folder))
+        foreach (var file in ChildFiles(folder, findings))
         {
             if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
@@ -677,8 +687,9 @@ internal static partial class ClosedFolderChecks
     {
         var prefix = Naming.Pascal(moduleName);
         CheckUseCaseFilesOnly(config, values, "module values", findings);
+        CheckCodeFilesOnly(config, values, findings);
 
-        foreach (var file in ChildFiles(values))
+        foreach (var file in ChildFiles(values, findings))
         {
             if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
@@ -698,12 +709,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckModuleRulebooksLevel(ConsumerConfig config, string rulebooks, List<Finding> findings)
     {
-        var children = ChildFolders(rulebooks);
+        var children = ChildFolders(rulebooks, findings);
+        CheckCodeFilesOnly(config, rulebooks, findings);
 
         foreach (var child in children)
         {
             CheckUseCaseFilesOnly(config, child, "subject", findings);
-            CheckUngrouped(config, child, ChildFolders(child), "a rulebook subject stays flat and small", findings, [".cs"]);
+            CheckCodeFilesOnly(config, child, findings);
+            CheckUngrouped(config, child, ChildFolders(child, findings), "a rulebook subject stays flat and small", findings, [".cs"]);
         }
 
         CheckUngrouped(config, rulebooks, children, "group them into one folder per subject", findings, [".cs"]);

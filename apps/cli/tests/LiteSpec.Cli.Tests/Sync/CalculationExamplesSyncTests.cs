@@ -103,6 +103,15 @@ public sealed class CalculationExamplesSyncTests
     public void ScenariosWithoutExamplesRenderNoFile()
     {
         using var temp = ModelFixture.Prepare("small");
+
+        // The small fixture anchors only the lending unit-test project. The
+        // catalog project folder gets its own project file so the catalog
+        // module counts as an anchored test project beside it.
+        var catalogProjectFolder = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Catalog.UnitTests");
+        Directory.CreateDirectory(catalogProjectFolder);
+        File.WriteAllText(
+            Path.Combine(catalogProjectFolder, "Library.Catalog.UnitTests.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             ScenarioRecord("scenario/borrow-copy.late-fee-examples-hold", "lending", """{"given": "A loan stands overdue."}"""),

@@ -43,6 +43,18 @@ internal static class FolderChecks
         "intent", "behavior", "implementation", "governance", "proof",
     };
 
+    /// <summary>File extensions a record layer holds: the record file and the explanation or document beside it. Every other file in the record tree is stray.</summary>
+    private static readonly HashSet<string> RecordFileExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".yaml", ".md",
+    };
+
+    /// <summary>Known files at a record root that hold no record: the project, glossary, cast and product declarations, the refusal sets, the UI Registry lock and the record tree gitignore the starter writes.</summary>
+    private static readonly HashSet<string> RootFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "refusals.yaml", "project.yaml", "glossary.yaml", "product.yaml", "cast.yaml", "ui-registry.lock.yaml", ".gitignore",
+    };
+
 
     /// <summary>Reports record-placement-invalid.</summary>
     /// <param name="model">The loaded project model that holds every record and the project configuration.</param>
@@ -53,6 +65,7 @@ internal static class FolderChecks
         var areas = DeclaredRulebooks(model);
 
         CheckFolders(model, declared, areas, findings);
+        CheckStrayFiles(model, findings);
         CheckRecords(model, findings);
     }
 
@@ -212,6 +225,179 @@ internal static class FolderChecks
                     1,
                     null));
             }
+        }
+    }
+
+    /// <summary>Reports each stray file in the record tree and each empty record folder: a record layer holds only record files and explanations, and a folder a named record owns holds its record.</summary>
+    /// <param name="model">The loaded project model that holds the project configuration.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckStrayFiles(ProjectModel model, List<Finding> findings)
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in model.Config.RecordRoots)
+        {
+            var anchored = root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+            if (!seen.Add(anchored) || !Directory.Exists(anchored))
+            {
+                continue;
+            }
+
+            CheckStrayFilesUnderRoot(model, anchored, findings);
+        }
+    }
+
+    /// <summary>Reports each stray file under one record root and each record folder under it that holds no files, skipping the generated folders and the proof layer.</summary>
+    /// <param name="model">The loaded project model that holds the project configuration.</param>
+    /// <param name="root">The record root to walk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckStrayFilesUnderRoot(ProjectModel model, string root, List<Finding> findings)
+    {
+        var files = new List<string>();
+        var folders = new List<string>();
+        var stack = new Stack<string>([root]);
+
+        while (stack.Count > 0)
+        {
+            var directory = stack.Pop();
+            folders.Add(directory);
+
+            foreach (var file in EnumerateFilesOf(directory))
+            {
+                files.Add(file);
+            }
+
+            foreach (var child in EnumerateDirectoriesOf(directory))
+            {
+                var segments = AnchoredSegments(root, child);
+
+                if (segments.Length > 0
+                    && (Records.GeneratedFolders.Names.Contains(segments[0]) || segments[0] == "proof"))
+                {
+                    continue;
+                }
+
+                stack.Push(child);
+            }
+        }
+
+        files.Sort(StringComparer.Ordinal);
+
+        foreach (var file in files)
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (RootFiles.Contains(fileName))
+            {
+                continue;
+            }
+
+            var extension = Path.GetExtension(file);
+
+            if (RecordFileExtensions.Contains(extension))
+            {
+                continue;
+            }
+
+            var message = string.Equals(extension, ".yml", StringComparison.OrdinalIgnoreCase)
+                ? $"File '{PathText.Relative(model.Config.Root, file)}' sits in the record tree, which holds only '.yaml' records and '.md' explanations; rename '.yml' to '.yaml'."
+                : $"File '{PathText.Relative(model.Config.Root, file)}' sits in the record tree, which holds only '.yaml' records and '.md' explanations; move it out of the record tree.";
+
+            findings.Add(new Finding("record-placement-invalid", message, file, 1, null));
+        }
+
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var holding = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in files)
+        {
+            AddAncestors(file, root, holding);
+        }
+
+        foreach (var record in model.Records)
+        {
+            if (!record.Derived)
+            {
+                AddAncestors(record.File, root, holding);
+            }
+        }
+
+        folders.Sort(StringComparer.Ordinal);
+
+        foreach (var folder in folders)
+        {
+            var full = AnchoredSegments(root, folder);
+
+            if (full.Length == 0
+                || !RecordFolders.IsRecordFolder(full)
+                || holding.Contains(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "record-placement-invalid",
+                $"Folder '{PathText.Relative(model.Config.Root, folder)}' is a record folder and holds no files; write the record it names or remove the folder.",
+                folder,
+                1,
+                null));
+        }
+    }
+
+    /// <summary>Adds each ancestor folder of one path, up to its record root, to a holding set: the folders a file or a declared record sits under.</summary>
+    /// <param name="path">The absolute file path whose ancestors are collected.</param>
+    /// <param name="root">The record root the walk stops at.</param>
+    /// <param name="holding">The ancestor folders collected so far, appended in place.</param>
+    private static void AddAncestors(string path, string root, HashSet<string> holding)
+    {
+        for (var parent = Path.GetDirectoryName(path); parent is { Length: > 0 }; parent = Path.GetDirectoryName(parent))
+        {
+            holding.Add(parent.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+            if (string.Equals(parent, root, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+        }
+    }
+
+    /// <summary>Every file directly in one folder in ordinal order, or an empty list when the folder cannot be read.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <returns>The files directly in the folder in ordinal order.</returns>
+    private static List<string> EnumerateFilesOf(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateFiles(folder)
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>Every child folder of one folder in ordinal order, without skipped tool folders, or an empty list when the folder cannot be read.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <returns>The child folders in ordinal order.</returns>
+    private static List<string> EnumerateDirectoriesOf(string folder)
+    {
+        try
+        {
+            return Directory.EnumerateDirectories(folder)
+                .Where(child => !SourceTree.SkippedFolders.Contains(Path.GetFileName(child)))
+                .OrderBy(child => child, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return [];
         }
     }
 

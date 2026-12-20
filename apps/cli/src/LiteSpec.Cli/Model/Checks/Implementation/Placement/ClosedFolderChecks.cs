@@ -132,9 +132,10 @@ internal static partial class ClosedFolderChecks
 
     /// <summary>
     ///     Reports every backend and frontend folder outside the closed folder sets, and every module and
-    ///     aggregate folder that names no declared record. A host holds its endpoints and plumbing without
-    ///     a folder rule, and a project with no declared modules, aggregates or use cases states no names,
-    ///     so those folders are left out.
+    ///     aggregate folder that names no declared record. A host root holds only its program, configuration
+    ///     and declared host folders, so a stray folder or file there reports drift without a deeper folder
+    ///     rule, and a project with no declared modules, aggregates or use cases states no names, so those
+    ///     folders are left out.
     /// </summary>
     /// <param name="model">The loaded project model that holds every declared module, aggregate and use case.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -203,7 +204,29 @@ internal static partial class ClosedFolderChecks
         foreach (var frontend in model.Config.Frontends)
         {
             var capturedFrontend = frontend;
-            tasks.Add(local => CheckFrontendRoot(model.Config, capturedFrontend, modules, local));
+            tasks.Add(local => CheckFrontendRoot(model.Config, capturedFrontend, modules, model, local));
+        }
+
+        foreach (var host in model.Config.WebApiRoots)
+        {
+            if (host.Length == 0 || !Directory.Exists(host))
+            {
+                continue;
+            }
+
+            var capturedHost = host;
+            tasks.Add(local => CheckHostRoot(model.Config, capturedHost, isWebApi: true, local));
+        }
+
+        foreach (var host in model.Config.WorkerRoots)
+        {
+            if (host.Length == 0 || !Directory.Exists(host))
+            {
+                continue;
+            }
+
+            var capturedHost = host;
+            tasks.Add(local => CheckHostRoot(model.Config, capturedHost, isWebApi: false, local));
         }
 
         tasks.Add(local => CheckSharedComponents(model.Config, local));
@@ -352,6 +375,12 @@ internal static partial class ClosedFolderChecks
         return File.ReadAllText(file);
     }
 
+    /// <summary>Folders directly under a host root that hold host plumbing beside the program: composition, security, endpoints and the other declared host concerns.</summary>
+    static readonly HashSet<string> HostFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Properties", "Composition", "Security", "Middleware", "Endpoints", "Startup", "Extensions", "Observability", "Auth", "Authentication", "OpenApi", "Protocol",
+    };
+
     /// <summary>Reports every subfolder under a folder that holds files only.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute folder that holds files only.</param>
@@ -359,7 +388,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckUseCaseFilesOnly(ConsumerConfig config, string folder, string kind, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(folder))
+        foreach (var child in ChildFolders(folder, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in {kind} '{Path.GetFileName(folder)}', which holds files only.", child, 1, null));
         }
@@ -374,7 +403,74 @@ internal static partial class ClosedFolderChecks
     /// <param name="extensions">The file extensions counted, or null for every file.</param>
     private static void CheckUngrouped(ConsumerConfig config, string folder, List<string> children, string remedy, List<Finding> findings, string[]? extensions = null)
     {
-        CheckUngrouped(config, folder, children, remedy, findings, extensions, ChildFiles(folder));
+        CheckUngrouped(config, folder, children, remedy, findings, extensions, ChildFiles(folder, findings));
+    }
+
+    /// <summary>Reports every file directly in one folder that is not a C# source file: the folder holds code only, so a stray data, text or config file there is drift.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute folder to judge.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="allowProjectBuildFiles">Whether a project file or dependency lock file at this folder root is admitted: true only at a project root.</param>
+    private static void CheckCodeFilesOnly(ConsumerConfig config, string folder, List<Finding> findings, bool allowProjectBuildFiles = false)
+    {
+        foreach (var file in ChildFiles(folder, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (allowProjectBuildFiles && IsProjectBuildFile(fileName))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in folder '{PathText.Relative(config.Root, folder)}', which holds only '.cs' files.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every folder and file directly in one host root outside its admitted set: the project file and lock file, 'Program.cs', 'appsettings*.json', the declared host plumbing folders and, for a WebApi host, 'wwwroot/', plus any folder or file a declared structure extension covers. Host subfolders below the root carry no folder rule.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="host">The absolute WebApi or Worker host root.</param>
+    /// <param name="isWebApi">Whether the host is a WebApi host, which additionally admits 'wwwroot/'.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckHostRoot(ConsumerConfig config, string host, bool isWebApi, List<Finding> findings)
+    {
+        var hostName = Path.GetFileName(host);
+
+        foreach (var child in ChildFolders(host, findings))
+        {
+            var name = Path.GetFileName(child);
+
+            if (HostFolders.Contains(name)
+                || (isWebApi && string.Equals(name, "wwwroot", StringComparison.OrdinalIgnoreCase))
+                || IsCoveredByStructureExtension(config, child))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in host '{hostName}', which holds only 'Program.cs', project files, configuration and declared host folders.", child, 1, null));
+        }
+
+        var relative = PathText.Relative(config.Root, host);
+        var covering = config.StructureExtensions.Where(extension => extension.CoversFolder(relative)).ToList();
+
+        foreach (var file in ChildFiles(host, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (IsProjectBuildFile(fileName)
+                || string.Equals(fileName, "Program.cs", StringComparison.OrdinalIgnoreCase)
+                || (fileName.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase) && fileName.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+                || covering.Any(extension => extension.MatchesFileName(fileName)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in host '{hostName}', which holds only 'Program.cs', project files and 'appsettings*.json'.", file, 1, null));
+        }
     }
 
     /// <summary>Reports folder-ungrouped when the folder holds more than 12 files directly, counting loose files beside its grouping folders, from files the caller already read.</summary>
@@ -437,7 +533,19 @@ internal static partial class ClosedFolderChecks
     /// <summary>The child folders of one folder in ordinal order, or an empty list when the folder cannot be read.</summary>
     /// <param name="folder">The absolute folder to read.</param>
     /// <returns>The child folders in ordinal order, without build output and tool folders.</returns>
-    private static List<string> ChildFolders(string folder)
+    private static List<string> ChildFolders(string folder) => ChildFoldersCore(folder, null);
+
+    /// <summary>The child folders of one folder in ordinal order, reporting a folder that exists but cannot be read as <c>folder-unreachable</c>.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <param name="findings">The list that receives the unreachable-folder finding, when the folder cannot be read.</param>
+    /// <returns>The child folders in ordinal order, without build output and tool folders.</returns>
+    private static List<string> ChildFolders(string folder, List<Finding> findings) => ChildFoldersCore(folder, findings);
+
+    /// <summary>The child folders of one folder in ordinal order, reporting to the given findings when the caller holds a list.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <param name="findings">The list that receives the unreachable-folder finding, or null when the caller holds none.</param>
+    /// <returns>The child folders in ordinal order, without build output and tool folders.</returns>
+    private static List<string> ChildFoldersCore(string folder, List<Finding>? findings)
     {
         try
         {
@@ -448,8 +556,28 @@ internal static partial class ClosedFolderChecks
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            ReportUnreadableFolder(folder, findings);
             return [];
         }
+    }
+
+    /// <summary>Reports one existing folder that cannot be read, once per folder in the findings list.</summary>
+    /// <param name="folder">The absolute folder that could not be read.</param>
+    /// <param name="findings">The list that receives the finding, or null when the caller holds none.</param>
+    private static void ReportUnreadableFolder(string folder, List<Finding>? findings)
+    {
+        if (findings is null || !Directory.Exists(folder))
+        {
+            return;
+        }
+
+        if (findings.Any(finding => string.Equals(finding.Code, "folder-unreachable", StringComparison.Ordinal)
+            && string.Equals(finding.Path, folder, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        findings.Add(new Finding("folder-unreachable", "Folder cannot be read; its closed folder set cannot be checked.", folder, 1, null));
     }
 
     /// <summary>Whether the file name at a project root is a project build or dependency lock file rather than application code.</summary>
@@ -462,7 +590,19 @@ internal static partial class ClosedFolderChecks
     /// <summary>The files directly in one folder in ordinal order, or an empty list when the folder cannot be read.</summary>
     /// <param name="folder">The absolute folder to read.</param>
     /// <returns>The files directly in the folder in ordinal order.</returns>
-    private static List<string> ChildFiles(string folder)
+    private static List<string> ChildFiles(string folder) => ChildFilesCore(folder, null);
+
+    /// <summary>The files directly in one folder in ordinal order, reporting a folder that exists but cannot be read as <c>folder-unreachable</c>.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <param name="findings">The list that receives the unreachable-folder finding, when the folder cannot be read.</param>
+    /// <returns>The files directly in the folder in ordinal order.</returns>
+    private static List<string> ChildFiles(string folder, List<Finding> findings) => ChildFilesCore(folder, findings);
+
+    /// <summary>The files directly in one folder in ordinal order, reporting to the given findings when the caller holds a list.</summary>
+    /// <param name="folder">The absolute folder to read.</param>
+    /// <param name="findings">The list that receives the unreachable-folder finding, or null when the caller holds none.</param>
+    /// <returns>The files directly in the folder in ordinal order.</returns>
+    private static List<string> ChildFilesCore(string folder, List<Finding>? findings)
     {
         try
         {
@@ -472,6 +612,7 @@ internal static partial class ClosedFolderChecks
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            ReportUnreadableFolder(folder, findings);
             return [];
         }
     }

@@ -957,6 +957,64 @@ static class ExternalSystemsRenderer
         return Path.Combine(root, "apps", "api", "tests", folderName + ".UnitTests", "Support", "Ports", portName);
     }
 
+    /// <summary>The capability stem of one closed port name: the name without its closed singular role suffix, such as Text for TextGateway.</summary>
+    /// <param name="portName">The closed port name of the system.</param>
+    /// <returns>The capability stem, or the port name when no role suffix matches.</returns>
+    private static string CapabilityStemOf(string portName)
+    {
+        foreach (var role in PortRoles)
+        {
+            if (portName.Length > role.Length && portName.EndsWith(role, StringComparison.Ordinal))
+            {
+                return portName[..^role.Length];
+            }
+        }
+
+        return portName;
+    }
+
+    /// <summary>
+    ///     Whether the unit-test project the port stub folder belongs to is missing while real test
+    ///     projects exist: when any project file stands under the tests folder of the stub folder,
+    ///     the module unit-test project file of the stub folder must exist too, so a stub never
+    ///     lands in a phantom project-less folder. When no project file stands under the tests
+    ///     folder at all, as in a synthetic tree, the check does not fire.
+    /// </summary>
+    /// <param name="stubFolder">The folder of the generated port stub of one system.</param>
+    /// <returns>True when real test projects exist but the module unit-test project file does not.</returns>
+    private static bool PortStubProjectMissing(string stubFolder)
+    {
+        var portsFolder = Directory.GetParent(stubFolder)?.FullName;
+        var supportFolder = portsFolder is null ? null : Directory.GetParent(portsFolder)?.FullName;
+        var projectFolder = supportFolder is null ? null : Directory.GetParent(supportFolder)?.FullName;
+        var testsFolder = projectFolder is null ? null : Directory.GetParent(projectFolder)?.FullName;
+
+        if (projectFolder is null || testsFolder is null || !Directory.Exists(testsFolder))
+        {
+            return false;
+        }
+
+        string[] projects;
+
+        try
+        {
+            projects = Directory.GetFiles(testsFolder, "*.csproj", SearchOption.AllDirectories);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        if (projects.Length == 0)
+        {
+            return false;
+        }
+
+        var projectName = Path.GetFileName(projectFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+        return !File.Exists(Path.Combine(projectFolder, projectName + ".csproj"));
+    }
+
     /// <summary>Adds one generated adapter operation: the linked timeout, the request hook and default wire message, the send and web-JSON response mapping, and the unknown-outcome refusals of a cancellation or a failed request.</summary>
     /// <param name="lines">The file lines being built.</param>
     /// <param name="system">The external system the adapter serves.</param>
@@ -1122,7 +1180,10 @@ static class ExternalSystemsRenderer
     ///     receive operations never generate a port method, an untyped send operation,
     ///     a duplicate operation name, a year or month timeout, and a dedupe-key operation
     ///     without a deduplicationKey field each record a sync error while typed siblings
-    ///     still generate. A custom-transport system emits no wire model, adapter,
+    ///     still generate. Two systems of one module that map to the same port interface or the
+    ///     same capability stem record a sync error and the later system generates nothing, and a
+    ///     port stub whose module unit-test project file is missing while other test projects stand
+    ///     under the tests folder does not generate. A custom-transport system emits no wire model, adapter,
     ///     registration, or adapter exception, takes scalar port arguments when every
     ///     request field is scalar, and emits its port stub in Support/Ports
     ///     independently of any hand-written adapter. A product-level system outside every module folder and a
@@ -1138,6 +1199,8 @@ static class ExternalSystemsRenderer
     {
         var bypassSuppression = SyncPlan.CurrentOptions.BypassSuppression;
         var (scanCache, scanSnapshot) = GetScanCache(model);
+        var portOwners = new Dictionary<string, string>(StringComparer.Ordinal);
+        var stemOwners = new Dictionary<string, (string PortName, string RecordId)>(StringComparer.Ordinal);
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.ExternalSystem && !candidate.Derived)
@@ -1190,6 +1253,25 @@ static class ExternalSystemsRenderer
             {
                 continue;
             }
+
+            var stem = CapabilityStemOf(portName);
+            var portKey = module + "|" + portName;
+            var stemKey = module + "|" + stem;
+
+            if (portOwners.TryGetValue(portKey, out var portOwner))
+            {
+                errors.Add($"External system '{record.Id}' maps to port interface 'I{portName}' in module '{module}', which external system '{portOwner}' already declares, so no files generate for it.");
+                continue;
+            }
+
+            if (stemOwners.TryGetValue(stemKey, out var stemOwner))
+            {
+                errors.Add($"External system '{record.Id}' maps to port capability stem '{stem}' in module '{module}', which port '{stemOwner.PortName}' of external system '{stemOwner.RecordId}' already declares, so no files generate for it.");
+                continue;
+            }
+
+            portOwners.Add(portKey, record.Id);
+            stemOwners.Add(stemKey, (portName, record.Id));
 
             var (clientName, sectionName, resilience) = HttpClientOf(record, pascal);
             var (adapterExists, adapterFile) = HandWrittenAdapterFacts(
@@ -1338,24 +1420,27 @@ static class ExternalSystemsRenderer
                 var stubPath = Path.Combine(stubFolder, $"{pascal}PortStub.generated.cs");
                 var handStub = Path.Combine(stubFolder, $"{pascal}PortStub.cs");
 
-                if (File.Exists(handStub) && !bypassSuppression)
+                if (!PortStubProjectMissing(stubFolder))
                 {
-                    RecordAudit(
-                        model,
-                        target.Kind,
-                        module,
-                        record.Id,
-                        stubPath,
-                        "suppressed",
-                        handStub,
-                        "file-name",
-                        $"Hand-written {pascal}PortStub suppresses the generated port stub.");
-                }
-                else
-                {
-                    files.Add(new SyncPlan.SyncedFile(
-                        stubPath,
-                        RenderPortStubDotnet(system, StubNamespaceOf(moduleNamespace, portName))));
+                    if (File.Exists(handStub) && !bypassSuppression)
+                    {
+                        RecordAudit(
+                            model,
+                            target.Kind,
+                            module,
+                            record.Id,
+                            stubPath,
+                            "suppressed",
+                            handStub,
+                            "file-name",
+                            $"Hand-written {pascal}PortStub suppresses the generated port stub.");
+                    }
+                    else
+                    {
+                        files.Add(new SyncPlan.SyncedFile(
+                            stubPath,
+                            RenderPortStubDotnet(system, StubNamespaceOf(moduleNamespace, portName))));
+                    }
                 }
             }
         }

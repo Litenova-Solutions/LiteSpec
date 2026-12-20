@@ -386,6 +386,14 @@ Use this generated page to read what a finding code means and how to resolve it.
 | `hold-duration-invalid` | G | behavior | no | - | A command declares a consistency hold patience or holdDuration that parses to zero or a negative duration. | Set consistency.patience or consistency.holdDuration to a strictly positive ISO 8601 duration. |
 | `job-kind-invalid` | G | behavior | no | - | A job declares recurring-command or fan-out-worker with a schedule or effects configuration that contradicts its kind. | Declare a recurring schedule and command effect for recurring-command jobs, or schedule constants for fan-out-worker jobs. |
 | `shared-refusal-invalid` | G | behavior | no | - | A shared kernel refusal is declared inside a module refusal file instead of the shared refusal catalog, or collides with a module refusal code. | Declare shared.* refusals in the shared kernel refusal catalog and keep module refusal codes unique per module. |
+| `workspace-entry-undeclared` | G | any | no | - | A file or folder at the repository root, under .litespec/, or under packages/ is not in the built-in root set, is not named by a declared root in the project file, and is not declared in workspace.entries. | Declare the entry in workspace.entries with its reason, or remove it. |
+| `solution-file-undeclared` | G | any | no | - | A solution file at the repository root is not the solution stackConfig.dotnet.solution declares. | Declare the solution in stackConfig.dotnet.solution, or remove the undeclared solution file. |
+| `solution-project-unrecorded` | G | any | no | - | A project file in the declared solution is not recorded by any declared project root or module. | Record the project under its declared root, or remove the project from the solution. |
+| `solution-entry-missing` | G | any | no | - | The solution stackConfig.dotnet.solution declares does not exist, or a project the solution lists does not exist on disk. | Create the declared solution file and every project it lists, or correct stackConfig.dotnet.solution. |
+| `generated-orphaned` | S | implementation | no | - | A generated file stands in the source tree with no record or sync target that generates it. | Run `litespec sync` to regenerate the owned files, or remove the orphaned generated file. |
+| `route-undeclared` | S | implementation | no | - | Code declares a route that no screen or endpoint record declares. | Declare the route on its screen or use case record, or remove the route from the code. |
+| `extension-unused` | S | implementation | no | - | A structure.extensions entry names a folder that does not exist on disk, so the extension admits nothing. | Create the declared folder, or remove the unused extension entry. |
+| `folder-unreachable` | G | any | no | - | A folder the workspace walk must read cannot be read, so its children were not checked. | Fix the folder permissions so the walk can read every entry, then run the check again. |
 
 ## Notes
 

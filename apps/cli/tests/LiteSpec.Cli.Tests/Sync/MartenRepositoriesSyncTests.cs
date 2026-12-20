@@ -126,9 +126,16 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("internal sealed class MartenLoanRepository(IDocumentSession session, IChangedAggregateCollector collector)", loanText);
         Assert.Contains(": MartenDocumentRepository<Loan, LoanId>(session, collector), ILoanRepository", loanText);
         Assert.Contains("LoadRequiredAsync<LoanNotFoundDomainException>(id, cancellationToken);", loanText);
-        var baseFile = Path.Combine(folder, "MartenDocumentRepositoryBase.generated.cs");
-        Assert.True(File.Exists(baseFile), "canonical repository base file");
-        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", File.ReadAllText(baseFile));
+        var collectorInterfaceFile = Path.Combine(folder, "IChangedAggregateCollector.generated.cs");
+        var collectorFile = Path.Combine(folder, "ChangedAggregateCollector.generated.cs");
+        var documentRepositoryFile = Path.Combine(folder, "MartenDocumentRepository.generated.cs");
+        Assert.True(File.Exists(collectorInterfaceFile), "changed-aggregate collector interface file");
+        Assert.True(File.Exists(collectorFile), "changed-aggregate collector file");
+        Assert.True(File.Exists(documentRepositoryFile), "canonical repository base file");
+        Assert.False(File.Exists(Path.Combine(folder, "MartenDocumentRepositoryBase.generated.cs")), "bundled base file");
+        Assert.Contains("internal interface IChangedAggregateCollector", File.ReadAllText(collectorInterfaceFile));
+        Assert.Contains("internal sealed class ChangedAggregateCollector : IChangedAggregateCollector", File.ReadAllText(collectorFile));
+        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", File.ReadAllText(documentRepositoryFile));
 
         // The first pass writes the repository files; the wiring pass registers them on the next pass, so a second sync converges the tree before the check.
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
@@ -280,19 +287,29 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Empty(MartenFiles(model));
     }
 
-    /// <summary>The canonical base renders the collector contract and implementation, the per-message identity map behind LoadedAggregates and Canonical, required and optional loads, and the collector-fused stage.</summary>
+    /// <summary>The canonical base renders as three single-type files: the collector contract, its tracking implementation, and the abstract repository with the per-message identity map behind LoadedAggregates and Canonical, required and optional loads, and the collector-fused stage.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void BaseRendersCollectorIdentityMapAndFusedStage()
     {
-        var text = MartenRepositoriesRenderer.RenderBaseDotnet("Library.Lending");
+        var interfaceText = MartenRepositoriesRenderer.RenderCollectorInterfaceDotnet("Library.Lending");
+        var collectorText = MartenRepositoriesRenderer.RenderCollectorDotnet("Library.Lending");
+        var text = MartenRepositoriesRenderer.RenderDocumentRepositoryDotnet("Library.Lending");
 
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence;", interfaceText);
+        Assert.Contains("namespace Library.Lending.Infrastructure.Persistence;", collectorText);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence;", text);
-        Assert.Contains("internal interface IChangedAggregateCollector", text);
-        Assert.Contains("void Track(object aggregate);", text);
-        Assert.Contains("IReadOnlyCollection<object> ChangedAggregates { get; }", text);
-        Assert.Contains("internal sealed class ChangedAggregateCollector : IChangedAggregateCollector", text);
-        Assert.Contains("if (_tracked.Add(aggregate))", text);
+        Assert.Contains("internal interface IChangedAggregateCollector", interfaceText);
+        Assert.Contains("void Track(object aggregate);", interfaceText);
+        Assert.Contains("IReadOnlyCollection<object> ChangedAggregates { get; }", interfaceText);
+        Assert.DoesNotContain("class ChangedAggregateCollector", interfaceText);
+        Assert.DoesNotContain("class MartenDocumentRepository", interfaceText);
+        Assert.Contains("internal sealed class ChangedAggregateCollector : IChangedAggregateCollector", collectorText);
+        Assert.Contains("if (_tracked.Add(aggregate))", collectorText);
+        Assert.DoesNotContain("internal interface IChangedAggregateCollector", collectorText);
+        Assert.DoesNotContain("class MartenDocumentRepository", collectorText);
+        Assert.DoesNotContain("internal interface IChangedAggregateCollector", text);
+        Assert.DoesNotContain("class ChangedAggregateCollector", text);
         Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", text);
         Assert.Contains("where T : class, IAggregateRootEvents", text);
         Assert.Contains("where TId : struct, ITypedId", text);
@@ -577,11 +594,12 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains(bypassed.Files, file => file.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>The repository files of one sync plan, in plan order.</summary>
+    /// <summary>The per-aggregate repository files of one sync plan, in plan order, excluding the module repository base file.</summary>
     /// <param name="model">The built project model the plan renders from.</param>
     /// <returns>The Marten repository files the plan renders.</returns>
     private static List<SyncPlan.SyncedFile> MartenFiles(ProjectModel model) =>
-        [.. SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "marten-repositories")).Files.Where(file => file.AbsolutePath.EndsWith("Repository.generated.cs", StringComparison.Ordinal))];
+        [.. SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "marten-repositories")).Files.Where(file => file.AbsolutePath.EndsWith("Repository.generated.cs", StringComparison.Ordinal)
+            && !file.AbsolutePath.EndsWith("MartenDocumentRepository.generated.cs", StringComparison.Ordinal))];
 
     /// <summary>One aggregate record with the given identifier, module folder and derived mark.</summary>
     /// <param name="id">The aggregate record identifier.</param>

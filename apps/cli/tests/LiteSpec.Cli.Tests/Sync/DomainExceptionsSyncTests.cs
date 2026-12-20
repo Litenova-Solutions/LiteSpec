@@ -65,9 +65,9 @@ public sealed class DomainExceptionsSyncTests
             "An expense above the receipt threshold carries no receipt.",
             "ExpenseReceiptMissingDomainException");
 
-        var text = DomainExceptionsRenderer.RenderDotnet(shell, "Claimwick.Spending.Domain.Expenses.Exceptions");
+        var text = DomainExceptionsRenderer.RenderDotnet(shell, "Library.Spending.Domain.Expenses.Exceptions");
 
-        Assert.Contains("using Claimwick.Kernel.Domain;", text);
+        Assert.Contains("using Library.Kernel.Domain;", text);
         Assert.Contains("internal sealed class ExpenseReceiptMissingDomainException : DomainException", text);
         Assert.Contains("/// <implements>rule/expense.receipt-required-above-threshold</implements>", text);
         Assert.Contains("        : base(\"An expense above the receipt threshold carries no receipt.\")", text);
@@ -112,7 +112,7 @@ public sealed class DomainExceptionsSyncTests
         Assert.Contains("        : base(\"Say \\\"hi\\\" <now> \\\\ done & dusted.\")", text);
     }
 
-    /// <summary>Sync writes one generated exception per rule naming a recorded refusal, in the aggregate Exceptions folder, beside any hand-written exception.</summary>
+    /// <summary>Sync writes one generated exception per rule naming a recorded refusal, in the aggregate Exceptions folder, beside a hand-written exception that carries its refusal code.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesOneShellPerRuleNamingARecordedRefusal()
@@ -129,6 +129,8 @@ public sealed class DomainExceptionsSyncTests
                 File.Delete(existing);
             }
         }
+
+        File.Delete(Path.Combine(moduleFolder, "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs"));
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
@@ -159,7 +161,7 @@ public sealed class DomainExceptionsSyncTests
 
         Assert.True(
             File.Exists(Path.Combine(moduleFolder, "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs")),
-            "a generated exception is written beside the hand-written exception");
+            "a generated exception is written beside the hand-written exception that carries the refusal code");
         Assert.Equal(handWrittenBefore, File.ReadAllText(handWritten));
 
         var generated = Directory.GetFiles(moduleFolder, "*DomainException.generated.cs", SearchOption.AllDirectories);
@@ -224,10 +226,10 @@ public sealed class DomainExceptionsSyncTests
         Assert.DoesNotContain("partial", file.Content, StringComparison.Ordinal);
     }
 
-    /// <summary>A parameterless hand-written exception of the exception name already in the Exceptions folder does not suppress generation.</summary>
+    /// <summary>A parameterless hand-written exception of the exception name already in the Exceptions folder suppresses its generated shell, and a suppression-bypassing build still emits it.</summary>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
     [Fact]
-    public void CollectWritesExceptionBesideAHandWrittenException()
+    public void CollectSkipsExceptionWithParameterlessHandWrittenException()
     {
         using var temp = TestCli.Temp("sync-exceptions");
         WriteProject(temp.Path);
@@ -247,7 +249,83 @@ public sealed class DomainExceptionsSyncTests
         var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions"));
 
         Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions", BypassSuppression: true));
+
+        Assert.Empty(bypassed.Errors);
+        var file = Assert.Single(bypassed.Files);
+        Assert.EndsWith("LoanNotActiveDomainException.generated.cs", file.AbsolutePath);
+    }
+
+    /// <summary>A complete hand-written exception with no parameterized constructor that carries the refusal code does not suppress its generated shell.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectWritesExceptionBesideHandWrittenExceptionCarryingTheRefusalCode()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-carries-code");
+        WriteProject(temp.Path);
+        var exceptionsFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Exceptions");
+        Directory.CreateDirectory(exceptionsFolder);
+        File.WriteAllText(
+            Path.Combine(exceptionsFolder, "LoanNotActiveDomainException.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Exceptions;
+
+            /// <summary>The loan is not active.</summary>
+            public sealed class LoanNotActiveDomainException()
+                : DomainException("The loan is not active.")
+            {
+                /// <summary>The stable failure code.</summary>
+                public override string Code => "lending.loan-not-active";
+            }
+            """);
+        var model = Model(temp.Path,
+            [RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions"));
+
+        Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
+        Assert.EndsWith("LoanNotActiveDomainException.generated.cs", file.AbsolutePath);
+    }
+
+    /// <summary>A hand-written exception carrying a different refusal code suppresses its generated shell, and a suppression-bypassing build still emits it.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void CollectSkipsExceptionWithHandWrittenExceptionCarryingAnotherCode()
+    {
+        using var temp = TestCli.Temp("sync-exceptions-other-code");
+        WriteProject(temp.Path);
+        var exceptionsFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Exceptions");
+        Directory.CreateDirectory(exceptionsFolder);
+        File.WriteAllText(
+            Path.Combine(exceptionsFolder, "LoanNotActiveDomainException.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Exceptions;
+
+            /// <summary>The loan is not active.</summary>
+            public sealed class LoanNotActiveDomainException()
+                : DomainException("The loan is not active.")
+            {
+                /// <summary>The stable failure code.</summary>
+                public override string Code => "lending.something-else";
+            }
+            """);
+        var model = Model(temp.Path,
+            [RuleRecord(temp.Path, "rule/loan.returned-while-active", """{"refusal": "refusal/lending.loan-not-active"}""")],
+            [new RefusalEntry("lending", "lending.loan-not-active", "The loan is already returned.", "refusals.yaml", "loans")]);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-exceptions", BypassSuppression: true));
+
+        Assert.Empty(bypassed.Errors);
+        var file = Assert.Single(bypassed.Files);
         Assert.EndsWith("LoanNotActiveDomainException.generated.cs", file.AbsolutePath);
     }
 

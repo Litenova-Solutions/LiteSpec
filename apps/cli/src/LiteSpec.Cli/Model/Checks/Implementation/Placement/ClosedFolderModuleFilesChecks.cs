@@ -23,7 +23,7 @@ internal static partial class ClosedFolderChecks
     {
         var entry = moduleName + "Module.cs";
 
-        foreach (var file in ChildFiles(module))
+        foreach (var file in ChildFiles(module, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -51,7 +51,7 @@ internal static partial class ClosedFolderChecks
     {
         string? generated = null;
 
-        foreach (var child in ChildFolders(module))
+        foreach (var child in ChildFolders(module, findings))
         {
             if (string.Equals(Path.GetFileName(child), "Generated", StringComparison.OrdinalIgnoreCase))
             {
@@ -75,6 +75,7 @@ internal static partial class ClosedFolderChecks
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            ReportUnreadableFolder(generated, findings);
             return;
         }
 
@@ -113,6 +114,7 @@ internal static partial class ClosedFolderChecks
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            ReportUnreadableFolder(contracts, findings);
             return;
         }
 

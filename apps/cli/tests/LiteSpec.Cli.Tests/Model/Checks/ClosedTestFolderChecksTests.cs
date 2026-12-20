@@ -18,6 +18,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Library.Kernel.UnitTests.csproj");
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Library.Travel.UnitTests.csproj");
         Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel");
         Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel.Germany");
         TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
@@ -61,6 +63,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Library.Kernel.UnitTests.csproj");
         TestFile(temp.Path, "Library.Kernel.UnitTests", "Domain", "DomainExceptionTests.cs");
         TestFile(temp.Path, "Library.Kernel.UnitTests", "Values", "MoneyDomainTests.cs");
         TestFile(temp.Path, "Library.Kernel.UnitTests", "Auditing", "AuditEntryDomainTests.cs");
@@ -76,6 +79,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Kernel.UnitTests", "Library.Kernel.UnitTests.csproj");
         var folder = TestFolder(temp.Path, "Library.Kernel.UnitTests", "Generated");
         TestFile(temp.Path, "Library.Kernel.UnitTests", "Generated", "KernelExamples.generated.cs");
 
@@ -91,6 +95,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Travel.UnitTests", "Library.Travel.UnitTests.csproj");
         Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel");
         Folder(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Travel.Germany");
         TestFile(temp.Path, "Library.Travel.UnitTests", "Travel", "TravelRatesScenarioTests.cs");
@@ -151,6 +156,8 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Library.IntegrationTests.TestKit.csproj");
+        TestFile(temp.Path, "Library.CrossModule.IntegrationTests", "Library.CrossModule.IntegrationTests.csproj");
         TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Host", "ComposedTestHost.cs");
         TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Outbox", "OutboxDrain.cs");
         TestFile(temp.Path, "Library.IntegrationTests.TestKit", "Ports", "MailRelayPortStub.cs");
@@ -170,6 +177,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Lending.IntegrationTests", "Library.Lending.IntegrationTests.csproj");
         TestFile(temp.Path, "Library.Lending.IntegrationTests", "Loans", "BorrowCopy", "BorrowCopyScenarioTests.cs");
         TestFile(temp.Path, "Library.Lending.IntegrationTests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
         TestFile(temp.Path, "Library.Lending.IntegrationTests", "Jobs", "NightlyFeeRun", "NightlyFeeRunJobTests.cs");
@@ -225,6 +233,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
 
         for (var index = 1; index <= 12; index++)
         {
@@ -241,6 +250,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.AcceptanceTests", "Library.AcceptanceTests.csproj");
         var stray = TestFolder(temp.Path, "Library.AcceptanceTests", "WebApi");
         TestFile(temp.Path, "Library.AcceptanceTests", "WebApi", "WebApiHttpTests.cs");
 
@@ -256,6 +266,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var stray = TestFolder(temp.Path, "Library.IntegrationTests", "Reactions");
         TestFile(temp.Path, "Library.IntegrationTests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
 
@@ -271,6 +282,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "LoanApprovedReactionTests.cs");
 
         var finding = Assert.Single(Run(model));
@@ -285,6 +297,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "OnLoanReturned");
         TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Reactions", "OnLoanReturned", "LoanReturnedReactionTests.cs");
 
@@ -300,6 +313,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRunJobTests.cs");
 
         var finding = Assert.Single(Run(model));
@@ -314,6 +328,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "WeeklyCleanup");
         TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "WeeklyCleanup", "WeeklyCleanupJobTests.cs");
 
@@ -329,6 +344,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Processes", "OrderApproval");
         TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Processes", "OrderApproval", "OrderApprovalProcessTests.cs");
 
@@ -344,6 +360,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Adapters", "PaymentRelay");
         TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Adapters", "PaymentRelay", "PaymentRelayAdapterTests.cs");
 
@@ -359,6 +376,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.AcceptanceTests", "Library.AcceptanceTests.csproj");
         var folder = TestFolder(temp.Path, "Library.AcceptanceTests", "Flows", "ReturnBook");
         TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "ReturnBook", "ReturnBookFlowFeatureTests.cs");
 
@@ -374,6 +392,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Seams", "LendingToArchive");
         TestFile(temp.Path, "Library.IntegrationTests", "Seams", "LendingToArchive", "LoanSeamContractTests.cs");
 
@@ -389,6 +408,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var file = TestFile(temp.Path, "Library.IntegrationTests", "Seams", "LoanSeamContractTests.cs");
 
         var findings = Run(model);
@@ -404,6 +424,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Generated", "HandWrittenScenarioTests.cs");
 
         var finding = Assert.Single(Run(model));
@@ -418,6 +439,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
         var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "Generated", "Examples");
         TestFile(temp.Path, "Library.Lending.UnitTests", "Generated", "Examples", "ExampleTests.generated.cs");
 
@@ -433,6 +455,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Support", "Cache");
         TestFile(temp.Path, "Library.IntegrationTests", "Support", "Cache", "LoanCache.cs");
 
@@ -448,6 +471,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
 
         for (var index = 1; index <= 13; index++)
         {
@@ -468,6 +492,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
         var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "Reactions");
         TestFile(temp.Path, "Library.Lending.UnitTests", "Reactions", "OnLoanApproved", "LoanApprovedReactionTests.cs");
 
@@ -483,6 +508,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Rules");
         TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Rules", "LoanRuleTests.cs");
 
@@ -498,6 +524,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
         var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "Loans", "UnknownAction");
         TestFile(temp.Path, "Library.Lending.UnitTests", "Loans", "UnknownAction", "UnknownActionScenarioTests.cs");
 
@@ -513,6 +540,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.Lending.UnitTests", "Library.Lending.UnitTests.csproj");
         var folder = TestFolder(temp.Path, "Library.Lending.UnitTests", "ReserveCopy", "Nested");
         TestFile(temp.Path, "Library.Lending.UnitTests", "ReserveCopy", "Nested", "NestedScenarioTests.cs");
 
@@ -607,6 +635,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var file = TestFile(temp.Path, "Library.IntegrationTests", "BorrowCopyScenarioTests.cs");
 
         var finding = Assert.Single(Run(model));
@@ -621,6 +650,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         TestFile(temp.Path, "Library.IntegrationTests", "GlobalUsings.cs");
         TestFile(temp.Path, "Library.IntegrationTests", "AssemblyInfo.cs");
         TestFile(temp.Path, "Library.IntegrationTests", "ModuleInitializer.cs");
@@ -636,6 +666,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         model.Records.RemoveAll(record => record.Type == RecordTypes.Job);
         var folder = TestFolder(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRun");
         TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Jobs", "NightlyFeeRun", "NightlyFeeRunJobTests.cs");
@@ -652,6 +683,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.AcceptanceTests", "Library.AcceptanceTests.csproj");
         model.Records.RemoveAll(record => record.Type == RecordTypes.Flow);
         var folder = TestFolder(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowAndReturn");
         TestFile(temp.Path, "Library.AcceptanceTests", "Flows", "BorrowAndReturn", "BorrowAndReturnFlowFeatureTests.cs");
@@ -668,6 +700,7 @@ public sealed class ClosedTestFolderChecksTests
     {
         using var temp = TestCli.Temp("closed-test-folders");
         var model = TestModel(temp.Path);
+        TestFile(temp.Path, "Library.IntegrationTests", "Library.IntegrationTests.csproj");
         var file = TestFile(temp.Path, "Library.IntegrationTests", "Lending", "Loans", "BorrowCopy", "PayoutGatewayAdapterTests.cs");
 
         var finding = Assert.Single(Run(model));

@@ -50,26 +50,30 @@ public sealed class ReadModelsAccessibilityTests
         Assert.Contains("Task<ReimbursedLoan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken = default);", iface);
     }
 
-    /// <summary>A tuple-keyed read model renders a public composite key struct and a public sealed record, matching its public reader interface over that key.</summary>
+    /// <summary>A tuple-keyed read model renders a public composite key struct in its own file and a public sealed record, matching its public reader interface over that key.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void TupleKeyedReadModelKeyAndReaderAreBothPublic()
     {
+        var model = new ReadModelsRenderer.ReadModel(
+            "read-model/lending.shelf-count",
+            "shelf-count",
+            "Copies counted per shelf.",
+            [
+                new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
+                new DomainEventsRenderer.DomainEventField("copyCount", "int"),
+            ],
+            KeyType: null,
+            KeyNamespace: null,
+            KeyFields:
+            [
+                new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
+            ]);
         var text = ReadModelsRenderer.RenderDotnet(
-            new ReadModelsRenderer.ReadModel(
-                "read-model/lending.shelf-count",
-                "shelf-count",
-                "Copies counted per shelf.",
-                [
-                    new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
-                    new DomainEventsRenderer.DomainEventField("copyCount", "int"),
-                ],
-                KeyType: null,
-                KeyNamespace: null,
-                KeyFields:
-                [
-                    new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
-                ]),
+            model,
+            "Library.Lending.ReadModels.ShelfCounts");
+        var keyText = ReadModelsRenderer.RenderKeyDotnet(
+            model,
             "Library.Lending.ReadModels.ShelfCounts");
         var reader = new CrossModuleReadersRenderer.CrossModuleReader(
             "read-model/lending.shelf-count",
@@ -92,9 +96,10 @@ public sealed class ReadModelsAccessibilityTests
             reader,
             "Library.Lending.Contracts.ShelfCounts");
 
-        Assert.Contains("public readonly record struct ShelfCountKey(", text);
+        Assert.Contains("public readonly record struct ShelfCountKey(", keyText);
         Assert.Contains("public sealed record ShelfCount(", text);
-        Assert.DoesNotContain("internal readonly record struct ShelfCountKey(", text);
+        Assert.DoesNotContain("record struct ShelfCountKey(", text);
+        Assert.DoesNotContain("internal readonly record struct ShelfCountKey(", keyText);
         Assert.DoesNotContain("internal sealed record ShelfCount(", text);
         Assert.Contains("public interface IShelfCountReader", iface);
         Assert.Contains("Task<ShelfCount?> FindByIdAsync(ShelfCountKey id, CancellationToken cancellationToken = default);", iface);

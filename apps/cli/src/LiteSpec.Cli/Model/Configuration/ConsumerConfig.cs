@@ -126,6 +126,12 @@ sealed class ConsumerConfig
     /// <summary>Gets the additive project folder extensions declared under <c>structure.extensions</c>.</summary>
     public IReadOnlyList<StructureExtensionConfig> StructureExtensions { get; private set; } = [];
 
+    /// <summary>Gets the explicit workspace entries declared under <c>workspace.entries</c>.</summary>
+    public IReadOnlyList<WorkspaceEntryConfig> WorkspaceEntries { get; private set; } = [];
+
+    /// <summary>Gets the declared solution file, from <c>stackConfig.dotnet.solution</c>, as an absolute path; empty when the declaration names none.</summary>
+    public string DotnetSolution { get; private set; } = "";
+
     /// <summary>Gets the generated client's sources.</summary>
     public string ApiClientSrc { get; private set; } = "";
 
@@ -366,6 +372,11 @@ sealed class ConsumerConfig
             config.TemplateStore = Combine(config.Root, storePath);
         }
 
+        if (StringAt(dotnet, "solution") is { } solutionPath)
+        {
+            config.DotnetSolution = Combine(config.Root, solutionPath);
+        }
+
         if (ObjectAt(dotnet, "persistence") is { } persistence)
         {
             if (StringAt(persistence, "provider") is { Length: > 0 } providerName)
@@ -393,10 +404,22 @@ sealed class ConsumerConfig
                 .ToHashSet(StringComparer.Ordinal);
         }
 
-        config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
+        if (paths is not null && paths["testRoots"] is not null)
+        {
+            config.TestRoots = ReadRoots(config.Root, paths, "testRoots", []);
+        }
+        else if (selectsDotnet && Directory.Exists(Combine(config.Root, "apps/api/tests")))
+        {
+            config.TestRoots = [Combine(config.Root, "apps/api/tests")];
+        }
+        else
+        {
+            config.TestRoots = [];
+        }
         config.SeedRoots = ReadRoots(config.Root, paths, "seeds", []);
         config.Frontends = ReadFrontends(config.Root, document);
         config.StructureExtensions = ReadStructureExtensions(document, file, problems);
+        config.WorkspaceEntries = ReadWorkspaceEntries(document, file, problems);
         config.Verify = VerifyConfig.Read(ObjectAt(document, "verify"));
         config.DeclaredApiClientRoot = StringAt(paths, "apiClient") is { } declaredApiClient
             ? Combine(config.Root, declaredApiClient)
@@ -835,6 +858,105 @@ sealed class ConsumerConfig
             || trimmed.StartsWith("src/Hosts/", StringComparison.OrdinalIgnoreCase)
             || trimmed.Equals("apps/api/src/Hosts", StringComparison.OrdinalIgnoreCase)
             || trimmed.StartsWith("apps/api/src/Hosts/", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Reads the explicit workspace entries under <c>workspace.entries</c>, validating path, reason, kind, files and subfolders.</summary>
+    /// <param name="document">The project file object.</param>
+    /// <param name="projectFile">The absolute path of the project file, for findings.</param>
+    /// <param name="problems">The list that receives configuration findings for invalid entries.</param>
+    /// <returns>The valid declared workspace entries in declaration order.</returns>
+    private static List<WorkspaceEntryConfig> ReadWorkspaceEntries(
+        JsonObject document, string projectFile, List<Finding> problems)
+    {
+        if (ObjectAt(document, "workspace") is not { } workspace
+            || workspace["entries"] is not JsonArray entries)
+        {
+            return [];
+        }
+
+        var found = new List<WorkspaceEntryConfig>();
+
+        foreach (var entry in entries.OfType<JsonObject>())
+        {
+            var rawPath = JsonValues.PropString(entry, "path") ?? "";
+            var path = StructureExtensionConfig.Normalize(rawPath);
+            var reason = (JsonValues.PropString(entry, "reason") ?? "").Trim();
+            var kind = (JsonValues.PropString(entry, "kind") ?? "").Trim();
+            var files = ReadNames(entry, "files")
+                .Select(item => item.Trim())
+                .Where(item => item.Length > 0)
+                .ToList();
+            var subfolders = (JsonValues.PropString(entry, "subfolders") ?? "none").Trim();
+
+            if (path.Length == 0
+                || path.Contains('*')
+                || path.Contains('?')
+                || path.StartsWith('/')
+                || path.Split('/').Any(segment => segment == ".."))
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    "A workspace.entries entry must declare a non-empty relative 'path' with no wildcards.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (kind is not ("file" or "folder" or "project"))
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Workspace entry '{path}' states kind '{kind}'; use 'file', 'folder', or 'project'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (reason.Length == 0)
+            {
+                problems.Add(new Finding(
+                    "name-reason-missing",
+                    $"Workspace entry '{path}' must declare a non-empty 'reason'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            if (subfolders is not ("none" or "concept"))
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Workspace entry '{path}' sets subfolders to '{subfolders}'; use 'none' or 'concept'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            var candidate = new WorkspaceEntryConfig(path, reason, kind, files, subfolders);
+
+            if (candidate.HasVagueBucketSegment)
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Workspace entry '{path}' names a vague bucket folder (Parts, Helpers, Common, Shared, Misc or Utils); name the domain concept instead.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            var invalidGlob = files.FirstOrDefault(glob =>
+                glob == "*"
+                || string.Equals(glob, "*.cs", StringComparison.OrdinalIgnoreCase)
+                || glob.EndsWith("/*.cs", StringComparison.OrdinalIgnoreCase));
+
+            if (invalidGlob is not null)
+            {
+                problems.Add(new Finding(
+                    "code-placement-drift",
+                    $"Workspace entry '{path}' uses wildcard file pattern '{invalidGlob}'; declare explicit non-wildcard role suffixes such as '*Upgrade.cs'.",
+                    projectFile, 1, null));
+                continue;
+            }
+
+            found.Add(candidate);
+        }
+
+        return found;
     }
 
     /// <summary>Combines a root with a forward-slash relative path into an absolute path.</summary>

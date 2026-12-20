@@ -44,17 +44,3 @@ internal abstract record TodoItemState
             ? result
             : throw new ArgumentException($"The todo-item state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The todo item is completed and carries its completion timestamp.</summary>
-internal sealed record TodoItemCompletedState : TodoItemState
-{
-    /// <inheritdoc />
-    public override string Code => CompletedCode;
-}
-
-/// <summary>The todo item is awaiting completion.</summary>
-internal sealed record TodoItemOpenState : TodoItemState
-{
-    /// <inheritdoc />
-    public override string Code => OpenCode;
-}

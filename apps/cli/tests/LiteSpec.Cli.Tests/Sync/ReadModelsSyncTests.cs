@@ -42,7 +42,7 @@ public sealed class ReadModelsSyncTests
         Assert.EndsWith(");\n", text);
     }
 
-    /// <summary>A read model keyed by a tuple renders its composite key struct before the document record, deterministically.</summary>
+    /// <summary>A read model keyed by a tuple renders its composite key struct into its own file, beside the document record, deterministically.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void TupleKeyedReadModelRendersACompositeKeyDeterministically()
@@ -64,10 +64,15 @@ public sealed class ReadModelsSyncTests
 
         var first = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ShelfCounts");
         var second = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ShelfCounts");
+        var keyFirst = ReadModelsRenderer.RenderKeyDotnet(model, "Library.Lending.ReadModels.ShelfCounts");
+        var keySecond = ReadModelsRenderer.RenderKeyDotnet(model, "Library.Lending.ReadModels.ShelfCounts");
 
         Assert.Equal(first, second);
-        Assert.Contains("public readonly record struct ShelfCountKey(", first);
-        Assert.Contains("    string ShelfLabel);", first);
+        Assert.Equal(keyFirst, keySecond);
+        Assert.DoesNotContain("record struct ShelfCountKey(", first);
+        Assert.Contains("public readonly record struct ShelfCountKey(", keyFirst);
+        Assert.Contains("    string ShelfLabel);", keyFirst);
+        Assert.DoesNotContain("sealed record ShelfCount(", keyFirst);
         Assert.Contains(
             "public sealed record ShelfCount(\n"
             + "    ShelfCountKey Id,\n"
@@ -376,10 +381,16 @@ public sealed class ReadModelsSyncTests
             ],
             UseEfCore: false,
             UseClassStyle: false);
-        var text = ReadModelProjectorsRenderer.RenderDotnet(
-            projector,
-            "Library.Lending.ReadModels.ReimbursedLoans");
+        var handlerTexts = projector.Events
+            .Select(handler => ReadModelProjectorsRenderer.RenderHandlerDotnet(
+                projector,
+                handler,
+                "Library.Lending.ReadModels.ReimbursedLoans"))
+            .ToList();
+        var text = string.Join("\n", handlerTexts);
 
+        Assert.Equal(3, handlerTexts.Count);
+        Assert.All(handlerTexts, handlerText => Assert.Equal(1, handlerText.Split("internal sealed class").Length - 1));
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
         Assert.Contains("using LiteBus.Events.Abstractions;", text);
         Assert.Contains("using Marten;", text);
@@ -445,8 +456,9 @@ public sealed class ReadModelsSyncTests
             UseClassStyle: true,
             DbContextType: "LendingDbContext",
             DbContextNamespace: "Library.Lending.Infrastructure.Persistence");
-        var text = ReadModelProjectorsRenderer.RenderDotnet(
+        var text = ReadModelProjectorsRenderer.RenderHandlerDotnet(
             projector,
+            projector.Events[0],
             "Library.Lending.ReadModels.ReimbursedLoans");
 
         Assert.Contains("using Microsoft.EntityFrameworkCore;", text);
@@ -461,7 +473,7 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("EntityState.Modified", text);
     }
 
-    /// <summary>The sync plan collects one projector file per read model, resolving the key from the source domain event and summing Money amounts.</summary>
+    /// <summary>The sync plan collects one projector file per handler under Projections, resolving the key from the source domain event and summing Money amounts.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsOneProjectorPerReadModel()
@@ -484,7 +496,7 @@ public sealed class ReadModelsSyncTests
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
         Assert.EndsWith(
-            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanProjector.generated.cs"),
+            Path.Combine("ReadModels", "ReimbursedLoans", "Projections", "ProjectReimbursedLoanOnLoanReimbursedEventHandler.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
         Assert.Contains("ProjectReimbursedLoanOnLoanReimbursedEventHandler : IEventHandler<LoanReimbursedDomainEvent>, IEnrichedProjection", file.Content);
@@ -890,19 +902,28 @@ public sealed class ReadModelsSyncTests
         var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(2, plan.Files.Count);
-        var ledgerFile = plan.Files.Single(file => file.AbsolutePath.EndsWith("LoanLedgerProjector.generated.cs", StringComparison.Ordinal));
-        var shelfFile = plan.Files.Single(file => file.AbsolutePath.EndsWith("ShelfSummaryProjector.generated.cs", StringComparison.Ordinal));
+        Assert.Equal(6, plan.Files.Count);
+        Assert.All(plan.Files, file => Assert.Contains(
+            Path.Combine("Projections", "Project"),
+            file.AbsolutePath));
+        var ledgerFiles = plan.Files
+            .Where(file => file.AbsolutePath.Contains("LoanLedgers", StringComparison.Ordinal))
+            .ToList();
+        var shelfFiles = plan.Files
+            .Where(file => file.AbsolutePath.Contains("ShelfSummar", StringComparison.Ordinal))
+            .ToList();
 
-        Assert.Contains("loanLedger = new LoanLedger(id, default, 1);", ledgerFile.Content);
-        Assert.Contains("@event.EventId;", ledgerFile.Content);
-        Assert.Contains("@event.SourceVersion;", ledgerFile.Content);
-        Assert.Contains("ReaderName = default", ledgerFile.Content);
-        Assert.Contains("_session.Delete(loanLedger);", ledgerFile.Content);
-        Assert.Contains("await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);", ledgerFile.Content);
-        Assert.Contains("var id = new ShelfSummaryKey(@event.BranchId, @event.ShelfLabel);", shelfFile.Content);
-        Assert.Contains("shelfSummary = new ShelfSummary(id, id.BranchId, id.ShelfLabel, @event.CopyCount);", shelfFile.Content);
-        Assert.Contains("CopyCount = shelfSummary.CopyCount + @event.CopyCount", shelfFile.Content);
+        Assert.Equal(4, ledgerFiles.Count);
+        Assert.Equal(2, shelfFiles.Count);
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("loanLedger = new LoanLedger(id, default, 1);", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("@event.EventId;", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("@event.SourceVersion;", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("ReaderName = default", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("_session.Delete(loanLedger);", StringComparison.Ordinal));
+        Assert.Contains(ledgerFiles, file => file.Content.Contains("await _session.SaveChangesAsync(cancellationToken).ConfigureAwait(false);", StringComparison.Ordinal));
+        Assert.Contains(shelfFiles, file => file.Content.Contains("var id = new ShelfSummaryKey(@event.BranchId, @event.ShelfLabel);", StringComparison.Ordinal));
+        Assert.Contains(shelfFiles, file => file.Content.Contains("shelfSummary = new ShelfSummary(id, id.BranchId, id.ShelfLabel, @event.CopyCount);", StringComparison.Ordinal));
+        Assert.Contains(shelfFiles, file => file.Content.Contains("CopyCount = shelfSummary.CopyCount + @event.CopyCount", StringComparison.Ordinal));
     }
 
     /// <summary>The sync plan collects EF Core cross-module reader files and uses ApplyUpdate in EF Core projectors through Collect.</summary>
@@ -925,7 +946,7 @@ public sealed class ReadModelsSyncTests
         var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
         var plan = SyncPlan.Build(model);
         var efReader = plan.Files.Single(file => file.AbsolutePath.EndsWith("EfCoreReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
-        var projector = plan.Files.Single(file => file.AbsolutePath.EndsWith("ReimbursedLoanProjector.generated.cs", StringComparison.Ordinal));
+        var projector = plan.Files.Single(file => file.AbsolutePath.EndsWith("ProjectReimbursedLoanOnLoanReimbursedEventHandler.generated.cs", StringComparison.Ordinal));
         Assert.Contains("internal sealed class EfCoreReimbursedLoanReader : IReimbursedLoanReader", efReader.Content);
         Assert.Contains(".AsNoTracking()", efReader.Content);
         Assert.Contains(".Where(document => document.ShelfLabel == shelfLabel)", efReader.Content);
@@ -996,7 +1017,7 @@ public sealed class ReadModelsSyncTests
         var dto = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
         var iface = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("IReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
         var impl = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("MartenReimbursedLoanReader.generated.cs", StringComparison.Ordinal));
-        var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoanProjector.generated.cs", StringComparison.Ordinal));
+        var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ProjectReimbursedLoanOnLoanReimbursedEventHandler.generated.cs", StringComparison.Ordinal));
 
         Assert.EndsWith(
             Path.Combine("Library.Lending.Contracts", "ReimbursedLoans", "ReimbursedLoan.generated.cs"),
@@ -1023,7 +1044,7 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("using Library.Lending.ReadModels.ReimbursedLoans;", impl.Content);
 
         Assert.EndsWith(
-            Path.Combine("Library.Lending", "ReadModels", "ReimbursedLoans", "ReimbursedLoanProjector.generated.cs"),
+            Path.Combine("Library.Lending", "ReadModels", "ReimbursedLoans", "Projections", "ProjectReimbursedLoanOnLoanReimbursedEventHandler.generated.cs"),
             projector.AbsolutePath);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", projector.Content);
         Assert.Contains("using Library.Lending.Contracts.ReimbursedLoans;", projector.Content);
@@ -1047,12 +1068,16 @@ public sealed class ReadModelsSyncTests
             """{"title": "Shelf count", "summary": "Copies counted per shelf.", "keyedBy": "(shelfLabel)", "fields": [{"name": "shelfLabel", "meaning": "The shelf.", "type": "text", "required": true}, {"name": "copyCount", "meaning": "The copy count.", "type": "integer", "required": true}]}""");
         var martenPlan = SyncPlan.Build(TestModel.Model(TestModel.Config(temp.Path), tupleRecord), new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
 
-        var martenDto = Assert.Single(martenPlan.Files);
+        Assert.Equal(2, martenPlan.Files.Count);
+        var martenDto = Assert.Single(martenPlan.Files, file => file.AbsolutePath.EndsWith("ShelfCount.generated.cs", StringComparison.Ordinal));
+        var martenKey = Assert.Single(martenPlan.Files, file => file.AbsolutePath.EndsWith("ShelfCountKey.generated.cs", StringComparison.Ordinal));
         Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "ShelfCounts", "ShelfCount.generated.cs"), martenDto.AbsolutePath);
-        Assert.Contains("public readonly record struct ShelfCountKey(", martenDto.Content);
+        Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "ShelfCounts", "ShelfCountKey.generated.cs"), martenKey.AbsolutePath);
+        Assert.Contains("public readonly record struct ShelfCountKey(", martenKey.Content);
         Assert.Contains("public sealed record ShelfCount(", martenDto.Content);
-        Assert.DoesNotContain("internal readonly record struct", martenDto.Content);
+        Assert.DoesNotContain("internal readonly record struct", martenKey.Content);
         Assert.DoesNotContain("internal sealed record", martenDto.Content);
+        Assert.DoesNotContain("record struct ShelfCountKey(", martenDto.Content);
 
         var efCoreTarget = new LiteSpec.Cli.Model.Configuration.SyncTarget(
             "read-models",
@@ -1060,26 +1085,35 @@ public sealed class ReadModelsSyncTests
             "apps/api/src/Modules/Library.{Module}",
             "Library.{Module}",
             PersistenceDialect: "efcore");
+        var efCoreModel = new ReadModelsRenderer.ReadModel(
+            "read-model/lending.shelf-count",
+            "shelf-count",
+            "Copies counted per shelf.",
+            [
+                new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
+                new DomainEventsRenderer.DomainEventField("copyCount", "int"),
+            ],
+            KeyType: null,
+            KeyNamespace: null,
+            KeyFields: [new DomainEventsRenderer.DomainEventField("shelfLabel", "string")],
+            RequiresVersion: true,
+            UseClassStyle: true);
+        var efCoreProjectModel = TestModel.Model(TestModel.Config(temp.Path), tupleRecord);
         var efCoreClass = ReadModelsRenderer.RenderDotnet(
-            new ReadModelsRenderer.ReadModel(
-                "read-model/lending.shelf-count",
-                "shelf-count",
-                "Copies counted per shelf.",
-                [
-                    new DomainEventsRenderer.DomainEventField("shelfLabel", "string"),
-                    new DomainEventsRenderer.DomainEventField("copyCount", "int"),
-                ],
-                KeyType: null,
-                KeyNamespace: null,
-                KeyFields: [new DomainEventsRenderer.DomainEventField("shelfLabel", "string")],
-                RequiresVersion: true,
-                UseClassStyle: true),
+            efCoreModel,
             "Library.Lending.Contracts.ShelfCounts",
-            TestModel.Model(TestModel.Config(temp.Path), tupleRecord),
+            efCoreProjectModel,
+            efCoreTarget,
+            isPublic: true);
+        var efCoreKey = ReadModelsRenderer.RenderKeyDotnet(
+            efCoreModel,
+            "Library.Lending.Contracts.ShelfCounts",
+            efCoreProjectModel,
             efCoreTarget,
             isPublic: true);
 
-        Assert.Contains("public readonly record struct ShelfCountKey(", efCoreClass);
+        Assert.Contains("public readonly record struct ShelfCountKey(", efCoreKey);
+        Assert.DoesNotContain("record struct ShelfCountKey(", efCoreClass);
         Assert.Contains("public sealed class ShelfCount\n{", efCoreClass);
         Assert.Contains("    public ShelfCount(", efCoreClass);
         Assert.Contains("    public void ApplyUpdate(", efCoreClass);
@@ -1180,7 +1214,9 @@ public sealed class ReadModelsSyncTests
 
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal));
-        var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanLedgerProjector.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Equal(4, plan.Files.Count);
+        Assert.All(plan.Files, file => Assert.Contains("Projections", file.AbsolutePath));
+        var projector = string.Join("\n", plan.Files.Select(file => file.Content));
         Assert.Contains("using Library.Lending.Domain.Loan.Events;", projector);
         Assert.Contains("using Library.Lending.Domain.Loans.Events;", projector);
         Assert.Contains("IEventHandler<LoanRecordedCustomEvent>", projector);
@@ -1197,10 +1233,10 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("LoanVoidedDomainEvent", projector);
     }
 
-    /// <summary>A read model with hand-written projection files in its <c>Projections/</c> subfolder suppresses generating a duplicate <c>{Pascal}Projector.generated.cs</c>.</summary>
+    /// <summary>A hand-written projection in <c>Projections/</c> handling one source event suppresses only that event's generated handler file; the handlers of the remaining events still generate.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HandWrittenProjectionsFolderSuppressesGeneratedProjector()
+    public void HandWrittenProjectionSuppressesOnlyTheHandlerItHandles()
     {
         using var temp = ModelFixture.Prepare("small");
         var projectionsDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "ReadModels", "LoanLedgers", "Projections");
@@ -1208,9 +1244,17 @@ public sealed class ReadModelsSyncTests
         File.WriteAllText(
             Path.Combine(projectionsDir, "LoanLedgerOnRecordedProjection.cs"),
             """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Events.Abstractions;
+            using Library.Lending.Domain.Loans.Events;
+
             namespace Library.Lending.ReadModels.LoanLedgers.Projections;
 
-            internal sealed class LoanLedgerOnRecordedProjection;
+            internal sealed class LoanLedgerOnRecordedProjection : IEventHandler<LoanRecordedDomainEvent>
+            {
+                public Task HandleAsync(LoanRecordedDomainEvent @event, CancellationToken cancellationToken) => Task.CompletedTask;
+            }
             """);
 
         var recordedEvent = TestModel.Record(
@@ -1218,16 +1262,76 @@ public sealed class ReadModelsSyncTests
             "domain-event/loan.recorded",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-recorded.yaml"),
             """{"title": "Loan recorded", "summary": "A loan was recorded.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true}]}""");
+        var notedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.noted",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-noted.yaml"),
+            """{"title": "Loan noted", "summary": "A note was added.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "noteCount", "meaning": "Note increment.", "type": "integer", "required": true}]}""");
         var readModel = TestModel.Record(
             "read-model",
             "read-model/lending.loan-ledger",
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-ledger", "loan-ledger.yaml"),
-            """{"title": "Loan ledger", "summary": "Tracks loan notes.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.recorded#loanId", "classification": "public"}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true, "from": "domain-event/loan.recorded#readerName", "classification": "personal"}]}""");
+            """{"title": "Loan ledger", "summary": "Tracks loan notes.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.recorded#loanId", "classification": "public"}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true, "from": "domain-event/loan.recorded#readerName", "classification": "personal"}, {"name": "noteCount", "meaning": "Total notes.", "type": "integer", "required": true, "from": "domain-event/loan.noted#noteCount", "accumulate": "count", "classification": "public"}]}""");
 
-        var model = TestModel.Model(TestModel.Config(temp.Path), recordedEvent, readModel);
+        var model = TestModel.Model(TestModel.Config(temp.Path), recordedEvent, notedEvent, readModel);
         var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
 
         Assert.Empty(plan.Errors);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanLedgerProjector.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ProjectLoanLedgerOnLoanRecordedEventHandler.generated.cs", StringComparison.Ordinal));
+        var noted = Assert.Single(plan.Files);
+        Assert.EndsWith(
+            Path.Combine("Projections", "ProjectLoanLedgerOnLoanNotedEventHandler.generated.cs"),
+            noted.AbsolutePath);
+    }
+
+    /// <summary>A hand-written projector file handling one source event suppresses only that event's generated handler file; the handlers of the remaining events still generate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenProjectorFileSuppressesOnlyTheHandlerItHandles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "ReadModels", "LoanLedgers");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "LoanLedgerProjector.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Events.Abstractions;
+            using Library.Lending.Domain.Loans.Events;
+
+            namespace Library.Lending.ReadModels.LoanLedgers;
+
+            internal sealed class LoanLedgerProjector : IEventHandler<LoanRecordedDomainEvent>
+            {
+                public Task HandleAsync(LoanRecordedDomainEvent @event, CancellationToken cancellationToken) => Task.CompletedTask;
+            }
+            """);
+
+        var recordedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.recorded",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-recorded.yaml"),
+            """{"title": "Loan recorded", "summary": "A loan was recorded.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true}]}""");
+        var notedEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.noted",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-noted.yaml"),
+            """{"title": "Loan noted", "summary": "A note was added.", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "noteCount", "meaning": "Note increment.", "type": "integer", "required": true}]}""");
+        var readModel = TestModel.Record(
+            "read-model",
+            "read-model/lending.loan-ledger",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "loan-ledger", "loan-ledger.yaml"),
+            """{"title": "Loan ledger", "summary": "Tracks loan notes.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.recorded#loanId", "classification": "public"}, {"name": "readerName", "meaning": "The reader name.", "type": "text", "required": true, "from": "domain-event/loan.recorded#readerName", "classification": "personal"}, {"name": "noteCount", "meaning": "Total notes.", "type": "integer", "required": true, "from": "domain-event/loan.noted#noteCount", "accumulate": "count", "classification": "public"}]}""");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), recordedEvent, notedEvent, readModel);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ProjectLoanLedgerOnLoanRecordedEventHandler.generated.cs", StringComparison.Ordinal));
+        var noted = Assert.Single(plan.Files);
+        Assert.EndsWith(
+            Path.Combine("Projections", "ProjectLoanLedgerOnLoanNotedEventHandler.generated.cs"),
+            noted.AbsolutePath);
     }
 }

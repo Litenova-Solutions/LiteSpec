@@ -15,20 +15,21 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckKernelRoot(ConsumerConfig config, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(config.KernelRoot))
+        foreach (var child in ChildFolders(config.KernelRoot, findings))
         {
             var name = Path.GetFileName(child);
 
             if (KernelFolders.Contains(name))
             {
                 CheckUseCaseFilesOnly(config, child, "grouping", findings);
+                CheckCodeFilesOnly(config, child, findings);
                 continue;
             }
 
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no Kernel folder; the Kernel holds Domain/, Values/ and Auditing/.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(config.KernelRoot))
+        foreach (var file in ChildFiles(config.KernelRoot, findings))
         {
             if (IsProjectBuildFile(Path.GetFileName(file)))
             {
@@ -44,7 +45,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPlatformRoot(ConsumerConfig config, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(config.PlatformRoot))
+        foreach (var child in ChildFolders(config.PlatformRoot, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -57,7 +58,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no Platform folder.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(config.PlatformRoot))
+        foreach (var file in ChildFiles(config.PlatformRoot, findings))
         {
             if (IsProjectBuildFile(Path.GetFileName(file)))
             {
@@ -75,15 +76,20 @@ internal static partial class ClosedFolderChecks
     private static void CheckCapabilityLevel(ConsumerConfig config, string capability, List<Finding> findings)
     {
         var isPersistence = string.Equals(Path.GetFileName(capability), "Persistence", StringComparison.OrdinalIgnoreCase);
-        var children = ChildFolders(capability);
+        var children = ChildFolders(capability, findings);
+
+        CheckCodeFilesOnly(config, capability, findings);
 
         foreach (var child in children)
         {
+            CheckCodeFilesOnly(config, child, findings);
+
             if (isPersistence && string.Equals(Path.GetFileName(child), "Migrations", StringComparison.OrdinalIgnoreCase))
             {
-                foreach (var nested in ChildFolders(child))
+                foreach (var nested in ChildFolders(child, findings))
                 {
                     CheckUseCaseFilesOnly(config, nested, "migrations", findings);
+                    CheckCodeFilesOnly(config, nested, findings);
                 }
 
                 continue;
@@ -108,13 +114,13 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#compile-each-rulebook-as-a-model-project-with-its-set-projects</follows>
     private static void CheckRulebookRoot(ConsumerConfig config, string rulebooks, List<Finding> findings)
     {
-        var models = ChildFolders(rulebooks)
+        var models = ChildFolders(rulebooks, findings)
             .Select(Path.GetFileName)
             .OfType<string>()
             .Where(SourceRoots.IsRulebookModelName)
             .ToHashSet(StringComparer.Ordinal);
 
-        foreach (var child in ChildFolders(rulebooks))
+        foreach (var child in ChildFolders(rulebooks, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -133,7 +139,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no rulebook model or set of a known model; Rulebooks holds one '<Product>.<Area>/' model project per area and one '<Product>.<Area>.<Variant>/' set project per variant.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(rulebooks))
+        foreach (var file in ChildFiles(rulebooks, findings))
         {
             if (IsProjectBuildFile(Path.GetFileName(file)))
             {
@@ -150,12 +156,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckRulebookProjectLevel(ConsumerConfig config, string project, List<Finding> findings)
     {
-        var children = ChildFolders(project);
+        var children = ChildFolders(project, findings);
+        CheckCodeFilesOnly(config, project, findings, allowProjectBuildFiles: true);
 
         foreach (var child in children)
         {
             CheckUseCaseFilesOnly(config, child, "subject", findings);
-            CheckUngrouped(config, child, ChildFolders(child), "a rulebook subject stays flat and small", findings, [".cs"]);
+            CheckCodeFilesOnly(config, child, findings);
+            CheckUngrouped(config, child, ChildFolders(child, findings), "a rulebook subject stays flat and small", findings, [".cs"]);
         }
 
         CheckUngrouped(config, project, children, "group them into one folder per subject", findings, [".cs"]);

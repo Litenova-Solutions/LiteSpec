@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 /// <summary>The closed-folder check for the layer folders: the fixed Application folder set with its use case, reaction and job homes, each WebApi and Mcp folder with its aggregate and use case folders, and each use case folder with its layer files.</summary>
 internal static partial class ClosedFolderChecks
 {
-    /// <summary>Reports every folder directly under a module Application folder outside its fixed closed set and every file directly beside them: Application holds no Contexts folder, so a Contexts folder draws the same drift as every other folder outside the closed set.</summary>
+    /// <summary>Reports every folder directly under a module Application folder outside its fixed closed set and every file directly beside them, with the retired Application/Contexts/ folder reported by its own remedy.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="application">The absolute Application folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -20,7 +20,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     private static void CheckApplicationLevel(ConsumerConfig config, string application, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name)> declared, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
-        foreach (var child in ChildFolders(application))
+        foreach (var child in ChildFolders(application, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -58,6 +58,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "Contexts", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' is the retired 'Application/Contexts/' folder: inject the repository or reader directly for single-aggregate handlers, or use a per-slice '{{UseCase}}Context.cs' with '{{UseCase}}ContextLoader.cs' inside 'Application/UseCases/{{Segment}}/{{Stem}}/' only when a snapshot is shared across pipeline stages or gathers multi-aggregate reads. Application/ itself holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
+                continue;
+            }
+
             if (aggregates.Any(aggregate => SameAggregate(name, aggregate.Aggregate)))
             {
                 var foreign = aggregates.FirstOrDefault(aggregate => !SameName(moduleName, aggregate.Module) && SameAggregate(name, aggregate.Aggregate));
@@ -77,7 +83,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(application))
+        foreach (var file in ChildFiles(application, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", file, 1, null));
         }
@@ -99,7 +105,7 @@ internal static partial class ClosedFolderChecks
             .ToList();
         var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
 
-        foreach (var child in ChildFolders(useCases))
+        foreach (var child in ChildFolders(useCases, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -164,7 +170,7 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        foreach (var file in ChildFiles(useCases))
+        foreach (var file in ChildFiles(useCases, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in UseCases/, which holds only one folder per aggregate and module-level use case.", file, 1, null));
         }
@@ -184,7 +190,7 @@ internal static partial class ClosedFolderChecks
             .Select(home => home.Folder)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var child in ChildFolders(reactions))
+        foreach (var child in ChildFolders(reactions, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -202,7 +208,7 @@ internal static partial class ClosedFolderChecks
             CheckReactionOnLevel(config, child, findings);
         }
 
-        foreach (var file in ChildFiles(reactions))
+        foreach (var file in ChildFiles(reactions, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Reactions/, which holds only one 'On{{Fact}}/' folder per fact.", file, 1, null));
         }
@@ -217,12 +223,12 @@ internal static partial class ClosedFolderChecks
     {
         var fact = Path.GetFileName(onFact);
 
-        foreach (var child in ChildFolders(onFact))
+        foreach (var child in ChildFolders(onFact, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{fact}/', which holds handler files only.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(onFact))
+        foreach (var file in ChildFiles(onFact, findings))
         {
             var fileName = Path.GetFileName(file);
             var normalizedFileName = fileName.EndsWith(".generated.cs", StringComparison.Ordinal)
@@ -256,7 +262,7 @@ internal static partial class ClosedFolderChecks
             .Select(home => home.Folder)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var child in ChildFolders(jobs))
+        foreach (var child in ChildFolders(jobs, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -268,7 +274,7 @@ internal static partial class ClosedFolderChecks
             CheckJobHomeLevel(config, child, findings);
         }
 
-        foreach (var file in ChildFiles(jobs))
+        foreach (var file in ChildFiles(jobs, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Jobs/, which holds only one folder per job.", file, 1, null));
         }
@@ -283,14 +289,14 @@ internal static partial class ClosedFolderChecks
     {
         var name = Path.GetFileName(job);
 
-        foreach (var child in ChildFolders(job))
+        foreach (var child in ChildFolders(job, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in job '{name}', which holds files only.", child, 1, null));
         }
 
         var held = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in ChildFiles(job))
+        foreach (var file in ChildFiles(job, findings))
         {
             var fileName = Path.GetFileName(file);
             held.Add(fileName);
@@ -344,7 +350,7 @@ internal static partial class ClosedFolderChecks
             .Select(home => home.Folder)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var child in ChildFolders(processes))
+        foreach (var child in ChildFolders(processes, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -357,7 +363,7 @@ internal static partial class ClosedFolderChecks
             CheckProcessHomeLevel(config, child, findings);
         }
 
-        foreach (var file in ChildFiles(processes))
+        foreach (var file in ChildFiles(processes, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Processes/, which holds only one folder per process the module drives.", file, 1, null));
         }
@@ -371,7 +377,7 @@ internal static partial class ClosedFolderChecks
     {
         CheckUseCaseFilesOnly(config, process, "process", findings);
 
-        foreach (var file in ChildFiles(process))
+        foreach (var file in ChildFiles(process, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -399,7 +405,7 @@ internal static partial class ClosedFolderChecks
             .Select(home => home.Folder)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-        foreach (var child in ChildFolders(notifications))
+        foreach (var child in ChildFolders(notifications, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -411,7 +417,7 @@ internal static partial class ClosedFolderChecks
             CheckNotificationHomeLevel(config, child, findings);
         }
 
-        foreach (var file in ChildFiles(notifications))
+        foreach (var file in ChildFiles(notifications, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -443,7 +449,7 @@ internal static partial class ClosedFolderChecks
             name + "NotificationDispatcher.cs",
         };
 
-        foreach (var file in ChildFiles(notification))
+        foreach (var file in ChildFiles(notification, findings))
         {
             if (!admitted.Contains(Path.GetFileName(file)))
             {
@@ -467,7 +473,7 @@ internal static partial class ClosedFolderChecks
             .ToList();
         var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
 
-        foreach (var child in ChildFolders(webApi))
+        foreach (var child in ChildFolders(webApi, findings))
         {
             if (owned.Count == 0)
             {
@@ -488,7 +494,7 @@ internal static partial class ClosedFolderChecks
                 null));
         }
 
-        foreach (var file in ChildFiles(webApi))
+        foreach (var file in ChildFiles(webApi, findings))
         {
             if (owned.Count > 0)
             {
@@ -512,7 +518,7 @@ internal static partial class ClosedFolderChecks
             .ToList();
         var expectedByAggregate = ExpectedByAggregate(aggregates, moduleName, owned);
 
-        foreach (var child in ChildFolders(mcp))
+        foreach (var child in ChildFolders(mcp, findings))
         {
             if (owned.Count == 0)
             {
@@ -533,7 +539,7 @@ internal static partial class ClosedFolderChecks
                 null));
         }
 
-        foreach (var file in ChildFiles(mcp))
+        foreach (var file in ChildFiles(mcp, findings))
         {
             if (owned.Count > 0)
             {
@@ -624,7 +630,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     private static void CheckAggregateUseCaseLevel(ConsumerConfig config, string aggregate, string name, IReadOnlyList<string> under, string layer, List<Finding> findings, ProjectModel? model = null)
     {
-        foreach (var child in ChildFolders(aggregate))
+        foreach (var child in ChildFolders(aggregate, findings))
         {
             var childName = Path.GetFileName(child);
 
@@ -637,7 +643,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no use case of aggregate '{name}'.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(aggregate))
+        foreach (var file in ChildFiles(aggregate, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in {name}/, which holds only one folder per use case.", file, 1, null));
         }
@@ -658,7 +664,7 @@ internal static partial class ClosedFolderChecks
             .Select(useCase => useCase.Name)
             .ToList();
 
-        foreach (var child in ChildFolders(module))
+        foreach (var child in ChildFolders(module, findings))
         {
             var childName = Path.GetFileName(child);
 
@@ -671,7 +677,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no module-level use case of module '{moduleName}'.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(module))
+        foreach (var file in ChildFiles(module, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Module/, which holds only one folder per module-level use case.", file, 1, null));
         }
@@ -722,14 +728,14 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckSettingsLevel(ConsumerConfig config, string settings, string moduleName, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(settings))
+        foreach (var child in ChildFolders(settings, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Settings/', which holds files only.", child, 1, null));
         }
 
         var options = moduleName + "Options.cs";
 
-        foreach (var file in ChildFiles(settings))
+        foreach (var file in ChildFiles(settings, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -748,12 +754,12 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckStartupLevel(ConsumerConfig config, string startup, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(startup))
+        foreach (var child in ChildFolders(startup, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Startup/', which holds files only.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(startup))
+        foreach (var file in ChildFiles(startup, findings))
         {
             var fileName = Path.GetFileName(file);
 
@@ -817,7 +823,7 @@ internal static partial class ClosedFolderChecks
     private static void CheckApplicationUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
-        var children = ChildFolders(useCase);
+        var children = ChildFolders(useCase, findings);
 
         foreach (var child in children)
         {
@@ -847,7 +853,7 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        var files = ChildFiles(useCase);
+        var files = ChildFiles(useCase, findings);
 
         CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
 
@@ -913,7 +919,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckApplicationInputsLevel(ConsumerConfig config, string inputs, string useCase, List<Finding> findings)
     {
-        var files = ChildFiles(inputs);
+        var files = ChildFiles(inputs, findings);
 
         CheckLayerPartLevel(config, inputs, "Inputs", findings, files, useCase, "application-inputs");
         CheckPartFiles(config, inputs, "Inputs", useCase, "application-inputs", findings, files);
@@ -926,13 +932,13 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckApplicationOutputsLevel(ConsumerConfig config, string outputs, string useCase, List<Finding> findings)
     {
-        var files = ChildFiles(outputs);
+        var files = ChildFiles(outputs, findings);
 
         CheckLayerPartLevel(config, outputs, "Outputs", findings, files, useCase, "application-outputs");
         CheckPartFiles(config, outputs, "Outputs", useCase, "application-outputs", findings, files);
     }
 
-    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds pipeline definitions under the use case name, each hand-written in its own file with a PascalCase concern, together in the synced generated definitions file, or in its own synced per-concern generated file.</summary>
+    /// <summary>Reports every definition file under one Application Definitions folder that names no use case pipeline definition: the folder holds pipeline definitions under the use case name, each hand-written in its own file with a PascalCase concern or in its own synced per-concern generated file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="definitions">The absolute Definitions folder under an Application use case folder.</param>
     /// <param name="useCase">The use case folder name as written on disk.</param>
@@ -941,19 +947,17 @@ internal static partial class ClosedFolderChecks
     {
         CheckUseCaseFilesOnly(config, definitions, "use case subfolder", findings);
 
-        foreach (var file in ChildFiles(definitions))
+        foreach (var file in ChildFiles(definitions, findings))
         {
             var fileName = Path.GetFileName(file);
-            var generated = string.Equals(fileName, useCase + "CommandDefinitions.generated.cs", StringComparison.Ordinal)
-                || string.Equals(fileName, useCase + "QueryDefinitions.generated.cs", StringComparison.Ordinal)
-                || IsGeneratedDefinition(fileName, useCase + "Command")
+            var generated = IsGeneratedDefinition(fileName, useCase + "Command")
                 || IsGeneratedDefinition(fileName, useCase + "Query");
             var handWritten = IsHandWrittenDefinition(fileName, useCase + "Command")
                 || IsHandWrittenDefinition(fileName, useCase + "Query");
 
             if (!generated && !handWritten)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)<Concern>Definition.cs' and '{useCase}(Command|Query)Definitions.generated.cs'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Definitions/', which holds only '{useCase}(Command|Query)<Concern>Definition.cs' and '{useCase}(Command|Query)<Concern>Definition.generated.cs'.", file, 1, null));
             }
         }
     }
@@ -1026,7 +1030,7 @@ internal static partial class ClosedFolderChecks
     private static void CheckWebApiUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
-        var children = ChildFolders(useCase);
+        var children = ChildFolders(useCase, findings);
 
         foreach (var child in children)
         {
@@ -1048,7 +1052,7 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        var files = ChildFiles(useCase);
+        var files = ChildFiles(useCase, findings);
 
         CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
 
@@ -1108,7 +1112,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckWebApiRequestsLevel(ConsumerConfig config, string requests, string useCase, List<Finding> findings)
     {
-        var files = ChildFiles(requests);
+        var files = ChildFiles(requests, findings);
 
         CheckLayerPartLevel(config, requests, "Requests", findings, files, useCase, "webapi-requests");
         CheckPartFiles(config, requests, "Requests", useCase, "webapi-requests", findings, files);
@@ -1121,7 +1125,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckWebApiResponsesLevel(ConsumerConfig config, string responses, string useCase, List<Finding> findings)
     {
-        var files = ChildFiles(responses);
+        var files = ChildFiles(responses, findings);
 
         CheckLayerPartLevel(config, responses, "Responses", findings, files, useCase, "webapi-responses");
         CheckPartFiles(config, responses, "Responses", useCase, "webapi-responses", findings, files);
@@ -1136,7 +1140,7 @@ internal static partial class ClosedFolderChecks
     private static void CheckMcpUseCaseFolder(ConsumerConfig config, string useCase, List<Finding> findings, ProjectModel? model = null)
     {
         var name = Path.GetFileName(useCase);
-        var children = ChildFolders(useCase);
+        var children = ChildFolders(useCase, findings);
 
         foreach (var child in children)
         {
@@ -1148,7 +1152,7 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            var partFiles = ChildFiles(child);
+            var partFiles = ChildFiles(child, findings);
             var kind = string.Equals(part, "Inputs", StringComparison.OrdinalIgnoreCase) ? "mcp-inputs" : "mcp-outputs";
 
             CheckLayerPartLevel(config, child, part, findings, partFiles, name, kind);
@@ -1157,7 +1161,7 @@ internal static partial class ClosedFolderChecks
 
         var tool = name + "McpTool.cs";
         var generatedTool = name + "McpTool.generated.cs";
-        var files = ChildFiles(useCase);
+        var files = ChildFiles(useCase, findings);
 
         CheckUngrouped(config, useCase, children, "keep the use case folder flat and small, so move fan-out into a job", findings, [".cs"], files);
 
@@ -1272,7 +1276,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckLayerPartLevel(ConsumerConfig config, string part, string partName, List<Finding> findings)
     {
-        CheckLayerPartLevel(config, part, partName, findings, ChildFiles(part), null, null);
+        CheckLayerPartLevel(config, part, partName, findings, ChildFiles(part, findings), null, null);
     }
 
     /// <summary>Reports every concept subfolder under one use case part folder while the part holds no more than ten files directly, every folder under a concept subfolder, which holds files only, and every file in a concept subfolder that names no part file of the part folder, from files the caller already read.</summary>
@@ -1287,7 +1291,7 @@ internal static partial class ClosedFolderChecks
     {
         var direct = files.Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
 
-        foreach (var child in ChildFolders(part))
+        foreach (var child in ChildFolders(part, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -1301,7 +1305,7 @@ internal static partial class ClosedFolderChecks
 
             if (useCase is not null && kind is not null)
             {
-                CheckPartFiles(config, child, partName, useCase, kind, findings, ChildFiles(child));
+                CheckPartFiles(config, child, partName, useCase, kind, findings, ChildFiles(child, findings));
             }
         }
     }

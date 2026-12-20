@@ -3,14 +3,17 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the generated projector of every read model the records declare: one
 ///     sealed non-partial <c>IEventHandler&lt;TEvent&gt;</c> class per source event,
-///     also an <c>IEnrichedProjection</c>, under
-///     <c>ReadModels/{Plural}/{Pascal}Projector.generated.cs</c>, applying each
+///     also an <c>IEnrichedProjection</c>, one generated file per handler under
+///     <c>ReadModels/{Plural}/Projections/{HandlerName}.generated.cs</c>, applying each
 ///     field's <c>from</c> mapping with its <c>accumulate</c> rule (<c>latest</c>,
 ///     <c>sum</c> or <c>count</c>), clearing fields the event erases through
 ///     <c>erasedBy</c>, and deleting the row when the event is named in
@@ -134,21 +137,25 @@ static class ReadModelProjectorsRenderer
         IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
 
     /// <summary>
-    ///     Renders one read-model projector as C#: one sealed non-partial
-    ///     <c>IEventHandler&lt;TEvent&gt;</c> enricher per source event, loading the
-    ///     document by the key the event carries, creating it from the fields the
-    ///     event feeds, applying the latest, sum and count updates and the erasures
-    ///     the event names, deleting the row on a removal event, and storing through
-    ///     the Marten session or the EF Core context.
+    ///     Renders one read-model event handler as C#: one sealed non-partial
+    ///     <c>IEventHandler&lt;TEvent&gt;</c> enricher for the one source event the
+    ///     handler answers, loading the document by the key the event carries,
+    ///     creating it from the fields the event feeds, applying the latest, sum
+    ///     and count updates and the erasures the event names, deleting the row on
+    ///     a removal event, and storing through the Marten session or the EF Core
+    ///     context. Each handler renders into its own generated file, so a
+    ///     hand-written projection suppresses only the handler it replaces.
     /// </summary>
     /// <param name="projector">The projector specification.</param>
+    /// <param name="handler">The resolved source event and its handler class name.</param>
     /// <param name="namespace">The C# namespace of the projector file.</param>
     /// <param name="projectModel">Optional project model resolving typed identifier placement.</param>
     /// <param name="target">Optional active sync target resolving typed identifier placement.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(ReadModelProjector projector, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
+    public static string RenderHandlerDotnet(ReadModelProjector projector, EventHandlerSpec handler, string @namespace, ProjectModel? projectModel = null, SyncTarget? target = null)
     {
         ArgumentNullException.ThrowIfNull(projector);
+        ArgumentNullException.ThrowIfNull(handler);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -185,12 +192,9 @@ static class ReadModelProjectorsRenderer
             usings.Add(projector.ReadModelNamespace);
         }
 
-        foreach (var handler in projector.Events)
+        if (!string.Equals(handler.EventNamespace, @namespace, StringComparison.Ordinal))
         {
-            if (!string.Equals(handler.EventNamespace, @namespace, StringComparison.Ordinal))
-            {
-                usings.Add(handler.EventNamespace);
-            }
+            usings.Add(handler.EventNamespace);
         }
 
         if (projector.UseEfCore
@@ -227,12 +231,8 @@ static class ReadModelProjectorsRenderer
 
         lines.Add("");
         lines.Add($"namespace {@namespace};");
-
-        for (var index = 0; index < projector.Events.Count; index++)
-        {
-            lines.Add("");
-            AddHandler(lines, projector, projector.Events[index], includeEnrichedProjection);
-        }
+        lines.Add("");
+        AddHandler(lines, projector, handler, includeEnrichedProjection);
 
         return string.Join('\n', lines) + "\n";
     }
@@ -755,8 +755,10 @@ static class ReadModelProjectorsRenderer
             : name;
 
     /// <summary>
-    ///     Collects one generated projector file per read-model record that names a
-    ///     source event, under <c>ReadModels/{Plural}/{Pascal}Projector.generated.cs</c>.
+    ///     Collects one generated projector file per source-event handler of every
+    ///     read-model record that names a source event, one file per handler under
+    ///     <c>ReadModels/{Plural}/Projections/{HandlerName}.generated.cs</c> in the
+    ///     read model's namespace. Suppression is per handler.
     ///     An unresolvable source event, an unknown <c>accumulate</c> value, a sum over
     ///     a field that cannot be added, or a key the event does not carry raises a
     ///     sync error and writes no projector for that read model.
@@ -953,49 +955,167 @@ static class ReadModelProjectorsRenderer
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
                 "ReadModels",
                 plural);
+            var projectorNamespace = moduleNamespace + ".ReadModels." + plural;
+            var bypass = SyncPlan.CurrentOptions.BypassSuppression;
+            var candidates = bypass ? [] : HandWrittenCandidatesOf(folder);
 
-            if (!SyncPlan.CurrentOptions.BypassSuppression && HasHandWrittenProjections(folder, pascal))
+            foreach (var handler in handlers)
+            {
+                if (!bypass && IsHandlerSuppressed(handler, candidates, folder, pascal))
+                {
+                    continue;
+                }
+
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(folder, "Projections", $"{handler.HandlerName}.generated.cs"),
+                    RenderHandlerDotnet(projector, handler, projectorNamespace, model, target)));
+            }
+        }
+    }
+
+    /// <summary>The hand-written C# files of one read-model folder, parsed once, in path order: every non-generated file under the folder, honouring deleted paths.</summary>
+    /// <param name="readModelFolder">The resolved <c>ReadModels/{Plural}</c> folder.</param>
+    /// <returns>The parsed candidate files, or an empty list when the folder holds none or cannot be read.</returns>
+    private static List<(string File, SyntaxNode Root)> HandWrittenCandidatesOf(string readModelFolder)
+    {
+        var candidates = new List<(string File, SyntaxNode Root)>();
+
+        if (!Directory.Exists(readModelFolder))
+        {
+            return candidates;
+        }
+
+        List<string> paths;
+
+        try
+        {
+            paths = Directory.EnumerateFiles(readModelFolder, "*.cs", SearchOption.AllDirectories)
+                .Where(file => !file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && !SyncPlan.IsDeletedPath(file))
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return candidates;
+        }
+
+        foreach (var path in paths)
+        {
+            var relative = Path.GetRelativePath(readModelFolder, path);
+            var segments = relative.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries);
+
+            if (segments.Any(segment => string.Equals(segment, "bin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(segment, "obj", StringComparison.OrdinalIgnoreCase)))
             {
                 continue;
             }
 
-            files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"{pascal}Projector.generated.cs"),
-                RenderDotnet(projector, moduleNamespace + ".ReadModels." + plural, model, target)));
+            try
+            {
+                candidates.Add((path, CSharpSyntaxTree.ParseText(File.ReadAllText(path)).GetRoot()));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // An unreadable candidate suppresses nothing.
+            }
         }
+
+        return candidates;
     }
 
-    /// <summary>Whether a hand-written projector file or a <c>Projections/</c> folder with non-generated C# files already handles this read model.</summary>
+    /// <summary>Whether one generated handler is replaced by hand-written code: a hand-written file declares the handler class name, the hand-written <c>{Pascal}Projector.cs</c> handles the handler's event, or a hand-written file under <c>Projections/</c> already handles the same event type for this read model.</summary>
+    /// <param name="handler">The resolved source event and its handler class name.</param>
+    /// <param name="candidates">The parsed hand-written files of the read-model folder.</param>
     /// <param name="readModelFolder">The resolved <c>ReadModels/{Plural}</c> folder.</param>
     /// <param name="pascal">The PascalCase read model type stem.</param>
-    /// <returns>True when hand-written projections exist for this read model; otherwise false.</returns>
-    private static bool HasHandWrittenProjections(string readModelFolder, string pascal)
+    /// <returns>True when a hand-written file replaces this one handler; otherwise false.</returns>
+    private static bool IsHandlerSuppressed(
+        EventHandlerSpec handler,
+        List<(string File, SyntaxNode Root)> candidates,
+        string readModelFolder,
+        string pascal)
     {
-        var handProjector = Path.Combine(readModelFolder, $"{pascal}Projector.cs");
+        var projectorFile = Path.GetFullPath(Path.Combine(readModelFolder, $"{pascal}Projector.cs"));
+        var projectionsDir = Path.GetFullPath(Path.Combine(readModelFolder, "Projections"));
 
-        if (File.Exists(handProjector) && !SyncPlan.IsDeletedPath(handProjector))
+        foreach (var (file, root) in candidates)
         {
-            return true;
+            if (DeclaresHandlerType(root, handler.HandlerName))
+            {
+                return true;
+            }
+
+            var full = Path.GetFullPath(file);
+            var isProjectorFile = string.Equals(full, projectorFile, StringComparison.OrdinalIgnoreCase);
+            var isProjectionFile = full.StartsWith(projectionsDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+            if ((isProjectorFile || isProjectionFile) && HandlesEvent(root, handler.EventType))
+            {
+                return true;
+            }
         }
 
-        var projectionsDir = Path.Combine(readModelFolder, "Projections");
-
-        if (!Directory.Exists(projectionsDir))
-        {
-            return false;
-        }
-
-        try
-        {
-            return Directory.EnumerateFiles(projectionsDir, "*.cs", SearchOption.AllDirectories)
-                .Any(file => !file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
-                    && !SyncPlan.IsDeletedPath(file));
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            return false;
-        }
+        return false;
     }
+
+    /// <summary>Whether the syntax root declares a top-level type with the given name.</summary>
+    /// <param name="root">The parsed file root.</param>
+    /// <param name="handlerName">The handler class name to find.</param>
+    /// <returns>True when a top-level type carries the name; otherwise false.</returns>
+    private static bool DeclaresHandlerType(SyntaxNode root, string handlerName) =>
+        root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .Any(declaration => declaration.Parent is not TypeDeclarationSyntax
+                && string.Equals(declaration.Identifier.ValueText, handlerName, StringComparison.Ordinal));
+
+    /// <summary>Whether any top-level type of the syntax root implements <c>IEventHandler&lt;TEvent&gt;</c> for the given event type.</summary>
+    /// <param name="root">The parsed file root.</param>
+    /// <param name="eventType">The contract event type name.</param>
+    /// <returns>True when a top-level type handles the event; otherwise false.</returns>
+    private static bool HandlesEvent(SyntaxNode root, string eventType)
+    {
+        foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax || declaration.BaseList is null)
+            {
+                continue;
+            }
+
+            foreach (var entry in declaration.BaseList.Types)
+            {
+                if (entry.Type is GenericNameSyntax generic
+                    && string.Equals(generic.Identifier.ValueText, "IEventHandler", StringComparison.Ordinal)
+                    && generic.TypeArgumentList.Arguments.Count == 1
+                    && string.Equals(SimpleTypeNameOf(generic.TypeArgumentList.Arguments[0]), eventType, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+
+                if (entry.Type is QualifiedNameSyntax qualified
+                    && qualified.Right is GenericNameSyntax qualifiedGeneric
+                    && string.Equals(qualifiedGeneric.Identifier.ValueText, "IEventHandler", StringComparison.Ordinal)
+                    && qualifiedGeneric.TypeArgumentList.Arguments.Count == 1
+                    && string.Equals(SimpleTypeNameOf(qualifiedGeneric.TypeArgumentList.Arguments[0]), eventType, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Extracts the simple identifier from a type syntax node.</summary>
+    /// <param name="type">The type syntax node.</param>
+    /// <returns>The simple type name, or an empty string.</returns>
+    private static string SimpleTypeNameOf(TypeSyntax type) => type switch
+    {
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleTypeNameOf(qualified.Right),
+        AliasQualifiedNameSyntax alias => SimpleTypeNameOf(alias.Name),
+        _ => "",
+    };
 
     /// <summary>Adds one event identifier to the ordered distinct source list when it is present and new.</summary>
     /// <param name="eventIds">The ordered distinct source list.</param>

@@ -639,11 +639,19 @@ public sealed class PipelineDefinitionsFidelityTests
     {
         var stem = message.EndsWith("Command", StringComparison.Ordinal) ? message[..^"Command".Length] : message[..^"Query".Length];
 
-        return PipelineDefinitionsRenderer.RenderDotnet(
-            record,
-            message,
-            $"Library.Lending.Application.UseCases.Loans.{stem}.Definitions",
-            $"Library.Lending.Application.UseCases.Loans.{stem}.Inputs");
+        var definitionsNamespace = $"Library.Lending.Application.UseCases.Loans.{stem}.Definitions";
+        var inputsNamespace = $"Library.Lending.Application.UseCases.Loans.{stem}.Inputs";
+        var parts = new List<string>();
+
+        foreach (var concern in new[] { "Authorization", "Audit", "Tenancy", "Idempotency", "Hold" })
+        {
+            if (PipelineDefinitionsRenderer.RenderConcernDotnet(record, message, concern, definitionsNamespace, inputsNamespace) is { } text)
+            {
+                parts.Add(text);
+            }
+        }
+
+        return string.Concat(parts);
     }
 
     /// <summary>One close-period command record holding an exclusive hold keyed by its period code, with the stated consistency tail appended.</summary>

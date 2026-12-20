@@ -928,4 +928,99 @@ public sealed class ExternalSystemsSyncTests
         Assert.Contains(bypass.Files, file => Path.GetFileName(file.AbsolutePath) == "ITextGateway.generated.cs");
     }
 
+    /// <summary>When real test projects stand under the tests folder but the module unit-test project file is missing, the port stub does not generate into the phantom folder while the port still generates.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PortStubSkipsPhantomFolderWhenModuleUnitTestProjectIsMissing()
+    {
+        using var temp = TestCli.Temp("sync");
+        var otherProjectFolder = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Other.UnitTests");
+        Directory.CreateDirectory(otherProjectFolder);
+        File.WriteAllText(
+            Path.Combine(otherProjectFolder, "Library.Other.UnitTests.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+        var record = SystemRecord(SystemJson(ChargeJson));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        Assert.True(HasFile(files, "ITextGateway.generated.cs"), "port file still generates");
+        Assert.False(HasFile(files, "TextGatewayPortStub.generated.cs"), "no stub file in the phantom unit-test folder");
+    }
+
+    /// <summary>When the module unit-test project file exists under the tests folder, the port stub generates in its Support/Ports folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PortStubGeneratesWhenModuleUnitTestProjectExists()
+    {
+        using var temp = TestCli.Temp("sync");
+        var projectFolder = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Lending.UnitTests");
+        Directory.CreateDirectory(projectFolder);
+        File.WriteAllText(
+            Path.Combine(projectFolder, "Library.Lending.UnitTests.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+        var record = SystemRecord(SystemJson(ChargeJson));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        var stub = Assert.Single(files, file => Path.GetFileName(file.AbsolutePath) == "TextGatewayPortStub.generated.cs");
+        Assert.Contains(Path.Combine("tests", "Library.Lending.UnitTests", "Support", "Ports", "TextGateway"), stub.AbsolutePath);
+    }
+
+    /// <summary>Two systems of one module whose names normalize to one port interface record a sync error naming both systems, and only the first system generates its files.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DuplicatePortInterfaceInOneModuleErrorsAndGeneratesOnce()
+    {
+        using var temp = TestCli.Temp("sync");
+        var first = SystemRecord(SystemJson(ChargeJson), id: "external-system/text-gateway");
+        var second = SystemRecord(SystemJson(ChargeJson), id: "external-system/textGateway");
+
+        var (files, errors) = Collect(temp.Path, Target(), first, second);
+
+        var error = Assert.Single(errors);
+        Assert.Contains("maps to port interface 'ITextGateway'", error);
+        Assert.Contains("external-system/text-gateway", error);
+        Assert.Contains("external-system/textGateway", error);
+        Assert.Equal(1, files.Count(file => Path.GetFileName(file.AbsolutePath) == "ITextGateway.generated.cs"));
+        Assert.Equal(1, files.Count(file => Path.GetFileName(file.AbsolutePath) == "TextGatewayPortStub.generated.cs"));
+    }
+
+    /// <summary>Two systems of one module with one capability stem and different port roles record a sync error naming both systems, and only one port generates.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ConflictingCapabilityStemInOneModuleErrorsAndGeneratesOnce()
+    {
+        using var temp = TestCli.Temp("sync");
+        var gateway = SystemRecord(SystemJson(ChargeJson), id: "external-system/alpha-gateway");
+        var client = SystemRecord(SystemJson(ChargeJson), id: "external-system/alpha-client");
+
+        var (files, errors) = Collect(temp.Path, Target(), gateway, client);
+
+        var error = Assert.Single(errors);
+        Assert.Contains("maps to port capability stem 'Alpha'", error);
+        Assert.Contains("external-system/alpha-gateway", error);
+        Assert.Contains("external-system/alpha-client", error);
+        var portFiles = files
+            .Where(file => Path.GetFileName(file.AbsolutePath) is "IAlphaGateway.generated.cs" or "IAlphaClient.generated.cs")
+            .ToList();
+        Assert.Single(portFiles);
+    }
+
+    /// <summary>The same port name in two different modules generates in both modules with no sync error.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SamePortNameInDifferentModulesGeneratesInBoth()
+    {
+        using var temp = TestCli.Temp("sync");
+        var lending = SystemRecord(SystemJson(ChargeJson), module: "lending", id: "external-system/text-gateway");
+        var catalog = SystemRecord(SystemJson(ChargeJson), module: "catalog", id: "external-system/textGateway");
+
+        var (files, errors) = Collect(temp.Path, Target(), lending, catalog);
+
+        Assert.Empty(errors);
+        Assert.Equal(2, files.Count(file => Path.GetFileName(file.AbsolutePath) == "ITextGateway.generated.cs"));
+    }
+
 }

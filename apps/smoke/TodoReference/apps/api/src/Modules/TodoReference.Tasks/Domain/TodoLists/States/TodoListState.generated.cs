@@ -40,10 +40,3 @@ internal abstract record TodoListState
             ? result
             : throw new ArgumentException($"The todo-list state '{code}' is unknown.", nameof(code));
 }
-
-/// <summary>The todo list accepts new items.</summary>
-internal sealed record TodoListActiveState : TodoListState
-{
-    /// <inheritdoc />
-    public override string Code => ActiveCode;
-}

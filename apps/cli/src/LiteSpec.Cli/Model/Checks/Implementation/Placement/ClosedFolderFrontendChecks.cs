@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Model;
 using LiteSpec.Standards;
@@ -16,6 +17,21 @@ internal static partial class ClosedFolderChecks
     {
         "shared", "common", "utils", "util", "helpers", "misc", "components", "hooks", "types", "services",
     };
+
+    /// <summary>Direct folders a web frontend <c>src/lib/</c> folder holds: the shared app frame, the product components, the use-case modules, the screen slices and the hooks. The configured generated client folder is admitted beside these.</summary>
+    private static readonly HashSet<string> LibFolders = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "app", "components", "hooks", "modules", "screens",
+    };
+
+    /// <summary>Loose files a web frontend <c>src/lib/</c> folder holds beside its area folders: the class-name join helper the generated screen shells look for at its recognized home.</summary>
+    private static readonly HashSet<string> LibLooseFiles = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "utils.ts", "utils.js",
+    };
+
+    /// <summary>One module entry point re-export of a file directly in the module folder: a <c>from "./..."</c> specifier in the module <c>index.ts</c>.</summary>
+    private static readonly Regex ModuleIndexExport = new(@"from\s*[\x22']\./([^""']+)[\x22']", RegexOptions.Compiled | RegexOptions.CultureInvariant);
 
     /// <summary>An import of an <c>@scope/api</c> hook package: a specifier under an at-sign scope whose path carries an <c>api</c> segment.</summary>
     private static readonly Regex ApiHookImport = new(@"(?:from|import)\s*\(?\s*[\x22']@[A-Za-z0-9_.\-/]*?/api(?:/[A-Za-z0-9_.\-/]*)?[\x22']", RegexOptions.Compiled | RegexOptions.CultureInvariant);
@@ -33,20 +49,33 @@ internal static partial class ClosedFolderChecks
         "command.svelte.ts", "query.svelte.ts", "mutation.svelte.ts", "form.svelte.ts", "refusal-handler.svelte.ts",
     ];
 
-    /// <summary>Reports every module folder under one frontend modules root that names no declared module, every folder under it carrying a refused name, every folder segment outside kebab case, every use case folder outside its command or query shape, every legacy screen folder, and every shared app folder outside its area groupings.</summary>
+    /// <summary>Reports every module folder under one frontend modules root that names no declared module, every folder under it carrying a refused name, every folder segment outside kebab case, every use case folder outside its command or query shape, every legacy screen folder, every shared app folder outside its area groupings, every folder and loose file directly in <c>src/lib/</c> outside its closed set, every loose file directly in the modules root, a module folder or an aggregate folder, every screen folder naming no declared screen, and every route folder whose route no declared screen carries.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose modules root is checked.</param>
     /// <param name="modules">The declared module names.</param>
+    /// <param name="model">The loaded project model that holds every declared screen record.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendRoot(ConsumerConfig config, FrontendConfig frontend, List<string> modules, List<Finding> findings)
+    private static void CheckFrontendRoot(ConsumerConfig config, FrontendConfig frontend, List<string> modules, ProjectModel model, List<Finding> findings)
     {
         var routesImportApiHooks = RoutesImportApiHooks(frontend);
         var devGalleryScreens = DevGalleryScreens(frontend);
-        CheckLibFolders(config, frontend, devGalleryScreens, findings);
+        var declaredScreens = DeclaredScreens(model);
+        CheckLibFolders(config, frontend, devGalleryScreens, declaredScreens, findings);
         CheckAppShared(config, frontend, findings);
+        CheckRoutesLevel(config, frontend, declaredScreens, findings);
         CheckFrontendFilesOutsideLintCoverage(config, frontend, findings);
 
-        if (modules.Count == 0 || !Directory.Exists(frontend.ModulesRoot))
+        if (!Directory.Exists(frontend.ModulesRoot))
+        {
+            return;
+        }
+
+        foreach (var file in ChildFiles(frontend.ModulesRoot))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in 'src/lib/modules/', which holds only one folder per declared module.", file, 1, null));
+        }
+
+        if (modules.Count == 0)
         {
             return;
         }
@@ -63,7 +92,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var module in ChildFolders(frontend.ModulesRoot))
         {
-            CheckFrontendModule(config, frontend, module, routesImportApiHooks, devGalleryScreens, findings);
+            CheckFrontendModule(config, frontend, module, routesImportApiHooks, devGalleryScreens, declaredScreens, findings);
         }
 
         foreach (var folder in WalkFolders(frontend.ModulesRoot))
@@ -81,14 +110,21 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports a retired lib/domain folder and checks the screen slices under lib/screens: product components sit in lib/components/product/, and screen slices sit in lib/screens/{screen}/ with unprefixed files.</summary>
+    /// <summary>Reports a retired lib/domain folder, every folder directly in <c>src/lib/</c> outside its closed set and every loose file directly in <c>src/lib/</c> outside its recognized helper, and checks the screen slices under lib/screens: product components sit in lib/components/product/, and screen slices sit in lib/screens/{screen}/ with unprefixed files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose lib folders are checked.</param>
     /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
+    /// <param name="declaredScreens">The declared screen records the screen folders are matched against.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckLibFolders(ConsumerConfig config, FrontendConfig frontend, HashSet<string> devGalleryScreens, List<Finding> findings)
+    private static void CheckLibFolders(ConsumerConfig config, FrontendConfig frontend, HashSet<string> devGalleryScreens, List<Record> declaredScreens, List<Finding> findings)
     {
         var lib = Path.Combine(frontend.Path, "src", "lib");
+
+        if (!Directory.Exists(lib))
+        {
+            return;
+        }
+
         var domain = Path.Combine(lib, "domain");
 
         if (Directory.Exists(domain))
@@ -96,14 +132,189 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, domain)}' uses the retired 'domain/' home; product components sit in 'lib/components/product/'.", domain, 1, null));
         }
 
+        var admitted = new HashSet<string>(LibFolders, StringComparer.OrdinalIgnoreCase);
+
+        if (frontend.Client is { } client)
+        {
+            var first = PathText.Relative(Path.GetFullPath(lib), Path.GetFullPath(client.Generated))
+                .Split('/', '\\', StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault();
+
+            if (first is { Length: > 0 } and not "." and not "..")
+            {
+                admitted.Add(first);
+            }
+        }
+
+        foreach (var child in ChildFolders(lib))
+        {
+            var name = Path.GetFileName(child);
+
+            if (string.Equals(name, "domain", StringComparison.OrdinalIgnoreCase)
+                || admitted.Contains(name)
+                || IsCoveredByStructureExtension(config, child))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in 'src/lib/', which holds only 'app/', 'components/', 'hooks/', 'modules/', 'screens/' and the configured generated client folder; move it into the folder that owns it.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(lib))
+        {
+            if (LibLooseFiles.Contains(Path.GetFileName(file)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in 'src/lib/', which holds only its area folders and the 'utils.ts' class-name helper; move it into the folder that owns it.", file, 1, null));
+        }
+
         var screens = Path.Combine(lib, "screens");
 
         if (Directory.Exists(screens))
         {
-            CheckScreensLevel(config, screens, devGalleryScreens, findings);
+            CheckScreensLevel(config, screens, devGalleryScreens, declaredScreens, findings);
         }
 
         // lib/components/product/ is the recognized home of product components, and lib/app/ is checked as the shared frame, so neither reports here.
+    }
+
+    /// <summary>The declared screen records that are not derived, in model order.</summary>
+    /// <param name="model">The loaded project model that holds every record.</param>
+    /// <returns>The declared screen records.</returns>
+    private static List<Record> DeclaredScreens(ProjectModel model) =>
+        model.RecordsOfType(RecordTypes.Screen).Where(record => !record.Derived).ToList();
+
+    /// <summary>The folder name a declared screen takes under a screens folder: the kebab-case name after its entry point, such as loan-list.</summary>
+    /// <param name="screen">The declared screen record.</param>
+    /// <returns>The screen folder name candidates, in scaffold order.</returns>
+    private static List<string> ScreenFolderNames(Record screen)
+    {
+        var name = Identifiers.TrySplit(screen.Id, out _, out _, out var tail) && tail.Length > 0 ? tail : screen.Id;
+        var dot = name.LastIndexOf('.');
+        var folded = Naming.Kebab(dot >= 0 ? name[(dot + 1)..] : name);
+        var names = new List<string> { folded };
+        var full = Naming.Kebab(name);
+
+        if (!string.Equals(full, folded, StringComparison.Ordinal))
+        {
+            names.Add(full);
+        }
+
+        return names;
+    }
+
+    /// <summary>Reports every route folder holding a <c>+page.svelte</c> whose route path no declared screen record carries, exempting the dev gallery routes and folders a structure extension covers.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="frontend">The frontend whose routes are checked.</param>
+    /// <param name="declaredScreens">The declared screen records the route folders are matched against.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckRoutesLevel(ConsumerConfig config, FrontendConfig frontend, List<Record> declaredScreens, List<Finding> findings)
+    {
+        if (declaredScreens.Count == 0 || !Directory.Exists(frontend.RoutesRoot))
+        {
+            return;
+        }
+
+        var admitted = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var screen in declaredScreens)
+        {
+            if (screen.Field(RecordFields.Route) is { Length: > 0 } route)
+            {
+                admitted.Add(NormalizeRoute(route));
+            }
+        }
+
+        if (admitted.Count == 0)
+        {
+            return;
+        }
+
+        var stack = new Stack<string>([Path.GetFullPath(frontend.RoutesRoot)]);
+
+        while (stack.Count > 0)
+        {
+            var folder = stack.Pop();
+
+            foreach (var child in ChildFolders(folder))
+            {
+                stack.Push(child);
+            }
+
+            if (!ChildFiles(folder).Any(file => string.Equals(Path.GetFileName(file), "+page.svelte", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            var relative = PathText.Relative(Path.GetFullPath(frontend.RoutesRoot), folder);
+            var segments = relative.Split('/', '\\', StringSplitOptions.RemoveEmptyEntries);
+
+            if (segments.Length > 0 && segments[0] == ".")
+            {
+                segments = [];
+            }
+
+            if (segments.Length > 0 && string.Equals(segments[0], "dev", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (IsCoveredByStructureExtension(config, folder))
+            {
+                continue;
+            }
+
+            var route = RoutePathOf(segments);
+
+            if (!admitted.Contains(route))
+            {
+                findings.Add(new Finding("route-undeclared", $"Route folder '{PathText.Relative(config.Root, folder)}' holds '+page.svelte' for route '{route}', which no declared screen record carries; declare a screen record for it or remove the folder.", folder, 1, null));
+            }
+        }
+    }
+
+    /// <summary>A declared screen route with a leading slash and no trailing slash past root.</summary>
+    /// <param name="route">The route the screen record declares.</param>
+    /// <returns>The normalized route path.</returns>
+    private static string NormalizeRoute(string route)
+    {
+        var trimmed = route.Trim();
+
+        if (!trimmed.StartsWith('/'))
+        {
+            trimmed = "/" + trimmed;
+        }
+
+        return trimmed.Length > 1 ? trimmed.TrimEnd('/') : trimmed;
+    }
+
+    /// <summary>The route path a SvelteKit route folder serves: group segments dropped and each parameter segment in brace spelling.</summary>
+    /// <param name="segments">The folder segments under the routes root.</param>
+    /// <returns>The route path, or a single slash for the root page.</returns>
+    private static string RoutePathOf(string[] segments)
+    {
+        var parts = new List<string>();
+
+        foreach (var segment in segments)
+        {
+            if (segment.Length >= 2 && segment[0] == '(' && segment[^1] == ')')
+            {
+                continue;
+            }
+
+            if (segment.Length >= 2 && segment[0] == '[' && segment[^1] == ']')
+            {
+                var inner = segment[1..^1].Trim('[', ']');
+                parts.Add("{" + inner + "}");
+                continue;
+            }
+
+            parts.Add(segment);
+        }
+
+        return parts.Count == 0 ? "/" : "/" + string.Join('/', parts);
     }
 
     /// <summary>Reports every TypeScript or Svelte file of one frontend that no lint rule reads: a file under neither the <c>src/</c> folder nor a <c>files</c> glob of the frontend ESLint flat config at its root. The tests folder and tool config files directly at the frontend root hold their files by design.</summary>
@@ -323,22 +534,38 @@ internal static partial class ClosedFolderChecks
     private static bool IsUnderFolder(string folder, string file) =>
         Path.GetFullPath(file).StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Reports every aggregate folder under one frontend module outside its use case shape and every screens folder outside its screen shape: aggregates hold one folder per use case, and screens holds one folder per screen.</summary>
+    /// <summary>Reports every aggregate folder under one frontend module outside its use case shape, every screens folder outside its screen shape and every loose file directly in the module folder outside its entry point and the files the entry point re-exports: aggregates hold one folder per use case, and screens holds one folder per screen.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="frontend">The frontend whose module is checked.</param>
     /// <param name="module">The absolute module folder under the frontend modules root.</param>
     /// <param name="routesImportApiHooks">Whether the frontend routes import <c>@scope/api</c> hooks directly.</param>
     /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
+    /// <param name="declaredScreens">The declared screen records the screen folders are matched against.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckFrontendModule(ConsumerConfig config, FrontendConfig frontend, string module, bool routesImportApiHooks, HashSet<string> devGalleryScreens, List<Finding> findings)
+    private static void CheckFrontendModule(ConsumerConfig config, FrontendConfig frontend, string module, bool routesImportApiHooks, HashSet<string> devGalleryScreens, List<Record> declaredScreens, List<Finding> findings)
     {
+        var admitted = ModuleLevelFiles(module);
+
+        foreach (var file in ChildFiles(module))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (admitted.Contains(fileName)
+                || admitted.Contains(Path.GetFileNameWithoutExtension(fileName)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in module '{Path.GetFileName(module)}', which holds its aggregate folders, its 'screens/' folder and its 'index.ts' entry point with the files the entry point re-exports.", file, 1, null));
+        }
+
         foreach (var child in ChildFolders(module))
         {
             var name = Path.GetFileName(child);
 
             if (string.Equals(name, "screens", StringComparison.OrdinalIgnoreCase))
             {
-                CheckScreensLevel(config, child, devGalleryScreens, findings);
+                CheckScreensLevel(config, child, devGalleryScreens, declaredScreens, findings);
                 continue;
             }
 
@@ -346,7 +573,44 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every legacy screen folder under one frontend aggregate folder and every use case folder outside its command or query shape: aggregates hold one folder per use case with no screen folders.</summary>
+    /// <summary>The loose file names a frontend module folder holds beside its aggregate folders: its <c>index.ts</c> public entry point and each file the entry point re-exports from the module folder.</summary>
+    /// <param name="module">The absolute module folder under the frontend modules root.</param>
+    /// <returns>The admitted loose file names.</returns>
+    private static HashSet<string> ModuleLevelFiles(string module)
+    {
+        var admitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "index.ts" };
+        var index = Path.Combine(module, "index.ts");
+
+        if (!File.Exists(index))
+        {
+            return admitted;
+        }
+
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(index);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return admitted;
+        }
+
+        foreach (Match match in ModuleIndexExport.Matches(text))
+        {
+            var segment = match.Groups[1].Value.Replace('\\', '/').Split('/').Last();
+
+            if (segment.Length > 0)
+            {
+                admitted.Add(segment);
+            }
+        }
+
+        return admitted;
+    }
+
+    /// <summary>Reports every legacy screen folder under one frontend aggregate folder, every loose file directly in the aggregate folder and every use case folder outside its command or query shape: aggregates hold one folder per use case with no screen folders and no loose files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="aggregate">The absolute aggregate folder under a frontend module.</param>
     /// <param name="routesImportApiHooks">Whether the frontend routes import <c>@scope/api</c> hooks directly.</param>
@@ -358,6 +622,11 @@ internal static partial class ClosedFolderChecks
         if (aggregateName.EndsWith("-screen", StringComparison.OrdinalIgnoreCase))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, aggregate)}' uses the retired '*-screen/' shape; move its logic into 'screens/<screen>/' and remove the '*-screen/' folder.", aggregate, 1, null));
+        }
+
+        foreach (var file in ChildFiles(aggregate))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in aggregate '{aggregateName}', which holds only one folder per use case.", file, 1, null));
         }
 
         foreach (var child in ChildFolders(aggregate))
@@ -431,15 +700,26 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every file directly under one frontend screens folder and every screen folder outside its commands, queries and view shape: screens holds one folder per screen.</summary>
+    /// <summary>Reports every file directly under one frontend screens folder, every screen folder outside its commands, queries and view shape and every screen folder naming no declared screen: screens holds one folder per screen.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="screens">The absolute screens folder under a frontend module.</param>
     /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
+    /// <param name="declaredScreens">The declared screen records the screen folders are matched against.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckScreensLevel(ConsumerConfig config, string screens, HashSet<string> devGalleryScreens, List<Finding> findings)
+    private static void CheckScreensLevel(ConsumerConfig config, string screens, HashSet<string> devGalleryScreens, List<Record> declaredScreens, List<Finding> findings)
     {
         foreach (var child in ChildFolders(screens))
         {
+            var name = Path.GetFileName(child);
+
+            if (declaredScreens.Count > 0
+                && !devGalleryScreens.Contains(name)
+                && !IsCoveredByStructureExtension(config, child)
+                && !declaredScreens.Any(screen => ScreenFolderNames(screen).Any(candidate => SameName(name, candidate))))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no declared screen; screen folders hold one folder per declared screen record, named by its kebab-case screen name.", child, 1, null));
+            }
+
             CheckFrontendScreen(config, child, devGalleryScreens, findings);
         }
 

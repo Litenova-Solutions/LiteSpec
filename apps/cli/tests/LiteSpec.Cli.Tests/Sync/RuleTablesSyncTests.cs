@@ -14,12 +14,12 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one static data table per rule-table record, holding its dated rows as literals.</summary>
 public sealed class RuleTablesSyncTests
 {
-    /// <summary>One rule table renders its row record and one static table holding the unit and every dated row as written.</summary>
+    /// <summary>One rule table renders its row record file and its static table file holding the unit and every dated row as written.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void RuleTableRendersItsDatedRowsAsLiterals()
     {
-        var text = RuleTablesRenderer.RenderDotnet(
+        var files = RuleTablesRenderer.RenderDotnetFiles(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/lending.loan-period",
                 "loan-period",
@@ -32,19 +32,31 @@ public sealed class RuleTablesSyncTests
                     new RuleTablesRenderer.RuleTableRow("extended", "renewal", null, "number", "28", new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "requirement/borrowing.loan-period"),
                 ]),
             "Library.Lending.Domain.Rulebooks");
+        Assert.Equal(
+            ["LoanPeriodTableRow.generated.cs", "LoanPeriodTable.generated.cs"],
+            files.Select(file => file.FileName));
 
-        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
-        Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", text);
-        Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", text);
-        Assert.Contains("/// <implements>rule-table/lending.loan-period#row</implements>", text);
-        Assert.Contains("internal sealed record LoanPeriodTableRow(", text);
-        Assert.Contains("    decimal Value,", text);
-        Assert.Contains("internal static class LoanPeriodTable", text);
-        Assert.Contains("public const string Unit = \"days\";", text);
-        Assert.Contains("new(\"standard\", null, new DateOnly(2026, 1, 1), null, 14m, \"requirement/borrowing.loan-period\", null),", text);
-        Assert.Contains("new(\"extended\", \"renewal\", new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), 28m, \"requirement/borrowing.loan-period\", null),", text);
-        Assert.DoesNotContain('\r', text);
-        Assert.EndsWith("}\n", text);
+        var rowText = files.Single(file => file.FileName == "LoanPeriodTableRow.generated.cs").Content;
+        var tableText = files.Single(file => file.FileName == "LoanPeriodTable.generated.cs").Content;
+
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", rowText);
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", tableText);
+        Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", rowText);
+        Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", tableText);
+        Assert.Contains("/// <implements>rule-table/lending.loan-period#row</implements>", rowText);
+        Assert.Contains("internal sealed record LoanPeriodTableRow(", rowText);
+        Assert.Contains("    decimal Value,", rowText);
+        Assert.DoesNotContain("static class LoanPeriodTable", rowText);
+        Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", tableText);
+        Assert.Contains("internal static class LoanPeriodTable", tableText);
+        Assert.Contains("public const string Unit = \"days\";", tableText);
+        Assert.DoesNotContain("sealed record LoanPeriodTableRow", tableText);
+        Assert.Contains("new(\"standard\", null, new DateOnly(2026, 1, 1), null, 14m, \"requirement/borrowing.loan-period\", null),", tableText);
+        Assert.Contains("new(\"extended\", \"renewal\", new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), 28m, \"requirement/borrowing.loan-period\", null),", tableText);
+        Assert.DoesNotContain('\r', rowText);
+        Assert.DoesNotContain('\r', tableText);
+        Assert.EndsWith("string? RefersTo);\n", rowText);
+        Assert.EndsWith("}\n", tableText);
     }
 
     /// <summary>A table whose values are all boolean renders bool row values, and renders identically on a second render.</summary>
@@ -63,16 +75,22 @@ public sealed class RuleTablesSyncTests
                 new RuleTablesRenderer.RuleTableRow(null, null, null, "boolean", "true", new DateOnly(2026, 1, 1), null, "requirement/borrowing.loan-period"),
             ]);
 
-        var first = RuleTablesRenderer.RenderDotnet(table, "Library.Lending.Domain.Rulebooks");
-        var second = RuleTablesRenderer.RenderDotnet(table, "Library.Lending.Domain.Rulebooks");
+        var first = RuleTablesRenderer.RenderDotnetFiles(table, "Library.Lending.Domain.Rulebooks");
+        var second = RuleTablesRenderer.RenderDotnetFiles(table, "Library.Lending.Domain.Rulebooks");
 
         Assert.Equal(first, second);
-        Assert.Contains("    bool Value,", first);
-        Assert.Contains("new(null, null, new DateOnly(2026, 1, 1), null, true,", first);
-        Assert.DoesNotContain("Unit", first);
+
+        var rowText = first.Single(file => file.FileName.EndsWith("TableRow.generated.cs", StringComparison.Ordinal)).Content;
+        var tableText = first.Single(file => file.FileName.EndsWith("Table.generated.cs", StringComparison.Ordinal)
+            && !file.FileName.EndsWith("TableRow.generated.cs", StringComparison.Ordinal)).Content;
+
+        Assert.Contains("    bool Value,", rowText);
+        Assert.Contains("new(null, null, new DateOnly(2026, 1, 1), null, true,", tableText);
+        Assert.DoesNotContain("public const string Unit", rowText);
+        Assert.DoesNotContain("public const string Unit", tableText);
     }
 
-    /// <summary>The sync plan collects one table file per rule-table record under the module Domain Rulebooks folder.</summary>
+    /// <summary>The sync plan collects the row file and the table file per rule-table record under the module Domain Rulebooks folder.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsOneTablePerRuleTableRecord()
@@ -87,14 +105,19 @@ public sealed class RuleTablesSyncTests
 
         var plan = SyncPlan.Build(model);
 
-        var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTable.generated.cs", StringComparison.Ordinal));
+        var rowFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal));
+        var tableFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith(
+            Path.Combine("Domain", "Rulebooks", "LoanPeriodTable.generated.cs"), StringComparison.Ordinal));
         Assert.EndsWith(
-            Path.Combine("Domain", "Rulebooks", "LoanPeriodTable.generated.cs"),
-            file.AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", file.Content);
-        Assert.Contains("internal static class LoanPeriodTable", file.Content);
-        Assert.Contains("14m", file.Content);
-        Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", file.Content);
+            Path.Combine("Domain", "Rulebooks", "LoanPeriodTableRow.generated.cs"),
+            rowFile.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", rowFile.Content);
+        Assert.Contains("internal sealed record LoanPeriodTableRow(", rowFile.Content);
+        Assert.Contains("/// <implements>rule-table/lending.loan-period#row</implements>", rowFile.Content);
+        Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", tableFile.Content);
+        Assert.Contains("internal static class LoanPeriodTable", tableFile.Content);
+        Assert.Contains("14m", tableFile.Content);
+        Assert.Contains("/// <implements>rule-table/lending.loan-period</implements>", tableFile.Content);
     }
 
     /// <summary>Generated EffectiveOn and TryFind helpers filter inclusive dated windows, keys, and roles deterministically.</summary>
@@ -102,7 +125,7 @@ public sealed class RuleTablesSyncTests
     [Fact]
     public void GeneratedEffectiveOnAndTryFindHonorDatedWindowsKeysAndRoles()
     {
-        var text = RuleTablesRenderer.RenderDotnet(
+        var text = ContentsOf(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/lending.loan-period",
                 "loan-period",
@@ -117,7 +140,7 @@ public sealed class RuleTablesSyncTests
                 ]),
             "Library.Lending.Domain.Rulebooks");
 
-        var emptyText = RuleTablesRenderer.RenderDotnet(
+        var emptyText = ContentsOf(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/lending.grace-period",
                 "grace-period",
@@ -127,7 +150,7 @@ public sealed class RuleTablesSyncTests
                 Rows: []),
             "Library.Lending.Domain.Rulebooks");
 
-        var assembly = CompileTables(text, emptyText);
+        var assembly = CompileTables([.. text, .. emptyText]);
         var table = assembly.GetType("Library.Lending.Domain.Rulebooks.LoanPeriodTable")!;
         var emptyTable = assembly.GetType("Library.Lending.Domain.Rulebooks.GracePeriodTable")!;
 
@@ -163,7 +186,7 @@ public sealed class RuleTablesSyncTests
     [Fact]
     public void UnkeyedBooleanTableSupportsNullKeyAndRoleLookup()
     {
-        var text = RuleTablesRenderer.RenderDotnet(
+        var text = ContentsOf(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/lending.renewal-allowed",
                 "renewal-allowed",
@@ -191,7 +214,7 @@ public sealed class RuleTablesSyncTests
     [Fact]
     public void StringValuedTableSupportsDatedLookupsAndRefersToResolution()
     {
-        var text = RuleTablesRenderer.RenderDotnet(
+        var text = ContentsOf(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/lending.loan-policy",
                 "loan-policy",
@@ -227,7 +250,7 @@ public sealed class RuleTablesSyncTests
     [Fact]
     public void RefersToResolutionHandlesMultiHopChainsExternalResolversAndRejectsCyclesAndMissingTargets()
     {
-        var primaryText = RuleTablesRenderer.RenderDotnet(
+        var primaryText = ContentsOf(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/spending.approval-limit",
                 "approval-limit",
@@ -250,9 +273,9 @@ public sealed class RuleTablesSyncTests
                     new RuleTablesRenderer.RuleTableRow("unresolved-external", "external-miss", "rule-table/spending.other-table#missing", "number", "0", new DateOnly(2026, 1, 1), null, "decision/0002-limits"),
                     new RuleTablesRenderer.RuleTableRow("bad-ref", null, "malformed-reference", "number", "0", new DateOnly(2026, 1, 1), null, "decision/0002-limits"),
                 ]),
-            "Claimwick.Spending.Domain.Rulebooks");
+            "Library.Spending.Domain.Rulebooks");
 
-        var externalText = RuleTablesRenderer.RenderDotnet(
+        var externalText = ContentsOf(
             new RuleTablesRenderer.RuleTable(
                 "rule-table/spending.escalation-cap",
                 "escalation-cap",
@@ -264,10 +287,10 @@ public sealed class RuleTablesSyncTests
                     new RuleTablesRenderer.RuleTableRow("executive", "executive", "rule-table/spending.approval-limit#base-cap", "number", "0", new DateOnly(2026, 1, 1), null, "decision/0002-limits"),
                     new RuleTablesRenderer.RuleTableRow("loop-back", "loop", "rule-table/spending.approval-limit#external-loop", "number", "0", new DateOnly(2026, 1, 1), null, "decision/0002-limits"),
                 ]),
-            "Claimwick.Spending.Domain.Rulebooks");
+            "Library.Spending.Domain.Rulebooks");
 
-        var assembly = CompileTables(primaryText, externalText);
-        var table = assembly.GetType("Claimwick.Spending.Domain.Rulebooks.ApprovalLimitTable")!;
+        var assembly = CompileTables([.. primaryText, .. externalText]);
+        var table = assembly.GetType("Library.Spending.Domain.Rulebooks.ApprovalLimitTable")!;
 
         // Same-table 3-hop chain resolves across dated windows.
         var resolved2025 = TryResolve(table, "team-lead", null, new DateOnly(2025, 6, 1));
@@ -367,6 +390,101 @@ public sealed class RuleTablesSyncTests
             Assert.Equal("", badKey);
         }
     }
+
+    /// <summary>The sync plan routes a variant rule table into the existing rulebook set folder under the rulebooks root.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanRoutesVariantRuleTableIntoExistingRulebookSetFolder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var setFolder = Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks", "Library.Lending.Standard");
+        Directory.CreateDirectory(setFolder);
+        File.WriteAllText(
+            Path.Combine(setFolder, "Library.Lending.Standard.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+        var record = VariantLoanPeriodRecord(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+
+        var rowFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal));
+        var tableFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith(
+            Path.Combine("Rulebooks", "Library.Lending.Standard", "LoanPeriodTable.generated.cs"), StringComparison.Ordinal));
+        Assert.EndsWith(
+            Path.Combine("Rulebooks", "Library.Lending.Standard", "LoanPeriodTableRow.generated.cs"),
+            rowFile.AbsolutePath);
+        Assert.DoesNotContain(
+            plan.Files,
+            candidate => candidate.AbsolutePath.Contains(
+                Path.Combine("Modules", "Library.Lending", "Rulebooks"),
+                StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Rulebooks.Lending.Standard;", tableFile.Content);
+        Assert.Contains("public static class LoanPeriodTable", tableFile.Content);
+        Assert.Contains("14m", tableFile.Content);
+    }
+
+    /// <summary>The sync plan routes a variant rule table under the rulebooks root by product, model and variant when its set folder does not stand yet.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanRoutesVariantRuleTableUnderRulebookRootWhenSetFolderMissing()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Rulebooks"));
+        var record = VariantLoanPeriodRecord(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+
+        var tableFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith(
+            Path.Combine("Rulebooks", "Library.Lending.Standard", "LoanPeriodTable.generated.cs"), StringComparison.Ordinal));
+        var rowFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith(
+            Path.Combine("Rulebooks", "Library.Lending.Standard", "LoanPeriodTableRow.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Rulebooks.Lending.Standard;", rowFile.Content);
+        Assert.Contains("public sealed record LoanPeriodTableRow(", rowFile.Content);
+        Assert.Contains("public static class LoanPeriodTable", tableFile.Content);
+    }
+
+    /// <summary>The sync plan keeps a variant rule table under its module rulebooks folder when no rulebooks root stands on disk.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanKeepsVariantRuleTableUnderModuleWhenNoRulebookRootExists()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var record = VariantLoanPeriodRecord(temp.Path);
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+
+        var tableFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith(
+            Path.Combine("Rulebooks", "Lending.Standard", "LoanPeriodTable.generated.cs"), StringComparison.Ordinal));
+        Assert.EndsWith(
+            Path.Combine("Modules", "Library.Lending", "Rulebooks", "Lending.Standard", "LoanPeriodTable.generated.cs"),
+            tableFile.AbsolutePath);
+        Assert.Contains("public static class LoanPeriodTable", tableFile.Content);
+    }
+
+    /// <summary>One variant loan-period rule-table record for the variant routing tests.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <returns>The variant rule-table record.</returns>
+    static LiteSpec.Cli.Model.Records.Record VariantLoanPeriodRecord(string root) =>
+        TestModel.Record(
+            "rule-table",
+            "rule-table/lending.loan-period",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "rule-tables", "loan-period", "loan-period.yaml"),
+            """{"title": "Loan period", "summary": "How long a loan runs before it falls overdue.", "unit": "days", "rows": [{"key": "standard", "value": 14, "effectiveFrom": "2026-01-01", "source": "requirement/borrowing.loan-period", "variant": "standard"}]}""");
+
+    /// <summary>The generated texts of one rule table: its row file text and its table file text.</summary>
+    /// <param name="table">The rule table to render.</param>
+    /// <param name="namespace">The C# namespace of the synced file set.</param>
+    /// <returns>The row file text and the table file text, in that order.</returns>
+    static string[] ContentsOf(RuleTablesRenderer.RuleTable table, string @namespace) =>
+        [.. RuleTablesRenderer.RenderDotnetFiles(table, @namespace).Select(file => file.Content)];
 
     /// <summary>Compiles one or more C# files with warnings treated as errors and loads the resulting assembly.</summary>
     /// <param name="sources">The C# source texts.</param>

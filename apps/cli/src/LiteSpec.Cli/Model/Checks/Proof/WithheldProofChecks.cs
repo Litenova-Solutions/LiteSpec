@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using LiteSpec.Standards;
 using static LiteSpec.Cli.Model.Checks.FindingText;
 using static LiteSpec.Cli.Model.Checks.RecordEntries;
 
@@ -54,6 +55,8 @@ internal static class WithheldProofChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     internal static void Run(ProjectModel model, List<Finding> findings)
     {
+        CheckStrayWithheldFiles(model, findings);
+
         var citations = CitedRules(model);
         var cited = new HashSet<string>(citations.Select(citation => citation.RuleId), StringComparer.Ordinal);
 
@@ -230,16 +233,64 @@ internal static class WithheldProofChecks
         _ => false,
     };
 
+    /// <summary>The withheld folder holding the held-back proof cases: <c>proof/withheld/</c> under the first record root.</summary>
+    /// <param name="model">The loaded project model that holds the project configuration.</param>
+    /// <returns>The absolute withheld folder path.</returns>
+    private static string WithheldFolderOf(ProjectModel model)
+    {
+        var docsRoot = model.Config.RecordRoots.Count > 0
+            ? model.Config.RecordRoots[0]
+            : Path.Combine(model.Config.Root, ".litespec");
+
+        return Path.Combine(docsRoot, "proof", "withheld");
+    }
+
+    /// <summary>Reports each stray file sitting directly in the withheld folder outside a held-back proof case: the folder holds proof cases and its project folder, nothing else.</summary>
+    /// <param name="model">The loaded project model that holds the project configuration.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckStrayWithheldFiles(ProjectModel model, List<Finding> findings)
+    {
+        var withheld = WithheldFolderOf(model);
+
+        if (!Directory.Exists(withheld))
+        {
+            return;
+        }
+
+        List<string> files;
+
+        try
+        {
+            files = Directory.EnumerateFiles(withheld).OrderBy(path => path, StringComparer.Ordinal).ToList();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            if (WithheldExtensions.Contains(Path.GetExtension(file)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "record-placement-invalid",
+                $"File '{PathText.Relative(model.Config.Root, file)}' sits directly in '.litespec/proof/withheld/', which holds only held-back proof cases and their project folder; move it into the withheld project folder or out of the record tree.",
+                file,
+                1,
+                null));
+        }
+    }
+
     /// <summary>Every rule identifier a structured held-back proof case cites under .litespec/proof/withheld/, with the file and line of each citation.</summary>
     /// <param name="model">The loaded project model that holds the project configuration.</param>
     /// <returns>The cited rule identifiers with their sites, or an empty list when the withheld folder holds none.</returns>
     private static List<(string RuleId, string File, int Line)> CitedRules(ProjectModel model)
     {
         var cited = new List<(string RuleId, string File, int Line)>();
-        var docsRoot = model.Config.RecordRoots.Count > 0
-            ? model.Config.RecordRoots[0]
-            : Path.Combine(model.Config.Root, ".litespec");
-        var withheld = Path.Combine(docsRoot, "proof", "withheld");
+        var withheld = WithheldFolderOf(model);
 
         if (!Directory.Exists(withheld))
         {

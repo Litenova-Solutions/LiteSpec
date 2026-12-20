@@ -41,3 +41,8 @@ frontends:
     profile: application-balanced
     globalCss: apps/web/src/app.css
 selectedExtensions: []
+workspace:
+  entries:
+  - path: run-smoke.sh
+    reason: The end-to-end smoke runner at the TodoReference root.
+    kind: file

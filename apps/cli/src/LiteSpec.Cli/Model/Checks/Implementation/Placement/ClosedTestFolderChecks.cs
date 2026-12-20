@@ -7,7 +7,7 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed test folder check: test project folders stay inside the closed explicit-plane list, every module with a Domain folder holds its per-module UnitTests project, each .NET test project kind holds only its listed top-level folders, each module folder holds only its listed subfolders, each trigger, seam, flow and adapter folder holds only its declared folders, and the withheld proof folder holds only its module, platform and withheld-tests folders.</summary>
+/// <summary>The closed test folder check: test project folders stay inside the closed explicit-plane list, every classified test project folder holds its project file directly inside it and no stray files at its root, every module with a Domain folder holds its per-module UnitTests project, each .NET test project kind holds only its listed top-level folders, each module folder holds only its listed subfolders, each trigger, seam, flow and adapter folder holds only its declared folders, and the withheld proof folder holds only its module, platform and withheld-tests folders with only proof files in a module or platform folder.</summary>
 /// <follows>litespec/packs/dotnet/testing#keep-closed-test-folder-sets</follows>
 internal static class ClosedTestFolderChecks
 {
@@ -165,10 +165,8 @@ internal static class ClosedTestFolderChecks
             return;
         }
 
-        if (classified.Kind != "Architecture")
-        {
-            CheckProjectRootFiles(context, project);
-        }
+        CheckProjectFile(context, project);
+        CheckProjectRootFiles(context, project, classified.Kind);
 
         if (classified.Kind != "Withheld")
         {
@@ -210,6 +208,26 @@ internal static class ClosedTestFolderChecks
                 break;
         }
     }
+
+    /// <summary>Reports one classified test project folder that holds no project file directly inside it: a bare folder is no test project, whatever test files sit under it.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute test project folder.</param>
+    private static void CheckProjectFile(Context context, string project)
+    {
+        if (HasProjectFile(project))
+        {
+            return;
+        }
+
+        // Report directly: Drift would suppress the project folder as an ancestor of its own Support/Ports stub folder.
+        context.Findings.Add(new Finding("code-placement-drift", $"Folder '{Relative(context, project)}' is a test project with no project file; every test project folder holds its matching '.csproj' file directly inside it.", project, 1, null));
+    }
+
+    /// <summary>Whether a folder holds a project file directly inside it.</summary>
+    /// <param name="folder">The absolute folder to judge.</param>
+    /// <returns>True when a project file sits directly in the folder; otherwise false.</returns>
+    private static bool HasProjectFile(string folder) =>
+        ChildFiles(folder).Any(file => file.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The finding message for one test project folder outside the closed explicit-plane list.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
@@ -378,7 +396,10 @@ internal static class ClosedTestFolderChecks
 
             foreach (var project in ChildFolders(root))
             {
-                existing.Add(Path.GetFileName(project));
+                if (HasProjectFile(project))
+                {
+                    existing.Add(Path.GetFileName(project));
+                }
             }
         }
 
@@ -444,23 +465,47 @@ internal static class ClosedTestFolderChecks
         return candidates.FirstOrDefault(candidate => Directory.Exists(candidate));
     }
 
-    /// <summary>Reports every hand-written C# file directly at one test project root, outside the framework files the project root may hold.</summary>
+    /// <summary>Reports every hand-written C# file directly at one test project root, outside the framework files the project root may hold, and every stray non-C# file there outside the project file and runner settings. Architecture tests hold their flat test files at the root, and the withheld tests project reports its root C# files in its own check.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="project">The absolute test project folder.</param>
-    private static void CheckProjectRootFiles(Context context, string project)
+    /// <param name="kind">The classified kind of the test project.</param>
+    private static void CheckProjectRootFiles(Context context, string project, string kind)
     {
         foreach (var file in ChildFiles(project))
         {
             var name = Path.GetFileName(file);
 
-            if (!name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || IsExcludedProjectRootFile(name))
+            if (name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
+                if (string.Equals(kind, "Architecture", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(kind, "Withheld", StringComparison.OrdinalIgnoreCase)
+                    || IsExcludedProjectRootFile(name))
+                {
+                    continue;
+                }
+
+                Drift(context, file, $"File '{Relative(context, file)}' sits at the top of its test project, which holds no hand-written C# files at its root; move it into the module, trigger, seam, flow, adapter or support folder that states its home.");
                 continue;
             }
 
-            Drift(context, file, $"File '{Relative(context, file)}' sits at the top of its test project, which holds no hand-written C# files at its root; move it into the module, trigger, seam, flow, adapter or support folder that states its home.");
+            if (!IsAllowedProjectRootNonCsFile(name, kind))
+            {
+                Drift(context, file, $"File '{Relative(context, file)}' sits at the top of its test project, which holds only its project file, 'packages.lock.json', 'appsettings*.json' and 'xunit.runner.json'; move it into the folder that states its home.");
+            }
         }
     }
+
+    /// <summary>Whether a non-C# file name may sit directly at a test project root: a project file, the package lock file, application settings or the runner settings, plus a proof file in the withheld tests project.</summary>
+    /// <param name="name">The file name as written on disk.</param>
+    /// <param name="kind">The classified kind of the test project.</param>
+    /// <returns>True when the file may sit at the root; otherwise false.</returns>
+    private static bool IsAllowedProjectRootNonCsFile(string name, string kind) =>
+        name.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "packages.lock.json", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "xunit.runner.json", StringComparison.OrdinalIgnoreCase)
+        || (name.StartsWith("appsettings", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".json", StringComparison.OrdinalIgnoreCase))
+        || (string.Equals(kind, "Withheld", StringComparison.OrdinalIgnoreCase)
+            && (name.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".yml", StringComparison.OrdinalIgnoreCase)));
 
     /// <summary>Whether a file name at a test project root is framework-owned or generated and so carries no test home: GlobalUsings, AssemblyInfo, ModuleInitializer, an AssemblyAttributes file, or a generated file.</summary>
     /// <param name="name">The file name as written on disk.</param>
@@ -1068,7 +1113,7 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder of one Support folder outside its grouping folders, and the folder itself when more than 12 C# files sit directly in it.</summary>
+    /// <summary>Reports every subfolder of one Support folder outside its grouping folders, and the folder itself when more than 12 hand-written C# files sit directly in it; synced <c>.generated.cs</c> files do not count toward the limit.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="folder">The absolute Support folder.</param>
     private static void CheckSupport(Context context, string folder)
@@ -1081,7 +1126,8 @@ internal static class ClosedTestFolderChecks
             }
         }
 
-        var count = ChildFiles(folder).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+        var count = ChildFiles(folder).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            && !file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase));
 
         if (count > UngroupedFileLimit)
         {
@@ -1271,11 +1317,7 @@ internal static class ClosedTestFolderChecks
 
             foreach (var file in ChildFiles(withheld))
             {
-                if (file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
-                    || file.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
-                {
-                    Drift(context, file, $"File '{Relative(context, file)}' sits directly in the withheld proof folder, which holds proof files only in a module folder, in platform/ or in the withheld tests project.");
-                }
+                Drift(context, file, $"File '{Relative(context, file)}' sits directly in the withheld proof folder, which holds proof files only in a module folder, in platform/ or in the withheld tests project.");
             }
 
             foreach (var child in ChildFolders(withheld))
@@ -1320,6 +1362,7 @@ internal static class ClosedTestFolderChecks
             if (!file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
                 && !file.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
             {
+                Drift(context, file, $"File '{Relative(context, file)}' sits in withheld module '{module}', which holds only proof files for the module and its declared aggregates.");
                 continue;
             }
 
@@ -1345,6 +1388,7 @@ internal static class ClosedTestFolderChecks
             if (!file.EndsWith(".yaml", StringComparison.OrdinalIgnoreCase)
                 && !file.EndsWith(".yml", StringComparison.OrdinalIgnoreCase))
             {
+                Drift(context, file, $"File '{Relative(context, file)}' sits in the withheld platform folder, which holds only the platform proof file.");
                 continue;
             }
 
@@ -1403,6 +1447,7 @@ internal static class ClosedTestFolderChecks
             if (string.Equals(name, "Platform", StringComparison.OrdinalIgnoreCase)
                 || DeclaredModuleOf(context, name) is not null)
             {
+                CheckWithheldProjectFolderFiles(context, child);
                 ScanBannedNames(context, child);
                 continue;
             }
@@ -1416,6 +1461,24 @@ internal static class ClosedTestFolderChecks
             {
                 Drift(context, file, $"File '{Relative(context, file)}' sits directly in the withheld tests project, which holds test files only in a module folder or in Platform/.");
             }
+        }
+    }
+
+    /// <summary>Reports every stray non-C# file directly in one withheld tests module or Platform folder, outside the settings and proof files such a folder may hold.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="folder">The absolute withheld tests module or Platform folder.</param>
+    private static void CheckWithheldProjectFolderFiles(Context context, string folder)
+    {
+        foreach (var file in ChildFiles(folder))
+        {
+            var name = Path.GetFileName(file);
+
+            if (name.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || IsAllowedProjectRootNonCsFile(name, "Withheld"))
+            {
+                continue;
+            }
+
+            Drift(context, file, $"File '{Relative(context, file)}' sits in folder '{Path.GetFileName(folder)}' of the withheld tests project, which holds test files and settings or proof files only.");
         }
     }
 

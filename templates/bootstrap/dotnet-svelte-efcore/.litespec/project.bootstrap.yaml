@@ -33,3 +33,11 @@ verify:
     baseUrl: http://localhost:5005
     health: /health/ready
     migrate: docker compose -f deploy/compose.yaml run --rm api --migrate
+workspace:
+  entries:
+  - path: local-packages
+    reason: The local package source folder the starter keeps outside the application tree.
+    kind: folder
+  - path: scripts
+    reason: The verification helper scripts the starter runs from the repository root.
+    kind: folder

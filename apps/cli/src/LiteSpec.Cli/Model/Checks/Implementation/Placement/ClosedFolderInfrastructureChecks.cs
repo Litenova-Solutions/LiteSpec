@@ -20,7 +20,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPipelineLevel(ConsumerConfig config, string pipeline, List<Finding> findings)
     {
-        var children = ChildFolders(pipeline);
+        var children = ChildFolders(pipeline, findings);
 
         foreach (var child in children)
         {
@@ -36,7 +36,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPipelineProtocolLevel(ConsumerConfig config, string protocol, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(protocol))
+        foreach (var child in ChildFolders(protocol, findings))
         {
             if (string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase))
             {
@@ -48,7 +48,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under a module Infrastructure folder that names no Persistence folder, no Messaging folder, no Pipeline folder and no port folder of the module: each adapter folder pairs with one port folder of the same name. An adapter folder naming a provider module is drift: a module reaches another module through its Contracts, not an adapter.</summary>
+    /// <summary>Reports every folder under a module Infrastructure folder that names no Persistence folder, no Messaging folder, no Pipeline folder and no port folder of the module, and every file directly in Infrastructure/: each adapter folder pairs with one port folder of the same name. An adapter folder naming a provider module is drift: a module reaches another module through its Contracts, not an adapter.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="infrastructure">The absolute Infrastructure folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -61,7 +61,7 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckInfrastructureLevel(ConsumerConfig config, string infrastructure, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<string> portNames, List<string> modules, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
-        foreach (var child in ChildFolders(infrastructure))
+        foreach (var child in ChildFolders(infrastructure, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -97,6 +97,11 @@ internal static partial class ClosedFolderChecks
 
             findings.Add(new Finding("code-placement-drift", $"Adapter folder '{PathText.Relative(config.Root, child)}' names no port folder; its port sits in 'Ports/{name}/'.", child, 1, null));
         }
+
+        foreach (var file in ChildFiles(infrastructure, findings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Infrastructure/, which holds only 'Persistence/', 'Messaging/', 'Pipeline/' and one adapter folder per port.", file, 1, null));
+        }
     }
 
     /// <summary>
@@ -113,9 +118,9 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckAdapterFolder(ConsumerConfig config, string adapter, List<Finding> findings, ProjectModel? model = null)
     {
-        var directCount = ChildFiles(adapter).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+        var directCount = ChildFiles(adapter, findings).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
 
-        foreach (var child in ChildFolders(adapter))
+        foreach (var child in ChildFolders(adapter, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -243,7 +248,7 @@ internal static partial class ClosedFolderChecks
         return names;
     }
 
-    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModelMappings, every file directly at the root outside module-wide store setup and the module DbContext, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup, the module DbContext and one Upgrades folder; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModelMappings.</summary>
+    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModelMappings, every file directly at the root outside module-wide store setup, the module DbContext and the generated Marten document store base files, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup, the module DbContext, the Marten document store base files and one Upgrades folder; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModelMappings.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -253,7 +258,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     private static void CheckPersistenceLevel(ConsumerConfig config, string persistence, string moduleName, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings, ProjectModel? model = null)
     {
-        foreach (var child in ChildFolders(persistence))
+        foreach (var child in ChildFolders(persistence, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -290,7 +295,7 @@ internal static partial class ClosedFolderChecks
         var persistenceRegistry = moduleName + "PersistenceRegistry.generated.cs";
         var expectedSetup = $"'{storeSetup}' and '{modelSetup}'";
 
-        foreach (var file in ChildFiles(persistence))
+        foreach (var file in ChildFiles(persistence, findings))
         {
             var fileName = Path.GetFileName(file);
             var checkedName = fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
@@ -303,6 +308,10 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(checkedName, modelSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(checkedName, dbContext, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, persistenceRegistry, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "IChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "ChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "MartenDocumentRepository.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, "MartenDocumentRepositoryBase.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || IsProjectBuildFile(fileName)
                 || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))
@@ -354,7 +363,7 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPersistenceSettingsLevel(ConsumerConfig config, string settings, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(settings))
+        foreach (var child in ChildFolders(settings, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Persistence/Settings/', which holds files only.", child, 1, null));
         }
@@ -520,7 +529,7 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPersistenceReadModelMappingsLevel(ConsumerConfig config, string mappings, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(mappings))
+        foreach (var child in ChildFolders(mappings, findings))
         {
             var name = Path.GetFileName(child);
 
@@ -533,7 +542,7 @@ internal static partial class ClosedFolderChecks
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no read model of module '{moduleName}'.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(mappings))
+        foreach (var file in ChildFiles(mappings, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Persistence/ReadModelMappings/, which holds only one folder per read model.", file, 1, null));
         }
@@ -545,12 +554,12 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPersistenceReadModelLevel(ConsumerConfig config, string folder, List<Finding> findings)
     {
-        foreach (var child in ChildFolders(folder))
+        foreach (var child in ChildFolders(folder, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{Path.GetFileName(folder)}', which holds files only.", child, 1, null));
         }
 
-        foreach (var file in ChildFiles(folder))
+        foreach (var file in ChildFiles(folder, findings))
         {
             var fileName = Path.GetFileName(file);
 

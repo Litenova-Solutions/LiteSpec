@@ -16,7 +16,8 @@ internal static partial class ClosedFolderChecks
     ///     Reports every file directly in a module Ports folder, which holds only one folder
     ///     per port, every port folder with no adapter folder of the same name, every port
     ///     folder naming a provider module, and every port folder spelling its external-system
-    ///     record under another name, and checks each port folder for its interface and named types.
+    ///     record under another name, reports port folders that share one capability and interfaces declared
+    ///     under one name in two port folders, and checks each port folder for its interface and named types.
     /// </summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="ports">The absolute Ports folder of one module.</param>
@@ -29,7 +30,9 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPortsLevel(ConsumerConfig config, string ports, IReadOnlyList<string> adapterNames, List<string> modules, IReadOnlyList<(string File, string RecordId)> portMarks, IReadOnlyDictionary<string, string> externalNames, List<Finding> findings, ProjectModel? model = null)
     {
-        foreach (var child in ChildFolders(ports))
+        var portFolders = ChildFolders(ports, findings);
+
+        foreach (var child in portFolders)
         {
             var name = Path.GetFileName(child);
 
@@ -48,9 +51,97 @@ internal static partial class ClosedFolderChecks
             }
         }
 
-        foreach (var file in ChildFiles(ports))
+        CheckDuplicatePortCapabilities(config, portFolders, findings);
+        CheckDuplicatePortInterfaces(config, portFolders, findings, model);
+
+        foreach (var file in ChildFiles(ports, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Ports/, which holds only one folder per port.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports port folders that share one capability stem after the closed singular role suffix is stripped: a module holds one port folder per capability, so a bare capability folder beside its roled folder, or two roled folders for one capability, is drift.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="portFolders">The absolute port folders under one module Ports folder, in ordinal order.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckDuplicatePortCapabilities(ConsumerConfig config, List<string> portFolders, List<Finding> findings)
+    {
+        var groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var folder in portFolders)
+        {
+            var stem = PortCapabilityStem(Path.GetFileName(folder));
+
+            if (!groups.TryGetValue(stem, out var group))
+            {
+                group = [];
+                groups[stem] = group;
+            }
+
+            group.Add(folder);
+        }
+
+        foreach (var folder in portFolders)
+        {
+            var stem = PortCapabilityStem(Path.GetFileName(folder));
+            var group = groups[stem];
+
+            if (group.Count < 2)
+            {
+                continue;
+            }
+
+            var held = string.Join(", ", group
+                .Where(other => !string.Equals(other, folder, StringComparison.Ordinal))
+                .Select(other => $"'{PathText.Relative(config.Root, other)}'"));
+            findings.Add(new Finding("code-placement-drift", $"Port folder '{PathText.Relative(config.Root, folder)}' duplicates the capability '{stem}' of port folder {held}; a module holds one port folder per capability.", folder, 1, null));
+        }
+    }
+
+    /// <summary>The capability stem of one port folder name: the name with its one closed singular role suffix stripped, or the name itself when it carries no closed role suffix.</summary>
+    /// <param name="name">The port folder name as written on disk.</param>
+    /// <returns>The capability stem the name states.</returns>
+    private static string PortCapabilityStem(string name)
+    {
+        foreach (var role in ClosedPortRoles)
+        {
+            if (name.Length > role.Length && name.EndsWith(role, StringComparison.Ordinal))
+            {
+                return name[..^role.Length];
+            }
+        }
+
+        return name;
+    }
+
+    /// <summary>Reports an interface declared in one port folder when an interface of the same name is already declared in another port folder of the same module: a module holds one port interface per name across all its Ports folders.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="portFolders">The absolute port folders under one module Ports folder, in ordinal order.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
+    private static void CheckDuplicatePortInterfaces(ConsumerConfig config, List<string> portFolders, List<Finding> findings, ProjectModel? model = null)
+    {
+        var firstByName = new Dictionary<string, (string Folder, PortDeclaredType Type)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var folder in portFolders)
+        {
+            foreach (var type in PortTypesOf(folder, model)
+                .Where(candidate => candidate.IsInterface)
+                .OrderBy(candidate => candidate.File, StringComparer.Ordinal)
+                .ThenBy(candidate => candidate.Line))
+            {
+                if (firstByName.TryGetValue(type.Name, out var first))
+                {
+                    if (!string.Equals(first.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        findings.Add(new Finding("code-placement-drift", $"Interface '{type.Name}' in port folder '{PathText.Relative(config.Root, folder)}' duplicates the interface of the same name in port folder '{PathText.Relative(config.Root, first.Folder)}'; a module holds one port interface per name.", type.File, type.Line, null));
+                    }
+
+                    continue;
+                }
+
+                firstByName[type.Name] = (folder, type);
+            }
         }
     }
 
@@ -191,7 +282,7 @@ internal static partial class ClosedFolderChecks
     /// <follows>litespec/packs/dotnet/architecture#keep-application-types-in-their-layer-folders</follows>
     private static void CheckPortFolder(ConsumerConfig config, string port, List<Finding> findings, ProjectModel? model = null)
     {
-        foreach (var child in ChildFolders(port))
+        foreach (var child in ChildFolders(port, findings))
         {
             if (string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase))
             {
@@ -212,7 +303,7 @@ internal static partial class ClosedFolderChecks
         if (faces.Count == 0)
         {
             var scopeLookup = types.Any(type => type.Name.Contains("ScopeLookup", StringComparison.Ordinal))
-                || ChildFiles(port).Any(file => Path.GetFileName(file).Contains("ScopeLookup", StringComparison.Ordinal));
+                || ChildFiles(port, findings).Any(file => Path.GetFileName(file).Contains("ScopeLookup", StringComparison.Ordinal));
             var message = $"Port folder '{relative}' holds no interface; it holds the interface 'I{name}' with the types its signatures name in Models/. The exact interface file is 'I{name}.generated.cs'.";
 
             if (scopeLookup)
@@ -353,9 +444,9 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckPortModelsLevel(ConsumerConfig config, string models, List<Finding> findings)
     {
-        var direct = ChildFiles(models).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+        var direct = ChildFiles(models, findings).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
 
-        foreach (var child in ChildFolders(models))
+        foreach (var child in ChildFolders(models, findings))
         {
             var name = Path.GetFileName(child);
 

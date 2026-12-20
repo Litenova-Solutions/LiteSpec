@@ -91,11 +91,17 @@ internal static class SyncFileChecks
         foreach (var deleted in plan.Deletions)
         {
             var relative = PathText.Relative(model.Config.Root, deleted.AbsolutePath);
-            var replacement = PathText.Relative(model.Config.Root, deleted.ReplacedBy);
+            var isOrphan = string.Equals(
+                Path.GetFullPath(deleted.AbsolutePath),
+                Path.GetFullPath(deleted.ReplacedBy),
+                StringComparison.OrdinalIgnoreCase);
+            var message = isOrphan
+                ? $"File '{relative}' is a generated file that `litespec sync` does not produce from the records and is still present. Run `litespec sync` and keep the files it writes."
+                : $"File '{relative}' is replaced by '{PathText.Relative(model.Config.Root, deleted.ReplacedBy)}' from `litespec sync` and is still present. Run `litespec sync` and keep the files it writes.";
 
             findings.Add(new Finding(
                 "sync-drift",
-                $"File '{relative}' is replaced by '{replacement}' from `litespec sync` and is still present. Run `litespec sync` and keep the files it writes.",
+                message,
                 deleted.AbsolutePath,
                 1,
                 null));

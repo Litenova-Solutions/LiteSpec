@@ -223,7 +223,9 @@ static partial class SyncPlan
             targets.Add(new SyncTarget("calculation-examples", "dotnet", $"apps/api/tests/{product}.{{Module}}.UnitTests/Generated", $"{product}.{{Module}}.UnitTests.Generated", dialect));
             targets.Add(new SyncTarget("scenario-harness", "dotnet", $"apps/api/tests/{product}.IntegrationTests/Support", $"{product}.IntegrationTests.Support", dialect));
             targets.Add(new SyncTarget("scenario-tests", "dotnet", $"apps/api/tests/{product}.IntegrationTests/{{Module}}/Generated", $"{product}.IntegrationTests.{{Module}}.Generated", dialect));
-            targets.Add(new SyncTarget("withheld-tests", "dotnet", $".litespec/proof/withheld/{product}.WithheldTests", $"{product}.WithheldTests", dialect));
+            targets.Add(ResolveWithheldTarget(
+                config.Root,
+                new SyncTarget("withheld-tests", "dotnet", $".litespec/proof/withheld/{product}.WithheldTests", $"{product}.WithheldTests", dialect)));
         }
 
         if (config.Stacks.Contains("svelte", StringComparer.OrdinalIgnoreCase))
@@ -317,6 +319,7 @@ static partial class SyncPlan
             var warnings = new List<string>();
 
             var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+            var anchor = new ProjectFileAnchor(model.Config.Root);
 
             foreach (var target in targets)
             {
@@ -337,20 +340,25 @@ static partial class SyncPlan
                     continue;
                 }
 
-                if (target.Stack is not "dotnet"
-                    && !((target.Kind is "cast" or "svelte-use-case-hooks" or "browser-scenario-harness"
-                        or "screen-data-slices" or "screen-forms" or "screen-shells") && target.Stack == "svelte"))
+                // Targets of other stacks belong to other tools. A dotnet or svelte
+                // target whose kind belongs to the other stack fails validation
+                // below instead of being skipped silently.
+                if (target.Stack is not ("dotnet" or "svelte"))
                 {
                     continue;
                 }
 
-                if (Validate(model.Config, target, out var error) is false)
+                var effectiveTarget = string.Equals(target.Kind, "withheld-tests", StringComparison.OrdinalIgnoreCase)
+                    ? ResolveWithheldTarget(model.Config.Root, target)
+                    : target;
+
+                if (Validate(model.Config, effectiveTarget, out var error) is false)
                 {
                     errors.Add(error!);
                     continue;
                 }
 
-                var rendered = RenderTarget(model, target, errors, warnings);
+                var rendered = RenderTarget(model, effectiveTarget, errors, warnings);
                 if (!string.IsNullOrWhiteSpace(options.FilterModule))
                 {
                     var pascal = SyncNaming.Pascal(options.FilterModule);
@@ -358,6 +366,14 @@ static partial class SyncPlan
                     rendered = rendered
                         .Where(file => file.AbsolutePath.Contains(pascal, StringComparison.OrdinalIgnoreCase)
                             || file.AbsolutePath.Contains(kebab, StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+                }
+
+                if (effectiveTarget.Stack == "dotnet")
+                {
+                    rendered = rendered
+                        .Where(file => !file.AbsolutePath.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+                            || anchor.Allows(file.AbsolutePath))
                         .ToList();
                 }
 
@@ -386,7 +402,7 @@ static partial class SyncPlan
                 files.AddRange(RenderBrowserFrontends(model, errors));
             }
 
-            var deletions = options.SkipDeletions ? [] : DeletionsOf(model, files);
+            var deletions = options.SkipDeletions ? [] : DeletionsOf(model, files, errors);
             return new Plan(files, deletions, errors, warnings);
         }
         finally
@@ -2449,8 +2465,9 @@ static partial class SyncPlan
     /// </summary>
     /// <param name="model">The built project model used to scan frontend generated slice and shell directories.</param>
     /// <param name="files">The rendered files.</param>
+    /// <param name="errors">The target errors of the plan; a non-empty list stands the recursive orphan sweep down.</param>
     /// <returns>The old files that exist and the command deletes, in render order, then orphans in path order.</returns>
-    private static List<DeletedFile> DeletionsOf(ProjectModel model, IReadOnlyList<SyncedFile> files)
+    private static List<DeletedFile> DeletionsOf(ProjectModel model, IReadOnlyList<SyncedFile> files, List<string> errors)
     {
         var deletions = new List<DeletedFile>();
         var deleted = new HashSet<string>(StringComparer.Ordinal);
@@ -2514,8 +2531,233 @@ static partial class SyncPlan
             CollectFrontendOrphanDeletions(model, produced, deleted, deletions);
         }
 
+        // With target errors the sweep cannot tell the files of a failed target
+        // from orphans, so it stands down; the folder-level deletions above still run.
+        if (errors.Count == 0
+            && string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+            && string.IsNullOrWhiteSpace(CurrentOptions.FilterModule)
+            && string.IsNullOrWhiteSpace(CurrentOptions.FilterRecord))
+        {
+            CollectRecursiveOrphanDeletions(model, produced, deleted, deletions);
+        }
+
         return deletions;
     }
+
+    /// <summary>
+    ///     The orphan generated files a full recursive sweep finds under the configured backend
+    ///     roots, their Contracts sibling folders, the test roots, the withheld root, and the
+    ///     declared sync target folders, plus the frontend generated files under the declared
+    ///     frontend library folders and the client litespec folder when the plan is not
+    ///     dotnet-only: every <c>*.generated.cs</c> file (and frontend
+    ///     <c>*.generated.ts</c> or <c>*.generated.svelte.ts</c> file) that stands on disk
+    ///     under one of those roots and that the current plan does not produce, including
+    ///     files in renamed or retired subfolders no rendered file lands in any more. Build
+    ///     output and dependency folders are never descended into.
+    /// </summary>
+    /// <param name="model">The built project model holding the configured roots and targets.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the orphan files to.</param>
+    private static void CollectRecursiveOrphanDeletions(
+        ProjectModel model,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        var backendRoots = new SortedSet<string>(StringComparer.Ordinal);
+        var frontendRoots = new SortedSet<string>(StringComparer.Ordinal);
+
+        void AddBackendRoot(string? folder)
+        {
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                var full = Path.GetFullPath(folder);
+
+                if (Directory.Exists(full))
+                {
+                    backendRoots.Add(full);
+                }
+            }
+        }
+
+        void AddFrontendRoot(string? folder)
+        {
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                var full = Path.GetFullPath(folder);
+
+                if (Directory.Exists(full))
+                {
+                    frontendRoots.Add(full);
+                }
+            }
+        }
+
+        foreach (var moduleRoot in model.Config.ModulesRoots)
+        {
+            AddBackendRoot(moduleRoot);
+            var modulesFolder = Path.GetDirectoryName(
+                Path.GetFullPath(moduleRoot).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+            if (!string.IsNullOrEmpty(modulesFolder))
+            {
+                AddBackendRoot(modulesFolder);
+            }
+        }
+
+        foreach (var root in model.Config.WebApiRoots)
+        {
+            AddBackendRoot(root);
+        }
+
+        foreach (var root in model.Config.WorkerRoots)
+        {
+            AddBackendRoot(root);
+        }
+
+        foreach (var root in model.Config.TestRoots)
+        {
+            AddBackendRoot(root);
+        }
+
+        AddBackendRoot(model.Config.KernelRoot);
+        AddBackendRoot(model.Config.PlatformRoot);
+        AddBackendRoot(Path.Combine(model.Config.Root, ".litespec", "proof", "withheld"));
+
+        var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+
+        foreach (var target in targets.Where(candidate => candidate.Stack == "dotnet"))
+        {
+            var scanRelative = ScanRootOf(target.Path);
+
+            if (scanRelative.Length > 0)
+            {
+                AddBackendRoot(Combine(model.Config.Root, scanRelative));
+            }
+        }
+
+        if (!CurrentOptions.DotnetOnly)
+        {
+            foreach (var frontend in model.Config.Frontends.Where(candidate => candidate.Platform == "svelte"))
+            {
+                AddFrontendRoot(Path.Combine(frontend.Path, "src", "lib"));
+            }
+
+            if (!string.IsNullOrWhiteSpace(model.Config.ApiClientSrc))
+            {
+                AddFrontendRoot(Path.Combine(model.Config.ApiClientSrc, "litespec"));
+            }
+
+            foreach (var target in targets.Where(candidate => candidate.Stack == "svelte"))
+            {
+                var scanRelative = ScanRootOf(target.Path);
+
+                if (scanRelative.Length > 0)
+                {
+                    AddFrontendRoot(Combine(model.Config.Root, scanRelative));
+                }
+            }
+        }
+
+        foreach (var root in backendRoots)
+        {
+            CollectSweepOrphans(root, backend: true, produced, deleted, deletions);
+        }
+
+        foreach (var root in frontendRoots)
+        {
+            CollectSweepOrphans(root, backend: false, produced, deleted, deletions);
+        }
+    }
+
+    /// <summary>The scan root of one sync target path: the folder before the first placeholder segment, or the whole path when it holds no placeholder.</summary>
+    /// <param name="path">The target path relative to the consumer root, with forward slashes.</param>
+    /// <returns>The relative scan root, or empty when the path names no folder.</returns>
+    private static string ScanRootOf(string path)
+    {
+        var placeholder = path.IndexOf('{', StringComparison.Ordinal);
+
+        if (placeholder < 0)
+        {
+            return path.TrimEnd('/', '\\');
+        }
+
+        var before = path[..placeholder];
+        var slash = before.LastIndexOfAny(['/','\\']);
+        return slash >= 0 ? before[..slash] : before.TrimEnd('/', '\\');
+    }
+
+    /// <summary>Appends every generated file under one root that the current plan does not produce, skipping build output and dependency folders.</summary>
+    /// <param name="root">The absolute root folder to sweep.</param>
+    /// <param name="backend">True for backend roots holding <c>.generated.cs</c> files; false for frontend roots holding generated TypeScript files.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the orphan files to.</param>
+    private static void CollectSweepOrphans(
+        string root,
+        bool backend,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin",
+            "obj",
+            "node_modules",
+            ".git",
+        };
+        var found = new List<string>();
+        var pending = new Stack<string>();
+        pending.Push(Path.GetFullPath(root));
+
+        while (pending.Count > 0)
+        {
+            var folder = pending.Pop();
+
+            try
+            {
+                foreach (var file in Directory.GetFiles(folder))
+                {
+                    if (IsSweepGenerated(file, backend))
+                    {
+                        found.Add(Path.GetFullPath(file));
+                    }
+                }
+
+                foreach (var subfolder in Directory.GetDirectories(folder))
+                {
+                    if (!skipped.Contains(Path.GetFileName(subfolder)))
+                    {
+                        pending.Push(Path.GetFullPath(subfolder));
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+        }
+
+        foreach (var orphan in found.OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (!produced.Contains(orphan) && deleted.Add(orphan))
+            {
+                deletions.Add(new DeletedFile(orphan, orphan));
+            }
+        }
+    }
+
+    /// <summary>Whether one file name is a generated file of the swept kind: a backend <c>.generated.cs</c> file, or a frontend generated TypeScript file.</summary>
+    /// <param name="file">The absolute file path.</param>
+    /// <param name="backend">True when sweeping a backend root.</param>
+    /// <returns>True when the file name matches the swept generated suffix.</returns>
+    private static bool IsSweepGenerated(string file, bool backend) =>
+        backend
+            ? file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+            : file.EndsWith(".generated.ts", StringComparison.OrdinalIgnoreCase)
+                || file.EndsWith(".generated.svelte.ts", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     The legacy generated files in their former folders that the current plan replaces under the module
@@ -3654,6 +3896,311 @@ static partial class SyncPlan
         }
 
         return values;
+    }
+
+    /// <summary>
+    ///     Resolves one withheld-tests target to the withheld project folder that already
+    ///     exists on disk: when the target folder holds no project file but a sibling folder
+    ///     directly under the withheld root holds one (for example a project named with a
+    ///     dot before the tests suffix), the sibling folder becomes the target folder and its
+    ///     project file stem becomes the namespace, so sync never invents a second folder
+    ///     beside the real withheld project. A target whose folder already holds a project
+    ///     file, and a repository with no withheld project at all, keep the target unchanged.
+    /// </summary>
+    /// <param name="root">The consumer repository root.</param>
+    /// <param name="target">The withheld-tests sync target to resolve.</param>
+    /// <returns>The resolved target, with the existing withheld project folder and namespace when one stands on disk.</returns>
+    private static SyncTarget ResolveWithheldTarget(string root, SyncTarget target)
+    {
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return target;
+        }
+
+        var withheldRoot = Path.GetFullPath(Path.Combine(root, ".litespec", "proof", "withheld"));
+
+        if (!Directory.Exists(withheldRoot))
+        {
+            return target;
+        }
+
+        var targetFolder = Combine(root, target.Path);
+
+        if (HasProjectFile(targetFolder))
+        {
+            return target;
+        }
+
+        string[] subfolders;
+
+        try
+        {
+            subfolders = Directory.GetDirectories(withheldRoot);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return target;
+        }
+
+        var candidates = new List<(string Folder, string ProjectStem)>();
+
+        foreach (var subfolder in subfolders.OrderBy(folder => folder, StringComparer.Ordinal))
+        {
+            if (ProjectStemOf(subfolder) is { } stem)
+            {
+                candidates.Add((Path.GetFullPath(subfolder), stem));
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return target;
+        }
+
+        var chosen = candidates.FirstOrDefault(
+            candidate => Path.GetFileName(candidate.Folder).Contains("Withheld", StringComparison.OrdinalIgnoreCase),
+            candidates[0]);
+
+        var relativePath = Path.GetRelativePath(Path.GetFullPath(root), chosen.Folder).Replace('\\', '/');
+        return target with { Path = relativePath, Namespace = chosen.ProjectStem };
+    }
+
+    /// <summary>Whether one folder directly holds a <c>.csproj</c> file.</summary>
+    /// <param name="folder">The absolute folder to inspect.</param>
+    /// <returns>True when the folder holds a project file.</returns>
+    private static bool HasProjectFile(string folder)
+    {
+        try
+        {
+            return Directory.Exists(folder)
+                && Directory.GetFiles(folder, "*.csproj").Length > 0;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The stem of the first project file a folder directly holds, or null when it holds none.</summary>
+    /// <param name="folder">The absolute folder to inspect.</param>
+    /// <returns>The project file stem without the extension, or null.</returns>
+    private static string? ProjectStemOf(string folder)
+    {
+        try
+        {
+            var projects = Directory.GetFiles(folder, "*.csproj")
+                .OrderBy(file => file, StringComparer.Ordinal)
+                .ToList();
+            return projects.Count > 0 ? Path.GetFileNameWithoutExtension(projects[0]) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    ///     The project-file anchor for one sync build: the folders under <c>apps/api</c> and
+    ///     under the withheld proof root that directly hold a <c>.csproj</c> file. A rendered
+    ///     C# file is anchored when its folder or an ancestor up to the consumer root holds a
+    ///     project file. Anchoring is
+    ///     decided per area (modules, sources, tests, withheld): an area with no project
+    ///     file anywhere imposes no requirement, so a synthetic workspace without project
+    ///     files renders as before, while an area that holds real projects refuses to invent
+    ///     a phantom project folder that no project file anchors.
+    /// </summary>
+    private sealed class ProjectFileAnchor
+    {
+        /// <summary>The folder names a project scan never descends into.</summary>
+        private static readonly HashSet<string> SkippedSegments = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin",
+            "obj",
+            "node_modules",
+            ".git",
+        };
+
+        /// <summary>The consumer repository root the anchor walks up to.</summary>
+        private readonly string _root;
+
+        /// <summary>The folders that directly hold a project file.</summary>
+        private readonly HashSet<string> _projectFolders = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Whether the project folders were scanned from disk.</summary>
+        private bool _scanned;
+
+        /// <summary>Initializes a new instance of the <see cref="ProjectFileAnchor" /> class for one consumer root.</summary>
+        /// <param name="root">The consumer repository root.</param>
+        internal ProjectFileAnchor(string root)
+        {
+            _root = Path.GetFullPath(root);
+        }
+
+        /// <summary>Whether one rendered C# file may be written: its folder or an ancestor holds a real project file, or its area holds no project file at all.</summary>
+        /// <param name="absolutePath">The absolute rendered file path.</param>
+        /// <returns>True when the file is anchored and may be written.</returns>
+        internal bool Allows(string absolutePath)
+        {
+            EnsureScanned();
+
+            var folder = Path.GetDirectoryName(Path.GetFullPath(absolutePath));
+
+            if (folder is null)
+            {
+                return true;
+            }
+
+            var relative = Path.GetRelativePath(_root, folder).Replace('\\', '/');
+
+            if (relative.StartsWith("../", StringComparison.Ordinal)
+                || string.Equals(relative, "..", StringComparison.Ordinal)
+                || Path.IsPathRooted(relative))
+            {
+                return true;
+            }
+
+            var segments = relative.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var areaLength = AreaLengthOf(segments);
+
+            if (areaLength == 0)
+            {
+                return true;
+            }
+
+            var areaFolder = FolderOf(segments, areaLength);
+
+            if (!_projectFolders.Any(projectFolder => IsAtOrUnder(projectFolder, areaFolder)))
+            {
+                return true;
+            }
+
+            for (var current = folder; ; current = Path.GetDirectoryName(current) ?? current)
+            {
+                if (_projectFolders.Contains(Path.GetFullPath(current)))
+                {
+                    return true;
+                }
+
+                if (string.Equals(Path.GetFullPath(current), _root, StringComparison.OrdinalIgnoreCase)
+                    || Path.GetDirectoryName(current) is null)
+                {
+                    break;
+                }
+            }
+
+            // A project folder that merely stands on disk anchors nothing: a
+            // phantom folder an earlier sync invented holds no project file,
+            // so its files stay unplanned and the orphan sweep removes them.
+            return false;
+        }
+
+        /// <summary>The area segment count of one relative folder: the withheld root, the tests root, the modules root, the sources root, or the api root.</summary>
+        /// <param name="segments">The relative folder segments.</param>
+        /// <returns>The segment count of the area the folder belongs to, or 0 when the folder belongs to no anchored area.</returns>
+        private static int AreaLengthOf(string[] segments)
+        {
+            if (segments.Length >= 3
+                && string.Equals(segments[0], ".litespec", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[1], "proof", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[2], "withheld", StringComparison.OrdinalIgnoreCase))
+            {
+                return 3;
+            }
+
+            if (segments.Length >= 2
+                && string.Equals(segments[0], "apps", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(segments[1], "api", StringComparison.OrdinalIgnoreCase))
+            {
+                if (segments.Length >= 3
+                    && string.Equals(segments[2], "tests", StringComparison.OrdinalIgnoreCase))
+                {
+                    return 3;
+                }
+
+                if (segments.Length >= 4
+                    && string.Equals(segments[2], "src", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals(segments[3], "Modules", StringComparison.OrdinalIgnoreCase))
+                {
+                    return 4;
+                }
+
+                return segments.Length >= 3
+                    && string.Equals(segments[2], "src", StringComparison.OrdinalIgnoreCase)
+                        ? 3
+                        : 2;
+            }
+
+            return 0;
+        }
+
+        /// <summary>Whether one project folder stands at or under one area folder.</summary>
+        /// <param name="projectFolder">The folder holding a project file.</param>
+        /// <param name="areaFolder">The area folder.</param>
+        /// <returns>True when the project folder is the area folder or stands under it.</returns>
+        private static bool IsAtOrUnder(string projectFolder, string areaFolder) =>
+            string.Equals(projectFolder, areaFolder, StringComparison.OrdinalIgnoreCase)
+            || projectFolder.StartsWith(areaFolder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>Scans the api and withheld areas for project folders once, on first use.</summary>
+        private void EnsureScanned()
+        {
+            if (_scanned)
+            {
+                return;
+            }
+
+            _scanned = true;
+            ScanArea(Path.Combine(_root, "apps", "api"));
+            ScanArea(Path.Combine(_root, ".litespec", "proof", "withheld"));
+        }
+
+        /// <summary>Adds every folder under one area that directly holds a project file, skipping build output and dependency folders.</summary>
+        /// <param name="area">The absolute area folder to scan.</param>
+        private void ScanArea(string area)
+        {
+            if (!Directory.Exists(area))
+            {
+                return;
+            }
+
+            var pending = new Stack<string>();
+            pending.Push(Path.GetFullPath(area));
+
+            while (pending.Count > 0)
+            {
+                var folder = pending.Pop();
+
+                try
+                {
+                    if (Directory.GetFiles(folder, "*.csproj").Length > 0)
+                    {
+                        _projectFolders.Add(folder);
+                    }
+
+                    foreach (var subfolder in Directory.GetDirectories(folder))
+                    {
+                        var name = Path.GetFileName(subfolder);
+
+                        if (!SkippedSegments.Contains(name))
+                        {
+                            pending.Push(Path.GetFullPath(subfolder));
+                        }
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+            }
+        }
+
+        /// <summary>The absolute folder of the first <paramref name="count" /> relative segments under the consumer root.</summary>
+        /// <param name="segments">The relative folder segments.</param>
+        /// <param name="count">The segment count to combine.</param>
+        /// <returns>The absolute combined folder.</returns>
+        private string FolderOf(string[] segments, int count) =>
+            Path.GetFullPath(Path.Combine([_root, .. segments.Take(count)]));
+
     }
 
     /// <summary>The folder one .NET module writes into: the resolved path, or the path with a PascalCase module folder.</summary>

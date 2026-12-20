@@ -223,6 +223,40 @@ public sealed class AggregateStatesJsonbTests
         Assert.Equal(expected, JsonSerializer.Deserialize(written, stateType, JsonSerializerOptions.Default));
     }
 
+    /// <summary>A payload case renders in its own split file with its stable JSON names and serialization using, while the base file carries neither.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PayloadCaseRendersInItsOwnSplitFileWithStableJsonNames()
+    {
+        var states = new List<AggregateStatesRenderer.State>
+        {
+            new("Active", "The loan is open."),
+            new(
+                "Overdue",
+                "The loan passed its due date.",
+                Fields:
+                [
+                    new DomainEventsRenderer.DomainEventField("overdueSince", "DateTimeOffset"),
+                    new DomainEventsRenderer.DomainEventField("reason", "string"),
+                ]),
+        };
+
+        var files = AggregateStatesRenderer.RenderFiles("loan", states, "Library.Lending.Domain.Loans.States");
+
+        Assert.Equal(3, files.Count);
+        Assert.DoesNotContain("JsonPropertyName", files[0].Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("System.Text.Json.Serialization", files[0].Content, StringComparison.Ordinal);
+        var caseFile = Assert.Single(files, file => string.Equals(file.TypeName, "LoanOverdueState", StringComparison.Ordinal));
+        Assert.Equal("LoanOverdueState.generated.cs", caseFile.FileName);
+        Assert.Contains("using System.Text.Json.Serialization;", caseFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"overdueSince\")]", caseFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"reason\")]", caseFile.Content);
+        Assert.Contains("    DateTimeOffset OverdueSince,", caseFile.Content);
+        Assert.Contains("    string Reason) : LoanState", caseFile.Content);
+
+        CompileStates([.. files.Select(file => file.Content)]);
+    }
+
     /// <summary>Creates one compiled record instance through its positional constructor.</summary>
     /// <param name="type">The compiled record type.</param>
     /// <param name="arguments">The constructor argument values, in parameter order.</param>

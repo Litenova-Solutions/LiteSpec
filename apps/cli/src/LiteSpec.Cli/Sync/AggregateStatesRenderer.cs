@@ -13,8 +13,9 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the aggregate states the records declare: one abstract record per
 ///     aggregate, holding the stable code of every state and the <c>TryFromCode</c> /
 ///     <c>FromCode</c> factories that read a state back from its code, with one sealed
-///     record per declared state beside it, each one overriding <c>Code</c> with the
-///     constant of its state. Payload-bearing state cases emit <c>TryFromCode</c>-only
+///     record per declared state in its own generated file beside the base file, each
+///     one overriding <c>Code</c> with the constant of its state. Payload-bearing
+///     state cases emit <c>TryFromCode</c>-only
 ///     without constructing payload cases from codes alone. Payload fields carry an
 ///     explicit stable JSON property name and inclusion hook, so the member names in
 ///     the stored document stay fixed across state transitions under any serializer
@@ -37,6 +38,20 @@ static class AggregateStatesRenderer
         /// <summary>Gets a value indicating whether the state carries payload data, from its declared fields or an explicit payload flag.</summary>
         public bool CarriesPayload => HasPayload || Fields is { Count: > 0 };
     }
+
+    /// <summary>One generated aggregate states file: the type it declares, its file name, and its C# text.</summary>
+    /// <param name="TypeName">The single top-level type the file declares, such as LoanState or LoanActiveState.</param>
+    /// <param name="FileName">The file name the file lands under, such as LoanState.generated.cs.</param>
+    /// <param name="Content">The file text with LF line endings.</param>
+    public sealed record GeneratedStateFile(string TypeName, string FileName, string Content);
+
+    /// <summary>One declared state case resolved for rendering: its state, its code constant, its code, and its sealed type name.</summary>
+    /// <param name="State">The declared state the arm renders.</param>
+    /// <param name="Constant">The base code constant name, such as ActiveCode.</param>
+    /// <param name="Code">The stable kebab-case code, such as active.</param>
+    /// <param name="SealedName">The sealed case type name, such as LoanActiveState.</param>
+    private sealed record StateArm(State State, string Constant, string Code, string SealedName);
+
 
     /// <summary>
     ///     Renders one aggregate's states as C#: an abstract record with one public
@@ -109,33 +124,25 @@ static class AggregateStatesRenderer
         lines.Add("    /// <summary>The stable code the store carries for the state.</summary>");
         lines.Add("    public abstract string Code { get; }");
 
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-        var arms = new List<(string Constant, string Sealed, string Meaning, string Code, bool HasPayload, IReadOnlyList<DomainEventsRenderer.DomainEventField>? Fields)>();
+        var arms = StateArmsOf(pascal, ordered);
 
-        foreach (var state in ordered)
+        foreach (var arm in arms)
         {
-            var stem = SyncNaming.SanitizeConstName(state.Name);
-            var constant = SyncNaming.UniqueName(stem + "Code", taken);
-            var code = Naming.Kebab(state.Name);
-            var sealedName = pascal + stem + "State";
-
             lines.Add("");
 
-            if (state.Meaning.Length > 0)
+            if (arm.State.Meaning.Length > 0)
             {
-                lines.AddRange(SyncNaming.XmlDocLines(state.Meaning, "    "));
+                lines.AddRange(SyncNaming.XmlDocLines(arm.State.Meaning, "    "));
             }
             else
             {
-                lines.Add($"    /// <summary>The \"{SyncNaming.EscapeXml(code)}\" state.</summary>");
+                lines.Add($"    /// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state.</summary>");
             }
 
-            lines.Add($"    public const string {constant} = \"{SyncNaming.EscapeLiteral(code)}\";");
-
-            arms.Add((constant, sealedName, state.Meaning, code, state.CarriesPayload, state.Fields));
+            lines.Add($"    public const string {arm.Constant} = \"{SyncNaming.EscapeLiteral(arm.Code)}\";");
         }
 
-        var constructible = arms.Where(arm => !arm.HasPayload).ToList();
+        var constructible = arms.Where(arm => !arm.State.CarriesPayload).ToList();
 
         lines.Add("");
         lines.Add("    /// <summary>Tries to read a state back from its stored code.</summary>");
@@ -157,7 +164,7 @@ static class AggregateStatesRenderer
 
             foreach (var arm in constructible)
             {
-                lines.Add($"            {arm.Constant} => new {arm.Sealed}(),");
+                lines.Add($"            {arm.Constant} => new {arm.SealedName}(),");
             }
 
             lines.Add("            _ => null,");
@@ -186,31 +193,304 @@ static class AggregateStatesRenderer
         foreach (var arm in arms)
         {
             lines.Add("");
-
-            if (arm.Meaning.Length > 0)
-            {
-                lines.AddRange(SyncNaming.XmlDocLines(arm.Meaning, ""));
-            }
-            else
-            {
-                lines.Add($"/// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state of one {SyncNaming.EscapeXml(kebab)}.</summary>");
-            }
-
-            if (arm.Fields is { Count: > 0 } payloadFields)
-            {
-                AddPayloadCase(lines, payloadFields, "", arm.Sealed, pascal + "State", arm.Constant);
-            }
-            else
-            {
-                lines.Add($"internal sealed record {arm.Sealed} : {pascal}State");
-                lines.Add("{");
-                lines.Add("    /// <inheritdoc />");
-                lines.Add($"    public override string Code => {arm.Constant};");
-                lines.Add("}");
-            }
+            AddCaseLines(lines, pascal, kebab, arm, "");
         }
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one aggregate's state base as C#: an abstract record with one public
+    ///     const string per state, the abstract <c>Code</c> property, and the
+    ///     <c>TryFromCode</c> and optional <c>FromCode</c> factories. The sealed case
+    ///     records render in their own files by <c>RenderCaseDotnet</c>.
+    /// </summary>
+    /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
+    /// <param name="states">The aggregate's declared states.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The base file text with LF line endings.</returns>
+    public static string RenderBaseDotnet(
+        string aggregate,
+        IReadOnlyList<State> states,
+        string @namespace)
+    {
+        var pascal = SyncNaming.ModulePascal(aggregate);
+        var kebab = Naming.Kebab(aggregate);
+        var ordered = OrderedStates(states);
+        var arms = StateArmsOf(pascal, ordered);
+        var emitFromCode = !ordered.Any(state => state.CarriesPayload);
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        if (emitFromCode)
+        {
+            usings.Add("System");
+        }
+
+        usings.Add("System.Diagnostics.CodeAnalysis");
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add($"/// <summary>The lifecycle states of one {SyncNaming.EscapeXml(kebab)}.</summary>");
+        lines.Add($"internal abstract record {pascal}State");
+        lines.Add("{");
+
+        lines.Add("    /// <summary>The stable code the store carries for the state.</summary>");
+        lines.Add("    public abstract string Code { get; }");
+
+        foreach (var arm in arms)
+        {
+            lines.Add("");
+
+            if (arm.State.Meaning.Length > 0)
+            {
+                lines.AddRange(SyncNaming.XmlDocLines(arm.State.Meaning, "    "));
+            }
+            else
+            {
+                lines.Add($"    /// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state.</summary>");
+            }
+
+            lines.Add($"    public const string {arm.Constant} = \"{SyncNaming.EscapeLiteral(arm.Code)}\";");
+        }
+
+        var constructible = arms.Where(arm => !arm.State.CarriesPayload).ToList();
+
+        lines.Add("");
+        lines.Add("    /// <summary>Tries to read a state back from its stored code.</summary>");
+        lines.Add("    /// <param name=\"code\">The stored code.</param>");
+        lines.Add("    /// <param name=\"result\">The state the code names, or null when the code is unknown or carries a payload.</param>");
+        lines.Add($"    /// <returns>True when the code names a constructible {SyncNaming.EscapeXml(kebab)} state.</returns>");
+        lines.Add($"    public static bool TryFromCode(string? code, [NotNullWhen(true)] out {pascal}State? result)");
+        lines.Add("    {");
+
+        if (constructible.Count == 0)
+        {
+            lines.Add("        result = null;");
+            lines.Add("        return false;");
+        }
+        else
+        {
+            lines.Add("        result = code switch");
+            lines.Add("        {");
+
+            foreach (var arm in constructible)
+            {
+                lines.Add($"            {arm.Constant} => new {arm.SealedName}(),");
+            }
+
+            lines.Add("            _ => null,");
+            lines.Add("        };");
+            lines.Add("");
+            lines.Add("        return result is not null;");
+        }
+
+        lines.Add("    }");
+
+        if (emitFromCode)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Reads a state back from its stored code.</summary>");
+            lines.Add("    /// <param name=\"code\">The stored code.</param>");
+            lines.Add("    /// <returns>The state the code names.</returns>");
+            lines.Add($"    /// <exception cref=\"ArgumentException\">The code names no {SyncNaming.EscapeXml(kebab)} state.</exception>");
+            lines.Add($"    public static {pascal}State FromCode(string code) =>");
+            lines.Add("        TryFromCode(code, out var result)");
+            lines.Add("            ? result");
+            lines.Add($"            : throw new ArgumentException($\"The {SyncNaming.EscapeLiteral(kebab)} state '{{code}}' is unknown.\", nameof(code));");
+        }
+
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one declared state case as C#: the single sealed record of that case
+    ///     deriving from the state base, overriding <c>Code</c> with its constant, and
+    ///     carrying its payload fields when it declares any.
+    /// </summary>
+    /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
+    /// <param name="states">The aggregate's declared states, holding every state so the case constant stays unique.</param>
+    /// <param name="state">The declared state to render.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier usings for payload fields; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The case file text with LF line endings.</returns>
+    /// <exception cref="ArgumentException">The state is not one of the declared states.</exception>
+    public static string RenderCaseDotnet(
+        string aggregate,
+        IReadOnlyList<State> states,
+        State state,
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
+    {
+        var pascal = SyncNaming.ModulePascal(aggregate);
+        var kebab = Naming.Kebab(aggregate);
+        var arms = StateArmsOf(pascal, OrderedStates(states));
+        var code = Naming.Kebab(state.Name);
+        var arm = arms.FirstOrDefault(candidate => string.Equals(candidate.Code, code, StringComparison.Ordinal))
+            ?? throw new ArgumentException($"The state '{state.Name}' is not one of the declared states.", nameof(state));
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        var usings = PayloadUsingsOf(arm.State.Fields ?? [], @namespace, model, target);
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        AddCaseLines(lines, pascal, kebab, arm, "");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one aggregate's states as one generated file per type: the base file
+    ///     first, then one sealed case file per declared state in code order, each in
+    ///     the same namespace.
+    /// </summary>
+    /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
+    /// <param name="states">The aggregate's declared states.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier usings for payload fields; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The generated files: the base file, then one case file per declared state.</returns>
+    public static IReadOnlyList<GeneratedStateFile> RenderFiles(
+        string aggregate,
+        IReadOnlyList<State> states,
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
+    {
+        var pascal = SyncNaming.ModulePascal(aggregate);
+        var files = new List<GeneratedStateFile>
+        {
+            new(pascal + "State", pascal + "State.generated.cs", RenderBaseDotnet(aggregate, states, @namespace)),
+        };
+
+        foreach (var arm in StateArmsOf(pascal, OrderedStates(states)))
+        {
+            files.Add(new GeneratedStateFile(
+                arm.SealedName,
+                arm.SealedName + ".generated.cs",
+                RenderCaseDotnet(aggregate, states, arm.State, @namespace, model, target)));
+        }
+
+        return files;
+    }
+
+    /// <summary>The rendering arms of the ordered states: one per state, each with its unique code constant and its sealed case type name.</summary>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="ordered">The declared states in code order.</param>
+    /// <returns>The rendering arms in code order.</returns>
+    private static List<StateArm> StateArmsOf(string pascal, IReadOnlyList<State> ordered)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var arms = new List<StateArm>();
+
+        foreach (var state in ordered)
+        {
+            var stem = SyncNaming.SanitizeConstName(state.Name);
+            var constant = SyncNaming.UniqueName(stem + "Code", taken);
+            arms.Add(new StateArm(state, constant, Naming.Kebab(state.Name), pascal + stem + "State"));
+        }
+
+        return arms;
+    }
+
+    /// <summary>Adds one sealed state case: its documentation, then the payload case over its declared fields or the simple record overriding <c>Code</c> with its constant.</summary>
+    /// <param name="lines">The file lines being built.</param>
+    /// <param name="pascal">The aggregate name in PascalCase.</param>
+    /// <param name="kebab">The aggregate name in kebab-case.</param>
+    /// <param name="arm">The case arm to add.</param>
+    /// <param name="indent">The indentation of the case declaration.</param>
+    private static void AddCaseLines(
+        List<string> lines,
+        string pascal,
+        string kebab,
+        StateArm arm,
+        string indent)
+    {
+        if (arm.State.Meaning.Length > 0)
+        {
+            lines.AddRange(SyncNaming.XmlDocLines(arm.State.Meaning, indent));
+        }
+        else
+        {
+            lines.Add($"{indent}/// <summary>The \"{SyncNaming.EscapeXml(arm.Code)}\" state of one {SyncNaming.EscapeXml(kebab)}.</summary>");
+        }
+
+        if (arm.State.Fields is { Count: > 0 } payloadFields)
+        {
+            AddPayloadCase(lines, payloadFields, indent, arm.SealedName, pascal + "State", arm.Constant);
+        }
+        else
+        {
+            lines.Add($"{indent}internal sealed record {arm.SealedName} : {pascal}State");
+            lines.Add($"{indent}{{");
+            lines.Add($"{indent}    /// <inheritdoc />");
+            lines.Add($"{indent}    public override string Code => {arm.Constant};");
+            lines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>The using namespaces one payload case needs: the JSON serialization namespace beside the field type usings its fields resolve to.</summary>
+    /// <param name="fields">The payload fields of the one case.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="model">The built project model, or null for the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The using namespace names in sorted order; empty when the case carries no payload fields.</returns>
+    private static SortedSet<string> PayloadUsingsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        if (fields.Count > 0)
+        {
+            usings.Add("System.Text.Json.Serialization");
+            usings.UnionWith(model is not null
+                ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
+                : SyncPlan.FieldUsingsOf(fields, @namespace));
+        }
+
+        return usings;
     }
 
     /// <summary>Adds one payload-bearing sealed state case: a positional record over its declared fields deriving from the state base, each field under its stable JSON property name with an explicit inclusion hook, overriding <c>Code</c> in its body, with one nested record per object or multi-field list field it carries.</summary>
@@ -285,11 +565,11 @@ static class AggregateStatesRenderer
     }
 }
 
-/// <summary>The aggregate state part of the sync plan: collects one generated states file per aggregate record in its owning module.</summary>
+/// <summary>The aggregate state part of the sync plan: collects one generated base file and one generated case file per declared state of each aggregate record in its owning module.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated aggregate state base files in each aggregate's owning module.</summary>
+    /// <summary>Collects generated aggregate state files in each aggregate's owning module: the base file and one case file per declared state, each suppressed on its own when a hand-written file declares its type.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -335,67 +615,56 @@ static partial class SyncPlan
             var statesNamespace =
                 ResolveModuleNamespaceBase(target.Namespace, module) + ".Domain." + plural + ".States";
 
-            var targetPath = Path.Combine(folder, $"{pascal}State.generated.cs");
             var declaredStates = WithDeclaredFields(entries, pascal);
+            var stateFiles = AggregateStatesRenderer.RenderFiles(
+                name,
+                declaredStates,
+                statesNamespace,
+                model,
+                target);
+            var suppressors = CurrentOptions.BypassSuppression
+                ? new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal)
+                : HandWrittenStateSuppressorsOf(folder, stateFiles.Select(file => file.TypeName));
 
-            if (!CurrentOptions.BypassSuppression
-                && HandWrittenStateSuppressorOf(folder, $"{pascal}State", declaredStates) is { } suppressor)
+            foreach (var stateFile in stateFiles)
             {
-                RecordAudit(new SyncAuditEntry(
-                    target.Kind,
-                    module,
-                    record.Id,
-                    RelativeTo(model.Config.Root, targetPath),
-                    "suppressed",
-                    RelativeTo(model.Config.Root, suppressor.Path),
-                    suppressor.Trigger,
-                    $"Hand-written aggregate state '{suppressor.TypeName}' suppresses the generated states file."));
-                continue;
-            }
+                var targetPath = Path.Combine(folder, stateFile.FileName);
 
-            files.Add(new SyncedFile(
-                targetPath,
-                AggregateStatesRenderer.RenderDotnet(
-                    name,
-                    declaredStates,
-                    statesNamespace,
-                    model,
-                    target)));
+                if (suppressors.TryGetValue(stateFile.TypeName, out var suppressor))
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        RelativeTo(model.Config.Root, targetPath),
+                        "suppressed",
+                        RelativeTo(model.Config.Root, suppressor.Path),
+                        suppressor.Trigger,
+                        $"Hand-written aggregate state '{stateFile.TypeName}' suppresses the generated state file '{stateFile.FileName}'."));
+                    continue;
+                }
+
+                files.Add(new SyncedFile(targetPath, stateFile.Content));
+            }
         }
     }
 
-    /// <summary>The hand-written file that suppresses one generated aggregate states file, if one stands in its folder: a non-generated file declaring the state base type or any declared state case type, partial or non-partial, since the generated types are non-partial and any second declaration collides. The base file name claims the states file on its own. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
-    /// <param name="folder">The folder the generated states file lands in.</param>
-    /// <param name="baseTypeName">The aggregate state base type name, such as LoanState.</param>
-    /// <param name="declaredStates">The declared states whose sealed case type names the generated file declares beside the base.</param>
-    /// <returns>The suppressor path, its trigger, and the colliding type name, or null when no hand-written file suppresses the states file.</returns>
-    private static (string Path, string Trigger, string TypeName)? HandWrittenStateSuppressorOf(
+    /// <summary>The hand-written suppressor of each generated aggregate state type a non-generated file in its folder declares, keyed by type name: the base type suppresses the base file and each case type suppresses only its own case file, partial or non-partial, since the generated types are non-partial and any second declaration collides. A hand-written file declaring the whole hierarchy suppresses every file. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="folder">The folder the generated state files land in.</param>
+    /// <param name="typeNames">The generated type names: the state base and every declared case type.</param>
+    /// <returns>The suppressing file path and trigger per suppressed type name; empty when no hand-written file declares a watched type.</returns>
+    private static Dictionary<string, (string Path, string Trigger)> HandWrittenStateSuppressorsOf(
         string folder,
-        string baseTypeName,
-        IReadOnlyList<AggregateStatesRenderer.State> declaredStates)
+        IEnumerable<string> typeNames)
     {
+        var suppressors = new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal);
+
         if (!Directory.Exists(folder))
         {
-            return null;
+            return suppressors;
         }
 
-        var watched = new HashSet<string>(StringComparer.Ordinal) { baseTypeName };
-
-        foreach (var state in declaredStates)
-        {
-            watched.Add(baseTypeName[..^"State".Length] + SyncNaming.SanitizeConstName(state.Name) + "State");
-        }
-
-        var named = Path.Combine(folder, baseTypeName + ".cs");
-
-        if (File.Exists(named) && !IsDeletedPath(named))
-        {
-            // The base file name claims the states file on its own; a declaration
-            // of a watched type in it names the colliding type and its trigger.
-            return DeclaredStateTypeOf(named, watched) is { } namedMatch
-                ? (named, namedMatch.Partial ? "partial-companion" : "non-partial-type", namedMatch.TypeName)
-                : (named, "file-name", baseTypeName);
-        }
+        var watched = new HashSet<string>(typeNames, StringComparer.Ordinal);
 
         try
         {
@@ -408,25 +677,25 @@ static partial class SyncPlan
                     continue;
                 }
 
-                if (DeclaredStateTypeOf(file, watched) is { } match)
+                foreach (var declared in DeclaredStateTypesOf(file, watched))
                 {
-                    return (file, match.Partial ? "partial-companion" : "non-partial-type", match.TypeName);
+                    suppressors.TryAdd(declared.TypeName, (file, declared.Partial ? "partial-companion" : "non-partial-type"));
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return new Dictionary<string, (string Path, string Trigger)>(StringComparer.Ordinal);
         }
 
-        return null;
+        return suppressors;
     }
 
-    /// <summary>The first watched top-level type one file declares: a non-partial declaration wins over a partial one, and null when the file declares no watched type or cannot be read.</summary>
+    /// <summary>Every watched top-level type one file declares, one entry per type: a non-partial declaration wins over a partial one, and empty when the file declares no watched type or cannot be read.</summary>
     /// <param name="file">The file to read.</param>
-    /// <param name="watched">The state base and case type names the generated file declares.</param>
-    /// <returns>The declared type name and whether its declaration is partial, or null.</returns>
-    private static (string TypeName, bool Partial)? DeclaredStateTypeOf(string file, HashSet<string> watched)
+    /// <param name="watched">The state base and case type names the generated files declare.</param>
+    /// <returns>The declared type names and whether each declaration is partial.</returns>
+    private static List<(string TypeName, bool Partial)> DeclaredStateTypesOf(string file, HashSet<string> watched)
     {
         string text;
 
@@ -436,10 +705,10 @@ static partial class SyncPlan
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return null;
+            return [];
         }
 
-        (string TypeName, bool Partial)? partialMatch = null;
+        var partialByType = new Dictionary<string, bool>(StringComparer.Ordinal);
 
         foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
@@ -449,15 +718,22 @@ static partial class SyncPlan
                 continue;
             }
 
-            if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
-            {
-                return (declaration.Identifier.ValueText, false);
-            }
+            var partial = declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword));
+            var typeName = declaration.Identifier.ValueText;
 
-            partialMatch ??= (declaration.Identifier.ValueText, true);
+            if (!partial)
+            {
+                partialByType[typeName] = false;
+            }
+            else
+            {
+                partialByType.TryAdd(typeName, true);
+            }
         }
 
-        return partialMatch;
+        return partialByType
+            .Select(pair => (TypeName: pair.Key, Partial: pair.Value))
+            .ToList();
     }
 
     /// <summary>Resolves the module namespace root for a target namespace pattern, stripping any trailing Domain or Contracts segment.</summary>
