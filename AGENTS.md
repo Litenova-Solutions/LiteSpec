@@ -30,6 +30,7 @@ LiteSpec is a closed-world agentic software factory: standards, schemas, a CLI, 
 3. Zero proprietary consumer names or domain vocabulary in LiteSpec. Examples: Claimwick or the library product only.
 4. Sealed generated code stays outside the eight hand-written slots. Nobody hand-edits a `*.generated.*` file.
 5. Plain keyboard ASCII and literal prose per `WRITING.md`. Title Case headings, one line per paragraph.
+6. Handover-ready generated source code (`docs/core/principles.md#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.
 
 ## Eight Hand-Written Slots
 

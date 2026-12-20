@@ -164,6 +164,22 @@ Claimwick proves a submitted expense through the handler, repository and outbox 
 
 LiteSpec is an agentic-driven software factory. Humans own business research, Intent records, product decisions, and factory standards. Parallel AI agents produce Behavior, Implementation, and Proof artifacts from those decisions.
 
+### Handover-Ready Generated Source Code
+
+LiteSpec manufactures the same explicit, high-cohesion DDD, CQRS, and LiteBus source code that a disciplined engineering team writes by hand. Every generated file must remain readable, navigable, and maintainable if the software factory, AI agents, and network access disappear and the repository is handed over to another team. Generated output is never compressed into opaque code-generation blobs to shrink file counts or hide repetition.
+
+Claimwick's reimbursement use case keeps its `Inputs/`, `Outputs/`, `Definitions/` (`Audit`, `Authorization`, `Tenancy`, `Idempotency`, `Hold`), `*Validator`, `*Parser`, `*Parsed`, and endpoint contract as separate explicit files, so a developer opening the solution offline reads every LiteBus pipeline boundary at a glance. Handover readiness governs structure only, and excuses no duplicated registration or inaccurate generated code.
+
+### One Architectural Responsibility per File
+
+Each generated file owns one architectural concern: one pipeline policy definition, one validation stage, one parsing boundary, one contract message, or one wiring concern (`ModuleWiring`, `OutboxWiring`, `StoreConfiguration`). Repetition across explicit files is cheap for the factory to maintain and keeps cohesion high, coupling low, and ownership obvious in diffs and reviews.
+
+### Fix Precision, Never Collapse Structure
+
+When generated code produces compiler errors, runtime regressions, or duplicated behavior, fix the YAML schema expressiveness or the renderer's precision rather than merging files or deleting a pipeline boundary. A noisy or overlapping stage is a defect in role separation, not a reason to weaken the architecture.
+
+If `*Validator` and `*Parser` repeat the same checks on Claimwick's submit command, sharpen each stage to its distinct LiteBus role (shape and bounds validation vs conversion into strongly-typed domain values) instead of removing `*Parser`. If `ModuleWiring` and `OutboxWiring` register the same refusal catalog twice, assign refusal registration to one file instead of merging both files into one.
+
 Explicit folder trees, verbose semantic suffixes, and single-responsibility files are deliberate navigation surfaces for agents, not human bureaucracy. A reader finds the one file for one role by its folder and suffix, without opening neighboring files to learn a local habit.
 
 ### Closed-World Whitelist by Default
@@ -479,6 +495,22 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 **Example:** The library keeps XML doc marks for its locked persistence marks and no attribute marks for the same role. A change adding a second mark shape waits until the change removes one shape and updates every instance in docs, schemas, templates, CLI, and analyzers.
 
 **Reviewed for:** Does any role in the change have two coexisting shapes? List roles beside their shapes across docs, schemas, templates, CLI, and analyzers.
+
+### Generate Handover-Ready Enterprise Source Code
+
+**ID:** `litespec/core/principles#generate-handover-ready-enterprise-source-code`
+
+**Strength:** required
+
+**Applies to:** artifact: any; layer: implementation
+
+**Statement:** Generated code MUST preserve explicit, high-cohesion, single-responsibility DDD, CQRS, and LiteBus files (`Inputs/`, `Outputs/`, `Definitions/` per policy concern, `*Validator`, `*Parser`/`*Parsed`, and separated module, outbox, and store wiring) so a human engineering team can maintain the repository offline without LiteSpec or AI tooling.
+
+**Rationale:** Compressing distinct architectural concerns into fewer mega-files or dropping explicit LiteBus pipeline stages hides boundaries, weakens cohesion, and turns generated code into opaque tooling output. Repetition across small explicit files is cheap for the factory to produce, and when a generated file causes a defect or overlap, the fix is sharper YAML primitives or renderer precision rather than collapsing the structure.
+
+**Example:** Claimwick keeps separate `Audit`, `Authorization`, `Tenancy`, `Idempotency`, and `Hold` definition files beside `*Validator` and `*Parser`/`*Parsed` on `SubmitExpense`, and separates `ModuleWiring` from `OutboxWiring` while registering each refusal entry in one place only.
+
+**Reviewed for:** Does the change keep one architectural concern per generated file without merging pipeline definitions, dropping explicit validation or parsing stages, or collapsing wiring files to reduce file count? Inspect changed renderers and generated outputs against the handover test.
 
 ## Conventions
 

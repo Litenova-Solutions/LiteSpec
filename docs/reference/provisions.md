@@ -4,7 +4,7 @@ Each provision ID resolves here to its heading, owning page, scope, record layer
 
 Run `litespec-maintain provisions` after any provision change. The repository validator fails when this page and the active standards disagree.
 
-The active release states 928 provisions in 4 groups across 5 areas.
+The active release states 929 provisions in 4 groups across 5 areas.
 
 ## Checked Share by Page
 
@@ -32,7 +32,7 @@ The active release states 928 provisions in 4 groups across 5 areas.
 | [core/maintaining](../core/maintaining.md) | 8 | 5 | 62% |
 | [core/model](../core/model.md) | 59 | 39 | 66% |
 | [core/outbox](../core/outbox.md) | 8 | 1 | 12% |
-| [core/principles](../core/principles.md) | 19 | 6 | 32% |
+| [core/principles](../core/principles.md) | 20 | 6 | 30% |
 | [core/privacy](../core/privacy.md) | 9 | 4 | 44% |
 | [core/release](../core/release.md) | 16 | 4 | 25% |
 | [core/rulebooks](../core/rulebooks.md) | 9 | 7 | 78% |
@@ -551,6 +551,7 @@ The active release states 928 provisions in 4 groups across 5 areas.
 | litespec/core/principles#end-every-effect-cycle-in-a-domain-event | [End Every Effect Cycle in a Domain Event](../core/principles.md#end-every-effect-cycle-in-a-domain-event) | rule | any | records | any | any | no | required | checkable | `litespec check` reports no `effect-loop-invalid` finding on the changed records. |
 | litespec/core/principles#enforce-every-claimed-layer-to-equal-depth | [Enforce Every Claimed Layer to Equal Depth](../core/principles.md#enforce-every-claimed-layer-to-equal-depth) | rule | any | records | any | any | no | required | checkable | `dotnet build` reports `LS2068` and `LS2069` in claimed layers within the scope each descriptor states. |
 | litespec/core/principles#generate-everything-the-records-determine | [Generate Everything the Records Determine](../core/principles.md#generate-everything-the-records-determine) | rule | any | records | any | implementation | yes | required | guidance | Does any hand-written file hold a shape the records fully determine, or does any generated file lack a drift check? List hand-written files beside the records that determine them and run `litespec sync --check`. |
+| litespec/core/principles#generate-handover-ready-enterprise-source-code | [Generate Handover-Ready Enterprise Source Code](../core/principles.md#generate-handover-ready-enterprise-source-code) | rule | any | records | any | implementation | no | required | guidance | Does the change keep one architectural concern per generated file without merging pipeline definitions, dropping explicit validation or parsing stages, or collapsing wiring files to reduce file count? Inspect changed renderers and generated outputs against the handover test. |
 | litespec/core/principles#keep-generated-code-sealed-outside-the-eight-hand-written-slots | [Keep Generated Code Sealed Outside the Eight Hand-Written Slots](../core/principles.md#keep-generated-code-sealed-outside-the-eight-hand-written-slots) | rule | any | records | any | implementation | no | required | guidance | Does each hand-written file sit in one of the eight closed slots, and does each generated type outside the four partial hooks stay sealed with no hand-written companion? List hand-written files beside the eight slots. |
 | litespec/core/principles#keep-one-authored-source | [Keep One Authored Source](../core/principles.md#keep-one-authored-source) | rule | any | records | any | any | no | required | guidance | Does every fact on the changed pages trace to one authored source, with every stated copy equal to its source under its check? Check the changed pages against their sources and checks. |
 | litespec/core/principles#keep-varying-facts-in-data-not-hardcoded-assumptions | [Keep Varying Facts in Data, Not Hardcoded Assumptions](../core/principles.md#keep-varying-facts-in-data-not-hardcoded-assumptions) | rule | any | records | any | any | no | required | guidance | Does the change hardcode a country, currency, language, time zone, tenant, or actor kind that a declared direction or multi-variant requirement varies, or omit it from a stored record? Inspect new constants, value objects, and stored document shapes. |

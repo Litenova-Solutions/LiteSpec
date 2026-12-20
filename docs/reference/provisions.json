@@ -8322,6 +8322,24 @@
       "example": "Claimwick generates its EF Core configurations, read models, contract events and rule tables from records through \u0060litespec sync --check\u0060, while the submit-expense handler is hand-written only because its record sets \u0060customHandler: true\u0060. The library generates its loan contract events the same way and hand-writes only the lending behavior its rules state."
     },
     {
+      "id": "litespec/core/principles#generate-handover-ready-enterprise-source-code",
+      "heading": "Generate Handover-Ready Enterprise Source Code",
+      "page": "docs/core/principles.md",
+      "anchor": "generate-handover-ready-enterprise-source-code",
+      "kind": "rule",
+      "mark": "guidance",
+      "evidence": "Does the change keep one architectural concern per generated file without merging pipeline definitions, dropping explicit validation or parsing stages, or collapsing wiring files to reduce file count? Inspect changed renderers and generated outputs against the handover test.",
+      "stack": "any",
+      "concern": "records",
+      "artifact": "any",
+      "layer": "implementation",
+      "trace": false,
+      "strength": "required",
+      "statement": "Generated code MUST preserve explicit, high-cohesion, single-responsibility DDD, CQRS, and LiteBus files (\u0060Inputs/\u0060, \u0060Outputs/\u0060, \u0060Definitions/\u0060 per policy concern, \u0060*Validator\u0060, \u0060*Parser\u0060/\u0060*Parsed\u0060, and separated module, outbox, and store wiring) so a human engineering team can maintain the repository offline without LiteSpec or AI tooling.",
+      "rationale": "Compressing distinct architectural concerns into fewer mega-files or dropping explicit LiteBus pipeline stages hides boundaries, weakens cohesion, and turns generated code into opaque tooling output. Repetition across small explicit files is cheap for the factory to produce, and when a generated file causes a defect or overlap, the fix is sharper YAML primitives or renderer precision rather than collapsing the structure.",
+      "example": "Claimwick keeps separate \u0060Audit\u0060, \u0060Authorization\u0060, \u0060Tenancy\u0060, \u0060Idempotency\u0060, and \u0060Hold\u0060 definition files beside \u0060*Validator\u0060 and \u0060*Parser\u0060/\u0060*Parsed\u0060 on \u0060SubmitExpense\u0060, and separates \u0060ModuleWiring\u0060 from \u0060OutboxWiring\u0060 while registering each refusal entry in one place only."
+    },
+    {
       "id": "litespec/core/principles#keep-generated-code-sealed-outside-the-eight-hand-written-slots",
       "heading": "Keep Generated Code Sealed Outside the Eight Hand-Written Slots",
       "page": "docs/core/principles.md",
