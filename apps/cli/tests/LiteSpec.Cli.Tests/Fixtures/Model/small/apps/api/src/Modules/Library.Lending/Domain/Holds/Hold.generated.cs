@@ -44,7 +44,7 @@ internal sealed partial class Hold : AggregateRoot<HoldId>
     /// <summary>The hand-written body of the hold place-hold transition.</summary>
     /// <param name="copyId">The copy the reader places a hold on.</param>
     /// <param name="readerId">The signed-in reader waiting for the copy, read from verified claims.</param>
-    private partial void PlaceHoldBody(CopyId copyId, ReaderId? readerId);
+    partial void PlaceHoldBody(CopyId copyId, ReaderId? readerId);
 
     /// <summary>Moves the hold from waiting to ready.</summary>
     /// <param name="loanId">The loan whose copy the reader returns.</param>
@@ -63,7 +63,7 @@ internal sealed partial class Hold : AggregateRoot<HoldId>
 
     /// <summary>The hand-written body of the hold return-copy transition.</summary>
     /// <param name="loanId">The loan whose copy the reader returns.</param>
-    private partial void ReturnCopyBody(LoanId loanId);
+    partial void ReturnCopyBody(LoanId loanId);
 
     /// <summary>Moves the hold through its declared transitions.</summary>
     /// <exception cref="HoldNotWaitingDomainException">The hold refuses the transition from its current state.</exception>
@@ -80,5 +80,5 @@ internal sealed partial class Hold : AggregateRoot<HoldId>
     }
 
     /// <summary>The hand-written body of the hold cancel-hold transition.</summary>
-    private partial void CancelHoldBody();
+    partial void CancelHoldBody();
 }

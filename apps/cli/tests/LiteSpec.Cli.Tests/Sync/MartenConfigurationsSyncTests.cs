@@ -37,7 +37,7 @@ public sealed class MartenConfigurationsSyncTests
         Assert.Contains("var mapping = options.Schema.For<Copy>();", text);
         Assert.Contains("mapping.DatabaseSchemaName(\"lending\");", text);
         Assert.Contains("mapping.DocumentAlias(\"copies\");", text);
-        Assert.Contains("mapping.Identity(entity => entity.Id);", text);
+        Assert.Contains("mapping.Identity(entity => entity.Id!);", text);
         Assert.Contains("mapping.UseOptimisticConcurrency(true);", text);
         Assert.Contains("mapping.UniqueIndex(entity => entity.ShelfLabel);", text);
         Assert.Contains("internal const string ShelfLabelConflictRefusal = \"lending.copy-already-registered\";", text);
@@ -64,7 +64,9 @@ public sealed class MartenConfigurationsSyncTests
         var second = MartenConfigurationsRenderer.RenderDotnet(configuration, "Library.Lending");
 
         Assert.Equal(first, second);
-        Assert.Contains("mapping.Index([entity => entity.TenantId, entity => entity.ReaderId]);", first);
+        Assert.Contains("mapping.Index(new Expression<Func<Loan, object>>[] { entity => entity.TenantId, entity => entity.ReaderId });", first);
+        Assert.DoesNotContain("mapping.Index([", first);
+        Assert.Contains("using System.Linq.Expressions;", first);
         Assert.Contains("mapping.DocumentAlias(\"loans\");", first);
         Assert.DoesNotContain("MultiTenanted", first);
         Assert.DoesNotContain("TenantingStyle", first);
@@ -93,6 +95,116 @@ public sealed class MartenConfigurationsSyncTests
 
         Assert.Contains("mapping.Index(entity => entity.CheckedOutAt, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.Desc);", text);
         Assert.Contains("mapping.Index(entity => entity.ShelfLabel, index => { index.IsUnique = true; index.SortOrder = Weasel.Postgresql.Tables.SortOrder.Desc; });", text);
+        Assert.DoesNotContain("using System.Linq.Expressions;", text);
+    }
+
+    /// <summary>Every composite computed index form renders a typed expression array over the document type and imports the expressions namespace, never a collection expression over one expression.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CompositeIndexesRenderTypedExpressionArrays()
+    {
+        var text = MartenConfigurationsRenderer.RenderDotnet(
+            new MartenConfigurationsRenderer.MartenConfiguration(
+                "aggregate/lending.loan",
+                "lending",
+                "Loan",
+                "Library.Lending.Domain.Loans",
+                HasIdentity: true,
+                "Id",
+                Indexes:
+                [
+                    new SyncPlan.IndexEntry("tenant-organizer", ["TenantId", "OrganizerId"], Unique: false, TenantScoped: false, Order: "", Refusal: ""),
+                    new SyncPlan.IndexEntry("reader-checked-out", ["ReaderId", "CheckedOutAt"], Unique: false, TenantScoped: false, Order: "desc", Refusal: ""),
+                    new SyncPlan.IndexEntry("shelf-label-tenant", ["ShelfLabel"], Unique: true, TenantScoped: true, Order: "desc", Refusal: "lending.loan-already-registered"),
+                ]),
+            "Library.Lending");
+
+        Assert.Contains("using System.Linq.Expressions;", text);
+        Assert.Contains("mapping.Index(new Expression<Func<Loan, object>>[] { entity => entity.TenantId, entity => entity.OrganizerId });", text);
+        Assert.Contains("mapping.Index(new Expression<Func<Loan, object>>[] { entity => entity.ReaderId, entity => entity.CheckedOutAt }, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.Desc);", text);
+        Assert.Contains("mapping.Index(new Expression<Func<Loan, object>>[] { entity => entity.TenantId, entity => entity.ShelfLabel }, index => { index.IsUnique = true; index.SortOrder = Weasel.Postgresql.Tables.SortOrder.Desc; });", text);
+        Assert.DoesNotContain("mapping.Index([", text);
+    }
+
+    /// <summary>A composite index on a summary document renders its typed expression array over the summary type inside the projection registration.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SummaryCompositeIndexRendersTypedExpressionArrayOverSummaryType()
+    {
+        var text = MartenConfigurationsRenderer.RenderDotnet(
+            new MartenConfigurationsRenderer.MartenConfiguration(
+                "read-model/lending.loan-summary",
+                "lending",
+                "LoanSummary",
+                "Library.Lending.ReadModels.Loans",
+                HasIdentity: true,
+                "Id",
+                Indexes: [new SyncPlan.IndexEntry("tenant-organizer", ["OrganizerId"], Unique: false, TenantScoped: true, Order: "", Refusal: "")]),
+            "Library.Lending");
+
+        Assert.Contains("using System.Linq.Expressions;", text);
+        Assert.Contains("mapping.Index(new Expression<Func<LoanSummary, object>>[] { entity => entity.TenantId, entity => entity.OrganizerId });", text);
+        Assert.DoesNotContain("mapping.Index([", text);
+    }
+
+    /// <summary>A unique composite index without a declared order keeps the parameter list form, and with only single-field indexes present no expressions using is emitted.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void UniqueCompositeIndexWithoutOrderOmitsExpressionsUsing()
+    {
+        var text = MartenConfigurationsRenderer.RenderDotnet(
+            new MartenConfigurationsRenderer.MartenConfiguration(
+                "aggregate/lending.copy",
+                "lending",
+                "Copy",
+                "Library.Lending.Domain.Copies",
+                HasIdentity: true,
+                "Id",
+                Indexes:
+                [
+                    new SyncPlan.IndexEntry("shelf-label-tenant", ["ShelfLabel"], Unique: true, TenantScoped: true, Order: "", Refusal: "lending.copy-already-registered"),
+                    new SyncPlan.IndexEntry("checked-out", ["CheckedOutAt"], Unique: false, TenantScoped: false, Order: "", Refusal: ""),
+                ]),
+            "Library.Lending");
+
+        Assert.Contains("mapping.UniqueIndex(entity => entity.TenantId, entity => entity.ShelfLabel);", text);
+        Assert.Contains("mapping.Index(entity => entity.CheckedOutAt);", text);
+        Assert.DoesNotContain("using System.Linq.Expressions;", text);
+        Assert.DoesNotContain("Expression<Func", text);
+    }
+
+    /// <summary>The identity mapping carries the null-forgiving operator on the identity property, so a nullable identity property returns no possible-null-reference warning, and a configuration without identity registers none.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IdentityMappingCarriesNullForgivingOperator()
+    {
+        var text = MartenConfigurationsRenderer.RenderDotnet(
+            new MartenConfigurationsRenderer.MartenConfiguration(
+                "aggregate/lending.loan",
+                "lending",
+                "Loan",
+                "Library.Lending.Domain.Loans",
+                HasIdentity: true,
+                "LoanId",
+                Indexes: []),
+            "Library.Lending");
+
+        Assert.Contains("mapping.Identity(entity => entity.LoanId!);", text);
+        Assert.DoesNotContain("mapping.Identity(entity => entity.LoanId);", text);
+        Assert.DoesNotContain("using System.Linq.Expressions;", text);
+
+        var withoutIdentity = MartenConfigurationsRenderer.RenderDotnet(
+            new MartenConfigurationsRenderer.MartenConfiguration(
+                "read-model/lending.loan-overview",
+                "lending",
+                "LoanOverview",
+                "Library.Lending.ReadModels.Loans",
+                HasIdentity: false,
+                "Id",
+                Indexes: []),
+            "Library.Lending");
+
+        Assert.DoesNotContain(".Identity(", withoutIdentity);
     }
 
     /// <summary>The sync plan collects one store configuration file per aggregate under Infrastructure Persistence.</summary>

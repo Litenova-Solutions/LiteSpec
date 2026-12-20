@@ -58,6 +58,11 @@ static class MartenConfigurationsRenderer
             "Marten",
             "System",
         };
+
+        if (configuration.Indexes.Any(index => CompositeCountOf(index) > 1 && (!index.Unique || SortOrderOf(index.Order) is not null)))
+        {
+            usings.Add("System.Linq.Expressions");
+        }
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -161,7 +166,7 @@ static class MartenConfigurationsRenderer
 
         if (configuration.HasIdentity)
         {
-            lines.Add($"{indent}{variable}.Identity(entity => entity.{configuration.IdentityProperty});");
+            lines.Add($"{indent}{variable}.Identity(entity => entity.{configuration.IdentityProperty}!);");
         }
 
         lines.Add($"{indent}{variable}.UseOptimisticConcurrency(true);");
@@ -191,23 +196,24 @@ static class MartenConfigurationsRenderer
 
         if (index.Unique)
         {
-            AddUniqueIndexOf(lines, index, composite, sortOrder, indent, variable);
+            AddUniqueIndexOf(lines, configuration.EntityType, index, composite, sortOrder, indent, variable);
             return;
         }
 
         lines.Add(sortOrder is null
-            ? $"{indent}{variable}.Index({IndexFieldsOf(composite)});"
-            : $"{indent}{variable}.Index({IndexFieldsOf(composite)}, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder});");
+            ? $"{indent}{variable}.Index({IndexFieldsOf(composite, configuration.EntityType)});"
+            : $"{indent}{variable}.Index({IndexFieldsOf(composite, configuration.EntityType)}, index => index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder});");
     }
 
     /// <summary>Adds the mapping of one unique index: a computed index carrying uniqueness and the declared sort order when the index states an order, or a plain unique index over its fields.</summary>
     /// <param name="lines">The output lines to append the index mapping to.</param>
+    /// <param name="entityType">The stored document type name the composite index expressions are typed over.</param>
     /// <param name="index">The declared index entry.</param>
     /// <param name="composite">The indexed field expressions, composite over the tenant field in row-level tenancy.</param>
     /// <param name="sortOrder">The Marten sort order name, or null when the index states no order.</param>
     /// <param name="indent">The indentation of the index lines.</param>
     /// <param name="variable">The mapping variable name the index lines configure.</param>
-    private static void AddUniqueIndexOf(List<string> lines, SyncPlan.IndexEntry index, IReadOnlyList<string> composite, string? sortOrder, string indent, string variable)
+    private static void AddUniqueIndexOf(List<string> lines, string entityType, SyncPlan.IndexEntry index, IReadOnlyList<string> composite, string? sortOrder, string indent, string variable)
     {
         if (sortOrder is not null)
         {
@@ -216,18 +222,27 @@ static class MartenConfigurationsRenderer
                 "index.IsUnique = true",
                 $"index.SortOrder = Weasel.Postgresql.Tables.SortOrder.{sortOrder}",
             };
-            lines.Add($"{indent}{variable}.Index({IndexFieldsOf(composite)}, index => {{ {string.Join("; ", settings)}; }});");
+            lines.Add($"{indent}{variable}.Index({IndexFieldsOf(composite, entityType)}, index => {{ {string.Join("; ", settings)}; }});");
             return;
         }
 
         lines.Add($"{indent}{variable}.UniqueIndex({string.Join(", ", composite)});");
     }
 
-    /// <summary>The field expressions argument of a computed index mapping: the single expression, or a collection expression for a composite index.</summary>
+    /// <summary>The number of field expressions a composite index carries: its declared fields plus the tenant field of a tenant-scoped index.</summary>
+    /// <param name="index">The declared index entry.</param>
+    /// <returns>The field expression count.</returns>
+    private static int CompositeCountOf(SyncPlan.IndexEntry index) =>
+        index.Fields.Count + (index.TenantScoped ? 1 : 0);
+
+    /// <summary>The field expressions argument of a computed index mapping: the single expression, or a typed expression array for a composite index, so the argument binds to the collection overload instead of initializing one expression.</summary>
     /// <param name="fields">The indexed field expressions, in declaration order.</param>
-    /// <returns>The single expression, or the collection expression text.</returns>
-    private static string IndexFieldsOf(IReadOnlyList<string> fields) =>
-        fields.Count == 1 ? fields[0] : "[" + string.Join(", ", fields) + "]";
+    /// <param name="entityType">The stored document type name the composite index expressions are typed over.</param>
+    /// <returns>The single expression text, or the typed array text.</returns>
+    private static string IndexFieldsOf(IReadOnlyList<string> fields, string entityType) =>
+        fields.Count == 1
+            ? fields[0]
+            : $"new Expression<Func<{entityType}, object>>[] {{ {string.Join(", ", fields)} }}";
 
     /// <summary>The hand-written non-generated file declaring a non-partial type of one name in a folder, so generation of that type is suppressed.</summary>
     /// <param name="folder">The folder scanned for hand-written store configurations.</param>

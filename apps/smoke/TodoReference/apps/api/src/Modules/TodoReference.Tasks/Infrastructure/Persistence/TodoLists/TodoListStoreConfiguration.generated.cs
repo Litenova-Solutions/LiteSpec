@@ -20,7 +20,7 @@ internal sealed class TodoListStoreConfiguration
         var mapping = options.Schema.For<TodoList>();
         mapping.DatabaseSchemaName("tasks");
         mapping.DocumentAlias("todo_lists");
-        mapping.Identity(entity => entity.Id);
+        mapping.Identity(entity => entity.Id!);
         mapping.UseOptimisticConcurrency(true);
     }
 }

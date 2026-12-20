@@ -43,7 +43,7 @@ internal sealed partial class Loan : AggregateRoot<LoanId>
     /// <summary>The hand-written body of the loan borrow-copy transition.</summary>
     /// <param name="copyId">The copy the reader borrows.</param>
     /// <param name="readerId">The signed-in reader borrowing the copy, read from verified claims.</param>
-    private partial void BorrowCopyBody(CopyId copyId, ReaderId? readerId);
+    partial void BorrowCopyBody(CopyId copyId, ReaderId? readerId);
 
     /// <summary>Moves the loan from active to returned.</summary>
     /// <exception cref="LoanNotActiveDomainException">The loan refuses the transition from its current state.</exception>
@@ -60,5 +60,5 @@ internal sealed partial class Loan : AggregateRoot<LoanId>
     }
 
     /// <summary>The hand-written body of the loan return-copy transition.</summary>
-    private partial void ReturnCopyBody();
+    partial void ReturnCopyBody();
 }

@@ -311,6 +311,133 @@ public sealed class ValidatorsAndSettingsSyncTests
         Assert.Contains(hookFailures, f => f.PropertyName == "Reason" && f.ErrorCode == "custom-reason");
     }
 
+    /// <summary>A hand-written command whose declared identity properties are a typed identifier, a Guid, and a nullable typed identifier emits presence checks matching those declared types and compiles cleanly.</summary>
+    [Fact]
+    public void HandWrittenTypedIdPropertyEmitsDefaultPresenceCheckAndCompiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var handWrittenCommand = """
+            #pragma warning disable CS1591
+            #nullable enable
+            using System;
+
+            namespace Library.Lending.Application.UseCases.Loans.ClaimTicket.Inputs;
+
+            internal sealed record ClaimTicketCommand(TicketId Ticket, Guid CorrelationId, TicketId? BackupTicket);
+
+            public readonly record struct TicketId(Guid Value)
+            {
+                public static TicketId New() => new(Guid.NewGuid());
+            }
+            """;
+        var inputsFolder = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "UseCases",
+            "Loans",
+            "ClaimTicket",
+            "Inputs");
+        Directory.CreateDirectory(inputsFolder);
+        File.WriteAllText(Path.Combine(inputsFolder, "ClaimTicketCommand.cs"), handWrittenCommand);
+
+        var useCaseFile = Path.Combine(
+            temp.Path,
+            ".litespec",
+            "behavior",
+            "modules",
+            "lending",
+            "aggregates",
+            "loans",
+            "use-cases",
+            "claim-ticket",
+            "claim-ticket.yaml");
+        Directory.CreateDirectory(Path.GetDirectoryName(useCaseFile)!);
+        File.WriteAllText(
+            useCaseFile,
+            """
+            type: use-case
+            id: use-case/lending.claim-ticket
+            title: Claim ticket
+            summary: Files a ticket claim.
+            kind: command
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: ticket
+              meaning: The ticket being claimed.
+              type: id
+              held: opaque
+              required: true
+              origin: caller
+              classification: internal
+            - name: correlationId
+              meaning: Caller correlation identifier.
+              type: id
+              required: true
+              origin: caller
+              classification: internal
+            - name: backupTicket
+              meaning: The backup ticket being claimed.
+              type: id
+              held: opaque
+              required: true
+              origin: caller
+              classification: internal
+            """);
+
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators"));
+        Assert.Empty(plan.Errors);
+
+        var validatorFile = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("ClaimTicketCommandValidator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("if (message.Ticket == default)", validatorFile.Content);
+        Assert.DoesNotContain("message.Ticket == Guid.Empty", validatorFile.Content);
+        Assert.Contains("if (message.CorrelationId == Guid.Empty)", validatorFile.Content);
+        Assert.Contains("if (message.BackupTicket is null || message.BackupTicket == default)", validatorFile.Content);
+
+        var assembly = CompileProbe(
+            "HandWrittenTypedIdValidatorProbe",
+            [SharedTestContracts, validatorFile.Content, handWrittenCommand]);
+        var ticketIdType = assembly.GetType("Library.Lending.Application.UseCases.Loans.ClaimTicket.Inputs.TicketId")!;
+        var ticketId = ticketIdType.GetMethod("New")!.Invoke(null, null)!;
+        var cmdType = assembly.GetType("Library.Lending.Application.UseCases.Loans.ClaimTicket.Inputs.ClaimTicketCommand")!;
+        var validatorType = assembly.GetType("Library.Lending.Application.UseCases.Loans.ClaimTicket.ClaimTicketCommandValidator")!;
+        var validator = Activator.CreateInstance(validatorType)!;
+
+        var validCommand = Activator.CreateInstance(cmdType, ticketId, Guid.NewGuid(), ticketId)!;
+        var (isValid, failures) = RunValidateAsync(validator, validCommand);
+        Assert.True(isValid, string.Join("; ", failures));
+        Assert.Empty(failures);
+
+        var invalidCommand = Activator.CreateInstance(
+            cmdType,
+            Activator.CreateInstance(ticketIdType)!,
+            Guid.Empty,
+            null)!;
+        var (badValid, badFailures) = RunValidateAsync(validator, invalidCommand);
+        Assert.False(badValid);
+        Assert.Contains(badFailures, f => f.PropertyName == "Ticket" && f.ErrorCode == "required");
+        Assert.Contains(badFailures, f => f.PropertyName == "CorrelationId" && f.ErrorCode == "required");
+        Assert.Contains(badFailures, f => f.PropertyName == "BackupTicket" && f.ErrorCode == "required");
+    }
+
     [Fact]
     public void QueryValidatorRendersIQueryValidatorAndSkipsEmptyOrOverriddenValidators()
     {

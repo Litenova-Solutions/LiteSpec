@@ -72,37 +72,37 @@
     {
       "id": "domain-event/copy.copy-registered",
       "visibility": "domain",
-      "clrType": "CopyCopyRegisteredDomainEvent"
+      "clrType": "CopyRegisteredDomainEvent"
     },
     {
       "id": "domain-event/copy.copy-retired",
       "visibility": "domain",
-      "clrType": "CopyCopyRetiredDomainEvent"
+      "clrType": "CopyRetiredDomainEvent"
     },
     {
       "id": "domain-event/hold.hold-canceled",
       "visibility": "domain",
-      "clrType": "HoldHoldCanceledDomainEvent"
+      "clrType": "HoldCanceledDomainEvent"
     },
     {
       "id": "domain-event/hold.hold-placed",
       "visibility": "domain",
-      "clrType": "HoldHoldPlacedDomainEvent"
+      "clrType": "HoldPlacedDomainEvent"
     },
     {
       "id": "domain-event/loan.loan-borrowed",
       "visibility": "domain",
-      "clrType": "LoanLoanBorrowedDomainEvent"
+      "clrType": "LoanBorrowedDomainEvent"
     },
     {
       "id": "domain-event/loan.loan-extended",
       "visibility": "domain",
-      "clrType": "LoanLoanExtendedDomainEvent"
+      "clrType": "LoanExtendedDomainEvent"
     },
     {
       "id": "domain-event/loan.loan-returned",
       "visibility": "domain",
-      "clrType": "LoanLoanReturnedDomainEvent"
+      "clrType": "LoanReturnedDomainEvent"
     }
   ],
   "reactions": [

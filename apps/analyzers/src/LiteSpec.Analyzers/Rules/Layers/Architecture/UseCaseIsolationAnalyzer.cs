@@ -14,7 +14,9 @@ namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 ///     included, except the command or query message a handler in Application Reactions or Application Jobs names to send
 ///     with the input rows it carries, and except the command a reaction or job sends from a catch for the use case it
 ///     runs on refusal. A shared endpoint support file directly in a WebApi aggregate folder belongs to no use case
-///     folder, and its presence beside a use case folder does not shorten that folder to the aggregate folder.
+///     folder, and its presence beside a use case folder does not shorten that folder to the aggregate folder. A
+///     Contracts use case folder is the folder above its <c>Inputs/</c> or <c>Outputs/</c> folder; a Contracts or
+///     Domain file outside such a folder belongs to its aggregate, not to a use case named for the aggregate folder.
 /// </summary>
 /// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -185,7 +187,15 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     ///     it, as in WebApi/{Aggregates}/{UseCase}/ and WebApi/Module/{UseCase}/. A shared endpoint transport or
     ///     filter support file directly in a WebApi aggregate folder holds no use case folder, so it belongs to no
     ///     use case; keying it, or a sibling endpoint folder beside it, by the first folder that holds files would
-    ///     stop at the aggregate folder and report every type of its own use case to that endpoint.
+    ///     stop at the aggregate folder and report every type of its own use case to that endpoint. A Contracts file
+    ///     takes its key from the folder above its Inputs or Outputs folder, in a sibling Contracts project as in
+    ///     {Module}.Contracts/{Aggregates}/{UseCase}/Inputs/ and in a module Contracts folder as in
+    ///     Contracts/{Aggregates}/{UseCase}/Inputs/, so a Contracts use case shares its key with the WebApi and
+    ///     Application folders of the same use case. A Contracts file outside an Inputs or Outputs folder, such as
+    ///     an aggregate identifier directly in {Aggregates}/ or in {Aggregates}/Identifiers/, holds no use case
+    ///     folder, and neither does a Domain aggregate file; keying either by its aggregate folder would name that
+    ///     folder as a use case. An Application file takes its key from its aggregate and use case folders, so a
+    ///     file beside the use case folder in the aggregate folder does not shorten its key to the aggregate either.
     /// </summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <param name="map">The architectural home of every source file.</param>
@@ -205,19 +215,95 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
         var unified = filePath!.Replace('\\', '/');
         var slash = unified.LastIndexOf('/');
         var folder = slash < 0 ? string.Empty : unified.Substring(0, slash);
-        if (!folder.StartsWith(module + "/", StringComparison.Ordinal))
+        var segments = folder.Split('/');
+        var siblingContracts = false;
+        for (var index = 0; index < segments.Length; index++)
+        {
+            if (IsContractsProjectSegment(segments[index]))
+            {
+                segments[index] = segments[index].Substring(0, segments[index].Length - ".Contracts".Length);
+                siblingContracts = true;
+            }
+        }
+
+        var normalized = string.Join("/", segments);
+        if (!normalized.StartsWith(module + "/", StringComparison.Ordinal))
         {
             return map.UseCaseOf(filePath);
         }
 
-        var rest = folder.Substring(module.Length + 1).Split('/');
-        if (!rest[0].Equals("WebApi", StringComparison.Ordinal))
+        var rest = normalized.Substring(module.Length + 1).Split('/');
+        if (siblingContracts)
         {
-            return map.UseCaseOf(filePath);
+            return rest.Length >= 3 && IsContractsGroupFolder(rest[2])
+                ? module + "/" + rest[0] + "/" + rest[1]
+                : null;
         }
 
-        return rest.Length >= 3 ? module + "/" + rest[1] + "/" + rest[2] : null;
+        if (rest[0].Equals("Contracts", StringComparison.Ordinal))
+        {
+            return rest.Length >= 4 && IsContractsGroupFolder(rest[3])
+                ? module + "/" + rest[1] + "/" + rest[2]
+                : null;
+        }
+
+        if (rest[0].Equals("WebApi", StringComparison.Ordinal))
+        {
+            return rest.Length >= 3 ? module + "/" + rest[1] + "/" + rest[2] : null;
+        }
+
+        if (rest[0].Equals("Application", StringComparison.Ordinal))
+        {
+            if (rest.Length >= 2 && rest[1].Equals("UseCases", StringComparison.Ordinal))
+            {
+                return rest.Length >= 4
+                    && !IsSharedApplicationFolder(rest[2])
+                    && !IsApplicationGroupFolder(rest[3])
+                        ? module + "/" + rest[2] + "/" + rest[3]
+                        : map.UseCaseOf(filePath);
+            }
+
+            return rest.Length >= 3
+                && !IsSharedApplicationFolder(rest[1])
+                && !IsApplicationGroupFolder(rest[2])
+                    ? module + "/" + rest[1] + "/" + rest[2]
+                    : map.UseCaseOf(filePath);
+        }
+
+        return map.UseCaseOf(filePath);
     }
+
+    /// <summary>Returns true when the folder names a sibling Contracts project: it ends with .Contracts on a dotted owner name; otherwise false.</summary>
+    /// <param name="segment">The folder segment under inspection.</param>
+    /// <returns>True when the segment names a sibling Contracts project; otherwise false.</returns>
+    private static bool IsContractsProjectSegment(string segment)
+    {
+        const string suffix = ".Contracts";
+
+        return segment.Length > suffix.Length
+            && segment.EndsWith(suffix, StringComparison.Ordinal)
+            && segment.Substring(0, segment.Length - suffix.Length).Contains(".");
+    }
+
+    /// <summary>Returns true when the folder groups the message parts of a Contracts use case folder; otherwise false.</summary>
+    /// <param name="segment">The folder segment under inspection.</param>
+    /// <returns>True when the segment is Inputs or Outputs; otherwise false.</returns>
+    private static bool IsContractsGroupFolder(string segment) =>
+        segment.Equals("Inputs", StringComparison.Ordinal)
+        || segment.Equals("Outputs", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the folder groups the message parts of an Application use case folder; otherwise false.</summary>
+    /// <param name="segment">The folder segment under inspection.</param>
+    /// <returns>True when the segment is Inputs, Outputs or Definitions; otherwise false.</returns>
+    private static bool IsApplicationGroupFolder(string segment) =>
+        IsContractsGroupFolder(segment)
+        || segment.Equals("Definitions", StringComparison.Ordinal);
+
+    /// <summary>Returns true when the folder is shared by every use case of the module under Application; otherwise false.</summary>
+    /// <param name="segment">The folder segment under inspection.</param>
+    /// <returns>True when the segment names a shared Application folder; otherwise false.</returns>
+    private static bool IsSharedApplicationFolder(string segment) =>
+        segment is "Contexts" or "Notifications" or "ExternalSystems" or "ReadModels" or "Settings";
 
     /// <summary>Returns true when the name sits in a process orchestration: a file under Application Processes, or a type named *ProcessOrchestrator coordinating declared process steps across use cases; otherwise false.</summary>
     /// <param name="node">The name under inspection.</param>

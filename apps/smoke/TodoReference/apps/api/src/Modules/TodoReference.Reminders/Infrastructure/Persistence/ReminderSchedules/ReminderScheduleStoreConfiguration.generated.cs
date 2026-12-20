@@ -20,7 +20,7 @@ internal sealed class ReminderScheduleStoreConfiguration
         var mapping = options.Schema.For<ReminderSchedule>();
         mapping.DatabaseSchemaName("reminders");
         mapping.DocumentAlias("reminder_schedules");
-        mapping.Identity(entity => entity.Id);
+        mapping.Identity(entity => entity.Id!);
         mapping.UseOptimisticConcurrency(true);
     }
 }

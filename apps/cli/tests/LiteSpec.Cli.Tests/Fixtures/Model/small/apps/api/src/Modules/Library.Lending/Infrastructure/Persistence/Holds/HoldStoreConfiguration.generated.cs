@@ -20,7 +20,7 @@ internal sealed class HoldStoreConfiguration
         var mapping = options.Schema.For<Hold>();
         mapping.DatabaseSchemaName("lending");
         mapping.DocumentAlias("holds");
-        mapping.Identity(entity => entity.Id);
+        mapping.Identity(entity => entity.Id!);
         mapping.UseOptimisticConcurrency(true);
     }
 }

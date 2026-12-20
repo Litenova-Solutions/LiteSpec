@@ -51,7 +51,7 @@ static class ParsersRenderer
     /// <param name="ClosedSetNamespace">Optional namespace declaring <paramref name="ClosedSetType"/>.</param>
     /// <param name="Optional">Whether the record declares <c>optional: true</c> for this input.</param>
     /// <param name="Source">The declared <c>source</c> binding (<c>body</c>, <c>route</c>, <c>query</c>, <c>session</c>, <c>header</c>, <c>clock</c>, or <c>system</c>), or null when omitted.</param>
-    /// <param name="PreservedIdNamespaces">The import namespaces of a strongly typed identifier preserved from the hand-written message property, or null when <paramref name="TargetType"/> comes from <c>identifies</c>.</param>
+    /// <param name="PreservedIdNamespaces">The import namespaces of the hand-written message property types carried into <c>{UseCase}Parsed</c> (a preserved strongly typed identifier or every custom type token of a generic, array, nullable, or object property type), or null when no hand-written property type is preserved.</param>
     internal sealed record ParserField(
         string Name,
         string PropertyName,
@@ -407,6 +407,14 @@ static class ParsersRenderer
                     }
                 }
             }
+
+            // A hand-written source or target type carried into the parser (for
+            // example a list of a custom record or of a typed identifier from
+            // another module) may name types the parser body or the parsed
+            // constructor call needs in scope even when no preserved namespace
+            // was recorded for the field.
+            AddTypeUsings(usings, field.TargetType, spec.InputsNamespace);
+            AddTypeUsings(usings, field.SourceType, spec.InputsNamespace);
         }
 
         var staticMembers = new List<string>();
@@ -1152,6 +1160,46 @@ static class ParsersRenderer
                 }
             }
 
+            // A hand-written property type carried verbatim into {UseCase}Parsed
+            // (a list, object, value object, or typed identifier type such as
+            // IReadOnlyList&lt;ProductVariantId&gt; or a custom record type) names
+            // types through the namespaces the hand-written message file imports.
+            // Resolve every custom type token of the carried source and target
+            // types so {UseCase}Parsed and {UseCase}Parser import those namespaces
+            // instead of only the inputs namespace.
+            if (hasHandWrittenSource
+                && handWrittenProps is not null
+                && (preservedIdNamespaces is not null
+                    || string.Equals(targetType, sourceType, StringComparison.Ordinal)))
+            {
+                var resolvedNamespaces = ResolveHandWrittenTypeNamespaces(
+                    model,
+                    handWrittenProps,
+                    messageName,
+                    targetType,
+                    sourceType);
+
+                if (resolvedNamespaces.Count > 0)
+                {
+                    var merged = new List<string>();
+
+                    if (preservedIdNamespaces is not null)
+                    {
+                        merged.AddRange(preservedIdNamespaces);
+                    }
+
+                    foreach (var resolvedNamespace in resolvedNamespaces)
+                    {
+                        if (!merged.Contains(resolvedNamespace, StringComparer.Ordinal))
+                        {
+                            merged.Add(resolvedNamespace);
+                        }
+                    }
+
+                    preservedIdNamespaces = merged;
+                }
+            }
+
             var needsParsing = isTypedId
                 || yamlType == "choice"
                 || choices.Count > 0
@@ -1738,6 +1786,226 @@ static class ParsersRenderer
 
         return fallbackNamespaces.Count > 0 ? (targetType, fallbackNamespaces) : null;
     }
+
+    /// <summary>Resolves the import namespaces of every custom type token named by hand-written message property types carried into <c>{UseCase}Parsed</c>.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="index">The scanned hand-written message index of the module folder pair.</param>
+    /// <param name="messageName">The inbound message type name whose declaring file imports are read.</param>
+    /// <param name="typeTexts">The C# type texts to extract custom type tokens from.</param>
+    /// <returns>The distinct resolved import namespaces in token order.</returns>
+    private static List<string> ResolveHandWrittenTypeNamespaces(
+        ProjectModel model,
+        MessagePropertiesIndex index,
+        string messageName,
+        params string[] typeTexts)
+    {
+        var imports = index.ImportsByType.TryGetValue(messageName, out var messageImports) ? messageImports : null;
+        var ownNamespace = imports?.Namespace;
+        var importNamespaces = new List<string>();
+
+        if (imports is not null)
+        {
+            importNamespaces.AddRange(imports.Usings);
+        }
+
+        foreach (var globalUsing in index.GlobalUsings)
+        {
+            if (!importNamespaces.Contains(globalUsing, StringComparer.Ordinal))
+            {
+                importNamespaces.Add(globalUsing);
+            }
+        }
+
+        var resolved = new List<string>();
+
+        void AddNamespace(string? candidate)
+        {
+            if (candidate is { Length: > 0 } && !resolved.Contains(candidate, StringComparer.Ordinal))
+            {
+                resolved.Add(candidate);
+            }
+        }
+
+        foreach (var typeText in typeTexts)
+        {
+            foreach (var token in ExtractSimpleTypeTokens(typeText))
+            {
+                if (IsFrameworkTypeName(token))
+                {
+                    continue;
+                }
+
+                List<string> declaredNamespaces = [];
+
+                if (index.NamespacesByType.TryGetValue(token, out var declared))
+                {
+                    declaredNamespaces = declared;
+                }
+
+                string? tokenNamespace = null;
+
+                foreach (var declaredNamespace in declaredNamespaces)
+                {
+                    if (string.Equals(declaredNamespace, ownNamespace, StringComparison.Ordinal))
+                    {
+                        tokenNamespace = declaredNamespace;
+                        break;
+                    }
+                }
+
+                if (tokenNamespace is null)
+                {
+                    foreach (var declaredNamespace in declaredNamespaces)
+                    {
+                        if (importNamespaces.Contains(declaredNamespace, StringComparer.Ordinal))
+                        {
+                            tokenNamespace = declaredNamespace;
+                            break;
+                        }
+                    }
+                }
+
+                if (tokenNamespace is null && declaredNamespaces.Count == 1)
+                {
+                    tokenNamespace = declaredNamespaces[0];
+                }
+
+                if (tokenNamespace is null
+                    && PlatformTypeLocator.ResolveAnyTypeNamespace(model, token) is { Length: > 0 } locatedNamespace)
+                {
+                    tokenNamespace = locatedNamespace;
+                }
+
+                if (tokenNamespace is not null)
+                {
+                    AddNamespace(tokenNamespace);
+                    continue;
+                }
+
+                // No scanned declaration and no located type (for example a type
+                // owned by another module's Contracts or Outputs folder that the
+                // current module scan does not reach): the type can only reach
+                // {UseCase}Parsed through the namespaces the message file itself
+                // imports, plus the message file's own namespace.
+                AddNamespace(ownNamespace);
+
+                foreach (var importNamespace in importNamespaces)
+                {
+                    if (importNamespace.StartsWith("System", StringComparison.Ordinal)
+                        || importNamespace.Contains("LiteBus", StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
+                    AddNamespace(importNamespace);
+                }
+            }
+        }
+
+        return resolved;
+    }
+
+    /// <summary>Extracts the distinct unqualified simple type tokens of one C# type text, unwrapping generics, arrays, and nullable markers.</summary>
+    /// <param name="typeText">The C# type text to read.</param>
+    /// <returns>The simple type tokens in order, excluding namespace qualifiers, fully qualified names, and element names that follow a type word.</returns>
+    private static List<string> ExtractSimpleTypeTokens(string typeText)
+    {
+        var words = new List<(int Start, int End, string Text)>();
+        var index = 0;
+
+        while (index < typeText.Length)
+        {
+            if (!char.IsLetter(typeText[index]) && typeText[index] != '_')
+            {
+                index++;
+                continue;
+            }
+
+            var start = index;
+
+            while (index < typeText.Length && (char.IsLetterOrDigit(typeText[index]) || typeText[index] == '_'))
+            {
+                index++;
+            }
+
+            words.Add((start, index, typeText[start..index]));
+        }
+
+        var tokens = new List<string>();
+
+        for (var position = 0; position < words.Count; position++)
+        {
+            var (start, end, text) = words[position];
+
+            var next = end;
+
+            while (next < typeText.Length && typeText[next] == ' ')
+            {
+                next++;
+            }
+
+            // A word followed by a dot is a namespace qualifier, not a type.
+            if (next < typeText.Length && typeText[next] == '.')
+            {
+                continue;
+            }
+
+            var previous = start - 1;
+
+            while (previous >= 0 && typeText[previous] == ' ')
+            {
+                previous--;
+            }
+
+            // A word preceded by a dot ends a qualified name and needs no using.
+            if (previous >= 0 && typeText[previous] == '.')
+            {
+                continue;
+            }
+
+            // A word that only whitespace separates from the preceding word is a
+            // tuple element or parameter name following its type word.
+            if (position > 0)
+            {
+                var gapStart = words[position - 1].End;
+                var isNameAfterType = true;
+
+                for (var gap = gapStart; gap < start; gap++)
+                {
+                    if (typeText[gap] != ' ')
+                    {
+                        isNameAfterType = false;
+                        break;
+                    }
+                }
+
+                if (isNameAfterType)
+                {
+                    continue;
+                }
+            }
+
+            if (!tokens.Contains(text, StringComparer.Ordinal))
+            {
+                tokens.Add(text);
+            }
+        }
+
+        return tokens;
+    }
+
+    /// <summary>Whether a simple type token is a framework primitive, collection abstraction, or Kernel value that hand-written namespace resolution must not chase.</summary>
+    /// <param name="token">The simple type token to test.</param>
+    /// <returns>True when the token names a framework or Kernel type handled elsewhere; otherwise false.</returns>
+    private static bool IsFrameworkTypeName(string token) =>
+        token is "string" or "int" or "long" or "short" or "byte" or "sbyte" or "uint" or "ushort"
+            or "ulong" or "bool" or "decimal" or "double" or "float" or "char" or "object" or "dynamic"
+            or "Guid" or "DateTime" or "DateOnly" or "DateTimeOffset" or "TimeSpan"
+            or "Money" or "Uri" or "Version" or "Task" or "ValueTask" or "global"
+            or "IReadOnlyList" or "IEnumerable" or "IReadOnlyCollection" or "IReadOnlySet"
+            or "ICollection" or "IList" or "ISet" or "List" or "HashSet" or "IHashSet"
+            or "Dictionary" or "IDictionary" or "IReadOnlyDictionary" or "Nullable"
+            or "ICommand" or "IQuery";
 
     /// <summary>Records the audit entry for a generated parsed payload suppressed by a hand-written <c>{UseCase}Parsed</c> declaration.</summary>
     /// <param name="model">The built project model.</param>

@@ -591,6 +591,113 @@ public sealed class ScreenShellsSyncTests
         Assert.Contains($"}} from '{expectedAlias}/components/blocks/SettingsPage.svelte';", shells["SettingsScreenShell.generated.svelte"]);
     }
 
+    /// <summary>An on-disk UI package whose floorplans entry exports FormPage without TemplateState, FormValues, or FormRefusal emits no shell into a frontend lacking the matching local block adapter, while the same frontend carrying the local FormPage adapter still receives its form shell.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "An on-disk UI package without the template types emits no shell, but a local block adapter still does")]
+    public void OnDiskUiPackageWithoutTemplateTypesSkipsShellsWithoutLocalAdapter()
+    {
+        using var temp = PrepareBaseProject(uiPackageYaml: """
+            ui:
+              package:
+                name: '@shop/ui'
+                path: packages/ui
+                publicExports:
+                - ./floorplans
+                - ./primitives/*
+            """);
+        var floorplansDir = Path.Combine(temp.Path, "packages", "ui", "src", "svelte", "floorplans");
+        Directory.CreateDirectory(floorplansDir);
+        File.WriteAllText(
+            Path.Combine(floorplansDir, "index.ts"),
+            "export const FormPage = {};\nexport const ListPage = {};\n");
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "FormScreenShell.generated.svelte");
+        Assert.DoesNotContain(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "ListScreenShell.generated.svelte");
+
+        var blocksDir = Path.Combine(temp.Path, "apps", "web", "src", "lib", "components", "blocks");
+        Directory.CreateDirectory(blocksDir);
+        File.WriteAllText(Path.Combine(blocksDir, "FormPage.svelte"), "<!-- local adapter -->\n");
+
+        var localPlan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
+        var formShell = Assert.Single(localPlan.Files, file => Path.GetFileName(file.AbsolutePath) == "FormScreenShell.generated.svelte");
+
+        Assert.Empty(localPlan.Errors);
+        Assert.Contains("components/blocks/FormPage.svelte", formShell.Content);
+        Assert.DoesNotContain(localPlan.Files, file => Path.GetFileName(file.AbsolutePath) == "ListScreenShell.generated.svelte");
+    }
+
+    /// <summary>An on-disk UI package whose floorplans entry exports TemplateState, FormValues, and FormRefusal emits every complete CRUD shell as before.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "An on-disk UI package exporting the template types emits all shells")]
+    public void OnDiskUiPackageWithTemplateTypesEmitsShells()
+    {
+        using var temp = PrepareBaseProject(uiPackageYaml: """
+            ui:
+              package:
+                name: '@shop/ui'
+                path: packages/ui
+                publicExports:
+                - ./floorplans
+                - ./primitives/*
+            """);
+        var floorplansDir = Path.Combine(temp.Path, "packages", "ui", "src", "svelte", "floorplans");
+        Directory.CreateDirectory(floorplansDir);
+        File.WriteAllText(
+            Path.Combine(floorplansDir, "index.ts"),
+            "export type TemplateState = 'ready' | 'empty';\nexport type FormValues = Record<string, unknown>;\nexport type FormRefusal = { text: string };\nexport const FormPage = {};\n");
+        WriteReadLoanQuery(temp.Path);
+        WriteCrudScreen(temp.Path, "loan-list", "/loans", "list", ["use-case/lending.list-loans"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-detail", "/loans/{loanId}", "detail", ["use-case/lending.read-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-extend", "/loans/{loanId}/extend", "form", ["use-case/lending.extend-loan"], shell: "generated");
+        WriteCrudScreen(temp.Path, "loan-settings", "/settings", "settings", ["use-case/lending.extend-loan"], shell: "generated");
+
+        var plan = SyncPlan.Build(ModelBuilder.Build(ConsumerConfig.Load(temp.Path)), new SyncPlan.SyncBuildOptions(FilterKind: "screen-shells"));
+        var shells = plan.Files.Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)).ToList();
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(4, shells.Count);
+    }
+
+    /// <summary>The floorplan gate keeps the declared-exports verdict when no package entry is readable on disk, refuses a readable entry without the template types, accepts types reached through a relative re-export, and accepts a matching local block adapter.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "The floorplan gate verifies on-disk template types only when a package entry is readable")]
+    public void FloorplanGateVerifiesOnDiskTemplateTypes()
+    {
+        using var packageTemp = TestCli.Temp("ui-package-gate");
+        var packageConfig = new UiPackageConfig("@shop/ui", packageTemp.Path, ["./floorplans"]);
+
+        Assert.True(ScreenShellsRenderer.HasMatchingFloorplanExport("form", packageConfig));
+
+        var floorplansDir = Path.Combine(packageTemp.Path, "src", "svelte", "floorplans");
+        Directory.CreateDirectory(floorplansDir);
+        var entryFile = Path.Combine(floorplansDir, "index.ts");
+        File.WriteAllText(entryFile, "export const FormPage = {};\n");
+
+        Assert.False(ScreenShellsRenderer.HasMatchingFloorplanExport("form", packageConfig));
+        Assert.False(ScreenShellsRenderer.HasMatchingFloorplanExport("list", packageConfig));
+
+        using var frontendTemp = TestCli.Temp("ui-package-frontend");
+        var blocksDir = Path.Combine(frontendTemp.Path, "src", "lib", "components", "blocks");
+        Directory.CreateDirectory(blocksDir);
+        File.WriteAllText(Path.Combine(blocksDir, "FormPage.svelte"), "<!-- local adapter -->\n");
+
+        Assert.True(ScreenShellsRenderer.HasMatchingFloorplanExport("form", packageConfig, frontendTemp.Path));
+        Assert.False(ScreenShellsRenderer.HasMatchingFloorplanExport("list", packageConfig, frontendTemp.Path));
+
+        File.WriteAllText(Path.Combine(packageTemp.Path, "src", "svelte", "template-helpers.ts"), "export type TemplateState = 'ready';\nexport type FormValues = Record<string, unknown>;\nexport type FormRefusal = { text: string };\n");
+        File.WriteAllText(entryFile, "export * from '../template-helpers.js';\nexport const FormPage = {};\n");
+
+        Assert.True(ScreenShellsRenderer.HasMatchingFloorplanExport("form", packageConfig));
+        Assert.True(ScreenShellsRenderer.HasMatchingFloorplanExport("detail", packageConfig));
+        Assert.True(ScreenShellsRenderer.HasMatchingFloorplanExport("settings", packageConfig));
+    }
+
     /// <summary>Without a floorplan target option, shells resolve floorplan imports from local block adapters when they exist and from the ui.package exports otherwise.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Shells resolve floorplan imports from local blocks or the ui.package without a target option")]

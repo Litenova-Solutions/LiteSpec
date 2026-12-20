@@ -104,7 +104,12 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
             && index.UseCasesByMessageType.TryGetValue(messageName, out var useCase))
         {
             marks = ImplementsMarkIds(type);
-            if (!marks.Contains(useCase.Id, StringComparer.Ordinal))
+
+            // A handler carrying a valid mark for another synced use case keeps that mark:
+            // two use cases can share one message type, and a cross-module handler often marks
+            // the use case it implements rather than the one the shared message name resolves to.
+            if (!marks.Contains(useCase.Id, StringComparer.Ordinal)
+                && !marks.Any(mark => index.UseCasesById.ContainsKey(mark)))
             {
                 context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.LS5018,
@@ -168,6 +173,21 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
 
             if (matched.Count == 0)
             {
+                // A reaction declared on a domain event is handled in another module through the
+                // module or integration event translating that domain event, so a subscribed
+                // contract event naming the translated event matches the domain trigger.
+                foreach (var entry in marked)
+                {
+                    if (index.EventsById.TryGetValue(entry.TriggerEventId, out var trigger)
+                        && IsDomainTranslationMatch(index, trigger, eventName))
+                    {
+                        matched.Add(entry);
+                    }
+                }
+            }
+
+            if (matched.Count == 0)
+            {
                 var expected = marked
                     .Where(entry => index.EventsById.TryGetValue(entry.TriggerEventId, out _))
                     .Select(entry => "'" + index.EventsById[entry.TriggerEventId].ClrType + "'")
@@ -213,7 +233,8 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
 
         var candidates = index.Reactions
             .Where(reaction => index.EventsById.TryGetValue(reaction.TriggerEventId, out var trigger)
-                && string.Equals(trigger.ClrType, eventName, StringComparison.Ordinal))
+                && (string.Equals(trigger.ClrType, eventName, StringComparison.Ordinal)
+                    || IsDomainTranslationMatch(index, trigger, eventName)))
             .Select(reaction => reaction.Id)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(id => id, StringComparer.Ordinal)
@@ -235,6 +256,51 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
             type.Name,
             "reaction handler subscribing to '" + eventName
                 + "' has no synced reaction for that event and is missing an implements mark"));
+    }
+
+    /// <summary>Returns true when a subscribed contract event names the translation of a domain trigger event; otherwise false.</summary>
+    /// <param name="index">The parsed model bridge index.</param>
+    /// <param name="trigger">The synced trigger event entry of a reaction.</param>
+    /// <param name="eventName">The simple name of the event type the handler subscribes to.</param>
+    /// <returns>True when the trigger is a domain event and the subscribed event is a synced module or integration event naming its translation.</returns>
+    private static bool IsDomainTranslationMatch(LiteSpecModelIndex index, LiteSpecModelIndex.EventEntry trigger, string eventName)
+    {
+        if (!string.Equals(trigger.Visibility, "domain", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!index.EventsByClrType.TryGetValue(eventName, out var subscribed)
+            || (!string.Equals(subscribed.Visibility, "module", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(subscribed.Visibility, "integration", StringComparison.OrdinalIgnoreCase)))
+        {
+            return false;
+        }
+
+        var triggerStem = EventNameStem(trigger.ClrType);
+        var eventStem = EventNameStem(eventName);
+
+        return triggerStem.Length > 0
+            && eventStem.Length > 0
+            && (string.Equals(triggerStem, eventStem, StringComparison.Ordinal)
+                || triggerStem.EndsWith(eventStem, StringComparison.Ordinal)
+                || eventStem.EndsWith(triggerStem, StringComparison.Ordinal));
+    }
+
+    /// <summary>Returns the event name stem of a simple CLR event type name, without its visibility suffix.</summary>
+    /// <param name="clrType">The simple CLR event type name.</param>
+    /// <returns>The type name without a trailing IntegrationEvent, ModuleEvent, or DomainEvent suffix.</returns>
+    private static string EventNameStem(string clrType)
+    {
+        foreach (var suffix in new[] { "IntegrationEvent", "ModuleEvent", "DomainEvent" })
+        {
+            if (clrType.EndsWith(suffix, StringComparison.Ordinal) && clrType.Length > suffix.Length)
+            {
+                return clrType.Substring(0, clrType.Length - suffix.Length);
+            }
+        }
+
+        return clrType;
     }
 
     /// <summary>Checks one type that declares an audit definition for a synced message.</summary>
@@ -429,6 +495,19 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
     {
         for (INamedTypeSymbol? current = enclosing; current is not null; current = current.ContainingType)
         {
+            // A valid implements mark names the use case this handler implements even when the
+            // message type name resolves to a different use case, so dispatch attribution
+            // follows the mark first and the message type only when no valid mark is present.
+            foreach (var mark in ImplementsMarkIds(current))
+            {
+                if (index.UseCasesById.TryGetValue(mark, out var marked))
+                {
+                    useCase = marked;
+                    handlerType = current;
+                    return true;
+                }
+            }
+
             if (TryMessageOf(current, out var messageName, out _)
                 && index.UseCasesByMessageType.TryGetValue(messageName, out var found))
             {

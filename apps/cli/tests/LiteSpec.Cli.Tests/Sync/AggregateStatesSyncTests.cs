@@ -353,10 +353,10 @@ public sealed class AggregateStatesSyncTests
         CompileStates([.. stateFiles.Select(file => file.Content)]);
     }
 
-    /// <summary>A hand-written state record beside the generated home does not suppress generation: sync always writes the sealed generated states file.</summary>
+    /// <summary>A hand-written state base beside the generated home suppresses the generated states file, records the suppression, and a suppression-bypassing build still emits it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void HandWrittenStateRecordDoesNotSuppressGeneration()
+    public void HandWrittenStateRecordSuppressesGeneration()
     {
         using var temp = ModelFixture.Prepare("small");
 
@@ -374,7 +374,81 @@ public sealed class AggregateStatesSyncTests
                 "lending",
                 """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}]}"""));
 
-        var plan = SyncPlan.Build(model);
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(
+            sink,
+            entry => string.Equals(entry.Status, "suppressed", StringComparison.Ordinal)
+                && string.Equals(entry.RecordId, "aggregate/lending.loan", StringComparison.Ordinal)
+                && entry.TargetPath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal)
+                && entry.SuppressorPath is { } suppressorPath
+                && suppressorPath.EndsWith("LoanState.cs", StringComparison.Ordinal)
+                && !suppressorPath.EndsWith(".generated.cs", StringComparison.Ordinal));
+
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Contains(bypassPlan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written sealed state case beside the generated home suppresses the whole generated states file, since the file declares that case beside the base.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenStateCaseSuppressesGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var domainStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
+        Directory.CreateDirectory(domainStates);
+        File.WriteAllText(
+            Path.Combine(domainStates, "LoanActiveState.cs"),
+            "namespace Library.Lending.Domain.Loans.States;\npublic sealed record LoanActiveState : LoanState;\n");
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            ModelRecord(
+                RecordTypes.Aggregate,
+                "aggregate/lending.loan",
+                "lending",
+                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}, {"name": "Returned", "meaning": "The copy came back."}]}"""));
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(
+            sink,
+            entry => string.Equals(entry.Status, "suppressed", StringComparison.Ordinal)
+                && entry.SuppressorPath is { } suppressorPath
+                && suppressorPath.EndsWith("LoanActiveState.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written state base deleted in the active adoption pass no longer suppresses generation, so the generated states file returns.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DeletedHandWrittenStateRecordDoesNotSuppressGeneration()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var domainStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
+        Directory.CreateDirectory(domainStates);
+        var handWritten = Path.Combine(domainStates, "LoanState.cs");
+        File.WriteAllText(
+            handWritten,
+            "namespace Library.Lending.Domain.Loans.States;\npublic abstract record LoanState;\n");
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            ModelRecord(
+                RecordTypes.Aggregate,
+                "aggregate/lending.loan",
+                "lending",
+                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}]}"""));
+
+        var plan = SyncPlan.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(DeletedPaths: new HashSet<string>([Path.GetFullPath(handWritten)])));
+
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
     }
 

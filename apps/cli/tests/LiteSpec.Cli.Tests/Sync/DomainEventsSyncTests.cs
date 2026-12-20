@@ -150,6 +150,57 @@ public sealed class DomainEventsSyncTests
         Assert.Contains("/// <implements>domain-event/loan.loan-borrowed</implements>", first[0].Content);
     }
 
+    /// <summary>A hand-written event record in the Events folder suppresses its generated shell, while bypassing suppression or deleting that file in the active pass renders the shell again.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenEventFileSuppressesGeneratedShellUnlessBypassedOrDeleted()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}]}"""),
+            EventRecord(
+                "domain-event/loan.loan-returned",
+                "lending",
+                """{"meaning": "A copy came back.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}]}"""));
+        var eventsFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Events");
+        Directory.CreateDirectory(eventsFolder);
+        var handWrittenPath = Path.Combine(eventsFolder, "LoanLoanBorrowedDomainEvent.cs");
+        File.WriteAllText(
+            handWrittenPath,
+            """
+            using Library.Kernel.Domain;
+            using Library.Lending.Domain.Loans.Identifiers;
+
+            namespace Library.Lending.Domain.Loans.Events;
+
+            /// <summary>A copy was lent.</summary>
+            internal sealed record LoanLoanBorrowedDomainEvent(LoanId LoanId) : IDomainEvent;
+            """);
+
+        var suppressed = DomainEventFiles(model);
+        var remaining = Assert.Single(suppressed);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanReturnedDomainEvent.generated.cs"), remaining.AbsolutePath);
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true))
+            .Files
+            .Where(file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, bypassed.Count);
+
+        var afterDeletion = SyncPlan.Build(
+                model,
+                new SyncPlan.SyncBuildOptions(DeletedPaths: new HashSet<string> { Path.GetFullPath(handWrittenPath) }))
+            .Files
+            .Where(file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, afterDeletion.Count);
+    }
+
     /// <summary>Every remaining record type maps to its fixed C# type, a list of one row field takes that field type, and a field with no name is left out.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

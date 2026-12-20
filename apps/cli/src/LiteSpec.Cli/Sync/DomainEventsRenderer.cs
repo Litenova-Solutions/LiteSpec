@@ -367,7 +367,7 @@ static class DomainEventsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated domain event shell files when linked.</summary>
+    /// <summary>Collects generated domain event shell files when linked: one sealed generated record per event, skipped for an event whose hand-written record already stands in the Events folder, unless suppression is bypassed or that file was deleted in the active adoption pass.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -400,6 +400,14 @@ static partial class SyncPlan
             var eventNamespace =
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Events";
             var typeName = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
+            var handWrittenPath = Path.Combine(folder, $"{typeName}.cs");
+
+            if (!CurrentOptions.BypassSuppression
+                && File.Exists(handWrittenPath)
+                && !IsDeletedPath(handWrittenPath))
+            {
+                continue;
+            }
 
             var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), typeName);
 

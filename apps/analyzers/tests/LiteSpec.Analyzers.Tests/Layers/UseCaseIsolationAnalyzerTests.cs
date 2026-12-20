@@ -1016,4 +1016,246 @@ public sealed class UseCaseIsolationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2019 accepts a WebApi use case folder naming its own Contracts command and a Domain aggregate value.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a WebApi use case naming its own Contracts command and a Domain aggregate value")]
+    public Task AcceptsAWebApiUseCaseNamingItsOwnContractsCommandAndADomainValue() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders/WebApi/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleEndpoint.cs", """
+                    using Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+                    using Shop.Orders.Domain.Orders.Values;
+
+                    namespace Shop.Orders.WebApi.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleEndpoint
+                    {
+                        internal void Describe(WithdrawOrderTicketResaleCommand command, OrderNumber orderNumber)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders.Contracts/Orders/WithdrawOrderTicketResale/Inputs/WithdrawOrderTicketResaleCommand.cs", """
+                    namespace Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+
+                    internal sealed class WithdrawOrderTicketResaleCommand
+                    {
+                    }
+                    """),
+                ("Shop.Orders/Domain/Orders/Values/OrderNumber.cs", """
+                    namespace Shop.Orders.Domain.Orders.Values;
+
+                    internal sealed class OrderNumber
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
+
+    /// <summary>LS2019 reports a WebApi use case folder naming another use case folder in the sibling Contracts project.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 reports a WebApi use case naming another Contracts use case command")]
+    public Task ReportsAWebApiUseCaseNamingAnotherContractsUseCaseCommand() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders/WebApi/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleEndpoint.cs", """
+                    using Shop.Orders.Contracts.Orders.CancelOrder.Inputs;
+
+                    namespace Shop.Orders.WebApi.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleEndpoint
+                    {
+                        internal void Describe({|LS2019:CancelOrderCommand|} command)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders.Contracts/Orders/CancelOrder/Inputs/CancelOrderCommand.cs", """
+                    namespace Shop.Orders.Contracts.Orders.CancelOrder.Inputs;
+
+                    internal sealed class CancelOrderCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
+
+    /// <summary>LS2019 accepts a WebApi use case folder naming Contracts aggregate types outside a use case folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a WebApi use case naming Contracts aggregate types")]
+    public Task AcceptsAWebApiUseCaseNamingContractsAggregateTypes() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders/WebApi/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleEndpoint.cs", """
+                    using Shop.Orders.Contracts.Orders;
+                    using Shop.Orders.Contracts.Orders.Identifiers;
+                    using Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+
+                    namespace Shop.Orders.WebApi.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleEndpoint
+                    {
+                        internal void Describe(WithdrawOrderTicketResaleCommand command, OrderId orderId, OrderSummary summary)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders.Contracts/Orders/WithdrawOrderTicketResale/Inputs/WithdrawOrderTicketResaleCommand.cs", """
+                    namespace Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+
+                    internal sealed class WithdrawOrderTicketResaleCommand
+                    {
+                    }
+                    """),
+                ("Shop.Orders.Contracts/Orders/Identifiers/OrderId.cs", """
+                    namespace Shop.Orders.Contracts.Orders.Identifiers;
+
+                    internal sealed class OrderId
+                    {
+                    }
+                    """),
+                ("Shop.Orders.Contracts/Orders/OrderSummary.cs", """
+                    namespace Shop.Orders.Contracts.Orders;
+
+                    internal sealed class OrderSummary
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
+
+    /// <summary>LS2019 reports an Application use case handler naming an input row of another Contracts use case.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 reports an Application use case naming another Contracts use case input row")]
+    public Task ReportsAnApplicationUseCaseNamingAnotherContractsUseCaseInputRow() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders/Application/UseCases/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleHandler.cs", """
+                    using Shop.Orders.Contracts.Orders.CancelOrder.Inputs;
+
+                    namespace Shop.Orders.Application.UseCases.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleHandler
+                    {
+                        internal void Handle({|LS2019:CancelOrderLine|} line)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders.Contracts/Orders/CancelOrder/Inputs/CancelOrderLine.cs", """
+                    namespace Shop.Orders.Contracts.Orders.CancelOrder.Inputs;
+
+                    internal sealed class CancelOrderLine
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
+
+    /// <summary>LS2019 reports a Contracts use case naming another use case in Application.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 reports a Contracts use case naming another Application use case")]
+    public Task ReportsAContractsUseCaseNamingAnotherApplicationUseCase() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders.Contracts/Orders/WithdrawOrderTicketResale/Inputs/WithdrawOrderTicketResaleCommand.cs", """
+                    using Shop.Orders.Application.UseCases.Orders.CancelOrder;
+
+                    namespace Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+
+                    internal sealed class WithdrawOrderTicketResaleCommand
+                    {
+                        internal void Describe({|LS2019:CancelOrderCommand|} command)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders/Application/UseCases/Orders/CancelOrder/CancelOrderCommand.cs", """
+                    namespace Shop.Orders.Application.UseCases.Orders.CancelOrder;
+
+                    internal sealed class CancelOrderCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
+
+    /// <summary>LS2019 accepts a WebApi use case folder naming its own Application use case folder when a file sits directly in the Application aggregate folder beside it.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a WebApi use case naming its own Application use case when a file sits in the Application aggregate folder")]
+    public Task AcceptsAWebApiUseCaseNamingItsOwnUseCaseBesideAnApplicationAggregateFile() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders/WebApi/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleEndpoint.cs", """
+                    using Shop.Orders.Application.UseCases.Orders.WithdrawOrderTicketResale;
+
+                    namespace Shop.Orders.WebApi.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleEndpoint
+                    {
+                        internal void Describe(WithdrawOrderTicketResaleCommand command)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders/Application/UseCases/Orders/OrderQueries.cs", """
+                    namespace Shop.Orders.Application.UseCases.Orders;
+
+                    internal sealed class OrderQueries
+                    {
+                    }
+                    """),
+                ("Shop.Orders/Application/UseCases/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleCommand.cs", """
+                    namespace Shop.Orders.Application.UseCases.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleCommand
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
+
+    /// <summary>LS2019 accepts a WebApi use case folder naming its own command in a module Contracts folder and a Contracts aggregate identifier beside it.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a WebApi use case naming its own module Contracts command and aggregate identifier")]
+    public Task AcceptsAWebApiUseCaseNamingItsOwnModuleContractsCommand() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Shop.Orders/WebApi/Orders/WithdrawOrderTicketResale/WithdrawOrderTicketResaleEndpoint.cs", """
+                    using Shop.Orders.Contracts.Orders.Identifiers;
+                    using Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+
+                    namespace Shop.Orders.WebApi.Orders.WithdrawOrderTicketResale;
+
+                    internal sealed class WithdrawOrderTicketResaleEndpoint
+                    {
+                        internal void Describe(WithdrawOrderTicketResaleCommand command, OrderId orderId)
+                        {
+                        }
+                    }
+                    """),
+                ("Shop.Orders/Contracts/Orders/WithdrawOrderTicketResale/Inputs/WithdrawOrderTicketResaleCommand.cs", """
+                    namespace Shop.Orders.Contracts.Orders.WithdrawOrderTicketResale.Inputs;
+
+                    internal sealed class WithdrawOrderTicketResaleCommand
+                    {
+                    }
+                    """),
+                ("Shop.Orders/Contracts/Orders/Identifiers/OrderId.cs", """
+                    namespace Shop.Orders.Contracts.Orders.Identifiers;
+
+                    internal sealed class OrderId
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Shop.Orders");
 }

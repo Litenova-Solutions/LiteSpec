@@ -20,7 +20,7 @@ internal sealed class LoanStoreConfiguration
         var mapping = options.Schema.For<Loan>();
         mapping.DatabaseSchemaName("lending");
         mapping.DocumentAlias("loans");
-        mapping.Identity(entity => entity.Id);
+        mapping.Identity(entity => entity.Id!);
         mapping.UseOptimisticConcurrency(true);
     }
 }

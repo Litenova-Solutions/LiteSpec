@@ -553,7 +553,8 @@ public sealed class AggregateTransitionGuardsSyncTests
         var text = File.ReadAllText(Path.Combine(folder, "Loan.generated.cs"));
         Assert.Contains("public void ReturnCopy(", text);
         Assert.Contains("public static Loan BorrowCopy(CopyId copyId, ReaderId? readerId)", text);
-        Assert.Contains("private partial void ReturnCopyBody();", text);
+        Assert.Contains("partial void ReturnCopyBody();", text);
+        Assert.DoesNotContain("private partial void ReturnCopyBody();", text);
     }
 
     /// <summary>
@@ -675,6 +676,122 @@ public sealed class AggregateTransitionGuardsSyncTests
 
         Assert.Equal(0, result.Status);
         Assert.True(File.Exists(Path.Combine(folder, "Loan.generated.cs")), "loan companion beside the partial root with a body hook");
+    }
+
+    /// <summary>
+    ///     A rendered companion keeps the accessibility of a body the hand-written part
+    ///     implements and declares no accessibility for a body it does not implement, so
+    ///     the unimplemented declaration compiles without an implementation part.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RootCompanionKeepsImplementedBodyAccessibilityAndDropsItForMissingBodies()
+    {
+        var root = new AggregateTransitionGuardsRenderer.Root(
+            "aggregate/lending.loan",
+            "loan",
+            "Loan",
+            "Active",
+            [],
+            [
+                new AggregateTransitionGuardsRenderer.Guard(
+                    "BorrowCopy",
+                    true,
+                    "use-case/lending.borrow-copy",
+                    [new AggregateTransitionGuardsRenderer.ActArgument("copyId", "CopyId", "The copy the reader borrows.", "aggregate/lending.copy")],
+                    [],
+                    [new AggregateTransitionGuardsRenderer.StateMove("-", "Active")],
+                    null,
+                    "LoanId.New()"),
+                new AggregateTransitionGuardsRenderer.Guard(
+                    "ReturnCopy",
+                    false,
+                    "use-case/lending.return-copy",
+                    [],
+                    ["Active"],
+                    [new AggregateTransitionGuardsRenderer.StateMove("Active", "Returned")],
+                    null,
+                    ""),
+            ]);
+        var text = AggregateTransitionGuardsRenderer.RenderDotnet(
+            root,
+            "Library.Lending.Domain.Loans",
+            [
+                "System",
+                "Library.Kernel.Domain",
+                "Library.Lending.Domain.Loans.Identifiers",
+                "Library.Lending.Domain.Loans.States",
+            ],
+            new Dictionary<string, string> { ["ReturnCopyBody"] = "private" });
+
+        Assert.Contains("private partial void ReturnCopyBody();", text);
+        Assert.Contains("\n    partial void BorrowCopyBody(CopyId copyId);", text);
+        Assert.DoesNotContain("private partial void BorrowCopyBody(", text);
+    }
+
+    /// <summary>
+    ///     Sync writes body declarations with no accessibility beside a hand-written
+    ///     partial root that implements its own domain methods and no body hook, so the
+    ///     companion compiles without an implementation part for either body.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncWritesPlainPartialBodyDeclarationsBesideHandWrittenRootWithOwnMethodsAndNoBodyHooks()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans");
+        Directory.CreateDirectory(folder);
+        var handWritten = """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed partial class Loan
+            {
+                /// <summary>Returns the copy by hand.</summary>
+                public void Return()
+                {
+                }
+            }
+            """;
+        File.WriteAllText(Path.Combine(folder, "Loan.cs"), handWritten);
+        DeleteGeneratedRootCompanion(temp.Path, "Loans", "Loan.generated.cs");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var text = File.ReadAllText(Path.Combine(folder, "Loan.generated.cs"));
+        Assert.Contains("public static Loan BorrowCopy(CopyId copyId, ReaderId? readerId)", text);
+        Assert.Contains("public void ReturnCopy()", text);
+        Assert.Contains("\n    partial void BorrowCopyBody(CopyId copyId, ReaderId? readerId);", text);
+        Assert.Contains("\n    partial void ReturnCopyBody();", text);
+        Assert.DoesNotContain("private partial void BorrowCopyBody(", text);
+        Assert.DoesNotContain("private partial void ReturnCopyBody(", text);
+
+        var extraStubs = """
+            using System;
+
+            namespace Library.Lending.Domain.Copies.Identifiers
+            {
+                /// <summary>The stub copy identifier.</summary>
+                /// <param name="Value">The identifier value.</param>
+                public readonly record struct CopyId(Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                /// <summary>The stub reader identifier.</summary>
+                /// <param name="Value">The identifier value.</param>
+                public readonly record struct ReaderId(Guid Value);
+            }
+            """;
+        var assembly = CompileAssembly(text, handWritten, SharedStubs(), extraStubs);
+        var loanType = assembly.GetType("Library.Lending.Domain.Loans.Loan")!;
+        var copyIdType = assembly.GetType("Library.Lending.Domain.Copies.Identifiers.CopyId")!;
+        var copyId = Activator.CreateInstance(copyIdType, Guid.NewGuid())!;
+        var loan = loanType.GetMethod("BorrowCopy")!.Invoke(null, [copyId, null])!;
+
+        Assert.Equal("active", StateCodeOf(loan));
     }
 
     /// <summary>

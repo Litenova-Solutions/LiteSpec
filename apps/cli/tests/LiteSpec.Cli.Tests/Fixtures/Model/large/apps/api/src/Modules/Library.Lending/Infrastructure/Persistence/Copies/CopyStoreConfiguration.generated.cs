@@ -20,7 +20,7 @@ internal sealed class CopyStoreConfiguration
         var mapping = options.Schema.For<Copy>();
         mapping.DatabaseSchemaName("lending");
         mapping.DocumentAlias("copies");
-        mapping.Identity(entity => entity.Id);
+        mapping.Identity(entity => entity.Id!);
         mapping.UseOptimisticConcurrency(true);
     }
 }

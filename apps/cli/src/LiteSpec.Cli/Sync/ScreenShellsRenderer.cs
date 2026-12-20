@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
@@ -431,7 +432,7 @@ static class ScreenShellsRenderer
         /// <param name="archetype">The CRUD archetype: <c>list</c>, <c>detail</c>, <c>form</c>, or <c>settings</c>.</param>
         /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter floorplans.</param>
         /// <param name="frontendPath">Optional absolute frontend directory used to detect a local block adapter.</param>
-        /// <returns>True when no UI package is configured, the local adapter exists, or the package exports the root entry, <c>/floorplans</c>, or the archetype block; otherwise false.</returns>
+        /// <returns>True when no UI package is configured, the local adapter exists, or the package exports the root entry, <c>/floorplans</c>, or the archetype block and, when that package folder is readable on disk, its entry files export the template types the shell imports; otherwise false.</returns>
         public static bool HasMatchingFloorplanExport(string archetype, UiPackageConfig? uiPackage, string? frontendPath = null)
         {
             var block = archetype switch
@@ -456,11 +457,6 @@ static class ScreenShellsRenderer
             var pkg = uiPackage.Name.Trim();
             var normalized = NormalizeExports(pkg, uiPackage.PublicExports ?? []);
 
-            if (normalized.Contains(""))
-            {
-                return true;
-            }
-
             bool HasExport(string subpath)
             {
                 if (normalized.Contains(subpath))
@@ -480,7 +476,420 @@ static class ScreenShellsRenderer
                 return false;
             }
 
-            return HasExport("/floorplans") || HasExport($"/blocks/{block}");
+            if (!normalized.Contains("")
+                && !HasExport("/floorplans")
+                && !HasExport($"/blocks/{block}"))
+            {
+                return false;
+            }
+
+            return OnDiskPackageExportsTemplateTypes(archetype, uiPackage, frontendPath, normalized, HasExport);
+        }
+
+        /// <summary>Whether the on-disk UI package entry files actually export the template types a shell imports: a configured package whose readable entry source lacks <c>TemplateState</c> (and <c>FormValues</c> / <c>FormRefusal</c> where the archetype imports them) cannot satisfy a generated shell, while a package with no readable entry file keeps the declared-exports verdict.</summary>
+        /// <param name="archetype">The CRUD archetype: <c>list</c>, <c>detail</c>, <c>form</c>, or <c>settings</c>.</param>
+        /// <param name="uiPackage">The configured <c>ui.package</c> whose resolved folder is inspected.</param>
+        /// <param name="frontendPath">Optional absolute frontend directory used to detect local template helpers and resolve a relative package path.</param>
+        /// <param name="normalized">The normalized declared export subpaths.</param>
+        /// <param name="hasExport">Checks whether a subpath is declared, directly or through a wildcard.</param>
+        /// <returns>True when no readable package entry exists or every required template type is exported; otherwise false.</returns>
+        private static bool OnDiskPackageExportsTemplateTypes(
+            string archetype,
+            UiPackageConfig uiPackage,
+            string? frontendPath,
+            HashSet<string> normalized,
+            Func<string, bool> hasExport)
+        {
+            if (LocalFileExists(frontendPath, "src/lib/components/blocks/template-helpers.ts")
+                || LocalFileExists(frontendPath, "src/lib/components/blocks/template-helpers.js"))
+            {
+                return true;
+            }
+
+            var packageDir = ResolveOnDiskPackageDir(uiPackage.Path, frontendPath);
+
+            if (packageDir is null)
+            {
+                return true;
+            }
+
+            var subpaths = new List<string>();
+
+            if (normalized.Contains(""))
+            {
+                subpaths.Add("");
+            }
+
+            foreach (var candidate in new[] { "/floorplans", "/template-helpers", "/helpers", "/blocks/template-helpers.js" })
+            {
+                if (hasExport(candidate))
+                {
+                    subpaths.Add(candidate);
+                }
+            }
+
+            var files = new List<string>();
+
+            foreach (var subpath in subpaths)
+            {
+                foreach (var file in ResolvePackageEntryFiles(packageDir, subpath))
+                {
+                    if (!files.Contains(file, StringComparer.OrdinalIgnoreCase))
+                    {
+                        files.Add(file);
+                    }
+                }
+            }
+
+            if (files.Count == 0)
+            {
+                return true;
+            }
+
+            var texts = new List<string>();
+            var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var queue = new Queue<(string File, int Depth)>();
+
+            foreach (var file in files)
+            {
+                queue.Enqueue((file, 0));
+            }
+
+            while (queue.Count > 0)
+            {
+                var (file, depth) = queue.Dequeue();
+
+                if (!visited.Add(file))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                texts.Add(text);
+
+                if (depth >= 3)
+                {
+                    continue;
+                }
+
+                foreach (var specifier in RelativeReExportsOf(text))
+                {
+                    var resolved = ResolveRelativeSource(Path.GetDirectoryName(file) ?? packageDir, specifier);
+
+                    if (resolved is not null)
+                    {
+                        queue.Enqueue((resolved, depth + 1));
+                    }
+                }
+            }
+
+            if (texts.Count == 0)
+            {
+                return true;
+            }
+
+            string[] required = archetype switch
+            {
+                "list" => ["TemplateState"],
+                "detail" => ["TemplateState", "FormRefusal"],
+                "form" => ["TemplateState", "FormValues", "FormRefusal"],
+                "settings" => ["TemplateState", "FormValues"],
+                _ => [],
+            };
+
+            return required.All(name => texts.Any(text => ExportsName(text, name)));
+        }
+
+        /// <summary>Resolves the configured UI package folder on disk, accepting an absolute path or a relative path resolved against the frontend folder ancestors.</summary>
+        /// <param name="packagePath">The resolved <c>ui.package.path</c> value, or empty when omitted.</param>
+        /// <param name="frontendPath">Optional absolute frontend directory whose ancestors anchor a relative package path.</param>
+        /// <returns>The existing package directory, or null when no package folder exists on disk.</returns>
+        private static string? ResolveOnDiskPackageDir(string? packagePath, string? frontendPath)
+        {
+            if (string.IsNullOrWhiteSpace(packagePath))
+            {
+                return null;
+            }
+
+            if (Path.IsPathRooted(packagePath))
+            {
+                var rooted = Path.GetFullPath(packagePath);
+                return Directory.Exists(rooted) ? rooted : null;
+            }
+
+            if (!string.IsNullOrWhiteSpace(frontendPath))
+            {
+                var ancestor = Path.GetFullPath(frontendPath);
+
+                while (true)
+                {
+                    var candidate = Path.GetFullPath(Path.Combine(ancestor, packagePath));
+
+                    if (Directory.Exists(candidate))
+                    {
+                        return candidate;
+                    }
+
+                    var parent = Directory.GetParent(ancestor);
+
+                    if (parent is null)
+                    {
+                        return null;
+                    }
+
+                    ancestor = parent.FullName;
+                }
+            }
+
+            var local = Path.GetFullPath(packagePath);
+            return Directory.Exists(local) ? local : null;
+        }
+
+        /// <summary>Resolves the readable entry source files for one package subpath from the package <c>exports</c> map and conventional folder layouts.</summary>
+        /// <param name="packageDir">The absolute UI package directory.</param>
+        /// <param name="subpath">The normalized export subpath, or empty string for the root entry.</param>
+        /// <returns>The existing entry source files.</returns>
+        private static List<string> ResolvePackageEntryFiles(string packageDir, string subpath)
+        {
+            var files = new List<string>();
+
+            void Add(string candidate)
+            {
+                if (!files.Contains(candidate, StringComparer.OrdinalIgnoreCase))
+                {
+                    files.Add(candidate);
+                }
+            }
+
+            var declared = PackageJsonEntryTarget(packageDir, subpath);
+
+            if (declared is not null)
+            {
+                foreach (var file in SourceFilesAt(declared))
+                {
+                    Add(file);
+                }
+            }
+
+            foreach (var relative in ConventionalEntryPaths(subpath))
+            {
+                var rooted = relative.Length == 0
+                    ? packageDir
+                    : Path.Combine(packageDir, relative.Replace('/', Path.DirectorySeparatorChar));
+
+                foreach (var file in SourceFilesAt(rooted))
+                {
+                    Add(file);
+                }
+            }
+
+            return files;
+        }
+
+        /// <summary>Lists the conventional package-relative entry locations for one export subpath.</summary>
+        /// <param name="subpath">The normalized export subpath, or empty string for the root entry.</param>
+        /// <returns>The package-relative folder or module stem paths to probe.</returns>
+        private static string[] ConventionalEntryPaths(string subpath) => subpath switch
+        {
+            "" => ["", "src", "src/svelte", "svelte"],
+            "/floorplans" => ["floorplans", "src/floorplans", "src/svelte/floorplans", "svelte/floorplans"],
+            "/template-helpers" => ["template-helpers", "src/template-helpers", "src/svelte/template-helpers", "blocks/template-helpers", "src/blocks/template-helpers", "src/svelte/blocks/template-helpers"],
+            "/helpers" => ["helpers", "src/helpers", "src/svelte/helpers"],
+            "/blocks/template-helpers.js" => ["blocks/template-helpers", "src/blocks/template-helpers", "src/svelte/blocks/template-helpers"],
+            _ => [],
+        };
+
+        /// <summary>Enumerates the source file at a package path, probing known extensions and index files inside folders.</summary>
+        /// <param name="path">The absolute file, module stem, or folder path to probe.</param>
+        /// <returns>The existing source files at the path.</returns>
+        private static IEnumerable<string> SourceFilesAt(string path)
+        {
+            if (File.Exists(path))
+            {
+                yield return path;
+                yield break;
+            }
+
+            foreach (var extension in new[] { ".ts", ".js", ".mjs" })
+            {
+                if (File.Exists(path + extension))
+                {
+                    yield return path + extension;
+                }
+            }
+
+            if (Directory.Exists(path))
+            {
+                foreach (var index in new[] { "index.ts", "index.js", "index.mjs" })
+                {
+                    var candidate = Path.Combine(path, index);
+
+                    if (File.Exists(candidate))
+                    {
+                        yield return candidate;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Reads the entry target <c>package.json</c> declares for one export subpath through the <c>exports</c> map or root entry fields.</summary>
+        /// <param name="packageDir">The absolute UI package directory.</param>
+        /// <param name="subpath">The normalized export subpath, or empty string for the root entry.</param>
+        /// <returns>The resolved absolute entry path, or null when the package manifest declares none.</returns>
+        private static string? PackageJsonEntryTarget(string packageDir, string subpath)
+        {
+            var manifest = Path.Combine(packageDir, "package.json");
+
+            if (!File.Exists(manifest))
+            {
+                return null;
+            }
+
+            try
+            {
+                using var document = JsonDocument.Parse(File.ReadAllText(manifest));
+                var root = document.RootElement;
+
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    return null;
+                }
+
+                var key = subpath.Length == 0 ? "." : "." + subpath;
+
+                if (root.TryGetProperty("exports", out var exports))
+                {
+                    string? target = null;
+
+                    if (exports.ValueKind == JsonValueKind.String && key == ".")
+                    {
+                        target = exports.GetString();
+                    }
+                    else if (exports.ValueKind == JsonValueKind.Object
+                        && exports.TryGetProperty(key, out var entry))
+                    {
+                        target = ExportTargetOf(entry);
+                    }
+
+                    if (target is { Length: > 0 })
+                    {
+                        return Path.GetFullPath(Path.Combine(packageDir, target.Replace('/', Path.DirectorySeparatorChar)));
+                    }
+                }
+
+                if (key == ".")
+                {
+                    foreach (var field in new[] { "svelte", "types", "main" })
+                    {
+                        if (root.TryGetProperty(field, out var value)
+                            && value.ValueKind == JsonValueKind.String
+                            && value.GetString() is { Length: > 0 } fieldTarget)
+                        {
+                            return Path.GetFullPath(Path.Combine(packageDir, fieldTarget.Replace('/', Path.DirectorySeparatorChar)));
+                        }
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or JsonException)
+            {
+                return null;
+            }
+
+            return null;
+        }
+
+        /// <summary>Picks the entry file target from one <c>exports</c> map value, preferring type and Svelte conditions.</summary>
+        /// <param name="entry">The parsed <c>exports</c> entry element.</param>
+        /// <returns>The declared target specifier, or null when the entry declares none.</returns>
+        private static string? ExportTargetOf(JsonElement entry)
+        {
+            if (entry.ValueKind == JsonValueKind.String)
+            {
+                return entry.GetString();
+            }
+
+            if (entry.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var condition in new[] { "types", "svelte", "import", "default", "require" })
+                {
+                    if (entry.TryGetProperty(condition, out var value)
+                        && value.ValueKind == JsonValueKind.String
+                        && value.GetString() is { Length: > 0 } target)
+                    {
+                        return target;
+                    }
+                }
+
+                foreach (var property in entry.EnumerateObject())
+                {
+                    if (property.Value.ValueKind == JsonValueKind.String
+                        && property.Value.GetString() is { Length: > 0 } target)
+                    {
+                        return target;
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Lists the relative module specifiers a source file re-exports through <c>export ... from</c> statements.</summary>
+        /// <param name="text">The entry source text.</param>
+        /// <returns>The relative re-export specifiers in source order.</returns>
+        private static IEnumerable<string> RelativeReExportsOf(string text)
+        {
+            foreach (Match match in Regex.Matches(text, @"\bexport\s+(?:\*|\{[^}]*\})\s+from\s+['""](\.[^'""]+)['""]", RegexOptions.Singleline))
+            {
+                yield return match.Groups[1].Value;
+            }
+        }
+
+        /// <summary>Resolves a relative re-export specifier against its importing file folder, probing TypeScript extensions.</summary>
+        /// <param name="directory">The absolute folder of the importing source file.</param>
+        /// <param name="specifier">The relative module specifier.</param>
+        /// <returns>The existing source file, or null when the specifier resolves to nothing readable.</returns>
+        private static string? ResolveRelativeSource(string directory, string specifier)
+        {
+            var rooted = Path.GetFullPath(Path.Combine(directory, specifier.Replace('/', Path.DirectorySeparatorChar)));
+
+            foreach (var file in SourceFilesAt(rooted))
+            {
+                return file;
+            }
+
+            if (rooted.EndsWith(".js", StringComparison.OrdinalIgnoreCase))
+            {
+                var typed = rooted[..^3] + ".ts";
+
+                if (File.Exists(typed))
+                {
+                    return typed;
+                }
+            }
+
+            return null;
+        }
+
+        /// <summary>Checks whether a source text exports one template type name through a declaration or a braced export list.</summary>
+        /// <param name="text">The entry source text.</param>
+        /// <param name="name">The template type name to find.</param>
+        /// <returns>True when the text exports the name; otherwise false.</returns>
+        private static bool ExportsName(string text, string name)
+        {
+            var escaped = Regex.Escape(name);
+
+            return Regex.IsMatch(text, $@"\bexport\s+(?:declare\s+)?(?:type|interface|const|let|var|class|function|enum)\s+{escaped}\b")
+                || Regex.IsMatch(text, $@"\bexport\s+(?:type\s+)?\{{[^}}]*\b{escaped}\b", RegexOptions.Singleline);
         }
 
         /// <summary>Resolves the frontend library alias (<c>#lib</c> or <c>$lib</c>) from <c>package.json</c> and local block files.</summary>

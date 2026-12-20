@@ -1375,6 +1375,150 @@ public sealed class SpecParityAnalyzerTests
                 """)],
             [(".litespec/generated/litespec-model.json", Model(
                 UseCase("use-case/shop.renew-loan", "shop", "RenewLoanCommand", "\"runtime\"")))]);
+    /// <summary>LS5018 accepts a reaction handler subscribed to the integration event translating its domain trigger.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a reaction handler subscribed to the integration event translating its domain trigger")]
+    public Task AcceptsAReactionHandlerSubscribedToTheTranslatedIntegrationEventOfItsDomainTrigger() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public interface IEventHandler<TEvent> { }
+
+                public sealed record TodoItemAddedIntegrationEvent(Guid TodoItemId);
+
+                /// <implements>reaction/reminders.schedule-reminder</implements>
+                internal sealed class ScheduleReminderEventHandler : IEventHandler<TodoItemAddedIntegrationEvent>
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", Model(
+                eventsJson: Event("domain-event/tasks.todo-item-added", "domain", "TasksTodoItemAddedDomainEvent")
+                    + ","
+                    + Event("integration-event/reminders.todo-item-added", "integration", "TodoItemAddedIntegrationEvent"),
+                reactionsJson: Reaction("reaction/reminders.schedule-reminder", "domain-event/tasks.todo-item-added", "domain")))]);
+
+    /// <summary>LS5018 accepts a reaction handler subscribed to the module event translating its domain trigger.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a reaction handler subscribed to the module event translating its domain trigger")]
+    public Task AcceptsAReactionHandlerSubscribedToTheTranslatedModuleEventOfItsDomainTrigger() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public interface IEventHandler<TEvent> { }
+
+                public sealed record TodoItemAddedModuleEvent(Guid TodoItemId);
+
+                /// <implements>reaction/reminders.schedule-reminder</implements>
+                internal sealed class ScheduleReminderEventHandler : IEventHandler<TodoItemAddedModuleEvent>
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", Model(
+                eventsJson: Event("domain-event/tasks.todo-item-added", "domain", "TasksTodoItemAddedDomainEvent")
+                    + ","
+                    + Event("module-event/reminders.todo-item-added", "module", "TodoItemAddedModuleEvent"),
+                reactionsJson: Reaction("reaction/reminders.schedule-reminder", "domain-event/tasks.todo-item-added", "domain")))]);
+
+    /// <summary>LS5018 reports a reaction handler subscribed to an unrelated contract event of its domain trigger.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 reports a reaction handler subscribed to an unrelated contract event of its domain trigger")]
+    public Task ReportsAReactionHandlerSubscribedToAnUnrelatedContractEventOfItsDomainTrigger() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public interface IEventHandler<TEvent> { }
+
+                public sealed record LoanReturnedIntegrationEvent(Guid LoanId);
+
+                /// <implements>reaction/reminders.schedule-reminder</implements>
+                internal sealed class {|LS5018:ScheduleReminderEventHandler|} : IEventHandler<LoanReturnedIntegrationEvent>
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", Model(
+                eventsJson: Event("domain-event/tasks.todo-item-added", "domain", "TasksTodoItemAddedDomainEvent")
+                    + ","
+                    + Event("integration-event/reminders.loan-returned", "integration", "LoanReturnedIntegrationEvent"),
+                reactionsJson: Reaction("reaction/reminders.schedule-reminder", "domain-event/tasks.todo-item-added", "domain")))]);
+
+    /// <summary>LS5018 accepts a handler carrying a valid mark for another use case sharing its message type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 accepts a handler carrying a valid mark for another use case sharing its message type")]
+    public Task AcceptsAHandlerCarryingAValidMarkForAnotherUseCaseSharingItsMessageType() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+
+                namespace Shop.Loans;
+
+                public interface ICommandHandler<TCommand, TResult> { }
+
+                public sealed record CreateTodoListCommand(string Title);
+
+                public sealed record CreateTodoListResult(Guid Id);
+
+                /// <implements>use-case/reminders.create-todo-list</implements>
+                internal sealed class CreateTodoListCommandHandler : ICommandHandler<CreateTodoListCommand, CreateTodoListResult>
+                {
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", Model(
+                UseCase("use-case/shop.create-todo-list", "shop", "CreateTodoListCommand")
+                + ","
+                + UseCase("use-case/reminders.create-todo-list", "reminders", "CreateTodoListCommand")))]);
+
+    /// <summary>LS5018 attributes a dispatch to the marked use case when two use cases share a message type.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 attributes a dispatch to the marked use case when two use cases share a message type")]
+    public Task AttributesADispatchToTheMarkedUseCaseWhenTwoUseCasesShareAMessageType() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [("Shop.Spending/Application/Source.cs", """
+                using System;
+                using System.Threading.Tasks;
+
+                namespace Shop.Loans;
+
+                public interface ICommandHandler<TCommand, TResult> { }
+
+                public interface ICommandMediator
+                {
+                    Task SendAsync<TMessage>(TMessage message);
+                }
+
+                public sealed record CreateTodoListCommand(string Title);
+
+                public sealed record CreateTodoListResult(Guid Id);
+
+                public sealed record ScheduleReminderCommand(string TodoId);
+
+                /// <implements>use-case/reminders.create-todo-list</implements>
+                internal sealed class CreateTodoListCommandHandler(ICommandMediator mediator) : ICommandHandler<CreateTodoListCommand, CreateTodoListResult>
+                {
+                    public async Task HandleAsync(CreateTodoListCommand command) =>
+                        await mediator.SendAsync(new ScheduleReminderCommand(command.Title));
+                }
+                """)],
+            [(".litespec/generated/litespec-model.json", Model(
+                UseCase("use-case/shop.create-todo-list", "shop", "CreateTodoListCommand")
+                + ","
+                + UseCase("use-case/reminders.create-todo-list", "reminders", "CreateTodoListCommand", crossModuleDispatchesJson: "[\"ScheduleReminderCommand\"]")
+                + ","
+                + UseCase("use-case/tasks.schedule-reminder", "tasks", "ScheduleReminderCommand")))]);
+
     /// <summary>Builds one use-case entry of a litespec-model.json payload.</summary>
     /// <param name="id">The canonical use-case identifier.</param>
     /// <param name="module">The owning module slug.</param>

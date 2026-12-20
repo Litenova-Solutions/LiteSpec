@@ -43,7 +43,7 @@ internal sealed partial class Copy : AggregateRoot<CopyId>
     /// <summary>The hand-written body of the copy register-copy transition.</summary>
     /// <param name="copyId">The identity of the copy the librarian registers.</param>
     /// <param name="shelf">The home shelf where the copy belongs.</param>
-    private partial void RegisterCopyBody(CopyId copyId, string shelf);
+    partial void RegisterCopyBody(CopyId copyId, string shelf);
 
     /// <summary>Moves the copy from available to on-loan.</summary>
     /// <param name="readerId">The signed-in reader borrowing the copy, read from verified claims.</param>
@@ -62,7 +62,7 @@ internal sealed partial class Copy : AggregateRoot<CopyId>
 
     /// <summary>The hand-written body of the copy borrow-copy transition.</summary>
     /// <param name="readerId">The signed-in reader borrowing the copy, read from verified claims.</param>
-    private partial void BorrowCopyBody(ReaderId? readerId);
+    partial void BorrowCopyBody(ReaderId? readerId);
 
     /// <summary>Moves the copy from on-loan to available.</summary>
     /// <param name="loanId">The loan whose copy the reader returns.</param>
@@ -81,7 +81,7 @@ internal sealed partial class Copy : AggregateRoot<CopyId>
 
     /// <summary>The hand-written body of the copy return-copy transition.</summary>
     /// <param name="loanId">The loan whose copy the reader returns.</param>
-    private partial void ReturnCopyBody(LoanId loanId);
+    partial void ReturnCopyBody(LoanId loanId);
 
     /// <summary>Moves the copy from available to retired.</summary>
     /// <exception cref="CopyOnLoanDomainException">The copy refuses the transition from its current state.</exception>
@@ -98,5 +98,5 @@ internal sealed partial class Copy : AggregateRoot<CopyId>
     }
 
     /// <summary>The hand-written body of the copy retire-copy transition.</summary>
-    private partial void RetireCopyBody();
+    partial void RetireCopyBody();
 }

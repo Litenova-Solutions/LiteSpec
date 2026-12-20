@@ -375,6 +375,7 @@ static class CommandHandlersRenderer
             var context = ContextOf(moduleFolder, useCaseFolder, contractsFolder, segment, stem, messageName);
             var companion = MappingsCompanionOf(useCaseFolder, moduleFolder, segment, stem);
             var declaredCommandProps = DeclaredMessagePropertiesOf(useCaseFolder, contractsFolder, moduleFolder, segment, stem, messageName);
+            var declaredNullableProps = DeclaredNullableMessagePropertiesOf(useCaseFolder, contractsFolder, moduleFolder, segment, stem, messageName);
 
             var inputs = new List<ScaffoldPlan.ScaffoldInput>();
             foreach (var candidateInput in ScaffoldPlan.ReadInputs(record))
@@ -439,7 +440,7 @@ static class CommandHandlersRenderer
             {
                 foreach (var otherRead in otherReads)
                 {
-                    var guard = GuardOf(model, target, record, otherRead, inputs, out var boundInputs);
+                    var guard = GuardOf(model, target, record, otherRead, inputs, declaredCommandProps, declaredNullableProps, out var boundInputs);
                     if (guard is null)
                     {
                         guardsResolved = false;
@@ -538,7 +539,7 @@ static class CommandHandlersRenderer
 
                 if (eligibleLoaders.Count == 0)
                 {
-                    var alternate = AlternateLoadCallOf(domainFolder, aggregatePascal, inputs, repositoryField, out var altNeedsGuard, out var altBoundInputs);
+                    var alternate = AlternateLoadCallOf(domainFolder, aggregatePascal, inputs, repositoryField, declaredCommandProps, declaredNullableProps, out var altNeedsGuard, out var altBoundInputs);
                     if (alternate is not null)
                     {
                         aggregateCall = alternate;
@@ -594,7 +595,7 @@ static class CommandHandlersRenderer
 
             if (!creation && !bulkSweep && !loadedFromContext && aggregateCall.Length == 0)
             {
-                var load = LoadCallOf(record, domainFolder, aggregatePascal, loader!, inputs, repositoryField, errors, out loadNeedsGuard, out var boundInputs);
+                var load = LoadCallOf(record, domainFolder, aggregatePascal, loader!, inputs, repositoryField, errors, declaredCommandProps, declaredNullableProps, out loadNeedsGuard, out var boundInputs);
 
                 if (load is null)
                 {
@@ -703,6 +704,14 @@ static class CommandHandlersRenderer
                 continue;
             }
 
+            if (!creation && !DeletionVerbs.Contains(useCaseName.Split('-')[0]) && !actSignature.ActFound && AggregateTypeDeclared(domainFolder, aggregatePascal))
+            {
+                var actWarning = $"Use case '{record.Id}' aggregate '{aggregatePascal}' declares no '{actName}' act; command-handlers refuses to emit a call to a missing Domain method.";
+                shapeWarnings.Add(actWarning);
+                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", actWarning);
+                continue;
+            }
+
             if (creation)
             {
                 aggregateCall = $"{aggregatePascal}.{actName}({string.Join(", ", actArguments)})";
@@ -761,6 +770,13 @@ static class CommandHandlersRenderer
                 var bulkWarning = $"Use case '{record.Id}' bulk sweep result maps from the swept aggregate; command-handlers generates bulk sweeps only with an empty result or outputs mapped from the command.";
                 shapeWarnings.Add(bulkWarning);
                 RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", bulkWarning);
+                continue;
+            }
+
+            if (HandWrittenResultRefusal(record.Id, resultName, result!, useCaseFolder, moduleFolder, segment, stem) is { } arityWarning)
+            {
+                shapeWarnings.Add(arityWarning);
+                RecordAudit(model, module, record.Id, handlerPath, "shape-refused", null, "shape-gate", arityWarning);
                 continue;
             }
 
@@ -1827,6 +1843,8 @@ static class CommandHandlersRenderer
     /// <param name="record">The command use case record, named in guard load binding refusals.</param>
     /// <param name="guardAggregateId">The guard aggregate identifier from the command <c>reads</c> entry.</param>
     /// <param name="inputs">Every input of the command, in record order.</param>
+    /// <param name="declaredCommandProps">The PascalCase properties declared on the C# command message type mapped to their normalized C# types.</param>
+    /// <param name="declaredNullableProps">The PascalCase properties the C# command message declares with a nullable type.</param>
     /// <param name="boundInputs">The inputs bound by the guard load, excluded from the act arguments.</param>
     /// <returns>The guard plan, or null when the guard read cannot be determined.</returns>
     private static ReadOnlyGuardSpec? GuardOf(
@@ -1835,6 +1853,8 @@ static class CommandHandlersRenderer
         Record record,
         string guardAggregateId,
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs,
+        IReadOnlyDictionary<string, string> declaredCommandProps,
+        IReadOnlySet<string> declaredNullableProps,
         out List<ScaffoldPlan.ScaffoldInput> boundInputs)
     {
         boundInputs = [];
@@ -1863,7 +1883,7 @@ static class CommandHandlersRenderer
         var guardDomainFolder = SyncPlan.ResolveCaseInsensitivePath(guardModuleFolder, "Domain", guardSegment);
         var guardRepositoryField = "_" + guardVariable + "Repository";
         var loadErrors = new List<string>();
-        var load = LoadCallOf(record, guardDomainFolder, guardPascal, guardLoaders[0], inputs, guardRepositoryField, loadErrors, out var loadNeedsGuard, out var bound);
+        var load = LoadCallOf(record, guardDomainFolder, guardPascal, guardLoaders[0], inputs, guardRepositoryField, loadErrors, declaredCommandProps, declaredNullableProps, out var loadNeedsGuard, out var bound);
 
         if (load is null)
         {
@@ -2417,6 +2437,8 @@ static class CommandHandlersRenderer
     /// <param name="aggregatePascal">The PascalCase aggregate root type name.</param>
     /// <param name="inputs">The command caller inputs.</param>
     /// <param name="repositoryField">The handler repository field name.</param>
+    /// <param name="declaredCommandProps">The PascalCase properties declared on the C# command message type mapped to their normalized C# types.</param>
+    /// <param name="declaredNullableProps">The PascalCase properties the C# command message declares with a nullable type.</param>
     /// <param name="needsGuard">Receives whether the repository method returns a nullable aggregate requiring a not-found check.</param>
     /// <param name="boundInputs">Receives the caller inputs consumed by the repository load call.</param>
     /// <returns>The repository load invocation text, or null when no load method matches.</returns>
@@ -2425,6 +2447,8 @@ static class CommandHandlersRenderer
         string aggregatePascal,
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs,
         string repositoryField,
+        IReadOnlyDictionary<string, string> declaredCommandProps,
+        IReadOnlySet<string> declaredNullableProps,
         out bool needsGuard,
         out List<ScaffoldPlan.ScaffoldInput> boundInputs)
     {
@@ -2490,7 +2514,7 @@ static class CommandHandlersRenderer
                             break;
                         }
 
-                        args.Add("command." + ScaffoldNaming.PropertyName(match.Name));
+                        args.Add(LoaderArgumentOf(ScaffoldNaming.PropertyName(match.Name), match, param.Type?.ToString() ?? "", declaredCommandProps, declaredNullableProps));
                         bound.Add(match);
                     }
 
@@ -2546,6 +2570,8 @@ static class CommandHandlersRenderer
     /// <param name="inputs">Every input of the command, in record order.</param>
     /// <param name="repositoryField">The repository field name.</param>
     /// <param name="errors">The error list receiving composite binding refusals.</param>
+    /// <param name="declaredCommandProps">The PascalCase properties declared on the C# command message type mapped to their normalized C# types.</param>
+    /// <param name="declaredNullableProps">The PascalCase properties the C# command message declares with a nullable type.</param>
     /// <param name="needsGuard">Whether the chosen loader returns null for an unknown identity.</param>
     /// <param name="boundInputs">All inputs bound by the chosen loader signature.</param>
     /// <returns>The load call expression, or null when a composite parameter cannot bind.</returns>
@@ -2557,6 +2583,8 @@ static class CommandHandlersRenderer
         IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs,
         string repositoryField,
         List<string> errors,
+        IReadOnlyDictionary<string, string> declaredCommandProps,
+        IReadOnlySet<string> declaredNullableProps,
         out bool needsGuard,
         out IReadOnlyList<ScaffoldPlan.ScaffoldInput> boundInputs)
     {
@@ -2570,11 +2598,12 @@ static class CommandHandlersRenderer
         if (loaders.Count == 0)
         {
             boundInputs = [loader];
-            return $"await {repositoryField}.GetByIdAsync(command.{loaderProperty}, cancellationToken).ConfigureAwait(false)";
+            var fallbackArgument = LoaderArgumentOf(loaderProperty, loader, "", declaredCommandProps, declaredNullableProps);
+            return $"await {repositoryField}.GetByIdAsync({fallbackArgument}, cancellationToken).ConfigureAwait(false)";
         }
 
         var candidates = loaders
-            .Select(method => BindLoaderMethod(method, loader, loaderProperty, inputs))
+            .Select(method => BindLoaderMethod(method, loader, loaderProperty, inputs, declaredCommandProps, declaredNullableProps))
             .ToList();
         var bound = candidates
             .Where(candidate => candidate.Arguments is not null)
@@ -2602,12 +2631,16 @@ static class CommandHandlersRenderer
     /// <param name="loader">The aggregate identity loader input.</param>
     /// <param name="loaderProperty">The PascalCase property name of the loader input.</param>
     /// <param name="inputs">All declared command inputs in record order.</param>
+    /// <param name="declaredCommandProps">The PascalCase properties declared on the C# command message type mapped to their normalized C# types.</param>
+    /// <param name="declaredNullableProps">The PascalCase properties the C# command message declares with a nullable type.</param>
     /// <returns>The bound call arguments (or null when a parameter fails to bind), the bound inputs, the composite key count, and any missing parameter name.</returns>
     private static (LoaderMethod Method, List<string>? Arguments, List<ScaffoldPlan.ScaffoldInput> BoundInputs, int CompositeCount, string? MissingParameter) BindLoaderMethod(
         LoaderMethod method,
         ScaffoldPlan.ScaffoldInput loader,
         string loaderProperty,
-        IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs)
+        IReadOnlyList<ScaffoldPlan.ScaffoldInput> inputs,
+        IReadOnlyDictionary<string, string> declaredCommandProps,
+        IReadOnlySet<string> declaredNullableProps)
     {
         var arguments = new List<string>();
         var boundInputs = new List<ScaffoldPlan.ScaffoldInput>();
@@ -2626,7 +2659,7 @@ static class CommandHandlersRenderer
 
             if (index == method.IdentityIndex)
             {
-                arguments.Add($"command.{loaderProperty}");
+                arguments.Add(LoaderArgumentOf(loaderProperty, loader, parameter.Type, declaredCommandProps, declaredNullableProps));
                 boundInputs.Add(loader);
                 continue;
             }
@@ -2659,7 +2692,7 @@ static class CommandHandlersRenderer
                 return (method, null, [], compositeCount, parameter.Name);
             }
 
-            arguments.Add("command." + ScaffoldNaming.PropertyName(match.Name));
+            arguments.Add(LoaderArgumentOf(ScaffoldNaming.PropertyName(match.Name), match, parameter.Type, declaredCommandProps, declaredNullableProps));
             boundInputs.Add(match);
         }
 
@@ -4147,6 +4180,373 @@ static class CommandHandlersRenderer
         }
 
         return props;
+    }
+
+    /// <summary>The PascalCase properties the C# command message declares with a nullable type in its Inputs folders.</summary>
+    /// <param name="useCaseFolder">The use-case Application folder.</param>
+    /// <param name="contractsFolder">The resolved Contracts folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate folder segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="messageName">The command type name.</param>
+    /// <returns>The declared nullable PascalCase property names.</returns>
+    private static HashSet<string> DeclaredNullableMessagePropertiesOf(
+        string useCaseFolder,
+        string contractsFolder,
+        string moduleFolder,
+        string segment,
+        string stem,
+        string messageName)
+    {
+        var props = new HashSet<string>(StringComparer.Ordinal);
+        string[] folders =
+        [
+            Path.Combine(useCaseFolder, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(contractsFolder, segment, stem, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem, "Inputs"),
+        ];
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            foreach (var entry in CSharpRootEntriesOf(folder, includeGenerated: true))
+            {
+                if (SyncPlan.IsDeletedPath(entry.FilePath))
+                {
+                    continue;
+                }
+
+                foreach (var declaration in entry.Root.DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || !string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (declaration.ParameterList is not null)
+                    {
+                        foreach (var p in declaration.ParameterList.Parameters)
+                        {
+                            if (p.Type is NullableTypeSyntax)
+                            {
+                                props.Add(Naming.Pascal(p.Identifier.ValueText));
+                            }
+                        }
+                    }
+
+                    foreach (var p in declaration.Members.OfType<PropertyDeclarationSyntax>())
+                    {
+                        if (p.ExplicitInterfaceSpecifier is null && p.Type is NullableTypeSyntax)
+                        {
+                            props.Add(p.Identifier.ValueText);
+                        }
+                    }
+                }
+            }
+        }
+
+        return props;
+    }
+
+    /// <summary>Whether one command property reads as nullable: the declared C# property type when the command message declares the property, otherwise the record input nullability.</summary>
+    /// <param name="propertyName">The PascalCase command property name.</param>
+    /// <param name="input">The record input bound to the property.</param>
+    /// <param name="declaredProps">The PascalCase properties declared on the C# command message type.</param>
+    /// <param name="nullableProps">The PascalCase properties the C# command message declares with a nullable type.</param>
+    /// <returns>True when the command property is nullable.</returns>
+    private static bool CommandPropertyIsNullable(
+        string propertyName,
+        ScaffoldPlan.ScaffoldInput input,
+        IReadOnlyDictionary<string, string> declaredProps,
+        IReadOnlySet<string> nullableProps) =>
+        declaredProps.ContainsKey(propertyName)
+            ? nullableProps.Contains(propertyName)
+            : InputTypeOf(input).EndsWith('?');
+
+    /// <summary>The command property load argument: the property itself, unwrapped through <c>.Value</c> when the property is nullable and the parameter is not.</summary>
+    /// <param name="propertyName">The PascalCase command property name.</param>
+    /// <param name="input">The record input bound to the property.</param>
+    /// <param name="parameterType">The declared parameter type text, empty for the conventional identity loader.</param>
+    /// <param name="declaredProps">The PascalCase properties declared on the C# command message type.</param>
+    /// <param name="nullableProps">The PascalCase properties the C# command message declares with a nullable type.</param>
+    /// <returns>The load argument expression.</returns>
+    private static string LoaderArgumentOf(
+        string propertyName,
+        ScaffoldPlan.ScaffoldInput input,
+        string parameterType,
+        IReadOnlyDictionary<string, string> declaredProps,
+        IReadOnlySet<string> nullableProps)
+    {
+        var expression = "command." + propertyName;
+        var parameterNullable = parameterType.Trim().EndsWith('?');
+
+        return !parameterNullable && CommandPropertyIsNullable(propertyName, input, declaredProps, nullableProps)
+            ? expression + ".Value"
+            : expression;
+    }
+
+    /// <summary>Whether the aggregate root type is declared in the Domain folder, hand-written or generated.</summary>
+    /// <param name="domainFolder">The Domain folder of the aggregate.</param>
+    /// <param name="aggregatePascal">The aggregate root type name.</param>
+    /// <returns>True when a type declaration names the aggregate root.</returns>
+    private static bool AggregateTypeDeclared(string domainFolder, string aggregatePascal) =>
+        CSharpRootsOf(domainFolder, includeGenerated: true).Any(root =>
+            root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .Any(declaration => string.Equals(declaration.Identifier.ValueText, aggregatePascal, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>The refusal reason when a hand-written result type declares no accessible constructor matching the mapped result construction, or null when the construction compiles against the declared constructors.</summary>
+    /// <param name="recordId">The command use case identifier.</param>
+    /// <param name="resultName">The result type name.</param>
+    /// <param name="resultExpression">The mapped result construction expression.</param>
+    /// <param name="useCaseFolder">The use-case Application folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate folder segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <returns>The refusal reason, or null when no hand-written result type constrains the construction.</returns>
+    private static string? HandWrittenResultRefusal(
+        string recordId,
+        string resultName,
+        string resultExpression,
+        string useCaseFolder,
+        string moduleFolder,
+        string segment,
+        string stem)
+    {
+        int requiredArities;
+
+        if (resultExpression.StartsWith($"new {resultName} {{", StringComparison.Ordinal))
+        {
+            requiredArities = 0;
+        }
+        else if (resultExpression.StartsWith($"new {resultName}(", StringComparison.Ordinal))
+        {
+            requiredArities = CountTopLevelArguments(resultExpression);
+        }
+        else
+        {
+            return null;
+        }
+
+        if (AccessibleResultConstructorArities(useCaseFolder, moduleFolder, segment, stem, resultName) is not { } arities
+            || arities.Contains(requiredArities))
+        {
+            return null;
+        }
+
+        return $"Use case '{recordId}' hand-written '{resultName}' has no accessible constructor taking {requiredArities} argument(s) (accessible arities: {string.Join(", ", arities)}); command-handlers refuses to emit a result construction that does not compile against the hand-written result type.";
+    }
+
+    /// <summary>The argument count of one positional construction expression, counting only commas at the outermost call depth.</summary>
+    /// <param name="expression">The construction expression text.</param>
+    /// <returns>The top-level argument count, or zero for an empty argument list.</returns>
+    private static int CountTopLevelArguments(string expression)
+    {
+        var open = expression.IndexOf('(');
+
+        if (open < 0)
+        {
+            return 0;
+        }
+
+        var depth = 0;
+        var commas = 0;
+        var hasContent = false;
+        var inString = false;
+        var inChar = false;
+        var escaped = false;
+
+        for (var index = open; index < expression.Length; index++)
+        {
+            var current = expression[index];
+
+            if (inString)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                }
+                else if (current == '\\')
+                {
+                    escaped = true;
+                }
+                else if (current == '"')
+                {
+                    inString = false;
+                }
+
+                continue;
+            }
+
+            if (inChar)
+            {
+                if (escaped)
+                {
+                    escaped = false;
+                }
+                else if (current == '\\')
+                {
+                    escaped = true;
+                }
+                else if (current == '\'')
+                {
+                    inChar = false;
+                }
+
+                continue;
+            }
+
+            if (current == '"')
+            {
+                inString = true;
+                continue;
+            }
+
+            if (current == '\'')
+            {
+                inChar = true;
+                continue;
+            }
+
+            if (current is '(' or '[' or '{')
+            {
+                depth++;
+
+                if (index > open)
+                {
+                    hasContent = true;
+                }
+
+                continue;
+            }
+
+            if (current is ')' or ']' or '}')
+            {
+                depth--;
+
+                if (depth == 0)
+                {
+                    break;
+                }
+
+                continue;
+            }
+
+            if (index > open && !char.IsWhiteSpace(current))
+            {
+                hasContent = true;
+            }
+
+            if (current == ',' && depth == 1)
+            {
+                commas++;
+            }
+        }
+
+        return hasContent ? commas + 1 : 0;
+    }
+
+    /// <summary>The accessible constructor arities of the hand-written result type in its Outputs folders, or null when no hand-written result declaration exists.</summary>
+    /// <param name="useCaseFolder">The Application use-case folder.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="segment">The plural aggregate segment.</param>
+    /// <param name="stem">The PascalCase use case stem.</param>
+    /// <param name="resultName">The result type name.</param>
+    /// <returns>The accessible constructor arities in ascending order, or null.</returns>
+    private static SortedSet<int>? AccessibleResultConstructorArities(
+        string useCaseFolder,
+        string moduleFolder,
+        string segment,
+        string stem,
+        string resultName)
+    {
+        var fileName = resultName + ".cs";
+        string[] candidates =
+        [
+            Path.Combine(useCaseFolder, "Outputs", fileName),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(SyncPlan.ResolveContractsFolder(moduleFolder), segment, stem, "Outputs"), fileName),
+            Path.Combine(SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Contracts", segment, stem, "Outputs"), fileName),
+        ];
+
+        static bool IsAccessible(SyntaxTokenList modifiers) =>
+            modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword) || modifier.IsKind(SyntaxKind.InternalKeyword));
+
+        foreach (var candidate in candidates)
+        {
+            if (!File.Exists(candidate) || SyncPlan.IsDeletedPath(candidate))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(candidate);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var root = CSharpSyntaxTree.ParseText(text).GetRoot();
+            var declaration = root.DescendantNodes()
+                .OfType<TypeDeclarationSyntax>()
+                .FirstOrDefault(type => string.Equals(type.Identifier.ValueText, resultName, StringComparison.OrdinalIgnoreCase));
+
+            if (declaration is null)
+            {
+                continue;
+            }
+
+            var arities = new SortedSet<int>();
+            var hasDeclaredConstructor = false;
+
+            if (declaration.ParameterList is { } primary)
+            {
+                hasDeclaredConstructor = true;
+
+                if (IsAccessible(declaration.Modifiers))
+                {
+                    arities.Add(primary.Parameters.Count);
+
+                    if (primary.Parameters.All(parameter => parameter.Default is not null))
+                    {
+                        arities.Add(0);
+                    }
+                }
+            }
+
+            foreach (var constructor in declaration.Members.OfType<ConstructorDeclarationSyntax>())
+            {
+                if (constructor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+                {
+                    continue;
+                }
+
+                hasDeclaredConstructor = true;
+
+                if (!IsAccessible(constructor.Modifiers))
+                {
+                    continue;
+                }
+
+                arities.Add(constructor.ParameterList.Parameters.Count);
+
+                if (constructor.ParameterList.Parameters.All(parameter => parameter.Default is not null))
+                {
+                    arities.Add(0);
+                }
+            }
+
+            if (!hasDeclaredConstructor)
+            {
+                arities.Add(0);
+            }
+
+            return arities;
+        }
+
+        return null;
     }
 
     /// <summary>Matches an unconsumed Domain act parameter against an extra property declared directly on the C# command record, such as an ambient tenant scope identifier.</summary>

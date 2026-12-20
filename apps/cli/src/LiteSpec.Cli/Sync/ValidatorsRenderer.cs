@@ -1,4 +1,5 @@
 using System.Text.Json;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
@@ -53,6 +54,7 @@ static class ValidatorsRenderer
     /// <param name="MinLength">The declared minimum string length bound, or null.</param>
     /// <param name="MaxLength">The declared maximum string length bound, or null.</param>
     /// <param name="ValidationStatus">The declared HTTP status for identity validation (<c>400</c> or <c>422</c>), or null.</param>
+    /// <param name="PropertyType">The actual C# property type declared on the message on disk, or null when unknown.</param>
     internal sealed record ValidatorField(
         string Name,
         string PropertyName,
@@ -77,7 +79,8 @@ static class ValidatorsRenderer
         decimal? ExclusiveMax = null,
         int? MinLength = null,
         int? MaxLength = null,
-        int? ValidationStatus = null);
+        int? ValidationStatus = null,
+        string? PropertyType = null);
 
     /// <summary>One variant of a discriminated object input.</summary>
     internal sealed record ValidatorVariant(string Value, IReadOnlyList<ValidatorField> Fields);
@@ -130,6 +133,8 @@ static class ValidatorsRenderer
         List<SyncPlan.SyncedFile> files,
         List<string> errors)
     {
+        var declaredMembersByFolder = new Dictionary<string, Dictionary<string, (Dictionary<string, string> Members, List<string> BaseTypeNames)>>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
@@ -189,6 +194,18 @@ static class ValidatorsRenderer
             }
 
             var fields = ReadValidatorFields(record, messageName, errors);
+            var declaredPropertyTypes = ResolveDeclaredPropertyTypes(model, moduleFolder, contractsFolder, messageName, declaredMembersByFolder);
+
+            if (declaredPropertyTypes.Count > 0)
+            {
+                fields = fields
+                    .Select(field => field.Type == "id"
+                        && declaredPropertyTypes.TryGetValue(field.PropertyName, out var propertyType)
+                        ? field with { PropertyType = propertyType }
+                        : field)
+                    .ToList();
+            }
+
             var constraints = ReadInputConstraints(record);
             var hasRules = fields.Any(HasStructuralRule) || constraints.Count > 0;
 
@@ -1748,9 +1765,9 @@ static class ValidatorsRenderer
 
         if (field.Type == "id")
         {
-            return ScaffoldNaming.IdType(field.Identifies) == "Guid"
-                ? $"{expr} == Guid.Empty"
-                : $"{expr} == default";
+            // The declared message property type on disk wins over the YAML-derived type:
+            // a hand-written typed identifier has no equality operator against Guid.Empty.
+            return PresenceExpressionForId(field, expr);
         }
 
         if (field.Type is "date" or "date-time")
@@ -1776,6 +1793,66 @@ static class ValidatorsRenderer
         }
 
         return null;
+    }
+
+    /// <summary>The presence-check expression for one required identity field.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <param name="expr">The C# expression reading the field value.</param>
+    /// <returns>The boolean C# expression evaluating emptiness.</returns>
+    private static string PresenceExpressionForId(ValidatorField field, string expr)
+    {
+        if (field.PropertyType is { Length: > 0 } propertyType)
+        {
+            var (simpleName, isNullable) = SplitDeclaredType(propertyType);
+
+            if (string.Equals(simpleName, "Guid", StringComparison.Ordinal))
+            {
+                return isNullable ? $"{expr} is null || {expr} == Guid.Empty" : $"{expr} == Guid.Empty";
+            }
+
+            if (simpleName is "string" or "String")
+            {
+                return $"string.IsNullOrWhiteSpace({expr})";
+            }
+
+            return isNullable ? $"{expr} is null || {expr} == default" : $"{expr} == default";
+        }
+
+        return ScaffoldNaming.IdType(field.Identifies) == "Guid"
+            ? $"{expr} == Guid.Empty"
+            : $"{expr} == default";
+    }
+
+    /// <summary>Splits one declared C# type text into its simple type name and whether it is a nullable value type.</summary>
+    /// <param name="propertyType">The declared C# type text, such as <c>TicketId?</c> or <c>System.Guid</c>.</param>
+    /// <returns>The simple type name and the nullable flag.</returns>
+    private static (string SimpleName, bool IsNullable) SplitDeclaredType(string propertyType)
+    {
+        var text = propertyType.Trim();
+        var isNullable = text.EndsWith('?');
+
+        if (text.StartsWith("Nullable<", StringComparison.Ordinal) && text.EndsWith('>'))
+        {
+            isNullable = true;
+            text = text["Nullable<".Length..^1];
+        }
+
+        text = text.Trim().TrimEnd('?');
+        var separator = text.LastIndexOf('.');
+
+        if (separator >= 0)
+        {
+            text = text[(separator + 1)..];
+        }
+
+        var generic = text.IndexOf('<');
+
+        if (generic >= 0)
+        {
+            text = text[..generic];
+        }
+
+        return (text.Trim(), isNullable);
     }
 
     /// <summary>Non-nullable C# type of a unique key or scalar list item for <c>HashSet&lt;T&gt;</c> construction.</summary>
@@ -1882,6 +1959,263 @@ static class ValidatorsRenderer
         Scan(fields);
         return [.. usings];
     }
+
+    /// <summary>Resolves the member types declared by one message type on disk, walking its base types.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <param name="messageName">The message type name to resolve.</param>
+    /// <param name="cache">The per-collect scan cache keyed by folder pair.</param>
+    /// <returns>The declared member names mapped to their C# type texts, or an empty map when the type is not declared on disk.</returns>
+    private static Dictionary<string, string> ResolveDeclaredPropertyTypes(
+        ProjectModel model,
+        string moduleFolder,
+        string? contractsFolder,
+        string messageName,
+        Dictionary<string, Dictionary<string, (Dictionary<string, string> Members, List<string> BaseTypeNames)>> cache)
+    {
+        var key = DeclaredFolderKeyOf(moduleFolder) + "|" + DeclaredFolderKeyOf(contractsFolder);
+
+        if (!cache.TryGetValue(key, out var types))
+        {
+            types = ScanDeclaredMemberTypes(model, moduleFolder, contractsFolder);
+            cache[key] = types;
+        }
+
+        var members = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        void Visit(string typeName)
+        {
+            if (!visited.Add(typeName) || !types.TryGetValue(typeName, out var declared))
+            {
+                return;
+            }
+
+            foreach (var (memberName, memberType) in declared.Members)
+            {
+                members.TryAdd(memberName, memberType);
+            }
+
+            foreach (var baseName in declared.BaseTypeNames)
+            {
+                Visit(baseName);
+            }
+        }
+
+        Visit(messageName);
+
+        return members;
+    }
+
+    /// <summary>The normalized full path of one folder for declared-type cache lookups.</summary>
+    /// <param name="folder">The folder path, or null.</param>
+    /// <returns>The normalized full path without a trailing separator, or empty.</returns>
+    private static string DeclaredFolderKeyOf(string? folder) =>
+        string.IsNullOrWhiteSpace(folder)
+            ? string.Empty
+            : Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+    /// <summary>Scans the C# files under the module and contracts folders for top-level type declarations and their declared members.</summary>
+    /// <param name="model">The built project model whose source trees are reused.</param>
+    /// <param name="moduleFolder">The resolved module project directory.</param>
+    /// <param name="contractsFolder">The optional Contracts directory.</param>
+    /// <returns>The type names mapped to their declared members and base type names.</returns>
+    private static Dictionary<string, (Dictionary<string, string> Members, List<string> BaseTypeNames)> ScanDeclaredMemberTypes(
+        ProjectModel model,
+        string moduleFolder,
+        string? contractsFolder)
+    {
+        var declarations = new Dictionary<string, List<(TypeDeclarationSyntax Declaration, bool IsGenerated)>>(StringComparer.OrdinalIgnoreCase);
+        var roots = new List<string>();
+
+        void AddRoot(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(candidate);
+
+            if (!roots.Contains(full, StringComparer.OrdinalIgnoreCase))
+            {
+                roots.Add(full);
+            }
+        }
+
+        AddRoot(contractsFolder);
+        AddRoot(moduleFolder);
+
+        var inspectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var normalizedSourceTrees = SyncPlan.GetNormalizedSourceTrees(model);
+        var treeLookup = normalizedSourceTrees.Lookup;
+
+        void IndexTree(string filePath, SyntaxTree tree)
+        {
+            var isGenerated = Path.GetFileName(filePath).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+
+            foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declaration.Parent is TypeDeclarationSyntax)
+                {
+                    continue;
+                }
+
+                var name = declaration.Identifier.ValueText;
+
+                if (name.Length == 0)
+                {
+                    continue;
+                }
+
+                if (!declarations.TryGetValue(name, out var typeDeclarations))
+                {
+                    typeDeclarations = [];
+                    declarations[name] = typeDeclarations;
+                }
+
+                typeDeclarations.Add((declaration, isGenerated));
+            }
+        }
+
+        try
+        {
+            foreach (var root in roots)
+            {
+                if (!Directory.Exists(root))
+                {
+                    continue;
+                }
+
+                foreach (var file in SourceTree.Files(root, ".cs"))
+                {
+                    var full = Path.GetFullPath(file);
+
+                    if (SyncPlan.IsDeletedPath(full) || !inspectedFiles.Add(full))
+                    {
+                        continue;
+                    }
+
+                    if (treeLookup.TryGetValue(full, out var cachedTree))
+                    {
+                        IndexTree(full, cachedTree);
+                        continue;
+                    }
+
+                    string text;
+
+                    try
+                    {
+                        text = File.ReadAllText(full);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                    {
+                        continue;
+                    }
+
+                    IndexTree(full, CSharpSyntaxTree.ParseText(text));
+                }
+            }
+
+            var rootPrefixes = roots
+                .Select(root => root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
+                .ToList();
+
+            foreach (var (normalized, tree) in normalizedSourceTrees.SortedEntries)
+            {
+                if (!Path.IsPathFullyQualified(normalized)
+                    || !rootPrefixes.Any(prefix => normalized.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+                    || SyncPlan.IsDeletedPath(normalized)
+                    || !inspectedFiles.Add(normalized))
+                {
+                    continue;
+                }
+
+                IndexTree(normalized, tree);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Keep the declarations collected so far; the YAML-derived check still applies.
+        }
+
+        var types = new Dictionary<string, (Dictionary<string, string> Members, List<string> BaseTypeNames)>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (name, typeDeclarations) in declarations)
+        {
+            var members = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var baseTypeNames = new List<string>();
+
+            foreach (var (declaration, _) in typeDeclarations.Where(entry => !entry.IsGenerated).Concat(typeDeclarations.Where(entry => entry.IsGenerated)))
+            {
+                AddDeclaredMembers(declaration, members);
+
+                if (declaration.BaseList is not null)
+                {
+                    foreach (var baseType in declaration.BaseList.Types)
+                    {
+                        var baseName = SimpleTypeNameOf(baseType.Type);
+
+                        if (baseName.Length > 0 && !baseTypeNames.Contains(baseName, StringComparer.OrdinalIgnoreCase))
+                        {
+                            baseTypeNames.Add(baseName);
+                        }
+                    }
+                }
+            }
+
+            types[name] = (members, baseTypeNames);
+        }
+
+        return types;
+    }
+
+    /// <summary>Adds the members one type declaration states to the declared member map.</summary>
+    /// <param name="declaration">The type declaration syntax.</param>
+    /// <param name="members">The declared member names mapped to their C# type texts.</param>
+    private static void AddDeclaredMembers(TypeDeclarationSyntax declaration, Dictionary<string, string> members)
+    {
+        if (declaration is RecordDeclarationSyntax recordDeclaration && recordDeclaration.ParameterList is not null)
+        {
+            foreach (var parameter in recordDeclaration.ParameterList.Parameters)
+            {
+                if (parameter.Type is not null)
+                {
+                    members.TryAdd(parameter.Identifier.ValueText, parameter.Type.ToString());
+                }
+            }
+        }
+
+        foreach (var member in declaration.Members)
+        {
+            switch (member)
+            {
+                case PropertyDeclarationSyntax property:
+                    members.TryAdd(property.Identifier.ValueText, property.Type.ToString());
+                    break;
+                case FieldDeclarationSyntax field:
+                    foreach (var variable in field.Declaration.Variables)
+                    {
+                        members.TryAdd(variable.Identifier.ValueText, field.Declaration.Type.ToString());
+                    }
+
+                    break;
+            }
+        }
+    }
+
+    /// <summary>The simple name of one type syntax.</summary>
+    /// <param name="type">The type syntax.</param>
+    /// <returns>The simple type name.</returns>
+    private static string SimpleTypeNameOf(TypeSyntax type) => type switch
+    {
+        IdentifierNameSyntax identifier => identifier.Identifier.ValueText,
+        QualifiedNameSyntax qualified => SimpleTypeNameOf(qualified.Right),
+        AliasQualifiedNameSyntax alias => SimpleTypeNameOf(alias.Name),
+        GenericNameSyntax generic => generic.Identifier.ValueText,
+        _ => type.ToString(),
+    };
 
     /// <summary>Inspects non-generated C# files in a use-case folder to check whether a hand-written validator replaces generation or only contributes <c>ValidateCrossFieldRules</c>.</summary>
     /// <param name="useCaseFolder">The resolved Application use-case folder.</param>

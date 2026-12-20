@@ -181,6 +181,82 @@ public sealed class CommandHandlersSyncTests
         File.WriteAllText(Path.Combine(folder, fileName), text);
     }
 
+    /// <summary>A hand-written result type whose constructors take a different number of arguments than the mapped outputs shape-refuses the handler with a warning and a shape-refused audit entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hand-written result constructor arity mismatch shape-refuses the handler")]
+    public void HandWrittenResultArityMismatchShapeRefusesHandler()
+    {
+        using var temp = Prepare();
+        WriteCode(
+            Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "Outputs"),
+            "ExtendLoanCommandResult.cs",
+            "namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;\n\npublic sealed record ExtendLoanCommandResult(LoanId LoanId);\n");
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var plan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.Empty(plan.Errors);
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.Contains(
+            plan.Warnings,
+            warning => warning.Contains("use-case/lending.extend-loan", StringComparison.Ordinal)
+                && warning.Contains("ExtendLoanCommandResult", StringComparison.Ordinal)
+                && warning.Contains("no accessible constructor", StringComparison.Ordinal));
+        Assert.Contains(
+            sink,
+            entry => string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+                && string.Equals(entry.Status, "shape-refused", StringComparison.Ordinal));
+    }
+
+    /// <summary>A nullable loader identity on a hand-written command unwraps through Value so the repository load compiles against a non-nullable identity parameter.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Nullable loader identity unwraps through Value in the load call")]
+    public void NullableLoaderIdentityUnwrapsInLoadCall()
+    {
+        using var temp = Prepare();
+        PatchFile(
+            UseCasePath(temp.Path, "loans", "extend-loan"),
+            "identifies: aggregate/lending.loan\n  required: true\n  origin: caller",
+            "identifies: aggregate/lending.loan\n  required: false\n  origin: caller");
+
+        var inputsFolder = Path.Combine(HandlerFolder(temp.Path, "Loans", "ExtendLoan"), "Inputs");
+        File.Delete(Path.Combine(inputsFolder, "ExtendLoanCommand.generated.cs"));
+        WriteCode(
+            inputsFolder,
+            "ExtendLoanCommand.cs",
+            "using Library.Lending.Domain.Loans.Identifiers;\n\nnamespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;\n\npublic sealed record ExtendLoanCommand(LoanId? LoanId, int Days);\n");
+
+        var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
+
+        Assert.Contains("GetByIdAsync(command.LoanId.Value, cancellationToken)", text);
+    }
+
+    /// <summary>An aggregate declared on disk without the resolved act shape-refuses the handler instead of emitting a call to a missing Domain method.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Missing Domain act on a declared aggregate shape-refuses the handler")]
+    public void MissingDomainActShapeRefusesHandler()
+    {
+        using var temp = Prepare();
+        WriteCode(
+            DomainFolder(temp.Path, "Loans"),
+            "Loan.cs",
+            "namespace Library.Lending.Domain.Loans;\n\npublic sealed partial class Loan\n{\n    public Guid Id { get; init; }\n}\n");
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var plan = BuildPlan(temp.Path, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.Empty(plan.Errors);
+        Assert.True(NoFile(plan, "ExtendLoanCommandHandler.generated.cs"));
+        Assert.Contains(
+            plan.Warnings,
+            warning => warning.Contains("use-case/lending.extend-loan", StringComparison.Ordinal)
+                && warning.Contains("declares no", StringComparison.Ordinal));
+        Assert.Contains(
+            sink,
+            entry => string.Equals(entry.RecordId, "use-case/lending.extend-loan", StringComparison.Ordinal)
+                && string.Equals(entry.Status, "shape-refused", StringComparison.Ordinal));
+    }
+
     /// <summary>An instance command loads its aggregate, calls the act with the non-loader inputs, stages the store, and maps loanId and days.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Instance command generates a load act store handler with mapped result")]

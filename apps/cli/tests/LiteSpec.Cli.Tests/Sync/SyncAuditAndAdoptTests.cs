@@ -594,7 +594,7 @@ public sealed class SyncAuditAndAdoptTests
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
         var plan = SyncPlan.Build(model);
         var generated = Assert.Single(plan.Files, file => Path.GetFileName(file.AbsolutePath) == "Loan.generated.cs");
-        Assert.Contains("private partial void BorrowCopyBody(", generated.Content);
+        Assert.Contains("partial void BorrowCopyBody(", generated.Content);
 
         var findings = new List<Finding>();
         SyncFileChecks.Run(model, findings);

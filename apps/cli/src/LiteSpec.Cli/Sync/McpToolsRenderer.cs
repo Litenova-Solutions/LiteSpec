@@ -26,6 +26,9 @@ static class McpToolsRenderer
     /// <summary>The most positional parameters a generated message construction writes before switching to object initializer assignments.</summary>
     private const int MaxPositionalFields = 6;
 
+    /// <summary>The sentinel namespace returned by platform type lookups when the consumer declares no matching type.</summary>
+    private const string UnresolvedNamespaceSentinel = "__litespec_unresolved__";
+
     /// <summary>The resolved MCP tool specification for one use case record.</summary>
     /// <param name="UseCase">The use case record.</param>
     /// <param name="Module">The owning module name in kebab-case.</param>
@@ -145,6 +148,13 @@ static class McpToolsRenderer
             if (toolSuppressed && !SyncPlan.CurrentOptions.BypassSuppression)
             {
                 RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(mcpFolder, $"{stem}McpTool.generated.cs"), handFile, suppressionTrigger ?? "interface-impl");
+                continue;
+            }
+
+            if (HasIncompatiblePlatformContract(model, target, module))
+            {
+                var refusalReason = $"The Platform project declares a custom IMcpTool contract without McpToolCall and McpToolResult; generation of '{stem}McpTool' is refused because the generated tool would not compile against the custom contract.";
+                RecordShapeRefused(model, target.Kind, module, record.Id, Path.Combine(mcpFolder, $"{stem}McpTool.generated.cs"), PlatformSuppressorPathOf(model), refusalReason);
                 continue;
             }
 
@@ -1699,6 +1709,57 @@ static class McpToolsRenderer
         SimpleNameSyntax simple => simple.Identifier.ValueText,
         _ => type.ToString(),
     };
+
+    /// <summary>Whether a Platform project stands in the consumer with a custom MCP contract that declares neither <c>McpToolCall</c> nor <c>McpToolResult</c>, so a generated tool implementing the standard contract would not compile.</summary>
+    /// <param name="model">The built project model holding the consumer configuration and loaded source trees.</param>
+    /// <param name="target">The validated <c>mcp-tools</c> sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <returns>True when a Platform project exists and the standard MCP call and result types are not declared in the consumer.</returns>
+    private static bool HasIncompatiblePlatformContract(ProjectModel model, SyncTarget target, string module)
+    {
+        var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
+
+        if (!PersistenceRegistryRenderer.HasPlatformProject(model, moduleNamespace))
+        {
+            return false;
+        }
+
+        var callFound = !string.Equals(
+            PlatformTypeLocator.ResolveNamespace(model, "McpToolCall", UnresolvedNamespaceSentinel),
+            UnresolvedNamespaceSentinel,
+            StringComparison.Ordinal);
+        var resultFound = !string.Equals(
+            PlatformTypeLocator.ResolveNamespace(model, "McpToolResult", UnresolvedNamespaceSentinel),
+            UnresolvedNamespaceSentinel,
+            StringComparison.Ordinal);
+
+        return !callFound || !resultFound;
+    }
+
+    /// <summary>The Platform root suppressor path of an incompatible-contract refusal, or null when no Platform root is configured on disk.</summary>
+    /// <param name="model">The built project model holding the consumer configuration.</param>
+    /// <returns>The configured Platform root when it exists on disk, or null.</returns>
+    private static string? PlatformSuppressorPathOf(ProjectModel model) =>
+        model.Config.PlatformRoot is { Length: > 0 } platformRoot && Directory.Exists(platformRoot)
+            ? platformRoot
+            : null;
+
+    /// <summary>Records one shape-refused MCP tool file in the active sync audit sink.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The record identifier the file implements.</param>
+    /// <param name="targetPath">The generated file path refused.</param>
+    /// <param name="suppressorPath">The optional Platform root path.</param>
+    /// <param name="reason">The refusal reason.</param>
+    private static void RecordShapeRefused(ProjectModel model, string kind, string module, string recordId, string targetPath, string? suppressorPath, string reason)
+    {
+        var targetRelative = Path.GetRelativePath(model.Config.Root, targetPath).Replace('\\', '/');
+        var suppressorRelative = suppressorPath is null
+            ? null
+            : Path.GetRelativePath(model.Config.Root, suppressorPath).Replace('\\', '/');
+        SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(kind, module, recordId, targetRelative, "shape-refused", suppressorRelative, "shape-gate", reason));
+    }
 
     /// <summary>Records one suppressed MCP tool file in the active sync audit sink.</summary>
     /// <param name="model">The built project model holding the consumer root.</param>

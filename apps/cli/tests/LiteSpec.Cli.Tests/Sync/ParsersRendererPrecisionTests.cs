@@ -545,6 +545,180 @@ public sealed class ParsersRendererPrecisionTests
         Assert.Contains("ApprovalTicketId TicketId", parsedFile.Content);
     }
 
+    /// <summary>A hand-written command property typed as a list of a cross-module typed identifier imports the Contracts namespace the command file imports in <c>{UseCase}Parsed.generated.cs</c> and in the generated parser, and both generated files compile against the command.</summary>
+    [Fact]
+    public void HandWrittenListOfCrossModuleTypedIdImportsContractsNamespaceInParsed()
+    {
+        using var temp = PrepareLibraryFixture(LibraryParsersSyncYaml);
+        var moduleFolder = LibraryModuleFolder(temp.Path);
+
+        const string variantIdSource = """
+            #nullable enable
+            using System;
+
+            namespace Library.Catalog.Contracts.Products.Identifiers;
+
+            /// <summary>Product variant identifier.</summary>
+            /// <param name="Value">Raw GUID value.</param>
+            public readonly record struct ProductVariantId(Guid Value);
+            """;
+
+        var catalogFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Catalog.Contracts", "Products", "Identifiers");
+        Directory.CreateDirectory(catalogFolder);
+        File.WriteAllText(Path.Combine(catalogFolder, "ProductVariantId.cs"), variantIdSource);
+
+        const string commandSource = """
+            #nullable enable
+            using System.Collections.Generic;
+            using Library.Catalog.Contracts.Products.Identifiers;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs;
+
+            internal sealed record PlaceLoanHoldCommand(IReadOnlyList<ProductVariantId> VariantIds, string? Category) : ICommand;
+            """;
+
+        var inputsFolder = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "PlaceLoanHold", "Inputs");
+        Directory.CreateDirectory(inputsFolder);
+        File.WriteAllText(Path.Combine(inputsFolder, "PlaceLoanHoldCommand.cs"), commandSource);
+
+        var loanAgg = AggregateRecord(temp.Path, "aggregate/lending.loan", "lending");
+        var placeLoanHold = UseCaseRecord(
+            temp.Path,
+            "use-case/lending.place-loan-hold",
+            "lending",
+            """
+            {
+              "title": "Place Loan Hold",
+              "kind": "command",
+              "writes": ["aggregate/lending.loan"],
+              "inputs": [
+                {"name": "variantIds", "meaning": "The product variants.", "type": "list", "items": {"type": "id", "identifies": "term/product-variant", "held": "opaque"}, "required": true, "origin": "caller", "classification": "internal"},
+                {"name": "category", "meaning": "Hold category.", "type": "choice", "choices": ["standard", "priority"], "required": true, "origin": "caller", "classification": "internal"}
+              ]
+            }
+            """,
+            "loans");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), loanAgg, placeLoanHold);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+
+        Assert.Empty(plan.Errors);
+        var parsedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParsed.generated.cs", StringComparison.Ordinal));
+        var parserFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParser.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Library.Catalog.Contracts.Products.Identifiers;", parsedFile.Content);
+        Assert.Contains("IReadOnlyList<ProductVariantId> VariantIds", parsedFile.Content);
+        Assert.Contains("using Library.Catalog.Contracts.Products.Identifiers;", parserFile.Content);
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            variantIdSource,
+            commandSource,
+            parsedFile.Content,
+            parserFile.Content);
+
+        Assert.NotNull(assembly.GetType("Library.Lending.Application.UseCases.Loans.PlaceLoanHold.PlaceLoanHoldParsed"));
+    }
+
+    /// <summary>A hand-written command property typed with a custom fee record (a list of fee records and a single fee record) imports the namespace the command file imports for that record in <c>{UseCase}Parsed.generated.cs</c> and in the generated parser, and both generated files compile against the command.</summary>
+    [Fact]
+    public void HandWrittenListOfCustomDtoImportsCommandUsingNamespaceInParsed()
+    {
+        using var temp = PrepareLibraryFixture(LibraryParsersSyncYaml);
+        var moduleFolder = LibraryModuleFolder(temp.Path);
+
+        const string loanIdSource = """
+            #nullable enable
+            using System;
+
+            namespace Library.Lending.Domain.Loans.Identifiers;
+
+            /// <summary>Loan identifier.</summary>
+            /// <param name="Value">Raw GUID value.</param>
+            internal readonly record struct LoanId(Guid Value);
+            """;
+
+        const string feeSource = """
+            #nullable enable
+
+            namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Outputs;
+
+            /// <summary>A fee charged for a loan hold.</summary>
+            /// <param name="Amount">The fee amount.</param>
+            /// <param name="Label">The fee label.</param>
+            internal sealed record LoanHoldFee(decimal Amount, string Label);
+            """;
+
+        var identifiersFolder = Path.Combine(moduleFolder, "Domain", "Loans", "Identifiers");
+        Directory.CreateDirectory(identifiersFolder);
+        File.WriteAllText(Path.Combine(identifiersFolder, "LoanId.cs"), loanIdSource);
+
+        var outputsFolder = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "PlaceLoanHold", "Outputs");
+        Directory.CreateDirectory(outputsFolder);
+        File.WriteAllText(Path.Combine(outputsFolder, "LoanHoldFee.cs"), feeSource);
+
+        const string commandSource = """
+            #nullable enable
+            using System.Collections.Generic;
+            using Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Outputs;
+            using Library.Lending.Domain.Loans.Identifiers;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs;
+
+            internal sealed record PlaceLoanHoldCommand(LoanId Copy, IReadOnlyList<LoanHoldFee> Fees, LoanHoldFee? PrimaryFee) : ICommand;
+            """;
+
+        var inputsFolder = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "PlaceLoanHold", "Inputs");
+        Directory.CreateDirectory(inputsFolder);
+        File.WriteAllText(Path.Combine(inputsFolder, "PlaceLoanHoldCommand.cs"), commandSource);
+
+        var loanAgg = AggregateRecord(temp.Path, "aggregate/lending.loan", "lending");
+        var placeLoanHold = UseCaseRecord(
+            temp.Path,
+            "use-case/lending.place-loan-hold",
+            "lending",
+            """
+            {
+              "title": "Place Loan Hold",
+              "kind": "command",
+              "writes": ["aggregate/lending.loan"],
+              "inputs": [
+                {"name": "copy", "meaning": "The copy to hold.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"},
+                {"name": "fees", "meaning": "The hold fees.", "type": "list", "items": {"type": "object", "fields": [{"name": "amount", "meaning": "Fee amount.", "type": "decimal", "required": true, "origin": "caller", "classification": "internal"}, {"name": "label", "meaning": "Fee label.", "type": "text", "required": true, "origin": "caller", "classification": "internal"}]}, "required": true, "origin": "caller", "classification": "internal"},
+                {"name": "primaryFee", "meaning": "The primary hold fee.", "type": "object", "required": false, "origin": "caller", "classification": "internal"}
+              ]
+            }
+            """,
+            "loans");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), loanAgg, placeLoanHold);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+
+        Assert.Empty(plan.Errors);
+        var parsedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParsed.generated.cs", StringComparison.Ordinal));
+        var parserFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParser.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Outputs;", parsedFile.Content);
+        Assert.Contains("IReadOnlyList<LoanHoldFee> Fees", parsedFile.Content);
+        Assert.Contains("LoanHoldFee? PrimaryFee", parsedFile.Content);
+        Assert.Contains("using Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Outputs;", parserFile.Content);
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            loanIdSource,
+            feeSource,
+            commandSource,
+            parsedFile.Content,
+            parserFile.Content);
+
+        Assert.NotNull(assembly.GetType("Library.Lending.Application.UseCases.Loans.PlaceLoanHold.PlaceLoanHoldParsed"));
+    }
+
     /// <summary>A plain pass-through required <c>text</c> field whose command property is already non-nullable <c>string</c> with no shape emits no duplicate required check in the parser, leaving declarative validation codes to the validator stage.</summary>
     [Fact]
     public void PlainPassThroughTextFieldLeavesRequiredValidationToValidator()

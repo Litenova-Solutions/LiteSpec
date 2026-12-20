@@ -95,8 +95,13 @@ static class AggregateTransitionGuardsRenderer
     /// <param name="root">The aggregate root to render.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
     /// <param name="usings">The using namespaces the file needs, in any order.</param>
+    /// <param name="bodyAccessibilities">The accessibility text of each hand-written <c>partial void {Act}Body</c> implementation beside the companion, by body method name, or null when no hand-written root part stands beside the companion. A body the map names keeps its hand-written accessibility, a body the map omits declares no accessibility so its declaration may omit an implementation, and a null map declares every body <c>private</c> as before.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Root root, string @namespace, IReadOnlyList<string> usings)
+    public static string RenderDotnet(
+        Root root,
+        string @namespace,
+        IReadOnlyList<string> usings,
+        IReadOnlyDictionary<string, string>? bodyAccessibilities = null)
     {
         var pascal = SyncNaming.ModulePascal(root.Name);
         var kebab = Naming.Kebab(root.Name);
@@ -133,7 +138,7 @@ static class AggregateTransitionGuardsRenderer
         foreach (var guard in root.Guards)
         {
             lines.AddRange(GuardLines(root, pascal, kebab, guard));
-            lines.AddRange(BodyDeclarationLines(kebab, guard));
+            lines.AddRange(BodyDeclarationLines(kebab, guard, bodyAccessibilities));
         }
 
         lines.AddRange(NestedDataLines(root, pascal));
@@ -440,11 +445,12 @@ static class AggregateTransitionGuardsRenderer
         return lines;
     }
 
-    /// <summary>Builds the lines of the hand-written body declaration of one guard: the partial method the hand-written part implements.</summary>
+    /// <summary>Builds the lines of the hand-written body declaration of one guard: the partial method the hand-written part implements, carrying the accessibility its implementation states, or no accessibility when the hand-written part implements no body for the guard, so the declaration needs no implementation part to compile.</summary>
     /// <param name="kebab">The aggregate name in kebab-case.</param>
     /// <param name="guard">The guard whose body is declared.</param>
+    /// <param name="bodyAccessibilities">The accessibility text of each hand-written body implementation by body method name, or null when no hand-written root part stands beside the companion.</param>
     /// <returns>The lines of the body declaration, preceded by one blank line.</returns>
-    private static List<string> BodyDeclarationLines(string kebab, Guard guard)
+    private static List<string> BodyDeclarationLines(string kebab, Guard guard, IReadOnlyDictionary<string, string>? bodyAccessibilities)
     {
         var lines = new List<string>
         {
@@ -452,8 +458,14 @@ static class AggregateTransitionGuardsRenderer
             $"    /// <summary>The hand-written body of the {SyncNaming.EscapeXml(kebab)} {SyncNaming.EscapeXml(Naming.Kebab(guard.Act))} transition.</summary>",
         };
 
+        var accessibility = bodyAccessibilities is null
+            ? "private"
+            : bodyAccessibilities.TryGetValue(guard.Act + "Body", out var implemented)
+                ? implemented
+                : "";
+
         lines.AddRange(ParamLines(guard));
-        lines.Add($"    private partial void {guard.Act}Body({ParametersOf(guard)});");
+        lines.Add($"    {(accessibility.Length > 0 ? accessibility + " " : "")}partial void {guard.Act}Body({ParametersOf(guard)});");
 
         return lines;
     }
@@ -473,6 +485,9 @@ static partial class SyncPlan
     ///     root that already owns its lifecycle and declares no partial body hook writes
     ///     no companion and reports no error, whether or not it is partial, because the
     ///     companion would duplicate the lifecycle and data the hand-written root owns.
+    ///     A guard body the hand-written part beside the companion does not implement
+    ///     declares no accessibility, so its declaration compiles without an
+    ///     implementation part while the guard still enforces its declared transition.
     ///     A non-partial hand-written root of the same name in the folder that does not
     ///     own its lifecycle reports an error and writes no companion, because a partial
     ///     declaration beside it would not compile.
@@ -552,10 +567,11 @@ static partial class SyncPlan
             var root = new AggregateTransitionGuardsRenderer.Root(
                 record.Id, name, record.Title, initialState, dataProperties, guards);
             var usings = UsingsOf(model, target, module, name, moduleNamespace, plural, dataFields, guards, initialState);
+            var bodyAccessibilities = HandWrittenBodyAccessibilities(folder, pascal);
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}.generated.cs"),
-                AggregateTransitionGuardsRenderer.RenderDotnet(root, moduleNamespace + ".Domain." + plural, usings)));
+                AggregateTransitionGuardsRenderer.RenderDotnet(root, moduleNamespace + ".Domain." + plural, usings, bodyAccessibilities)));
         }
     }
 
@@ -1135,6 +1151,87 @@ static partial class SyncPlan
         }
 
         return ownsLifecycle && !hasBodyHook;
+    }
+
+    /// <summary>
+    ///     The accessibility text of every hand-written partial body implementation beside
+    ///     the companion: a top-level part of the root in the aggregate folder declares a
+    ///     partial method whose name ends with <c>Body</c> and carries a body, so the
+    ///     generated declaration repeats exactly the accessibility its implementation
+    ///     states. A hand-written root that implements its own domain methods without a
+    ///     body hook for a guard leaves that guard out of the map, and its generated
+    ///     declaration states no accessibility, because an accessibility-modified partial
+    ///     method without an implementation part does not compile.
+    /// </summary>
+    /// <param name="folder">The Domain folder of the aggregate the companion lands in.</param>
+    /// <param name="pascal">The root type name in PascalCase.</param>
+    /// <returns>The body implementations by method name, or null when no non-generated part in the folder declares the root.</returns>
+    private static Dictionary<string, string>? HandWrittenBodyAccessibilities(string folder, string pascal)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        Dictionary<string, string>? accessibilities = null;
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.cs"))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || declaration.Identifier.ValueText != pascal)
+                    {
+                        continue;
+                    }
+
+                    accessibilities ??= new Dictionary<string, string>(StringComparer.Ordinal);
+
+                    foreach (var method in declaration.Members.OfType<MethodDeclarationSyntax>())
+                    {
+                        if (!method.Modifiers.Any(modifier => modifier.RawKind == (int)SyntaxKind.PartialKeyword)
+                            || (method.Body is null && method.ExpressionBody is null)
+                            || !method.Identifier.ValueText.EndsWith("Body", StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+
+                        var accessibility = string.Join(
+                            " ",
+                            method.Modifiers
+                                .Select(modifier => modifier.Text)
+                                .Where(textOfModifier => textOfModifier is "public" or "private" or "protected" or "internal"));
+
+                        accessibilities[method.Identifier.ValueText] = accessibility;
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return accessibilities;
+        }
+
+        return accessibilities;
     }
 
     /// <summary>The using namespaces one root companion needs, in sorted order: the kernel domain contract, the identifier folder of the root, its states and exceptions folders when it uses them, and the namespaces its typed fields and act arguments need.</summary>

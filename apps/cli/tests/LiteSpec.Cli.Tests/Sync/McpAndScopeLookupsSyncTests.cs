@@ -803,6 +803,129 @@ public sealed class McpAndScopeLookupsSyncTests
             ? new SyncPlan.SyncBuildOptions(FilterKind: "mcp-tools")
             : options with { FilterKind = "mcp-tools" });
 
+    /// <summary>A Platform project declaring a custom IMcpTool contract without McpToolCall or McpToolResult skips the generated tool with a shape-refused audit entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlatformWithCustomMcpContractSkipsGeneratedTool()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+
+        var platformFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Mcp");
+        Directory.CreateDirectory(platformFolder);
+        File.WriteAllText(
+            Path.Combine(platformFolder, "IMcpTool.cs"),
+            "namespace Library.Platform.Mcp;\n\npublic interface IMcpTool\n{\n    string ToolName { get; }\n}\n");
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            AggregateRecord(temp.Path, "aggregate/lending.copy", "lending", "copies"),
+            McpEntryPoint(temp.Path, ["use-case/lending.borrow-copy"]),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.borrow-copy",
+                UseCaseFile(temp.Path, "lending", "copies", "borrow-copy"),
+                """
+                {
+                  "title": "Borrow Copy",
+                  "kind": "command",
+                  "via": ["entry-point/library-mcp"],
+                  "mcp": {
+                    "tool": "lending.borrow-copy",
+                    "description": "Lend a copy to a reader.",
+                    "readOnly": false,
+                    "contentTrust": "trusted",
+                    "confirmation": null
+                  },
+                  "inputs": [
+                    { "name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller" }
+                  ]
+                }
+                """));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = BuildMcp(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Files);
+        Assert.Contains(
+            audit,
+            entry => string.Equals(entry.Status, "shape-refused", StringComparison.Ordinal)
+                && string.Equals(entry.RecordId, "use-case/lending.borrow-copy", StringComparison.Ordinal)
+                && entry.TargetPath.EndsWith("BorrowCopyMcpTool.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A Platform project declaring McpToolCall and McpToolResult still receives the generated tool.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PlatformWithStandardMcpContractGeneratesTool()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SelectAiMcp(temp.Path);
+
+        var platformFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Mcp");
+        Directory.CreateDirectory(platformFolder);
+        File.WriteAllText(
+            Path.Combine(platformFolder, "IMcpTool.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+
+            namespace Library.Platform.Mcp;
+
+            public interface IMcpTool
+            {
+                string Name { get; }
+                string Description { get; }
+                bool ReadOnly { get; }
+                string ContentTrust { get; }
+                string? Confirmation { get; }
+                string InputSchemaJson { get; }
+                Task<McpToolResult> ExecuteAsync(McpToolCall call, CancellationToken cancellationToken = default);
+            }
+
+            public sealed class McpToolCall
+            {
+                public object? Identity { get; init; }
+            }
+
+            public sealed class McpToolResult
+            {
+                public static McpToolResult Ok(object? value, string contentTrust) => new();
+            }
+            """);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            AggregateRecord(temp.Path, "aggregate/lending.copy", "lending", "copies"),
+            McpEntryPoint(temp.Path, ["use-case/lending.borrow-copy"]),
+            TestModel.Record(
+                "use-case",
+                "use-case/lending.borrow-copy",
+                UseCaseFile(temp.Path, "lending", "copies", "borrow-copy"),
+                """
+                {
+                  "title": "Borrow Copy",
+                  "kind": "command",
+                  "via": ["entry-point/library-mcp"],
+                  "mcp": {
+                    "tool": "lending.borrow-copy",
+                    "description": "Lend a copy to a reader.",
+                    "readOnly": false,
+                    "contentTrust": "trusted",
+                    "confirmation": null
+                  },
+                  "inputs": [
+                    { "name": "copyId", "meaning": "The copy to borrow.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller" }
+                  ]
+                }
+                """));
+
+        var plan = BuildMcp(model);
+
+        var file = Assert.Single(plan.Files);
+        Assert.EndsWith(Path.Combine("BorrowCopy", "BorrowCopyMcpTool.generated.cs"), file.AbsolutePath);
+    }
+
     /// <summary>Appends <c>selectedExtensions: [ai-mcp]</c> to the fixture project config.</summary>
     /// <param name="root">The fixture root folder.</param>
     private static void SelectAiMcp(string root)

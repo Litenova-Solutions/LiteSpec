@@ -3,6 +3,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -332,15 +335,129 @@ static partial class SyncPlan
             var statesNamespace =
                 ResolveModuleNamespaceBase(target.Namespace, module) + ".Domain." + plural + ".States";
 
+            var targetPath = Path.Combine(folder, $"{pascal}State.generated.cs");
+            var declaredStates = WithDeclaredFields(entries, pascal);
+
+            if (!CurrentOptions.BypassSuppression
+                && HandWrittenStateSuppressorOf(folder, $"{pascal}State", declaredStates) is { } suppressor)
+            {
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, targetPath),
+                    "suppressed",
+                    RelativeTo(model.Config.Root, suppressor.Path),
+                    suppressor.Trigger,
+                    $"Hand-written aggregate state '{suppressor.TypeName}' suppresses the generated states file."));
+                continue;
+            }
+
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{pascal}State.generated.cs"),
+                targetPath,
                 AggregateStatesRenderer.RenderDotnet(
                     name,
-                    WithDeclaredFields(entries, SyncNaming.ModulePascal(name)),
+                    declaredStates,
                     statesNamespace,
                     model,
                     target)));
         }
+    }
+
+    /// <summary>The hand-written file that suppresses one generated aggregate states file, if one stands in its folder: a non-generated file declaring the state base type or any declared state case type, partial or non-partial, since the generated types are non-partial and any second declaration collides. The base file name claims the states file on its own. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="folder">The folder the generated states file lands in.</param>
+    /// <param name="baseTypeName">The aggregate state base type name, such as LoanState.</param>
+    /// <param name="declaredStates">The declared states whose sealed case type names the generated file declares beside the base.</param>
+    /// <returns>The suppressor path, its trigger, and the colliding type name, or null when no hand-written file suppresses the states file.</returns>
+    private static (string Path, string Trigger, string TypeName)? HandWrittenStateSuppressorOf(
+        string folder,
+        string baseTypeName,
+        IReadOnlyList<AggregateStatesRenderer.State> declaredStates)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        var watched = new HashSet<string>(StringComparer.Ordinal) { baseTypeName };
+
+        foreach (var state in declaredStates)
+        {
+            watched.Add(baseTypeName[..^"State".Length] + SyncNaming.SanitizeConstName(state.Name) + "State");
+        }
+
+        var named = Path.Combine(folder, baseTypeName + ".cs");
+
+        if (File.Exists(named) && !IsDeletedPath(named))
+        {
+            // The base file name claims the states file on its own; a declaration
+            // of a watched type in it names the colliding type and its trigger.
+            return DeclaredStateTypeOf(named, watched) is { } namedMatch
+                ? (named, namedMatch.Partial ? "partial-companion" : "non-partial-type", namedMatch.TypeName)
+                : (named, "file-name", baseTypeName);
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                         .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                if (DeclaredStateTypeOf(file, watched) is { } match)
+                {
+                    return (file, match.Partial ? "partial-companion" : "non-partial-type", match.TypeName);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return null;
+    }
+
+    /// <summary>The first watched top-level type one file declares: a non-partial declaration wins over a partial one, and null when the file declares no watched type or cannot be read.</summary>
+    /// <param name="file">The file to read.</param>
+    /// <param name="watched">The state base and case type names the generated file declares.</param>
+    /// <returns>The declared type name and whether its declaration is partial, or null.</returns>
+    private static (string TypeName, bool Partial)? DeclaredStateTypeOf(string file, HashSet<string> watched)
+    {
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        (string TypeName, bool Partial)? partialMatch = null;
+
+        foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !watched.Contains(declaration.Identifier.ValueText))
+            {
+                continue;
+            }
+
+            if (!declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword)))
+            {
+                return (declaration.Identifier.ValueText, false);
+            }
+
+            partialMatch ??= (declaration.Identifier.ValueText, true);
+        }
+
+        return partialMatch;
     }
 
     /// <summary>Resolves the module namespace root for a target namespace pattern, stripping any trailing Domain or Contracts segment.</summary>

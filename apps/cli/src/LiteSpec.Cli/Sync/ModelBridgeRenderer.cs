@@ -76,7 +76,7 @@ internal static class ModelBridgeRenderer
         var events = model.Records
             .Where(record => !record.Derived && record.Type is RecordTypes.DomainEvent or RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent)
             .OrderBy(record => record.Id, StringComparer.Ordinal)
-            .Select(BuildEventEntry)
+            .Select(record => BuildEventEntry(record, model))
             .ToList();
 
         var reactions = model.Records
@@ -187,24 +187,57 @@ internal static class ModelBridgeRenderer
         }
 
         var dispatches = new SortedSet<string>(StringComparer.Ordinal);
-        foreach (var effect in record.Objects(RecordFields.Effects))
+        var targetIds = new SortedSet<string>(StringComparer.Ordinal);
+
+        // Every edge verb that can name a dispatched use case, from effects entries and from
+        // top-level fields alike: runs, queries, calls, sends, and dispatches.
+        foreach (var verb in new[] { RecordFields.Runs, RecordFields.Queries, RecordFields.Calls, RecordFields.Sends, "dispatches" })
         {
-            foreach (var key in new[] { RecordFields.Runs, RecordFields.Queries })
+            foreach (var targetId in record.EdgeIds(verb))
             {
-                if (effect.TryGetProperty(key, out var targetNode)
+                targetIds.Add(Identifiers.BaseId(targetId));
+            }
+        }
+
+        // A steps entry can name the use case it reaches directly or through one of the verbs.
+        foreach (var targetId in record.Ids(RecordFields.Steps))
+        {
+            targetIds.Add(Identifiers.BaseId(targetId));
+        }
+
+        foreach (var step in record.Objects(RecordFields.Steps))
+        {
+            foreach (var key in new[] { RecordFields.Runs, RecordFields.Queries, RecordFields.Calls, RecordFields.Sends, "dispatches", RecordFields.UseCase })
+            {
+                if (step.TryGetProperty(key, out var targetNode)
                     && targetNode.ValueKind == JsonValueKind.String
-                    && targetNode.GetString() is { Length: > 0 } targetId
-                    && model.ById.TryGetValue(Identifiers.BaseId(targetId), out var targetRecord)
-                    && targetRecord.Type == RecordTypes.UseCase
-                    && !string.Equals(targetRecord.Module, module, StringComparison.Ordinal))
+                    && targetNode.GetString() is { Length: > 0 } targetId)
                 {
-                    var targetKind = targetRecord.Field(RecordFields.Kind) ?? "command";
-                    var targetSuffix = string.Equals(targetKind, "query", StringComparison.Ordinal) ? "Query" : "Command";
-                    if (Identifiers.TrySplit(targetRecord.Id, out _, out _, out var targetName) && targetName.Length > 0)
-                    {
-                        dispatches.Add(SyncNaming.Pascal(targetName) + targetSuffix);
-                    }
+                    targetIds.Add(Identifiers.BaseId(targetId));
                 }
+            }
+        }
+
+        foreach (var targetId in targetIds)
+        {
+            if (model.ById.TryGetValue(targetId, out var targetRecord)
+                && targetRecord.Type == RecordTypes.UseCase
+                && !string.Equals(ModuleOf(targetRecord), module, StringComparison.Ordinal)
+                && MessageTypeOf(targetRecord) is { Length: > 0 } targetMessageType)
+            {
+                dispatches.Add(targetMessageType);
+            }
+        }
+
+        // Cross-module reach is commonly declared on the target command itself: a command whose
+        // via lists this module or this use case is dispatchable from here.
+        foreach (var candidate in model.Records.Where(item => item.Type == RecordTypes.UseCase && !item.Derived && item.Id != record.Id))
+        {
+            if (!string.Equals(ModuleOf(candidate), module, StringComparison.Ordinal)
+                && ViaNames(candidate, module, record.Id)
+                && MessageTypeOf(candidate) is { Length: > 0 } candidateMessageType)
+            {
+                dispatches.Add(candidateMessageType);
             }
         }
 
@@ -213,41 +246,159 @@ internal static class ModelBridgeRenderer
 
     /// <summary>Builds one event bridge entry from a domain, module, or integration event record.</summary>
     /// <param name="record">The event record.</param>
+    /// <param name="model">The built project model.</param>
     /// <returns>The projected event bridge entry.</returns>
-    private static EventBridgeEntry BuildEventEntry(Record record)
+    private static EventBridgeEntry BuildEventEntry(Record record, ProjectModel model) =>
+        new(record.Id, VisibilityOf(record), ResolveEventClrType(record, model));
+
+    /// <summary>The declared visibility of an event record, or the visibility its type implies.</summary>
+    /// <param name="record">The event record.</param>
+    /// <returns>The event visibility: domain, module, or integration.</returns>
+    private static string VisibilityOf(Record record)
     {
-        var defaultVisibility = record.Type switch
+        if (record.Field(RecordFields.Visibility) is { Length: > 0 } declared)
         {
-            RecordTypes.DomainEvent => "domain",
+            return declared;
+        }
+
+        return record.Type switch
+        {
             RecordTypes.ModuleEvent => "module",
             RecordTypes.IntegrationEvent => "integration",
             _ => "domain",
         };
-        var visibility = record.Field(RecordFields.Visibility) is { Length: > 0 } declared
-            ? declared
-            : defaultVisibility;
-
-        var clrType = EventClrTypeOf(record);
-        return new EventBridgeEntry(record.Id, visibility, clrType);
     }
 
-    /// <summary>Computes the canonical simple CLR type name of an event record.</summary>
+    /// <summary>
+    ///     Computes the simple CLR type name consumer code declares for an event record: a
+    ///     hand-written type claiming the record (an implements mark, or the message contract
+    ///     wire name) wins over the default synthesized name, because a handler subscribes to
+    ///     the type that exists.
+    /// </summary>
     /// <param name="record">The event record.</param>
+    /// <param name="model">The built project model.</param>
     /// <returns>The simple CLR event type name.</returns>
-    private static string EventClrTypeOf(Record record)
+    private static string ResolveEventClrType(Record record, ProjectModel model)
     {
         if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
         {
             return SyncNaming.Pascal(record.Title);
         }
 
-        return record.Type switch
+        if (record.Type == RecordTypes.DomainEvent)
         {
-            RecordTypes.DomainEvent => DomainEventsRenderer.TypeNameOf(home ?? string.Empty, name),
-            RecordTypes.ModuleEvent => SyncNaming.Pascal(name) + "ModuleEvent",
-            RecordTypes.IntegrationEvent => SyncNaming.Pascal(name) + "IntegrationEvent",
-            _ => SyncNaming.Pascal(name) + "Event",
-        };
+            var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet");
+            if (domainTarget is null)
+            {
+                return DomainEventsRenderer.TypeNameOf(home ?? string.Empty, name);
+            }
+
+            var domainModule = record.Module ?? home ?? name;
+            var domainFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, domainModule);
+            var fallbackNamespace = SyncNaming.ResolveModule(domainTarget.Namespace, domainModule)
+                + ".Domain." + Naming.PluralPascal(home ?? string.Empty) + ".Events";
+
+            return SyncPlan.ResolveDomainEventType(model, domainFolder, record.Id, home ?? string.Empty, name, fallbackNamespace).TypeName;
+        }
+
+        var isIntegration = record.Type == RecordTypes.IntegrationEvent;
+        var defaultTypeName = DefaultContractEventTypeName(record, model, out var aggregate);
+        var contractTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "contract-events" && item.Stack == "dotnet");
+        if (contractTarget is null)
+        {
+            return defaultTypeName;
+        }
+
+        var module = record.Module ?? home ?? name;
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, contractTarget, module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+
+        if (SyncPlan.FindDeclaredContractEvent(model, moduleFolder, contractsFolder, record.Id) is { } declaredEvent)
+        {
+            return declaredEvent.TypeName;
+        }
+
+        var defaultNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module)
+            + ".Contracts." + Naming.PluralPascal(aggregate ?? name) + ".Events";
+        var wireContractName = ContractEventsRenderer.ContractNameOf(record.Id, defaultTypeName, isIntegration, defaultNamespace);
+        var declaredContract = SyncPlan.FindDeclaredMessageContract(model, moduleFolder, contractsFolder, wireContractName);
+
+        return declaredContract?.TypeName ?? defaultTypeName;
+    }
+
+    /// <summary>
+    ///     The default synthesized CLR type name of a module or integration event record, as the
+    ///     contract events renderer names the generated type: a module event translating a domain
+    ///     event carries the translated aggregate and event name.
+    /// </summary>
+    /// <param name="record">The module or integration event record.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="aggregate">The aggregate segment of the translated domain event, or null when none resolves.</param>
+    /// <returns>The default CLR contract event type name.</returns>
+    private static string DefaultContractEventTypeName(Record record, ProjectModel model, out string? aggregate)
+    {
+        Identifiers.TrySplit(record.Id, out _, out _, out var name);
+        aggregate = null;
+
+        if (record.Type == RecordTypes.IntegrationEvent || record.Field(RecordFields.Translates) is not { Length: > 0 } translates)
+        {
+            return SyncNaming.ModulePascal(name) + (record.Type == RecordTypes.IntegrationEvent ? "IntegrationEvent" : "ModuleEvent");
+        }
+
+        var translatedName = name;
+        if (model.ById.TryGetValue(Identifiers.BaseId(translates), out var domainEvent)
+            && domainEvent.Type == RecordTypes.DomainEvent
+            && Identifiers.TrySplit(domainEvent.Id, out _, out var eventHome, out var eventName)
+            && eventHome is { Length: > 0 }
+            && eventName.Length > 0)
+        {
+            aggregate = eventHome;
+            translatedName = eventName;
+        }
+
+        return aggregate is null
+            ? SyncNaming.ModulePascal(name) + "ModuleEvent"
+            : SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(translatedName) + "ModuleEvent";
+    }
+
+    /// <summary>The module slug a record belongs to: its declared module, else the home segment of its identifier.</summary>
+    /// <param name="record">The record.</param>
+    /// <returns>The module slug, or empty when neither resolves.</returns>
+    private static string ModuleOf(Record record) =>
+        record.Module ?? (Identifiers.TrySplit(record.Id, out _, out var home, out _) ? home ?? string.Empty : string.Empty);
+
+    /// <summary>The synthesized simple CLR message type name of a use-case record.</summary>
+    /// <param name="record">The use-case record.</param>
+    /// <returns>The message type name, or empty when the identifier names none.</returns>
+    private static string MessageTypeOf(Record record)
+    {
+        var suffix = string.Equals(record.Field(RecordFields.Kind), "query", StringComparison.Ordinal) ? "Query" : "Command";
+        if (Identifiers.TrySplit(record.Id, out _, out _, out var name) && name.Length > 0)
+        {
+            return SyncNaming.Pascal(name) + suffix;
+        }
+
+        return SyncNaming.Pascal(record.Title) + suffix;
+    }
+
+    /// <summary>Whether a use case's via list names the calling module or the calling use case.</summary>
+    /// <param name="candidate">The candidate use-case record whose via list is read.</param>
+    /// <param name="callingModule">The calling use case's module slug.</param>
+    /// <param name="callingUseCaseId">The calling use case's identifier.</param>
+    /// <returns>True when via names module/&lt;callingModule&gt; or the calling use case.</returns>
+    private static bool ViaNames(Record candidate, string callingModule, string callingUseCaseId)
+    {
+        foreach (var via in candidate.Ids(RecordFields.Via))
+        {
+            var viaId = Identifiers.BaseId(via);
+            if (string.Equals(viaId, callingUseCaseId, StringComparison.Ordinal)
+                || (callingModule.Length > 0 && string.Equals(viaId, "module/" + callingModule, StringComparison.Ordinal)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Builds one reaction bridge entry per triggering event of a reaction record.</summary>
@@ -290,6 +441,23 @@ internal static class ModelBridgeRenderer
             }
 
             yield return new ReactionBridgeEntry(record.Id, baseId, expectedVisibility);
+        }
+
+        // A handler in another module subscribes to the contract event translating the declared
+        // trigger, not to the domain event itself, so every module or integration event that
+        // translates a declared trigger is also a valid trigger entry for this reaction.
+        var declaredTriggers = triggers.Select(Identifiers.BaseId).ToHashSet(StringComparer.Ordinal);
+        var emitted = new HashSet<string>(declaredTriggers, StringComparer.Ordinal);
+        foreach (var translated in model.Records
+            .Where(candidate => !candidate.Derived
+                && candidate.Type is RecordTypes.ModuleEvent or RecordTypes.IntegrationEvent
+                && candidate.Ids(RecordFields.Translates).Select(Identifiers.BaseId).Any(declaredTriggers.Contains))
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (emitted.Add(translated.Id))
+            {
+                yield return new ReactionBridgeEntry(record.Id, translated.Id, VisibilityOf(translated));
+            }
         }
     }
 

@@ -28,7 +28,7 @@ internal sealed class TodoListSummaryStoreConfiguration
         var mapping = options.Schema.For<TodoListSummary>();
         mapping.DatabaseSchemaName("tasks");
         mapping.DocumentAlias("todo_list_summaries");
-        mapping.Identity(entity => entity.TodoListId);
+        mapping.Identity(entity => entity.TodoListId!);
         mapping.UseOptimisticConcurrency(true);
     }
 }
