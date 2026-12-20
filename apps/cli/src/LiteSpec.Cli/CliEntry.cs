@@ -6,6 +6,7 @@ using LiteSpec.Cli.Explore;
 using LiteSpec.Cli.Hook;
 using LiteSpec.Cli.Init;
 using LiteSpec.Cli.Model;
+using LiteSpec.Cli.PlanWaves;
 using LiteSpec.Cli.RecordEditing;
 using LiteSpec.Cli.Rules;
 using LiteSpec.Cli.Serve;
@@ -31,6 +32,7 @@ static partial class CliEntry
           record    Create, rename, query, inspect edges, or list rules for records (new|rename|query|edges|rules).
           sync      Format records, render derived files, generate sealed code, write AGENTS.md and .agents/rules/, or scaffold a slice (--check, --clients, --scaffold <id>).
           check     Run the closed-world static gate: schema, graph, placement, design smells, sync freshness, waivers, and prose review (--since <ref>, --review).
+          plan      Generate a disjoint plan-compile wave ledger from the model graph, findings, or diff (--format ledger, --from-findings <path>, --since <ref>).
           verify    Run full factory verification by default, or one lane (--probes, --adversarial, --persistence, --production, --ui, --explore).
           ui        Manage UI registry items (registry list|show|add|diff|upgrade).
           book      Generate the project book from the records.
@@ -91,6 +93,7 @@ static partial class CliEntry
                 "record" => Record(rest),
                 "sync" => SyncCommand.Run(rest),
                 "check" => Check(rest),
+                "plan" => PlanCommand.Run(rest),
                 "verify" => Verify(rest),
                 "ui" => UiCommand.Run(rest),
                 "book" => BookCommand.Run(rest),

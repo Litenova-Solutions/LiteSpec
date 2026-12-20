@@ -61,6 +61,7 @@ public sealed class TestNamingConventionAnalyzer : LayerAnalyzer
         "Spec",
         "Case",
         "FlowSteps",
+        "Gate",
     ];
 
     /// <summary>The vague words a test or support name may not carry as a standalone PascalCase word.</summary>

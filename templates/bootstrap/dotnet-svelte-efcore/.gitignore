@@ -1,4 +1,5 @@
 .agents/
+.litespec/.cache/
 bin/
 obj/
 node_modules/

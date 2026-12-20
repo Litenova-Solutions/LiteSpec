@@ -21,7 +21,7 @@ static class SyncCommand
 {
     /// <summary>The usage text for the sync command, printed on help and on usage errors.</summary>
     public const string Usage = """
-        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--scaffold <id> [--diff] [--no-tests]] [--help]
+        Usage: litespec sync [--root <consumer>] [--check] [--clients] [--verify] [--scaffold <id> [--diff] [--no-tests]] [--help]
 
         Formats records, renders derived artifacts, writes all convention-derived sealed
         generated files for the project's stacks, persistence binding, and selected
@@ -30,18 +30,21 @@ static class SyncCommand
         With --clients it also runs each configured client's OpenAPI export script and
         @hey-api/openapi-ts regeneration in its package folder, after the sync files
         are written. --clients cannot combine with --check, because regeneration writes files.
+        With --verify it runs chunked 'fuse check <paths> --brief' over the generated C#
+        files written by sync. --verify cannot combine with --check or --scaffold.
         With --scaffold <id> it writes the starter hand-owned files of one use case,
         aggregate, reaction, job, process, or screen record (skipping existing files).
 
           --root       The consumer repository to read. Defaults to the working directory.
           --check      Write nothing; list each file that would change and exit 1 when any would.
           --clients    Run each configured OpenAPI export and client regeneration step.
+          --verify     Run chunked 'fuse check --brief' over generated C# files written by sync.
           --scaffold   Scaffold hand-owned starter files for one record id.
           --diff       With --scaffold, print each file that would be created without writing.
           --no-tests   With --scaffold, omit starter test files.
           --help       Print this text and exit.
 
-        Exit codes: 0 the files are written or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), or a client step fails (the sync files are still written), 2 the options are invalid or the project file is missing.
+        Exit codes: 0 the files are written or --check found every file current, 1 a file would change with --check, the records cannot be read, a file cannot be written, a sync target is invalid (the valid targets are still written), a client step fails (the sync files are still written), or --verify reports compiler/analyzer errors, 2 the options are invalid or the project file is missing.
         """;
 
     /// <summary>Runs the sync command.</summary>
@@ -57,7 +60,7 @@ static class SyncCommand
 
         var parsed = CliArgs.Parse(
             args,
-            ["--check", "--clients", "--diff", "--no-tests"],
+            ["--check", "--clients", "--verify", "--diff", "--no-tests"],
             ["--root", "--scaffold"],
             maxPositionals: 0);
 
@@ -81,9 +84,9 @@ static class SyncCommand
                 return CommandFailure.UsageError("Option --scaffold needs a record id.", Usage, json: false);
             }
 
-            if (parsed.Has("--check") || parsed.Has("--clients"))
+            if (parsed.Has("--check") || parsed.Has("--clients") || parsed.Has("--verify"))
             {
-                return CommandFailure.UsageError("--scaffold cannot be combined with --check or --clients.", Usage, json: false);
+                return CommandFailure.UsageError("--scaffold cannot be combined with --check, --clients, or --verify.", Usage, json: false);
             }
 
             var scaffoldArgs = new List<string> { scaffoldId };
@@ -116,6 +119,14 @@ static class SyncCommand
         {
             return CommandFailure.UsageError(
                 "--clients cannot be combined with --check, because client regeneration writes files.",
+                Usage,
+                json: false);
+        }
+
+        if (parsed.Has("--check") && parsed.Has("--verify"))
+        {
+            return CommandFailure.UsageError(
+                "--verify cannot be combined with --check, because --verify checks files written during sync.",
                 Usage,
                 json: false);
         }
@@ -250,6 +261,34 @@ static class SyncCommand
         if (parsed.Has("--clients") && !RegenerateClients(config))
         {
             exit = 1;
+        }
+
+        if (parsed.Has("--verify"))
+        {
+            var writtenCsFiles = changed
+                .Select(file => PathText.Relative(config.Root, file.AbsolutePath))
+                .Concat(renderedRegions)
+                .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(path => path, StringComparer.Ordinal)
+                .ToList();
+
+            var verifyResult = SyncVerifyRunner.Verify(config.Root, writtenCsFiles);
+
+            if (!string.IsNullOrWhiteSpace(verifyResult.Output))
+            {
+                CliHost.Out.WriteLine(verifyResult.Output.TrimEnd());
+            }
+
+            if (!string.IsNullOrWhiteSpace(verifyResult.Error))
+            {
+                CliHost.Error.WriteLine(verifyResult.Error.TrimEnd());
+            }
+
+            if (!verifyResult.Passed)
+            {
+                exit = 1;
+            }
         }
 
         return exit;

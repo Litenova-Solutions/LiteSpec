@@ -38,7 +38,7 @@ internal static class TestPlacementChecks
     [
         "AssemblyFixture", "Fixture", "TemplateDatabase", "WebAppFactory", "Collection",
         "OutboxTestHarness", "Scenario", "Extensions", "PortStub", "Faults",
-        "WorldBuilder", "TestData", "HttpDriver", "Loader", "Spec", "Case", "FlowSteps",
+        "WorldBuilder", "TestData", "HttpDriver", "Loader", "Spec", "Case", "FlowSteps", "Gate",
     ];
 
     /// <summary>The banned batch fragments a test or support file name never carries.</summary>

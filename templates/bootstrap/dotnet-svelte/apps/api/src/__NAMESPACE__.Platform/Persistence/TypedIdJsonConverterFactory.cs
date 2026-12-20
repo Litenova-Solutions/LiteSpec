@@ -10,6 +10,8 @@ namespace __NAMESPACE__.Platform.Persistence;
 /// reads when a query compares an identifier member, such as
 /// <c>checkIn.HealthCheckId.Value == checkInId.Value</c>. A typed identifier written as
 /// an object would make that comparison fail as soon as the table holds a row.
+/// A JSON null and the empty GUID read as the default identifier, so a document or
+/// an outbox envelope staged before its identifier exists deserializes cleanly.
 /// </summary>
 /// <follows>litespec/packs/dotnet/persistence#compare-typed-identifiers-by-their-underlying-values-in-queries</follows>
 public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
@@ -40,6 +42,11 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
         /// <inheritdoc />
         public override TId Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
         {
+            if (reader.TokenType == JsonTokenType.Null)
+            {
+                return default;
+            }
+
             if (reader.TokenType == JsonTokenType.String)
             {
                 return Create(reader.GetGuid());
@@ -48,13 +55,15 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
             if (reader.TokenType == JsonTokenType.StartObject)
             {
                 Guid? value = null;
+                var sawValue = false;
                 while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
                 {
                     var name = reader.GetString();
                     reader.Read();
                     if (string.Equals(name, nameof(ITypedId.Value), StringComparison.OrdinalIgnoreCase))
                     {
-                        value = reader.GetGuid();
+                        sawValue = true;
+                        value = reader.TokenType == JsonTokenType.Null ? Guid.Empty : reader.GetGuid();
                     }
                     else
                     {
@@ -62,8 +71,8 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
                     }
                 }
 
-                return value is { } guid
-                    ? Create(guid)
+                return sawValue
+                    ? Create(value!.Value)
                     : throw new JsonException($"The stored '{typeof(TId).Name}' holds no Value.");
             }
 
@@ -90,14 +99,14 @@ public sealed class TypedIdJsonConverterFactory : JsonConverterFactory
             writer.WritePropertyName(value.Value.ToString());
         }
 
-        /// <summary>Builds the typed identifier from its GUID value, turning away the empty value.</summary>
+        /// <summary>Builds the typed identifier from its GUID value, reading the empty value as the default identifier.</summary>
         /// <param name="value">The GUID value.</param>
-        /// <returns>The typed identifier.</returns>
+        /// <returns>The typed identifier, or the default identifier for the empty GUID.</returns>
         private static TId Create(Guid value)
         {
             if (value == Guid.Empty)
             {
-                throw new JsonException($"A stored '{typeof(TId).Name}' holds the empty GUID.");
+                return default;
             }
 
             return CreateId(value);
