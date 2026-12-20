@@ -536,8 +536,8 @@ static class StandardsFixture
                 $"schemaVersion: 2\nstackConfig:\n  dotnet:\n    persistence:\n      provider: {provider}\n      orm: {orm}\n");
             Write(root, $"{prefix}/AGENTS.md", "# Agent Protocol\n\nStart here.\n");
             Write(root, $"{prefix}/.agents/rules/topic.md", "# Topic\n\nOne rule.\n");
-            Write(root, $"{prefix}/apps/api/src/Modules/Sample.Health/Generated/HealthPermissions.generated.cs", "public static class HealthPermissions { }\n");
-            Write(root, $"{prefix}/apps/api/src/Modules/Sample.Health/Generated/HealthModule.generated.cs", "public partial class HealthModule { }\n");
+            Write(root, $"{prefix}/apps/api/src/Modules/Sample.Health/Application/Security/HealthPermissions.generated.cs", "public static class HealthPermissions { }\n");
+            Write(root, $"{prefix}/apps/api/src/Modules/Sample.Health/HealthModule.generated.cs", "public sealed partial class HealthModule { }\n");
             foreach (var suffix in new[] { "UnitTests", "IntegrationTests", "AcceptanceTests", "ArchitectureTests" })
             {
                 Write(root, $"{prefix}/apps/api/tests/Sample.Health.{suffix}/Sample.Health.{suffix}.csproj.template",

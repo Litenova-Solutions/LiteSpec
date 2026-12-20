@@ -564,7 +564,7 @@ static class NodeFrontendReader
             throw;
         }
 
-        if (stored.Any(facts => facts.Failure is not null))
+        if (stored.Any(facts => facts.Failure is not null) || !Directory.Exists(config.Root))
         {
             ContentCache.TryRemove(KeyValuePair.Create(key, entry));
         }

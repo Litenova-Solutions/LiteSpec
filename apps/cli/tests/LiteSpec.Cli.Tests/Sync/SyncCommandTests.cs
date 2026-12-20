@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
+using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -9,7 +10,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes the pure data the records determine.</summary>
 public sealed class SyncCommandTests
 {
-    /// <summary>Sync writes each .NET file with the sync header and the record values, as sealed generated files in the module Generated folder.</summary>
+    /// <summary>Sync writes each .NET file with the sync header and the record values, as sealed generated files in their relocated homes outside any Generated folder.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesConfiguredDotnetFiles()
@@ -27,18 +28,27 @@ public sealed class SyncCommandTests
               namespace: Library.{Module}
             """);
 
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "Permissions.generated.cs"));
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var refusals = Path.Combine(moduleFolder, "Application", "Refusals", "RefusalCodes.generated.cs");
+        var permissions = Path.Combine(moduleFolder, "Application", "Security", "Permissions.generated.cs");
+
+        if (File.Exists(refusals))
+        {
+            File.Delete(refusals);
+        }
+
+        if (File.Exists(permissions))
+        {
+            File.Delete(permissions);
+        }
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var refusals = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs");
-        var permissions = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "Permissions.generated.cs");
         Assert.True(File.Exists(refusals), "refusal codes file");
         Assert.True(File.Exists(permissions), "permissions file");
-        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingRefusalCodes.cs")), "no plain-name file at the module root");
-        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingRefusalCodes.generated.cs")), "no module-prefixed generated file");
+        Assert.False(File.Exists(Path.Combine(moduleFolder, "LendingRefusalCodes.cs")), "no plain-name file at the module root");
+        Assert.False(File.Exists(Path.Combine(moduleFolder, "Application", "Refusals", "LendingRefusalCodes.generated.cs")), "no module-prefixed generated file");
 
         var refusalText = File.ReadAllText(refusals);
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", refusalText);
@@ -50,7 +60,7 @@ public sealed class SyncCommandTests
         var permissionText = File.ReadAllText(permissions);
         Assert.Contains("public static class LendingPermissions", permissionText);
         Assert.Contains("public const string BorrowCopy = \"permission/borrow-copy\";", permissionText);
-        Assert.Contains("Generated/RefusalCodes.generated.cs", result.Stdout);
+        Assert.Contains("Application/Refusals/RefusalCodes.generated.cs", result.Stdout);
     }
 
     /// <summary>Sync deletes the matching old generated file on its first run and names it in the output.</summary>
@@ -66,22 +76,25 @@ public sealed class SyncCommandTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
-        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated");
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var folder = Path.Combine(moduleFolder, "Generated");
         Directory.CreateDirectory(folder);
         var old = Path.Combine(folder, "LendingRefusalCodes.generated.cs");
         File.WriteAllText(old, "// stale generated file\n");
+        var current = Path.Combine(moduleFolder, "Application", "Refusals", "RefusalCodes.generated.cs");
 
-        File.Delete(Path.Combine(folder, "RefusalCodes.generated.cs"));
+        if (File.Exists(current))
+        {
+            File.Delete(current);
+        }
 
         var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(1, drifted.Status);
-        Assert.Contains("LendingRefusalCodes.generated.cs", drifted.Stdout);
-        Assert.Contains("Generated/RefusalCodes.generated.cs", drifted.Stdout);
+        Assert.Contains("Generated/LendingRefusalCodes.generated.cs", drifted.Stdout);
+        Assert.Contains("Application/Refusals/RefusalCodes.generated.cs", drifted.Stdout);
         Assert.True(File.Exists(old));
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
-
-        var current = Path.Combine(folder, "RefusalCodes.generated.cs");
         Assert.True(File.Exists(current), "synced file");
         Assert.False(File.Exists(old), "replaced file is deleted");
         Assert.Contains("public const string CopyNotAvailable", File.ReadAllText(current));
@@ -98,8 +111,8 @@ public sealed class SyncCommandTests
             sync:
             - kind: refusal-codes
               stack: dotnet
-              path: apps/api/tests/Library.Billing.UnitTests/Generated
-              namespace: Library.Billing.UnitTests.Generated
+              path: apps/api/tests/Library.Billing.UnitTests/Calculations
+              namespace: Library.Billing.UnitTests.Calculations
             """);
         var phantomFolder = Path.Combine(temp.Path, "apps", "api", "tests", "Library.Billing.UnitTests");
         Assert.False(Directory.Exists(phantomFolder), "precondition: no phantom test folder stands on disk");
@@ -153,7 +166,12 @@ public sealed class SyncCommandTests
         Directory.CreateDirectory(orphanFolder);
         var orphan = Path.Combine(orphanFolder, "Orphan.generated.cs");
         File.WriteAllText(orphan, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n// stale generated file\n");
-        File.Delete(Path.Combine(moduleFolder, "Generated", "RefusalCodes.generated.cs"));
+        var syncedRefusals = Path.Combine(moduleFolder, "Application", "Refusals", "RefusalCodes.generated.cs");
+
+        if (File.Exists(syncedRefusals))
+        {
+            File.Delete(syncedRefusals);
+        }
 
         var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(1, drifted.Status);
@@ -167,7 +185,7 @@ public sealed class SyncCommandTests
         Assert.False(Directory.Exists(orphanFolder), "the empty retired subfolder is pruned");
         Assert.False(Directory.Exists(retiredFolder), "the empty retired folder is pruned");
         Assert.True(Directory.Exists(moduleFolder), "the module folder itself is kept");
-        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "RefusalCodes.generated.cs")), "the synced file is written");
+        Assert.True(File.Exists(syncedRefusals), "the synced file is written");
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
@@ -222,12 +240,12 @@ public sealed class SyncCommandTests
             """);
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs");
         File.Delete(file);
 
         var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(1, drifted.Status);
-        Assert.Contains("Generated/RefusalCodes.generated.cs", drifted.Stdout);
+        Assert.Contains("Application/Refusals/RefusalCodes.generated.cs", drifted.Stdout);
         Assert.Contains("1 files would change.", drifted.Stdout);
         Assert.False(File.Exists(file));
 
@@ -253,6 +271,83 @@ public sealed class SyncCommandTests
         Assert.Empty(plan.Deletions);
     }
 
+    /// <summary>Sync deletes every legacy generated file in a module or Contracts Generated folder and prunes the emptied folders, while the relocated files stand in their new homes.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncDeletesLegacyGeneratedFolderFilesAndPrunesTheEmptyFolders()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendGenerate(temp.Path, """
+            sync:
+            - kind: refusal-codes
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            - kind: permissions
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var generatedFolder = Path.Combine(moduleFolder, "Generated");
+        Directory.CreateDirectory(generatedFolder);
+        var legacyRefusals = Path.Combine(generatedFolder, "RefusalCodes.generated.cs");
+        var legacyPermissions = Path.Combine(generatedFolder, "Permissions.generated.cs");
+        File.WriteAllText(legacyRefusals, "// stale generated file\n");
+        File.WriteAllText(legacyPermissions, "// stale generated file\n");
+        var contractsGenerated = Path.Combine(moduleFolder + ".Contracts", "Generated");
+        Directory.CreateDirectory(contractsGenerated);
+        var legacyTypedIds = Path.Combine(contractsGenerated, "TypedIds.generated.cs");
+        File.WriteAllText(legacyTypedIds, "// stale generated file\n");
+
+        var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
+        Assert.Equal(1, drifted.Status);
+        Assert.Contains("Generated/RefusalCodes.generated.cs", drifted.Stdout);
+        Assert.Contains("Generated/TypedIds.generated.cs", drifted.Stdout);
+        Assert.True(File.Exists(legacyRefusals), "check mode deletes nothing");
+        Assert.True(Directory.Exists(generatedFolder), "check mode prunes nothing");
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        Assert.False(File.Exists(legacyRefusals), "the legacy refusal codes file is deleted");
+        Assert.False(File.Exists(legacyPermissions), "the legacy permissions file is deleted");
+        Assert.False(File.Exists(legacyTypedIds), "the legacy grouped typed identifiers file is deleted");
+        Assert.False(Directory.Exists(generatedFolder), "the empty module Generated folder is pruned");
+        Assert.False(Directory.Exists(contractsGenerated), "the empty Contracts Generated folder is pruned");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Application", "Refusals", "RefusalCodes.generated.cs")), "refusal codes stand in their new home");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Application", "Security", "Permissions.generated.cs")), "permissions stand in their new home");
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>The sync plan schedules every legacy Generated folder file and the legacy projector file for deletion even under a kind filter, and never schedules a produced file in its new home.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanSchedulesLegacyGeneratedAndProjectorDeletionsUnderAKindFilter()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
+        var legacyRefusals = Path.Combine(moduleFolder, "Generated", "RefusalCodes.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyRefusals)!);
+        File.WriteAllText(legacyRefusals, "// stale generated file\n");
+        var legacyProjector = Path.Combine(moduleFolder, "ReadModels", "ReimbursedLoans", "ReimbursedLoanProjector.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyProjector)!);
+        File.WriteAllText(legacyProjector, "// stale generated file\n");
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Deletions, deletion => deletion.AbsolutePath == Path.GetFullPath(legacyRefusals));
+        Assert.Contains(plan.Deletions, deletion => deletion.AbsolutePath == Path.GetFullPath(legacyProjector));
+        Assert.All(plan.Deletions, deletion =>
+            Assert.DoesNotContain(plan.Files, file => file.AbsolutePath == deletion.AbsolutePath));
+    }
+
     /// <summary>Sync writes nothing and names each invalid file when a record file does not parse.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -270,13 +365,18 @@ public sealed class SyncCommandTests
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "broken.yaml"),
             "type: rule\nid: rule/lending.broken\nmeaning: The statuses, each with the day it applies from: registered or exempt\n");
 
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
+        var refusals = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs");
+
+        if (File.Exists(refusals))
+        {
+            File.Delete(refusals);
+        }
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(2, result.Status);
         Assert.Contains("broken.yaml", result.Output, StringComparison.Ordinal);
-        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs")));
+        Assert.False(File.Exists(refusals));
     }
 
     /// <summary>Sync writes the TypeScript tables beside the client of each frontend that names one.</summary>

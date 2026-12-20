@@ -17,7 +17,9 @@ namespace LiteSpec.Cli.Sync;
 ///     it, and one typed fixture per scenario that verifies the traffic of its own
 ///     operation. The fixtures locate rendered screens, actions and fields through
 ///     the dev/test-only <c>data-litespec-screen</c>, <c>data-litespec-action</c>
-///     and <c>data-litespec-field</c> hooks the scaffolded routes carry.
+///     and <c>data-litespec-field</c> hooks the scaffolded routes carry. The sync
+///     plan writes this harness as the single <c>tests/scenarios/scenarios.generated.ts</c>
+///     file under the browser-scenario-harness target folder.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -437,11 +439,11 @@ static class ScenarioBrowserHarnessRenderer
             : pascal;
 }
 
-/// <summary>The browser scenario harness part of the sync plan: collects the one generated Playwright fixture file.</summary>
+/// <summary>The browser scenario harness part of the sync plan: collects the one generated Playwright fixture file at tests/scenarios/scenarios.generated.ts.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects the generated Playwright browser scenario harness file when linked.</summary>
+    /// <summary>Collects the generated Playwright browser scenario harness file at tests/scenarios/scenarios.generated.ts when linked.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>

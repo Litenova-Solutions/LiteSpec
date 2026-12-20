@@ -5,6 +5,7 @@ using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.OpenApi;
+using LiteSpec.Cli.Model.Readers.Dotnet;
 using LiteSpec.Cli.Model.Readers.Settings;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Model.Refusals;
@@ -220,9 +221,9 @@ static partial class SyncPlan
             }
 
             targets.Add(new SyncTarget("cast", "dotnet", $"apps/api/src/{product}.Platform/Http", $"{product}.Platform.Http", dialect));
-            targets.Add(new SyncTarget("calculation-examples", "dotnet", $"apps/api/tests/{product}.{{Module}}.UnitTests/Generated", $"{product}.{{Module}}.UnitTests.Generated", dialect));
+            targets.Add(new SyncTarget("calculation-examples", "dotnet", $"apps/api/tests/{product}.{{Module}}.UnitTests/Calculations", $"{product}.{{Module}}.UnitTests.Calculations", dialect));
             targets.Add(new SyncTarget("scenario-harness", "dotnet", $"apps/api/tests/{product}.IntegrationTests/Support", $"{product}.IntegrationTests.Support", dialect));
-            targets.Add(new SyncTarget("scenario-tests", "dotnet", $"apps/api/tests/{product}.IntegrationTests/{{Module}}/Generated", $"{product}.IntegrationTests.{{Module}}.Generated", dialect));
+            targets.Add(new SyncTarget("scenario-tests", "dotnet", $"apps/api/tests/{product}.IntegrationTests/{{Module}}/Scenarios", $"{product}.IntegrationTests.{{Module}}.Scenarios", dialect));
             targets.Add(ResolveWithheldTarget(
                 config.Root,
                 new SyncTarget("withheld-tests", "dotnet", $".litespec/proof/withheld/{product}.WithheldTests", $"{product}.WithheldTests", dialect)));
@@ -237,7 +238,7 @@ static partial class SyncPlan
                 targets.Add(new SyncTarget("screen-data-slices", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
                 targets.Add(new SyncTarget("screen-forms", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
                 targets.Add(new SyncTarget("screen-shells", "svelte", "apps/web/src/lib/screens/{screen}", "", ""));
-                targets.Add(new SyncTarget("browser-scenario-harness", "svelte", "apps/web/tests/generated", "", ""));
+                targets.Add(new SyncTarget("browser-scenario-harness", "svelte", "apps/web/tests/scenarios", "", ""));
                 targets.Add(new SyncTarget("cast", "svelte", "apps/web/src/lib/app/dev", "", ""));
             }
             else
@@ -249,7 +250,7 @@ static partial class SyncPlan
                     targets.Add(new SyncTarget("screen-data-slices", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
                     targets.Add(new SyncTarget("screen-forms", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
                     targets.Add(new SyncTarget("screen-shells", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
-                    targets.Add(new SyncTarget("browser-scenario-harness", "svelte", $"{rel}/tests/generated", "", ""));
+                    targets.Add(new SyncTarget("browser-scenario-harness", "svelte", $"{rel}/tests/scenarios", "", ""));
                     targets.Add(new SyncTarget("cast", "svelte", $"{rel}/src/lib/app/dev", "", ""));
                 }
             }
@@ -2760,10 +2761,12 @@ static partial class SyncPlan
                 || file.EndsWith(".generated.svelte.ts", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
-    ///     The legacy generated files in their former folders that the current plan replaces under the module
-    ///     <c>Generated</c> folder, the stale generated product DbContext in module <c>Infrastructure/Persistence</c>
-    ///     folders the current plan no longer produces, and the stale aggregate companion files in <c>Domain</c> folders no rendered
-    ///     file lands in any more, so <c>sync</c> removes them and <c>sync --check</c> reports them.
+    ///     Every generated file left in a legacy <c>Generated</c> folder, the legacy projector file beside each read model,
+    ///     the stale generated product DbContext in module <c>Infrastructure/Persistence</c> folders the current plan no longer
+    ///     produces, and the stale aggregate companion files in <c>Domain</c> folders no rendered file lands in any more, so
+    ///     <c>sync</c> removes them and <c>sync --check</c> reports them. The current homes outside <c>Generated</c> folders are
+    ///     never scheduled here: the folder scan visits only folders named <c>Generated</c>, and the projector scan visits only
+    ///     the one legacy projector file name.
     /// </summary>
     /// <param name="model">The built project model used to resolve aggregate folders.</param>
     /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
@@ -2775,86 +2778,8 @@ static partial class SyncPlan
         HashSet<string> deleted,
         List<DeletedFile> deletions)
     {
-        foreach (var generated in produced
-            .Where(path => path.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
-            .OrderBy(path => path, StringComparer.Ordinal))
-        {
-            var generatedDir = Path.GetDirectoryName(generated);
-
-            if (generatedDir is null
-                || !string.Equals(Path.GetFileName(generatedDir), "Generated", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            var moduleRoot = Path.GetDirectoryName(generatedDir);
-
-            if (string.IsNullOrEmpty(moduleRoot))
-            {
-                continue;
-            }
-
-            var folderName = Path.GetFileName(moduleRoot.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-            var dot = folderName.LastIndexOf('.');
-            var modulePascal = dot >= 0 && dot + 1 < folderName.Length ? folderName[(dot + 1)..] : folderName;
-
-            if (modulePascal.Length == 0)
-            {
-                continue;
-            }
-
-            var fileName = Path.GetFileName(generated);
-            string? legacy = null;
-
-            if (string.Equals(fileName, "PersistenceRegistry.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, "Infrastructure", "Persistence", $"{modulePascal}PersistenceRegistry.generated.cs");
-            }
-            else if (string.Equals(fileName, "OutboxWiring.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, "Infrastructure", "Messaging", $"{modulePascal}OutboxWiring.generated.cs");
-            }
-            else if (string.Equals(fileName, "EventDecisions.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}EventDecisions.generated.cs");
-            }
-            else if (string.Equals(fileName, $"{modulePascal}ModuleWiring.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}ModuleWiring.generated.cs");
-            }
-            else if (string.Equals(fileName, "Permissions.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}Permissions.generated.cs");
-            }
-            else if (string.Equals(fileName, "RefusalCodes.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}RefusalCodes.generated.cs");
-            }
-            else if (string.Equals(fileName, "RefusalFields.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}RefusalFields.generated.cs");
-            }
-            else if (string.Equals(fileName, "AggregateTransitions.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}AggregateTransitions.generated.cs");
-            }
-            else if (string.Equals(fileName, "TelemetryWiring.generated.cs", StringComparison.OrdinalIgnoreCase))
-            {
-                legacy = Path.Combine(moduleRoot, $"{modulePascal}TelemetryWiring.generated.cs");
-            }
-
-            if (legacy is null)
-            {
-                continue;
-            }
-
-            var fullLegacy = Path.GetFullPath(legacy);
-
-            if (!produced.Contains(fullLegacy) && File.Exists(fullLegacy) && deleted.Add(fullLegacy))
-            {
-                deletions.Add(new DeletedFile(fullLegacy, generated));
-            }
-        }
+        CollectLegacyGeneratedFolderDeletions(model, produced, deleted, deletions);
+        CollectLegacyProjectorDeletions(model, produced, deleted, deletions);
 
         if (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
             || string.Equals(CurrentOptions.FilterKind, "persistence-registry", StringComparison.OrdinalIgnoreCase))
@@ -3085,6 +3010,238 @@ static partial class SyncPlan
         }
     }
 
+    /// <summary>Appends every generated C# file standing in a legacy <c>Generated</c> folder under the configured roots and the declared sync targets to the deletion list, so sync removes the files and the command prunes the emptied folders.</summary>
+    /// <param name="model">The built project model holding the configured roots and targets.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the legacy files to.</param>
+    private static void CollectLegacyGeneratedFolderDeletions(
+        ProjectModel model,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        var roots = new SortedSet<string>(StringComparer.Ordinal);
+
+        void AddRoot(string? folder)
+        {
+            if (!string.IsNullOrWhiteSpace(folder))
+            {
+                roots.Add(Path.GetFullPath(folder));
+            }
+        }
+
+        void AddRootAndParent(string? folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(folder);
+            roots.Add(full);
+            var parent = Path.GetDirectoryName(full.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+            if (!string.IsNullOrEmpty(parent))
+            {
+                roots.Add(parent);
+            }
+        }
+
+        foreach (var folder in model.Config.ModulesRoots)
+        {
+            AddRootAndParent(folder);
+        }
+
+        foreach (var folder in model.Config.WebApiRoots)
+        {
+            AddRootAndParent(folder);
+        }
+
+        foreach (var folder in model.Config.WorkerRoots)
+        {
+            AddRootAndParent(folder);
+        }
+
+        foreach (var folder in model.Config.TestRoots)
+        {
+            AddRootAndParent(folder);
+        }
+
+        AddRoot(model.Config.KernelRoot);
+        AddRoot(model.Config.PlatformRoot);
+        AddRoot(Path.Combine(model.Config.Root, ".litespec", "proof", "withheld"));
+
+        var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+
+        foreach (var target in targets.Where(candidate => candidate.Stack == "dotnet"))
+        {
+            var scanRelative = ScanRootOf(target.Path);
+
+            if (scanRelative.Length > 0)
+            {
+                AddRoot(Combine(model.Config.Root, scanRelative));
+            }
+        }
+
+        var kept = new List<string>();
+
+        foreach (var root in roots)
+        {
+            var covered = kept.Any(keptRoot =>
+                root.Length > keptRoot.Length
+                && root.StartsWith(keptRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal));
+
+            if (!covered)
+            {
+                kept.Add(root);
+            }
+        }
+
+        var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin",
+            "obj",
+            "node_modules",
+            ".git",
+        };
+        var legacy = new List<string>();
+
+        foreach (var root in kept)
+        {
+            if (!Directory.Exists(root))
+            {
+                continue;
+            }
+
+            var pending = new Stack<string>();
+            pending.Push(root);
+
+            while (pending.Count > 0)
+            {
+                var folder = pending.Pop();
+                var isGenerated = string.Equals(
+                    Path.GetFileName(folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)),
+                    "Generated",
+                    StringComparison.OrdinalIgnoreCase);
+
+                try
+                {
+                    if (isGenerated)
+                    {
+                        foreach (var file in Directory.EnumerateFiles(folder, "*.generated.cs", SearchOption.AllDirectories))
+                        {
+                            legacy.Add(Path.GetFullPath(file));
+                        }
+
+                        continue;
+                    }
+
+                    foreach (var subfolder in Directory.GetDirectories(folder))
+                    {
+                        if (!skipped.Contains(Path.GetFileName(subfolder)))
+                        {
+                            pending.Push(Path.GetFullPath(subfolder));
+                        }
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+            }
+        }
+
+        foreach (var candidate in legacy.Distinct(StringComparer.Ordinal).OrderBy(path => path, StringComparer.Ordinal))
+        {
+            if (!produced.Contains(candidate) && PathMatchesModuleFilter(candidate) && deleted.Add(candidate))
+            {
+                deletions.Add(new DeletedFile(candidate, candidate));
+            }
+        }
+    }
+
+    /// <summary>Whether one legacy file path passes the active module filter, by any folder segment or dot-separated part of a segment naming the filtered module.</summary>
+    /// <param name="path">The absolute candidate path.</param>
+    /// <returns>True when no module filter is set or a path segment names the filtered module.</returns>
+    private static bool PathMatchesModuleFilter(string path)
+    {
+        if (string.IsNullOrWhiteSpace(CurrentOptions.FilterModule))
+        {
+            return true;
+        }
+
+        foreach (var segment in path.Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (MatchesModuleFilter(segment))
+            {
+                return true;
+            }
+
+            foreach (var part in segment.Split('.'))
+            {
+                if (part.Length > 0 && MatchesModuleFilter(part))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Appends the legacy projector file beside each read model the records declare, directly under its ReadModels folder, to the deletion list.</summary>
+    /// <param name="model">The built project model holding the read-model records.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the legacy files to.</param>
+    private static void CollectLegacyProjectorDeletions(
+        ProjectModel model,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+        var target = targets.FirstOrDefault(
+            candidate => string.Equals(candidate.Kind, "read-model-projectors", StringComparison.OrdinalIgnoreCase));
+
+        if (target is null)
+        {
+            return;
+        }
+
+        foreach (var record in model.Records
+            .Where(candidate => candidate.Type == RecordTypes.ReadModel && !candidate.Derived)
+            .OrderBy(candidate => candidate.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(record.Id, out _, out var home, out var name) || name.Length == 0)
+            {
+                continue;
+            }
+
+            var module = record.Module
+                ?? RecordPlacement.ModuleOf(record.File, model.Config)
+                ?? home
+                ?? name;
+
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
+            var folder = Path.Combine(
+                DotnetFolder(model.Config.Root, target, module),
+                "ReadModels",
+                Naming.PluralPascal(name));
+            var candidate = Path.GetFullPath(Path.Combine(folder, $"{SyncNaming.ModulePascal(name)}Projector.generated.cs"));
+
+            if (!produced.Contains(candidate) && File.Exists(candidate) && deleted.Add(candidate))
+            {
+                deletions.Add(new DeletedFile(candidate, candidate));
+            }
+        }
+    }
+
     /// <summary>Renders one C# file per module holding refusals.</summary>
     /// <param name="model">The built project model holding the refusal sets.</param>
     /// <param name="target">The validated target.</param>
@@ -3100,7 +3257,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Application", "Refusals");
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, "RefusalCodes.generated.cs"),
@@ -3128,7 +3285,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Application", "Security");
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, "Permissions.generated.cs"),
@@ -3178,7 +3335,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Generated");
+            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Infrastructure", "Messaging");
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, "EventDecisions.generated.cs"),
@@ -3222,7 +3379,6 @@ static partial class SyncPlan
             }
 
             var moduleFolder = DotnetFolder(model.Config.Root, target, module);
-            var folder = Path.Combine(moduleFolder, "Generated");
             var name = SyncNaming.ModulePascal(module);
             var resolvedNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var services = servicesByModule.TryGetValue(module, out var generated)
@@ -3230,14 +3386,14 @@ static partial class SyncPlan
                 : new ModuleWiringRenderer.GeneratedServices([], [], [], []);
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, $"{name}ModuleWiring.generated.cs"),
+                Path.Combine(moduleFolder, "Application", "Startup", $"{name}ModuleWiring.generated.cs"),
                 ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], resolvedNamespace, services)));
 
             if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name))
             {
                 var storeConfigs = MartenStoreConfigurationsForModule(model, target, module, resolvedNamespace);
                 files.Add(new SyncedFile(
-                    Path.Combine(folder, $"{name}Module.generated.cs"),
+                    Path.Combine(moduleFolder, $"{name}Module.generated.cs"),
                     ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs)));
             }
         }
@@ -3370,7 +3526,7 @@ static partial class SyncPlan
         var repoFiles = model.Code.DomainTypes
             .Where(domainType => domainType.Name.EndsWith("Repository", StringComparison.Ordinal))
             .GroupBy(domainType => domainType.Name, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().File, StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.Select(domainType => domainType.File).ToList(), StringComparer.Ordinal);
 
         void AddUsingFromFile(string? module, string? file)
         {
@@ -3399,8 +3555,16 @@ static partial class SyncPlan
 
         foreach (var implementation in model.Code.RepositoryImplementations)
         {
-            repoFiles.TryGetValue(implementation.Interface, out var faceFile);
-            AddService(ModuleOfFile(implementation.File, modules), implementation.Interface, implementation.Class, faceFile, implementation.File);
+            var implementationModule = ModuleOfFile(implementation.File, modules);
+            string? faceFile = null;
+
+            if (repoFiles.TryGetValue(implementation.Interface, out var faceFiles))
+            {
+                faceFile = faceFiles.FirstOrDefault(file => string.Equals(ModuleOfFile(file, modules), implementationModule, StringComparison.Ordinal))
+                    ?? faceFiles.FirstOrDefault();
+            }
+
+            AddService(implementationModule, implementation.Interface, implementation.Class, faceFile, implementation.File);
         }
 
         foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))
@@ -3445,7 +3609,11 @@ static partial class SyncPlan
                 var readerInterface = baseTypes.FirstOrDefault(name => name == $"I{element.Class}");
                 if (readerInterface is not null)
                 {
-                    var faceFile = model.Code.Elements.FirstOrDefault(candidate => !candidate.InTests && candidate.Class == readerInterface)?.File;
+                    var faceCandidates = model.Code.Elements
+                        .Where(candidate => !candidate.InTests && candidate.Class == readerInterface)
+                        .ToList();
+                    var faceFile = faceCandidates.FirstOrDefault(candidate => string.Equals(ModuleOfFile(candidate.File, modules), elementModule, StringComparison.Ordinal))?.File
+                        ?? faceCandidates.FirstOrDefault()?.File;
                     AddService(elementModule, readerInterface, element.Class, faceFile, element.File);
                 }
                 else
@@ -3607,7 +3775,7 @@ static partial class SyncPlan
         return (isConcrete, baseTypes);
     }
 
-    /// <summary>Matches an adapter element to the port interface it actually implements, preferring ports sharing one of its marks.</summary>
+    /// <summary>Matches an adapter element to the port interface it actually implements, preferring ports sharing one of its marks and, among same-named ports, the port declared inside the adapter module own folder.</summary>
     /// <param name="adapter">The concrete adapter element.</param>
     /// <param name="ports">Every port element outside tests, in class name order.</param>
     /// <param name="baseTypes">The simple type names in the adapter's declared base list.</param>
@@ -3618,16 +3786,42 @@ static partial class SyncPlan
         IReadOnlySet<string> baseTypes)
     {
         var marks = adapter.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
+        var adapterFolder = ModuleFolderSegmentOf(adapter.File);
+
+        MarkedElement? Pick(Func<MarkedElement, bool> predicate) =>
+            (adapterFolder is not null
+                ? ports.FirstOrDefault(candidate => predicate(candidate)
+                    && string.Equals(ModuleFolderSegmentOf(candidate.File), adapterFolder, StringComparison.OrdinalIgnoreCase))
+                : null)
+            ?? ports.FirstOrDefault(predicate);
 
         if (baseTypes.Count > 0)
         {
-            return ports.FirstOrDefault(candidate =>
+            return Pick(candidate =>
                     baseTypes.Contains(candidate.Class)
                     && candidate.Marks.Any(mark => marks.Contains(mark.RecordId)))
-                ?? ports.FirstOrDefault(candidate => baseTypes.Contains(candidate.Class));
+                ?? Pick(candidate => baseTypes.Contains(candidate.Class));
         }
 
-        return ports.FirstOrDefault(candidate => candidate.Marks.Any(mark => marks.Contains(mark.RecordId)));
+        return Pick(candidate => candidate.Marks.Any(mark => marks.Contains(mark.RecordId)));
+    }
+
+    /// <summary>The module folder segment naming the module a code file belongs to: the folder after the Modules folder, or null when the path names none.</summary>
+    /// <param name="file">The code file path.</param>
+    /// <returns>The module folder segment, or null.</returns>
+    private static string? ModuleFolderSegmentOf(string file)
+    {
+        var parts = file.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+
+        for (var index = 0; index + 1 < parts.Length; index++)
+        {
+            if (parts[index].Equals("Modules", StringComparison.OrdinalIgnoreCase))
+            {
+                return parts[index + 1];
+            }
+        }
+
+        return null;
     }
 
     /// <summary>The module a code file belongs to: the record module whose PascalCase name ends the folder after the Modules folder, or null when the file names none of the modules.</summary>
@@ -3755,10 +3949,10 @@ static partial class SyncPlan
     private static string? TextOf(JsonText item, string name) =>
         item.TryGetProperty(name, out var value) ? value.GetString() : null;
 
-    /// <summary>Renders one C# file per home holding closed value sets.</summary>
+    /// <summary>Renders one C# file per closed value set in its home Domain Values folder, or its Domain Rulebooks folder when the home is a rulebook.</summary>
     /// <param name="model">The built project model holding the rule-table and setting records.</param>
     /// <param name="target">The validated target.</param>
-    /// <returns>The rendered files in home order.</returns>
+    /// <returns>The rendered files in home then set order.</returns>
     private static List<SyncedFile> RenderClosedSets(ProjectModel model, SyncTarget target)
     {
         var files = new List<SyncedFile>();
@@ -3799,14 +3993,61 @@ static partial class SyncPlan
                 continue;
             }
 
-            var folder = Path.Combine(DotnetFolder(model.Config.Root, target, home), "Generated");
+            var rulebookOwned = IsRulebookHome(model, home);
+            var homeFolder = DotnetFolder(model.Config.Root, target, home);
+            var folder = rulebookOwned
+                ? Path.Combine(homeFolder, "Domain", "Rulebooks")
+                : Path.Combine(homeFolder, "Domain", "Values");
+            var folderNamespace = SyncNaming.ResolveModule(target.Namespace, home)
+                + (rulebookOwned ? ".Domain.Rulebooks" : ".Domain.Values");
 
-            files.Add(new SyncedFile(
-                Path.Combine(folder, "ClosedSets.generated.cs"),
-                ClosedSetsRenderer.RenderDotnet(home, sets, SyncNaming.ResolveModule(target.Namespace, home))));
+            foreach (var set in sets.OrderBy(candidate => candidate.RecordId, StringComparer.Ordinal))
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, $"{SyncNaming.ConstName(set.Name)}ClosedSet.generated.cs"),
+                    ClosedSetsRenderer.RenderSetDotnet(set, folderNamespace)));
+            }
         }
 
         return files;
+    }
+
+    /// <summary>Whether one closed-set home names a rulebook model project under the rulebooks root, rather than a module.</summary>
+    /// <param name="model">The built project model holding the consumer configuration.</param>
+    /// <param name="home">The record home name: a module or a rulebook.</param>
+    /// <returns>True when a rulebook model or set folder under the rulebooks root names the home.</returns>
+    private static bool IsRulebookHome(ProjectModel model, string home)
+    {
+        var rulebooks = SourceRoots.RulebookRoot(model.Config);
+
+        if (rulebooks.Length == 0 || !Directory.Exists(rulebooks))
+        {
+            return false;
+        }
+
+        var pascal = SyncNaming.ModulePascal(home);
+        string[] folders;
+
+        try
+        {
+            folders = Directory.GetDirectories(rulebooks);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        foreach (var folder in folders)
+        {
+            var segments = Path.GetFileName(folder).Split('.');
+
+            if (segments.Length >= 2 && string.Equals(segments[1], pascal, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Renders the cast record as C# or TypeScript into the target folder when the project declares a cast.</summary>

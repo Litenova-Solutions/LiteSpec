@@ -408,10 +408,10 @@ public sealed class TypedIdsSyncTests
         Assert.DoesNotContain("AccountHolders.Identifiers", registry.Content);
     }
 
-    /// <summary>A module with a sibling Contracts project folder emits its aggregate identifiers as public structs in one grouped file under the Contracts Generated folder, emits no Domain identifier file, and renders the same file on a second build.</summary>
+    /// <summary>A module with a sibling Contracts project folder emits one public identifier file per aggregate in its Contracts aggregate folder under the flat Contracts namespace, emits no combined identifiers file and no Domain identifier file, and renders the same files on a second build.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ModuleWithSiblingContractsProjectEmitsGroupedPublicIdentifiersInContractsGeneratedFile()
+    public void ModuleWithSiblingContractsProjectEmitsOnePublicIdentifierFilePerAggregate()
     {
         using var temp = ModelFixture.Prepare("small");
         var sibling = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
@@ -422,26 +422,37 @@ public sealed class TypedIdsSyncTests
             AggregateRecord("aggregate/lending.copy", "lending"));
 
         var plan = SyncPlan.Build(model);
-        var contractsFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("TypedIds.generated.cs", StringComparison.Ordinal));
+        var loanFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Loans", "LoanId.generated.cs"), StringComparison.Ordinal));
+        var copyFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Copies", "CopyId.generated.cs"), StringComparison.Ordinal));
 
-        Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "Generated", "TypedIds.generated.cs"), contractsFile.AbsolutePath);
-        Assert.Contains("namespace Library.Lending.Contracts;", contractsFile.Content);
-        Assert.Contains("using Library.Kernel.Values;", contractsFile.Content);
-        Assert.Contains("public readonly record struct CopyId : ITypedId, IParsable<CopyId>", contractsFile.Content);
-        Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", contractsFile.Content);
-        Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", contractsFile.Content);
-        Assert.Contains("public static bool TryParse([NotNullWhen(true)] string? value, IFormatProvider? provider, [MaybeNullWhen(false)] out LoanId result)", contractsFile.Content);
-        Assert.DoesNotContain("internal readonly record struct", contractsFile.Content);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanId.generated.cs", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("CopyId.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "Loans", "LoanId.generated.cs"), loanFile.AbsolutePath);
+        Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "Copies", "CopyId.generated.cs"), copyFile.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Contracts;", loanFile.Content);
+        Assert.Contains("namespace Library.Lending.Contracts;", copyFile.Content);
+        Assert.Contains("using Library.Kernel.Values;", loanFile.Content);
+        Assert.Contains("using Library.Kernel.Values;", copyFile.Content);
+        Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", loanFile.Content);
+        Assert.Contains("public readonly record struct CopyId : ITypedId, IParsable<CopyId>", copyFile.Content);
+        Assert.DoesNotContain("public readonly record struct CopyId", loanFile.Content);
+        Assert.DoesNotContain("public readonly record struct LoanId", copyFile.Content);
+        Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", loanFile.Content);
+        Assert.Contains("public static bool TryParse([NotNullWhen(true)] string? value, IFormatProvider? provider, [MaybeNullWhen(false)] out LoanId result)", loanFile.Content);
+        Assert.DoesNotContain("internal readonly record struct", loanFile.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("TypedIds.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains(Path.Combine("Library.Lending.Contracts", "Generated"), StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains(Path.Combine("Domain", "Loans", "Identifiers", "LoanId.generated.cs"), StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains(Path.Combine("Domain", "Copies", "Identifiers", "CopyId.generated.cs"), StringComparison.Ordinal));
 
         var second = SyncPlan.Build(model);
-        var secondFile = Assert.Single(second.Files, file => file.AbsolutePath.EndsWith("TypedIds.generated.cs", StringComparison.Ordinal));
-        Assert.Equal(contractsFile.AbsolutePath, secondFile.AbsolutePath);
-        Assert.Equal(contractsFile.Content, secondFile.Content);
+        var secondLoan = Assert.Single(second.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Loans", "LoanId.generated.cs"), StringComparison.Ordinal));
+        var secondCopy = Assert.Single(second.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Copies", "CopyId.generated.cs"), StringComparison.Ordinal));
+        Assert.Equal(loanFile.AbsolutePath, secondLoan.AbsolutePath);
+        Assert.Equal(loanFile.Content, secondLoan.Content);
+        Assert.Equal(copyFile.AbsolutePath, secondCopy.AbsolutePath);
+        Assert.Equal(copyFile.Content, secondCopy.Content);
     }
 
-    /// <summary>With a sibling Contracts project, the grouped typed identifiers and the generated Contracts message naming them compile together with zero warnings and no Domain identifier using.</summary>
+    /// <summary>With a sibling Contracts project, the per-aggregate typed identifier files and the generated Contracts message naming them compile together with zero warnings and no Domain identifier using.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SiblingContractsTypedIdsAndGeneratedMessageCompileTogether()
@@ -465,8 +476,10 @@ public sealed class TypedIdsSyncTests
         var plan = SyncPlan.Build(model);
 
         Assert.Empty(plan.Errors);
-        var typedIds = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("TypedIds.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("namespace Library.Lending.Contracts;", typedIds.Content);
+        var loanIdFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Loans", "LoanId.generated.cs"), StringComparison.Ordinal));
+        var copyIdFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Copies", "CopyId.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.Contracts;", loanIdFile.Content);
+        Assert.Contains("namespace Library.Lending.Contracts;", copyIdFile.Content);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Contracts;", message.Content);
         Assert.DoesNotContain(".Domain.", message.Content);
@@ -514,12 +527,81 @@ public sealed class TypedIdsSyncTests
             }
             """;
 
-        var assembly = CompileIds(support, typedIds.Content, message.Content, result.Content);
+        var assembly = CompileIds(support, loanIdFile.Content, copyIdFile.Content, message.Content, result.Content);
 
         Assert.NotNull(assembly.GetType("Library.Lending.Contracts.LoanId"));
         Assert.NotNull(assembly.GetType("Library.Lending.Contracts.CopyId"));
         Assert.Contains(assembly.GetTypes(), type => type.Name == "BorrowCopyCommand" && type.Namespace!.StartsWith("Library.Lending.Contracts.", StringComparison.Ordinal));
         Assert.Contains(assembly.GetTypes(), type => type.Name == "BorrowCopyCommandResult" && type.Namespace!.StartsWith("Library.Lending.Contracts.", StringComparison.Ordinal));
+    }
+
+    /// <summary>With a sibling Contracts project, a hand-written identifier file of one aggregate directly in its Contracts aggregate folder, and of another in its Identifiers folder, suppress only those two generated files; the sibling aggregate still emits.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenContractsTypedIdSuppressesOnlyItsOwnGeneratedFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var sibling = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts");
+        Directory.CreateDirectory(Path.Combine(sibling, "Loans"));
+        Directory.CreateDirectory(Path.Combine(sibling, "Holds", "Identifiers"));
+        File.WriteAllText(
+            Path.Combine(sibling, "Loans", "LoanId.cs"),
+            """
+            namespace Library.Lending.Contracts;
+
+            /// <summary>The hand-written loan identifier.</summary>
+            public readonly record struct LoanId(System.Guid Value);
+            """);
+        File.WriteAllText(
+            Path.Combine(sibling, "Holds", "Identifiers", "HoldId.cs"),
+            """
+            namespace Library.Lending.Contracts;
+
+            /// <summary>The hand-written hold identifier.</summary>
+            public readonly record struct HoldId(System.Guid Value);
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.loan", "lending"),
+            AggregateRecord("aggregate/lending.copy", "lending"),
+            AggregateRecord("aggregate/lending.hold", "lending"));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Loans", "LoanId.generated.cs"), StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Holds", "HoldId.generated.cs"), StringComparison.Ordinal));
+        var copyFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Copies", "CopyId.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("public readonly record struct CopyId : ITypedId, IParsable<CopyId>", copyFile.Content);
+    }
+
+    /// <summary>Without a sibling Contracts project, a hand-written identifier beside the generated Domain identifier file suppresses only that aggregate generated file; the sibling aggregate still emits.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenDomainTypedIdSuppressesOnlyItsOwnGeneratedFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var identifiers = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Identifiers");
+        Directory.CreateDirectory(identifiers);
+        File.WriteAllText(
+            Path.Combine(identifiers, "LoanId.cs"),
+            """
+            namespace Library.Lending.Domain.Loans.Identifiers;
+
+            /// <summary>The hand-written loan identifier.</summary>
+            public readonly record struct LoanId(System.Guid Value);
+            """);
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            AggregateRecord("aggregate/lending.loan", "lending"),
+            AggregateRecord("aggregate/lending.copy", "lending"));
+
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Loans", "Identifiers", "LoanId.generated.cs"), StringComparison.Ordinal));
+        var copyFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(Path.Combine("Copies", "Identifiers", "CopyId.generated.cs"), StringComparison.Ordinal));
+        Assert.Contains("public readonly record struct CopyId : ITypedId, IParsable<CopyId>", copyFile.Content);
     }
 
     /// <summary>The identifier files of one sync plan, in plan order.</summary>

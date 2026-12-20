@@ -285,4 +285,31 @@ public sealed class WebApiTransportRendererTests
             Assert.DoesNotContain("= default", text, StringComparison.Ordinal);
         }
     }
+
+    /// <summary>A response with more fields than the positional cap still renders as a positional record, and the endpoint constructs it positionally in the same order, never with an object initializer that has no parameterless constructor to bind to.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ResponseWithManyFieldsIsConstructedPositionallyMatchingGeneratedRecord()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Record(
+            "use-case", "use-case/lending.create-todo-list", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Create Todo List", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies"}, "inputs": [{"name": "title", "meaning": "The list title.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "first", "meaning": "The first value.", "type": "text", "required": true}, {"name": "second", "meaning": "The second value.", "type": "text", "required": true}, {"name": "third", "meaning": "The third value.", "type": "text", "required": true}, {"name": "fourth", "meaning": "The fourth value.", "type": "text", "required": true}, {"name": "fifth", "meaning": "The fifth value.", "type": "text", "required": true}, {"name": "sixth", "meaning": "The sixth value.", "type": "text", "required": true}, {"name": "seventh", "meaning": "The seventh value.", "type": "text", "required": true}, {"name": "eighth", "meaning": "The eighth value.", "type": "text", "required": true}]}""");
+
+        var response = WebApiTransportRenderer.RenderResponseDotnet(
+            record, "CreateTodoList", "Library.Lending.WebApi.Module.CreateTodoList.Responses", "Library.{Module}");
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "CreateTodoList", "Library.Lending.WebApi.Module.CreateTodoList",
+            "Library.Lending.Application.UseCases.Module.CreateTodoList.Inputs",
+            "Library.Lending.Application.UseCases.Module.CreateTodoList.Outputs",
+            "Library.Lending.WebApi.Module.CreateTodoList.Requests",
+            "Library.Lending.WebApi.Module.CreateTodoList.Responses",
+            "Library.{Module}");
+
+        Assert.Contains("public sealed record CreateTodoListResponse(", response);
+        Assert.Contains("    string First,", response);
+        Assert.Contains("    string Eighth);", response);
+        Assert.Contains("new CreateTodoListResponse(result.First, result.Second, result.Third, result.Fourth, result.Fifth, result.Sixth, result.Seventh, result.Eighth)", endpoint);
+        Assert.DoesNotContain("new CreateTodoListResponse {", endpoint, StringComparison.Ordinal);
+    }
 }

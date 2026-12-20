@@ -274,6 +274,109 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
+    ///     A factory-pattern root with required list, string, and dictionary data fields
+    ///     initializes each non-nullable data property, so the generated companion
+    ///     compiles with nullable enabled and reports no CS8618, and a created root
+    ///     carries the initialized defaults until its hand-written body assigns them.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FactoryPatternRootInitializesRequiredReferenceDataProperties()
+    {
+        var root = new AggregateTransitionGuardsRenderer.Root(
+            "aggregate/lending.loan",
+            "loan",
+            "Loan",
+            "Active",
+            [
+                new AggregateTransitionGuardsRenderer.DataProperty("methods", "IReadOnlyList<string>", true, "The methods of the loan."),
+                new AggregateTransitionGuardsRenderer.DataProperty("title", "string", true, "The title of the loan."),
+                new AggregateTransitionGuardsRenderer.DataProperty("scores", "IReadOnlyDictionary<string, int>", true, "The scores of the loan."),
+                new AggregateTransitionGuardsRenderer.DataProperty("notes", "IReadOnlyList<string>", false, "The notes on the loan."),
+            ],
+            [
+                new AggregateTransitionGuardsRenderer.Guard(
+                    "BorrowCopy",
+                    true,
+                    "use-case/lending.borrow-copy",
+                    [],
+                    [],
+                    [new AggregateTransitionGuardsRenderer.StateMove("-", "Active")],
+                    null,
+                    "LoanId.New()"),
+            ]);
+        var text = AggregateTransitionGuardsRenderer.RenderDotnet(
+            root,
+            "Library.Lending.Domain.Loans",
+            [
+                "System",
+                "System.Collections.Generic",
+                "Library.Kernel.Domain",
+                "Library.Lending.Domain.Loans.Identifiers",
+                "Library.Lending.Domain.Loans.States",
+            ]);
+
+        Assert.Contains("public IReadOnlyList<string> Methods { get; private set; } = [];", text);
+        Assert.Contains("public string Title { get; private set; } = string.Empty;", text);
+        Assert.Contains("public IReadOnlyDictionary<string, int> Scores { get; private set; } = new Dictionary<string, int>();", text);
+        Assert.Contains("public IReadOnlyList<string>? Notes { get; private set; }", text);
+
+        var handWritten = """
+            namespace Library.Lending.Domain.Loans;
+
+            internal sealed partial class Loan
+            {
+                private partial void BorrowCopyBody()
+                {
+                }
+            }
+            """;
+        var trees = new[] { text, handWritten, SharedStubs() }
+            .Select(source => CSharpSyntaxTree.ParseText(source, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "AggregateTransitionGuardsCs8618Probe" + Guid.NewGuid().ToString("N"),
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                nullableContextOptions: NullableContextOptions.Enable));
+        var cs8618 = compilation.GetDiagnostics(TestContext.Current.CancellationToken)
+            .Where(diagnostic => diagnostic.Id == "CS8618")
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+
+        Assert.Empty(cs8618);
+
+        using var stream = new MemoryStream();
+        var emit = compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
+        var errors = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(emit.Success, string.Join("\n", errors));
+
+        var assembly = Assembly.Load(stream.ToArray());
+        var loanType = assembly.GetType("Library.Lending.Domain.Loans.Loan")!;
+        var loan = loanType.GetMethod("BorrowCopy")!.Invoke(null, null)!;
+
+        Assert.Empty((System.Collections.IEnumerable)loanType.GetProperty("Methods")!.GetValue(loan)!);
+        Assert.Equal("", (string)loanType.GetProperty("Title")!.GetValue(loan)!);
+        Assert.Empty((System.Collections.IDictionary)loanType.GetProperty("Scores")!.GetValue(loan)!);
+    }
+
+    /// <summary>
     ///     Sync writes one generated root companion per fixture aggregate beside its
     ///     hand-written part, refuses each disallowed transition with its mapped domain
     ///     exception, and clears drift on the next sync.
@@ -421,7 +524,7 @@ public sealed class AggregateTransitionGuardsSyncTests
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", text);
         Assert.Contains("using System.Collections.Generic;", text);
         Assert.Contains("public Loan.PickupNoticeData? PickupNotice { get; private set; }", text);
-        Assert.Contains("public IReadOnlyList<Loan.HoldHistoryRow> HoldHistory { get; private set; }", text);
+        Assert.Contains("public IReadOnlyList<Loan.HoldHistoryRow> HoldHistory { get; private set; } = [];", text);
         Assert.Contains("public Loan.MetadataData? Metadata { get; private set; }", text);
         Assert.Contains(
             "    /// <summary>The pickup notice for the loan.</summary>\n"

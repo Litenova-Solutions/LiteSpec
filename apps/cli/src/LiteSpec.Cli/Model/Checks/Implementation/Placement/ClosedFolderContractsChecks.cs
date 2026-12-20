@@ -41,13 +41,6 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (string.Equals(name, "Generated", StringComparison.OrdinalIgnoreCase)
-                && ChildFolders(child).Count == 0
-                && ChildFiles(child).All(file => file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)))
-            {
-                continue;
-            }
-
             if (IsDeclaredReadModelFolder(owner, name, homes))
             {
                 CheckContractsReadModel(config, child, name, findings);
@@ -276,7 +269,8 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (fileName.EndsWith("Id.cs", StringComparison.Ordinal))
+            if (fileName.EndsWith("Id.cs", StringComparison.Ordinal)
+                || IsContractsAggregateTypedIdFile(fileName, name))
             {
                 continue;
             }
@@ -306,6 +300,17 @@ internal static partial class ClosedFolderChecks
         }
 
         CheckContractsMissingEvents(config, aggregate, owner, name, aggregates, facts, findings);
+    }
+
+    /// <summary>Whether a file directly in one Contracts aggregate folder is the typed identifier file of that aggregate: the singular root with Id, generated or hand-written.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="aggregateFolder">The aggregate folder name as written on disk.</param>
+    /// <returns>True when the file is the aggregate typed identifier file; otherwise false.</returns>
+    private static bool IsContractsAggregateTypedIdFile(string fileName, string aggregateFolder)
+    {
+        var root = SingularOf(aggregateFolder);
+        return string.Equals(fileName, root + "Id.cs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(fileName, root + "Id.generated.cs", StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The retired On fact folder a declared fact took under its Contracts aggregate folder: On with the PascalCase record name, kept only to name the Events home that replaces it.</summary>

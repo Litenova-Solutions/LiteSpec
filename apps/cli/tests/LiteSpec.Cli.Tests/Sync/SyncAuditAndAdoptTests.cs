@@ -150,7 +150,7 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Contains(
             report.Entries,
             entry => entry.Status == "generated"
-                && entry.TargetPath == "apps/api/src/Modules/Library.Lending/Generated/RefusalCodes.generated.cs");
+                && entry.TargetPath == "apps/api/src/Modules/Library.Lending/Application/Refusals/RefusalCodes.generated.cs");
     }
 
     /// <summary>A dry-run adoption lists the exact files it would delete and write and changes nothing.</summary>

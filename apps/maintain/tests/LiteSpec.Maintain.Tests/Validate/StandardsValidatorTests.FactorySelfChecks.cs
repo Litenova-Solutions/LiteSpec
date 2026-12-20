@@ -185,11 +185,11 @@ public sealed partial class StandardsValidatorTests
         if (complete)
         {
             StandardsFixture.Write(root,
-                "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Claimwick.Health/Generated/HealthPermissions.generated.cs",
+                "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Claimwick.Health/Application/Security/HealthPermissions.generated.cs",
                 "public static class HealthPermissions { }\n");
             StandardsFixture.Write(root,
-                "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Claimwick.Health/Generated/HealthModule.generated.cs",
-                "public partial class HealthModule { }\n");
+                "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Claimwick.Health/HealthModule.generated.cs",
+                "public sealed partial class HealthModule { }\n");
         }
 
         if (!complete)
@@ -270,7 +270,7 @@ public sealed partial class StandardsValidatorTests
         var codes = LayerCodes(root =>
         {
             WriteBootstrapSurface(root, complete: true);
-            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Generated/HealthPermissions.generated.cs", "public sealed partial class HealthPermissions { }\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Application/Security/HealthPermissions.generated.cs", "public sealed partial class HealthPermissions { }\n");
         });
         Assert.DoesNotContain(MaintainerDiagnostics.Codes.BootstrapContractDrift, codes);
     }
@@ -283,7 +283,7 @@ public sealed partial class StandardsValidatorTests
         var codes = LayerCodes(root =>
         {
             WriteBootstrapSurface(root, complete: true);
-            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Generated/HealthPermissions.generated.cs", "public partial class HealthPermissions { }\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Application/Security/HealthPermissions.generated.cs", "public partial class HealthPermissions { }\n");
         });
         Assert.Contains(MaintainerDiagnostics.Codes.BootstrapContractDrift, codes);
     }
@@ -296,7 +296,7 @@ public sealed partial class StandardsValidatorTests
         var codes = LayerCodes(root =>
         {
             WriteBootstrapSurface(root, complete: true);
-            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Generated/HealthPermissions.generated.cs", "public readonly record struct HealthPermissions;\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Application/Security/HealthPermissions.generated.cs", "public readonly record struct HealthPermissions;\n");
         });
         Assert.DoesNotContain(MaintainerDiagnostics.Codes.BootstrapContractDrift, codes);
     }
@@ -309,7 +309,7 @@ public sealed partial class StandardsValidatorTests
         var codes = LayerCodes(root =>
         {
             WriteBootstrapSurface(root, complete: true);
-            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/Generated/HealthModule.generated.cs", "public partial class OtherModule { }\n");
+            StandardsFixture.Write(root, "templates/bootstrap/dotnet-svelte/apps/api/src/Modules/Sample.Health/HealthModule.generated.cs", "public partial class OtherModule { }\n");
         });
         Assert.Contains(MaintainerDiagnostics.Codes.BootstrapContractDrift, codes);
     }

@@ -113,6 +113,9 @@ static class WebApiTransportRenderer
         /// <summary>Gets the first suppressing endpoint file by endpoint type name for each scanned WebApi root, keyed by the normalized root path.</summary>
         internal Dictionary<string, Dictionary<string, string>> SuppressingEndpointsByRoot { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+        /// <summary>Gets the first suppressing endpoint file by implemented record identifier for each scanned WebApi root, keyed by the normalized root path.</summary>
+        internal Dictionary<string, Dictionary<string, string>> SuppressingEndpointsByUseCaseByRoot { get; } = new(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Gets the declared type shape by folder set, type name and generated-file inclusion, including null when the type is not declared.</summary>
         internal Dictionary<string, DeclaredTypeShape?> FolderTypeShapes { get; } = new(StringComparer.Ordinal);
 
@@ -303,7 +306,7 @@ static class WebApiTransportRenderer
                 RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "EndpointContract.generated.cs"), contractHandFile, "file-name");
             }
 
-            var suppressingEndpoint = FindSuppressingEndpoint(model, scanCache, webApiRoot, stem);
+            var suppressingEndpoint = FindSuppressingEndpoint(model, scanCache, webApiRoot, stem, record.Id);
             var endpointPath = Path.Combine(webFolder, stem + "Endpoint.generated.cs");
             var shapeRefusalReason = EndpointShapeRefusalReason(model, record, suppressingEndpoint, scanCache)
                 ?? (suppressingEndpoint is not null ? preservedDtoReason : null);
@@ -376,15 +379,18 @@ static class WebApiTransportRenderer
         foreach (var (module, refusalEntry) in refusalFieldsByModule.OrderBy(pair => pair.Key, StringComparer.Ordinal))
         {
             var modulePascal = SyncNaming.ModulePascal(module);
-            var generatedPath = Path.Combine(refusalEntry.ModuleFolder, "Generated", "RefusalFields.generated.cs");
-            var legacyGeneratedPath = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.generated.cs");
-            var handFile = Path.Combine(refusalEntry.ModuleFolder, "Generated", modulePascal + "RefusalFields.cs");
-            var legacyHandFile = Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.cs");
-            var suppressor = File.Exists(handFile) ? handFile : File.Exists(legacyHandFile) ? legacyHandFile : null;
+            var refusalsFolder = Path.Combine(refusalEntry.ModuleFolder, "WebApi", "Refusals");
+            var generatedPath = Path.Combine(refusalsFolder, modulePascal + "RefusalFields.generated.cs");
+            var handFile = Path.Combine(refusalsFolder, modulePascal + "RefusalFields.cs");
+            string[] legacyGeneratedPaths =
+            [
+                Path.Combine(refusalEntry.ModuleFolder, "Generated", "RefusalFields.generated.cs"),
+                Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.generated.cs"),
+            ];
 
-            if (!bypassSuppression && suppressor is not null)
+            if (!bypassSuppression && File.Exists(handFile))
             {
-                RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, suppressor, "file-name");
+                RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, handFile, "file-name");
                 continue;
             }
 
@@ -392,19 +398,22 @@ static class WebApiTransportRenderer
                 generatedPath,
                 RenderRefusalFieldsDotnet(modulePascal, refusalEntry.ModuleNamespace, refusalEntry.FieldsByCode)));
 
-            if (File.Exists(legacyGeneratedPath) && !SyncPlan.IsDeletedPath(legacyGeneratedPath))
+            foreach (var legacyGeneratedPath in legacyGeneratedPaths)
             {
-                var legacyRelative = Path.GetRelativePath(model.Config.Root, legacyGeneratedPath).Replace('\\', '/');
-                var generatedRelative = Path.GetRelativePath(model.Config.Root, generatedPath).Replace('\\', '/');
-                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
-                    target.Kind,
-                    module,
-                    $"module/{module}",
-                    legacyRelative,
-                    "deleted",
-                    generatedRelative,
-                    "moved",
-                    $"The refusal-fields file now renders at '{generatedRelative}'; the former file at '{legacyRelative}' is stale and is registered for deletion."));
+                if (File.Exists(legacyGeneratedPath) && !SyncPlan.IsDeletedPath(legacyGeneratedPath))
+                {
+                    var legacyRelative = Path.GetRelativePath(model.Config.Root, legacyGeneratedPath).Replace('\\', '/');
+                    var generatedRelative = Path.GetRelativePath(model.Config.Root, generatedPath).Replace('\\', '/');
+                    SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        $"module/{module}",
+                        legacyRelative,
+                        "deleted",
+                        generatedRelative,
+                        "moved",
+                        $"The refusal-fields file now renders at '{generatedRelative}'; the former file at '{legacyRelative}' is stale and is registered for deletion."));
+                }
             }
         }
     }
@@ -579,32 +588,97 @@ static class WebApiTransportRenderer
         };
     }
 
-    /// <summary>The path of a non-generated endpoint file that suppresses <c>{Stem}Endpoint.generated.cs</c>: any hand-written <c>{Stem}Endpoint</c> class declaration, partial or not, because the generated endpoint is sealed and non-partial. The WebApi root scan is built once per operation and reused for every stem asked about under that root.</summary>
+    /// <summary>The path of a non-generated endpoint file that suppresses <c>{Stem}Endpoint.generated.cs</c>: any hand-written <c>{Stem}Endpoint</c> class declaration, partial or not, because the generated endpoint is sealed and non-partial, or any hand-written endpoint type anywhere under the module WebApi root whose documentation carries an <c>implements</c> tag naming the use case, so a differently named hand-written endpoint that already maps the same route is never duplicated. The WebApi root scan is built once per operation and reused for every stem asked about under that root.</summary>
     /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
     /// <param name="cache">The per-operation scan cache.</param>
     /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="useCaseId">The use case record identifier.</param>
     /// <returns>The suppressing file path, or null when generation should proceed.</returns>
-    private static string? FindSuppressingEndpoint(ProjectModel? model, TransportScanCache cache, string webApiRoot, string stem)
+    private static string? FindSuppressingEndpoint(ProjectModel? model, TransportScanCache cache, string webApiRoot, string stem, string useCaseId)
     {
         var rootKey = NormalizeScanKey(webApiRoot);
 
-        if (!cache.SuppressingEndpointsByRoot.TryGetValue(rootKey, out var byName))
+        cache.SuppressingEndpointsByRoot.TryGetValue(rootKey, out var byName);
+        cache.SuppressingEndpointsByUseCaseByRoot.TryGetValue(rootKey, out var byUseCaseId);
+
+        if (byName is null || byUseCaseId is null)
         {
-            byName = new Dictionary<string, string>(StringComparer.Ordinal);
+            byName ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            byUseCaseId ??= new Dictionary<string, string>(StringComparer.Ordinal);
             cache.SuppressingEndpointsByRoot[rootKey] = byName;
-            ScanSuppressingEndpoints(model, cache, webApiRoot, byName);
+            cache.SuppressingEndpointsByUseCaseByRoot[rootKey] = byUseCaseId;
+            ScanSuppressingEndpoints(model, cache, webApiRoot, byName, byUseCaseId);
         }
 
-        return byName.TryGetValue(stem + "Endpoint", out var suppressor) ? suppressor : null;
+        if (byName.TryGetValue(stem + "Endpoint", out var suppressor))
+        {
+            return suppressor;
+        }
+
+        return byUseCaseId.TryGetValue(useCaseId, out var implementingSuppressor)
+            ? implementingSuppressor
+            : null;
     }
 
-    /// <summary>Scans one WebApi root once, recording the first file declaring each top-level type name, in enumeration order.</summary>
+    /// <summary>Whether one type declaration counts as a hand-written endpoint: it implements the Platform endpoint contract, or it declares the route-mapping method directly.</summary>
+    /// <param name="declaration">The type declaration to inspect.</param>
+    /// <returns>True when the declaration is an endpoint type.</returns>
+    private static bool IsEndpointDeclaration(TypeDeclarationSyntax declaration)
+    {
+        if (declaration.BaseList is not null
+            && declaration.BaseList.Types.Any(baseType => string.Equals(SimpleSyntaxName(baseType.Type), "IEndpoint", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        return declaration.Members.OfType<MethodDeclarationSyntax>()
+            .Any(method => method.Identifier.ValueText is "Map" or "MapEndpoint");
+    }
+
+    /// <summary>The record identifiers named by the <c>implements</c> tags in the leading documentation trivia of one declaration, in the order they stand.</summary>
+    /// <param name="declaration">The type declaration to inspect.</param>
+    /// <returns>The implemented record identifiers.</returns>
+    private static IEnumerable<string> ImplementedRecordIdsOf(TypeDeclarationSyntax declaration)
+    {
+        var trivia = declaration.GetLeadingTrivia().ToString();
+        var searchFrom = 0;
+
+        while (searchFrom < trivia.Length)
+        {
+            var open = trivia.IndexOf("<implements>", searchFrom, StringComparison.Ordinal);
+
+            if (open < 0)
+            {
+                yield break;
+            }
+
+            var valueStart = open + "<implements>".Length;
+            var close = trivia.IndexOf("</implements>", valueStart, StringComparison.Ordinal);
+
+            if (close < 0)
+            {
+                yield break;
+            }
+
+            var recordId = trivia[valueStart..close].Trim();
+
+            if (recordId.Length > 0)
+            {
+                yield return recordId;
+            }
+
+            searchFrom = close + "</implements>".Length;
+        }
+    }
+
+    /// <summary>Scans one WebApi root once, recording the first file declaring each top-level type name and the first hand-written endpoint file implementing each record identifier, in enumeration order.</summary>
     /// <param name="model">The built project model holding the parsed source trees, or null when rendering standalone.</param>
     /// <param name="cache">The per-operation scan cache.</param>
     /// <param name="webApiRoot">The module's <c>WebApi/</c> directory.</param>
     /// <param name="byName">Receives each declared type name with the first file that declares it.</param>
-    private static void ScanSuppressingEndpoints(ProjectModel? model, TransportScanCache cache, string webApiRoot, Dictionary<string, string> byName)
+    /// <param name="byUseCaseId">Receives each implemented record identifier with the first hand-written endpoint file that implements it.</param>
+    private static void ScanSuppressingEndpoints(ProjectModel? model, TransportScanCache cache, string webApiRoot, Dictionary<string, string> byName, Dictionary<string, string> byUseCaseId)
     {
         if (!Directory.Exists(webApiRoot))
         {
@@ -643,6 +717,14 @@ static class WebApiTransportRenderer
                     }
 
                     byName.TryAdd(declaration.Identifier.ValueText, file);
+
+                    if (IsEndpointDeclaration(declaration))
+                    {
+                        foreach (var implementedId in ImplementedRecordIdsOf(declaration))
+                        {
+                            byUseCaseId.TryAdd(implementedId, file);
+                        }
+                    }
                 }
             }
         }
@@ -1550,7 +1632,7 @@ static class WebApiTransportRenderer
         return roots;
     }
 
-    /// <summary>The most positional parameters a generated message or response construction writes before it switches to named assignments.</summary>
+    /// <summary>The most positional parameters a generated message construction writes before it switches to named assignments.</summary>
     private const int MaxEndpointFields = 6;
 
     /// <summary>The message construction of the generated endpoint: route identities as route parameters, caller values mapped from the request part records onto the message part records, verified claims from the session, and derived values minted beside the handler.</summary>
@@ -2020,25 +2102,15 @@ static class WebApiTransportRenderer
         return nestedShape.Members.Any(member => member.HasSetter) || fallback;
     }
 
-    /// <summary>The response construction of the generated endpoint: one positional value per declared output, mapping each result part record onto its response part record, or named assignments past the positional cap.</summary>
+    /// <summary>The response construction of the generated endpoint: one positional value per declared output, mapping each result part record onto its response part record. The generated response record declares one positional parameter per field, so the construction always passes its values positionally in declaration order, whatever the field count.</summary>
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="targetFields">The typed response fields.</param>
     /// <returns>The response construction expression.</returns>
     private static string ResponseValueOf(string stem, IReadOnlyList<TransportField> targetFields)
     {
-        var names = targetFields
-            .Select(field => ScaffoldNaming.PropertyName(field.Name))
-            .ToList();
         var values = targetFields
             .Select(field => PartValueOf("result." + ScaffoldNaming.PropertyName(field.Name), field))
             .ToList();
-
-        if (names.Count > MaxEndpointFields)
-        {
-            var assignments = string.Join(", ", names.Zip(values, (name, value) => $"{name} = {value}"));
-
-            return $"new {stem}Response {{ {assignments} }}";
-        }
 
         return $"new {stem}Response({string.Join(", ", values)})";
     }
@@ -4798,13 +4870,17 @@ static class WebApiTransportRenderer
                     ? $"new {responseTypeName}({string.Join(", ", mapped.Select(item => item.Expr))})"
                     : $"new {responseTypeName} {{ {string.Join(", ", mapped.Select(item => $"{item.Name} = {item.Expr}"))} }}";
             }
+
+            if (!responseShape.HasPositionalConstructor && mapped.Count > 0)
+            {
+                return $"new {responseTypeName} {{ {string.Join(", ", mapped.Select(item => $"{item.Name} = {item.Expr}"))} }}";
+            }
         }
 
         if (IsPagedQuery(useCase))
         {
             var defaultLimit = NumberOf(ObjectOf(useCase.Raw, RecordFields.Paging), RecordFields.DefaultLimit) ?? 50;
             var values = new List<string>(responseTargetFields.Count);
-            var names = new List<string>(responseTargetFields.Count);
             var resultListMember = resultShape?.Members.FirstOrDefault(member => member.TypeName.Contains("IReadOnlyList<", StringComparison.Ordinal));
             var rawOutputListField = FieldsOf(OutputNodes(useCase), responseTypeName, defaultRequired: true)
                 .FirstOrDefault(field => field.CSharpType.StartsWith("IReadOnlyList<", StringComparison.Ordinal));
@@ -4812,7 +4888,6 @@ static class WebApiTransportRenderer
             foreach (var field in responseTargetFields)
             {
                 var propName = ScaffoldNaming.PropertyName(field.Name);
-                names.Add(propName);
 
                 if (string.Equals(propName, "Items", StringComparison.Ordinal))
                 {
@@ -4829,12 +4904,6 @@ static class WebApiTransportRenderer
                 {
                     values.Add(PartValueOf("result." + propName, field));
                 }
-            }
-
-            if (names.Count > MaxEndpointFields)
-            {
-                var assignments = string.Join(", ", names.Zip(values, (name, value) => $"{name} = {value}"));
-                return $"new {responseTypeName} {{ {assignments} }}";
             }
 
             return $"new {responseTypeName}({string.Join(", ", values)})";

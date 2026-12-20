@@ -54,13 +54,25 @@ internal static partial class ClosedFolderChecks
                 {
                     CheckStartupLevel(config, child, findings);
                 }
+                else if (string.Equals(name, "Telemetry", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckTelemetryLevel(config, child, findings);
+                }
+                else if (string.Equals(name, "Security", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckSecurityLevel(config, child, findings);
+                }
+                else if (string.Equals(name, "Refusals", StringComparison.OrdinalIgnoreCase))
+                {
+                    CheckRefusalsLevel(config, child, findings);
+                }
 
                 continue;
             }
 
             if (string.Equals(name, "Contexts", StringComparison.OrdinalIgnoreCase))
             {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' is the retired 'Application/Contexts/' folder: inject the repository or reader directly for single-aggregate handlers, or use a per-slice '{{UseCase}}Context.cs' with '{{UseCase}}ContextLoader.cs' inside 'Application/UseCases/{{Segment}}/{{Stem}}/' only when a snapshot is shared across pipeline stages or gathers multi-aggregate reads. Application/ itself holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' is the retired 'Application/Contexts/' folder: inject the repository or reader directly for single-aggregate handlers, or use a per-slice '{{UseCase}}Context.cs' with '{{UseCase}}ContextLoader.cs' inside 'Application/UseCases/{{Segment}}/{{Stem}}/' only when a snapshot is shared across pipeline stages or gathers multi-aggregate reads. Application/ itself holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
                 continue;
             }
 
@@ -70,22 +82,22 @@ internal static partial class ClosedFolderChecks
 
                 if (foreign.Module is not null)
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names the aggregate '{foreign.Aggregate}' of module '{foreign.Module}'; Application/ holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
                 }
                 else
                 {
-                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/; use cases sit in 'UseCases/'.", child, 1, null));
+                    findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/; use cases sit in 'UseCases/'.", child, 1, null));
                 }
 
                 continue;
             }
 
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(application, findings))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", file, 1, null));
         }
     }
 
@@ -475,6 +487,12 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(webApi, findings))
         {
+            if (string.Equals(Path.GetFileName(child), "Refusals", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckWebApiRefusalsLevel(config, child, findings);
+                continue;
+            }
+
             if (owned.Count == 0)
             {
                 CheckWebApiUseCaseFolder(config, child, findings, model);
@@ -498,7 +516,7 @@ internal static partial class ClosedFolderChecks
         {
             if (owned.Count > 0)
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in WebApi/, which holds only one folder per aggregate and use case.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in WebApi/, which holds only one folder per aggregate and use case, plus a 'Refusals/' folder.", file, 1, null));
             }
         }
     }
@@ -748,7 +766,89 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under a module Startup folder, which holds files only, and every file in it outside the startup validators, checks, options validators, module initializers and generated files.</summary>
+    /// <summary>Reports every folder under a module Telemetry folder, which holds files only, and every file in it other than the generated telemetry wiring file.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="telemetry">The absolute Telemetry folder of one module.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckTelemetryLevel(ConsumerConfig config, string telemetry, List<Finding> findings)
+    {
+        CheckGeneratedWiringLevel(config, telemetry, "Telemetry", ["TelemetryWiring.generated.cs"], findings);
+    }
+
+    /// <summary>Reports every folder under a module Security folder, which holds files only, and every file in it other than the generated permissions file.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="security">The absolute Security folder of one module.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckSecurityLevel(ConsumerConfig config, string security, List<Finding> findings)
+    {
+        CheckGeneratedWiringLevel(config, security, "Security", ["Permissions.generated.cs"], findings);
+    }
+
+    /// <summary>Reports every folder under a module Application Refusals folder, which holds files only, and every file in it other than the generated refusal codes file.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="refusals">The absolute Refusals folder under Application of one module.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckRefusalsLevel(ConsumerConfig config, string refusals, List<Finding> findings)
+    {
+        CheckGeneratedWiringLevel(config, refusals, "Refusals", ["RefusalCodes.generated.cs"], findings);
+    }
+
+    /// <summary>Reports every folder under a WebApi Refusals folder, which holds files only, and every file in it that is not a refusal fields file.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="refusals">The absolute Refusals folder under WebApi of one module.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckWebApiRefusalsLevel(ConsumerConfig config, string refusals, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(refusals, findings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'WebApi/Refusals/', which holds files only.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(refusals, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if ((fileName.EndsWith("RefusalFields.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "RefusalFields.generated.cs".Length)
+                || (fileName.EndsWith("RefusalFields.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "RefusalFields.cs".Length))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'WebApi/Refusals/', which holds only '*RefusalFields.generated.cs' and '*RefusalFields.cs' files.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every folder under one generated wiring folder, which holds files only, and every file in it outside its admitted generated files.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute folder that holds the generated wiring files.</param>
+    /// <param name="kind">The folder kind as printed in a finding, such as Telemetry, Security or Refusals.</param>
+    /// <param name="admitted">The admitted file names, matched without regard to case.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckGeneratedWiringLevel(ConsumerConfig config, string folder, string kind, string[] admitted, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(folder, findings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{kind}/', which holds files only.", child, 1, null));
+        }
+
+        var held = string.Join(", ", admitted.Select(name => $"'{name}'"));
+
+        foreach (var file in ChildFiles(folder, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (admitted.Any(name => string.Equals(fileName, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{kind}/', which holds only {held}.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every folder under a module Startup folder, which holds files only, and every file in it outside the startup validators, checks, options validators, module initializers and generated files, including the generated module wiring file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="startup">The absolute Startup folder of one module.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>

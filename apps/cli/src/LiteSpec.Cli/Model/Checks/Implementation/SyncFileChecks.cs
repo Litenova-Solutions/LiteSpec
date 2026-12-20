@@ -333,6 +333,18 @@ internal static class SyncFileChecks
 
                 ReportUnauthorized(model, file.AbsolutePath, sibling, findings, reportedUnauthorized);
             }
+
+            var stem = StemOf(file.AbsolutePath);
+            var legacyGeneratedFolder = Path.Combine(folder, "Generated");
+            var legacyCompanion = Path.Combine(legacyGeneratedFolder, stem + ".cs");
+
+            if (Directory.Exists(legacyGeneratedFolder)
+                && File.Exists(legacyCompanion)
+                && IsPartialCompanion(legacyCompanion, stem)
+                && !IsSanctionedPartial(model, legacyCompanion, file.AbsolutePath, GeneratedContentOf(generatedContent, file.AbsolutePath)))
+            {
+                ReportUnauthorized(model, file.AbsolutePath, legacyCompanion, findings, reportedUnauthorized);
+            }
         }
     }
 
@@ -377,6 +389,14 @@ internal static class SyncFileChecks
             && sameDirectory
             && stem.EndsWith("Validator", StringComparison.OrdinalIgnoreCase)
             && HasPartialVoidMethod(generatedContent, "ValidateCrossFieldRules"))
+        {
+            return true;
+        }
+
+        if (exactName
+            && sameDirectory
+            && stem.EndsWith("Module", StringComparison.OrdinalIgnoreCase)
+            && HasPartialVoidMethod(generatedContent, "ConfigureCustomAdapters"))
         {
             return true;
         }

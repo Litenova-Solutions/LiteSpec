@@ -73,6 +73,8 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "Messaging", StringComparison.OrdinalIgnoreCase))
             {
+                // Files only: the outbox wiring and event decisions generated files sit here
+                // beside the hand-written message pipeline pieces.
                 CheckUseCaseFilesOnly(config, child, "folder", findings);
                 continue;
             }
@@ -293,6 +295,7 @@ internal static partial class ClosedFolderChecks
         var modelSetup = moduleName + "ModelConfiguration.cs";
         var dbContext = moduleName + "DbContext.cs";
         var persistenceRegistry = moduleName + "PersistenceRegistry.generated.cs";
+        var storeJsonConfiguration = moduleName + "StoreJsonConfiguration.generated.cs";
         var expectedSetup = $"'{storeSetup}' and '{modelSetup}'";
 
         foreach (var file in ChildFiles(persistence, findings))
@@ -308,6 +311,7 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(checkedName, modelSetup, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(checkedName, dbContext, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, persistenceRegistry, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, storeJsonConfiguration, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "IChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "ChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "MartenDocumentRepository.generated.cs", StringComparison.OrdinalIgnoreCase)

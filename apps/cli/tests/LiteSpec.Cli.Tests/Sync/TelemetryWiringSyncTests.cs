@@ -96,7 +96,7 @@ public sealed class TelemetryWiringSyncTests
 
         Assert.Empty(errors);
         var file = Assert.Single(files, candidate => candidate.AbsolutePath.EndsWith("TelemetryWiring.generated.cs", StringComparison.Ordinal));
-        Assert.EndsWith(Path.Combine("Library.Lending", "Generated", "TelemetryWiring.generated.cs"), file.AbsolutePath);
+        Assert.EndsWith(Path.Combine("Library.Lending", "Application", "Telemetry", "TelemetryWiring.generated.cs"), file.AbsolutePath);
         Assert.Contains("namespace Library.Lending;", file.Content);
         Assert.Contains("new UseCaseTelemetry(\"use-case/lending.borrow-copy\", \"rule/lending.copy-active\", \"lending.copy-not-available,lending.rule-not-stated\")", file.Content);
     }
@@ -115,7 +115,7 @@ public sealed class TelemetryWiringSyncTests
         var file = Assert.Single(
             plan.Files,
             candidate => candidate.AbsolutePath.EndsWith("TelemetryWiring.generated.cs", StringComparison.Ordinal));
-        Assert.EndsWith(Path.Combine("Library.Lending", "Generated", "TelemetryWiring.generated.cs"), file.AbsolutePath);
+        Assert.EndsWith(Path.Combine("Library.Lending", "Application", "Telemetry", "TelemetryWiring.generated.cs"), file.AbsolutePath);
         Assert.Contains("public static class LendingTelemetryWiring", file.Content);
         Assert.Contains("public const string UseCaseAttribute = \"litespec.use_case\";", file.Content);
         Assert.Contains("\"use-case/lending.list-loans\"", file.Content);
@@ -285,7 +285,11 @@ public sealed class TelemetryWiringSyncTests
         using var consumer = ModelFixture.Prepare("small");
         using var server = TestSmokeServer.Start(_ => (200, "{}"));
         ConfigureTelemetryAndProduction(consumer.Path, server.BaseUrl);
-        File.Delete(Path.Combine(consumer.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "TelemetryWiring.generated.cs"));
+        var generatedPath = Path.Combine(consumer.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Telemetry", "TelemetryWiring.generated.cs");
+        if (File.Exists(generatedPath))
+        {
+            File.Delete(generatedPath);
+        }
 
         var fake = new FakeProductionProcessRunner();
         var (status, stdout, _) = ProductionSmokeCommandTests.RunSmoke(
@@ -322,7 +326,8 @@ public sealed class TelemetryWiringSyncTests
             "src",
             "Modules",
             "Library.Lending",
-            "Generated",
+            "Application",
+            "Telemetry",
             "TelemetryWiring.generated.cs");
         var tampered = File.ReadAllText(generatedPath).Replace("litespec.refusal", "litespec.other", StringComparison.Ordinal);
         File.WriteAllText(generatedPath, tampered);
@@ -373,7 +378,11 @@ public sealed class TelemetryWiringSyncTests
     public void VerifyCommandChecksTelemetryWiringWhenConfigured()
     {
         using var consumer = ModelFixture.Prepare("small");
-        File.Delete(Path.Combine(consumer.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "TelemetryWiring.generated.cs"));
+        var generatedPath = Path.Combine(consumer.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Telemetry", "TelemetryWiring.generated.cs");
+        if (File.Exists(generatedPath))
+        {
+            File.Delete(generatedPath);
+        }
 
         var unsynced = TestCli.Run("verify", "--probes", "--root", consumer.Path, "--allow-empty");
         Assert.Equal(1, unsynced.Status);

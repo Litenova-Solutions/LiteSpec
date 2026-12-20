@@ -25,8 +25,8 @@ public sealed class FactoryEnforcementMetaTests
     const string LoanBorrowedEventPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedDomainEvent.cs";
     const string LoanGeneratedPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.generated.cs";
     const string LendingModulePath = "apps/api/src/Modules/Library.Lending/LendingModule.cs";
-    const string LendingModuleWiringPath = "apps/api/src/Modules/Library.Lending/Generated/LendingModuleWiring.generated.cs";
-    const string OutboxWiringPath = "apps/api/src/Modules/Library.Lending/Generated/OutboxWiring.generated.cs";
+    const string LendingModuleWiringPath = "apps/api/src/Modules/Library.Lending/Application/Startup/LendingModuleWiring.generated.cs";
+    const string OutboxWiringPath = "apps/api/src/Modules/Library.Lending/Infrastructure/Messaging/LendingOutboxWiring.generated.cs";
 
     /// <summary>The output of building one scratch project that plants every new analyzer violation.</summary>
     static readonly Lazy<string> ScratchBuildOutput = new(BuildScratchProject);
@@ -472,7 +472,7 @@ public sealed class FactoryEnforcementMetaTests
         ReplaceInFile(
             temp.Path,
             LendingModuleWiringPath,
-            "        outbox.HarvestDomainEvents<Loan>(\n            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),\n            aggregate => aggregate.DrainDomainEvents());\n",
+            "        new OutboxHarvestEntry(\"Loan\"),\n",
             string.Empty);
         ReplaceInFile(
             temp.Path,

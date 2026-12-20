@@ -12,13 +12,13 @@ namespace LiteSpec.Cli.Sync;
 ///     every stored type the records determine for the module, namely each aggregate typed
 ///     identifier, each single-value Domain value wrapper a part declares, and each
 ///     closed-set or States hierarchy with its base type, its sealed case types and the
-///     stable discriminator of every case. Beside that metadata the file carries the
+///     stable discriminator of every case. A separate generated file carries the
 ///     executable store JSON configuration of the module, registering one coded value
 ///     converter per closed set and one discriminated hierarchy converter per States
-///     hierarchy. The file carries no implements mark of its own because it lists many
-///     records at once; the GeneratedCode attribute marks it as generated instead. This
-///     renderer also renders the sealed product DbContext wiring under the EF Core
-///     binding: one set per stored entity and the registration of every generated
+///     hierarchy. The registry file carries no implements mark of its own because it
+///     lists many records at once; the GeneratedCode attribute marks it as generated
+///     instead. This renderer also renders the sealed product DbContext wiring under the
+///     EF Core binding: one set per stored entity and the registration of every generated
 ///     entity configuration.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -78,41 +78,24 @@ static class PersistenceRegistryRenderer
         IReadOnlyList<DbContextEntity> Entities);
 
     /// <summary>
-    ///     Renders one module persistence registry as C#: the header, one generated static
-    ///     class holding the typed identifiers, the value wrappers, the closed-set
+    ///     Renders one module persistence registry as C#: the header and one generated
+    ///     static class holding the typed identifiers, the value wrappers, the closed-set
     ///     hierarchies and the States hierarchies of the module as literal lists in record
-    ///     order, and, when a hierarchy declares cases, the executable store JSON
-    ///     configuration class that registers the converters of those hierarchies.
+    ///     order. The executable store JSON configuration renders in its own file through
+    ///     <see cref="RenderStoreJsonConfigurationDotnet" />.
     /// </summary>
     /// <param name="registry">The module registry and its stored types.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
     /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
-    /// <param name="emitStoreJsonConfiguration">Whether to emit the executable <c>IStoreJsonConfiguration</c> class beside the registry; false under the marten dialect, when a hand-written <c>{Module}StoreConfiguration.cs</c> already owns it, or when a Platform project stands in the consumer without declaring the interface.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Registry registry, string @namespace, string version, bool emitStoreJsonConfiguration = true)
+    public static string RenderDotnet(Registry registry, string @namespace, string version)
     {
-        var hasExecutables = emitStoreJsonConfiguration
-            && (registry.ClosedSets.Any(hierarchy => hierarchy.Cases.Count > 0)
-                || registry.StateHierarchies.Any(hierarchy => hierarchy.Cases.Count > 0));
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
             "System.CodeDom.Compiler",
             "System.Collections.Generic",
             "System.Diagnostics.CodeAnalysis",
         };
-
-        if (hasExecutables)
-        {
-            usings.Add("System");
-            usings.Add("System.Text.Json");
-            usings.Add(@namespace.Split('.')[0] + ".Platform.Persistence");
-            usings.Add(@namespace.Split('.')[0] + ".Platform.Persistence.Serialization");
-
-            foreach (var hierarchy in registry.ClosedSets.Concat(registry.StateHierarchies))
-            {
-                usings.Add(hierarchy.NamespaceName);
-            }
-        }
 
         var lines = new List<string>
         {
@@ -158,11 +141,61 @@ static class PersistenceRegistryRenderer
         AddHierarchies(lines, "StateHierarchies", "The States hierarchies of the aggregates, each with its case discriminators.", registry.StateHierarchies);
         lines.Add("}");
 
-        if (hasExecutables)
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the executable store JSON configuration of one module as its own C#
+    ///     file: the header and one generated sealed class registering one coded value
+    ///     converter per closed set and one discriminated hierarchy converter per States
+    ///     hierarchy. Returns null when no hierarchy of the module declares a case, so
+    ///     no executable configuration file stands beside a metadata-only registry.
+    /// </summary>
+    /// <param name="registry">The module registry whose hierarchies the configuration registers.</param>
+    /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    /// <returns>The file text with LF line endings, or null when no hierarchy declares a case.</returns>
+    public static string? RenderStoreJsonConfigurationDotnet(Registry registry, string @namespace, string version)
+    {
+        if (!registry.ClosedSets.Any(hierarchy => hierarchy.Cases.Count > 0)
+            && !registry.StateHierarchies.Any(hierarchy => hierarchy.Cases.Count > 0))
         {
-            lines.Add("");
-            AddStoreJsonConfigurationOf(lines, registry);
+            return null;
         }
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal)
+        {
+            "System",
+            "System.CodeDom.Compiler",
+            "System.Collections.Generic",
+            "System.Diagnostics.CodeAnalysis",
+            "System.Text.Json",
+            @namespace.Split('.')[0] + ".Platform.Persistence",
+            @namespace.Split('.')[0] + ".Platform.Persistence.Serialization",
+        };
+
+        foreach (var hierarchy in registry.ClosedSets.Concat(registry.StateHierarchies))
+        {
+            usings.Add(hierarchy.NamespaceName);
+        }
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated />",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        AddStoreJsonConfigurationOf(lines, registry, version);
 
         return string.Join('\n', lines) + "\n";
     }
@@ -170,7 +203,8 @@ static class PersistenceRegistryRenderer
     /// <summary>Adds the executable store JSON configuration of one module: one coded value converter per closed set, keyed by its discriminator codes, and one discriminated hierarchy converter per States hierarchy, keyed by the $kind discriminator.</summary>
     /// <param name="lines">The output lines to append the configuration class to.</param>
     /// <param name="registry">The module registry whose hierarchies the configuration registers.</param>
-    private static void AddStoreJsonConfigurationOf(List<string> lines, Registry registry)
+    /// <param name="version">The LiteSpec release version the GeneratedCode attribute names.</param>
+    private static void AddStoreJsonConfigurationOf(List<string> lines, Registry registry, string version)
     {
         var duplicatedBases = registry.ClosedSets.Concat(registry.StateHierarchies)
             .GroupBy(hierarchy => hierarchy.BaseType, StringComparer.Ordinal)
@@ -182,6 +216,7 @@ static class PersistenceRegistryRenderer
             duplicatedBases.Contains(hierarchy.BaseType) ? hierarchy.NamespaceName + "." + typeName : typeName;
 
         lines.Add($"/// <summary>The executable store JSON configuration of the {SyncNaming.EscapeXml(registry.Module)} module: coded closed sets by their code and States hierarchies by $kind.</summary>");
+        lines.Add($"[GeneratedCode(\"LiteSpec\", \"{SyncNaming.EscapeLiteral(version)}\")]");
         lines.Add($"internal sealed class {registry.ModulePascal}StoreJsonConfiguration : IStoreJsonConfiguration");
         lines.Add("{");
         lines.Add("    /// <inheritdoc />");
@@ -323,7 +358,7 @@ static class PersistenceRegistryRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Collects the generated product DbContext wiring file under the EF Core binding: one set and one configuration registration per stored aggregate and read model, written once beside the first module Persistence folder.</summary>
+    /// <summary>Collects the generated product DbContext wiring file under the EF Core binding: one set and one configuration registration per stored aggregate and read model, written once in the product Platform persistence folder when one exists and otherwise beside the first module Persistence folder.</summary>
     /// <param name="model">The built project model holding the aggregate and read-model records.</param>
     /// <param name="target">The validated sync target carrying the closed persistence dialect.</param>
     /// <param name="files">The output list to append the generated file to.</param>
@@ -409,10 +444,7 @@ static class PersistenceRegistryRenderer
             .ThenBy(entity => entity.EntityNamespace, StringComparer.Ordinal)
             .ToList();
         var root = ordered[0].EntityNamespace.Split('.')[0];
-        var folder = Path.Combine(
-            SyncPlan.ResolveDotnetFolder(model.Config.Root, target, ordered[0].Module),
-            "Infrastructure",
-            "Persistence");
+        var folder = DbContextFolderOf(model, target, root, ordered[0].Module);
         var typeName = root + "DbContext";
 
         if (HasHandWrittenProductDbContext(model.Config.Root, root, typeName))
@@ -424,6 +456,47 @@ static class PersistenceRegistryRenderer
         var wiring = new DbContextWiring(typeName, root + ".Platform.Persistence", ordered);
 
         return (path, wiring);
+    }
+
+    /// <summary>
+    ///     Resolves the folder of the generated product DbContext: the product Platform
+    ///     persistence folder when one exists on disk, either under the configured
+    ///     Platform root or under <c>apps/api/src</c>, and otherwise the Infrastructure
+    ///     Persistence folder of the first stored-entity module, where the generated
+    ///     DbContext stood before the Platform folder preference.
+    /// </summary>
+    /// <param name="model">The built project model holding the consumer configuration.</param>
+    /// <param name="target">The validated sync target resolving the first module folder.</param>
+    /// <param name="root">The product root namespace stem, such as Library.</param>
+    /// <param name="firstModule">The kebab-case module of the first stored entity.</param>
+    /// <returns>The absolute DbContext folder.</returns>
+    private static string DbContextFolderOf(ProjectModel model, SyncTarget target, string root, string firstModule)
+    {
+        var candidates = new List<string>();
+
+        if (model.Config.PlatformRoot is { Length: > 0 } platformRoot)
+        {
+            candidates.Add(Path.Combine(platformRoot, "Persistence"));
+        }
+
+        if (model.Config.Root is { Length: > 0 } consumerRoot)
+        {
+            candidates.Add(Path.Combine(consumerRoot, "apps", "api", "src", root + ".Platform", "Persistence"));
+            candidates.Add(Path.Combine(consumerRoot, "apps", "api", "src", "Platform", "Persistence"));
+        }
+
+        foreach (var candidate in candidates)
+        {
+            if (Directory.Exists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return Path.Combine(
+            SyncPlan.ResolveDotnetFolder(model.Config.Root, target, firstModule),
+            "Infrastructure",
+            "Persistence");
     }
 
     /// <summary>Whether a hand-written product DbContext already stands under the Platform or Hosts folder: a non-generated C# file named for the context type, or a non-generated C# file declaring the context class.</summary>
@@ -576,7 +649,7 @@ static class PersistenceRegistryRenderer
         lines.Add("    ];");
     }
 
-    /// <summary>Collects one generated persistence registry file per module whose aggregates determine stored types.</summary>
+    /// <summary>Collects one generated persistence registry file per module whose aggregates determine stored types, beside the separate generated store JSON configuration file when the module hierarchies declare cases and the configuration is emitted.</summary>
     /// <param name="model">The built project model holding the aggregate records.</param>
     /// <param name="target">The validated persistence-registry sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -617,21 +690,27 @@ static class PersistenceRegistryRenderer
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
                 "Infrastructure",
                 "Persistence");
-            var folder = Path.Combine(
-                SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
-                "Generated");
 
             var emitStoreJson = ShouldEmitStoreJsonConfiguration(model, isMarten, persistenceFolder, registry.ModulePascal, moduleNamespace);
+            var persistenceNamespace = moduleNamespace + ".Infrastructure.Persistence";
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, "PersistenceRegistry.generated.cs"),
-                RenderDotnet(registry, moduleNamespace + ".Infrastructure.Persistence", version, emitStoreJson)));
+                Path.Combine(persistenceFolder, $"{registry.ModulePascal}PersistenceRegistry.generated.cs"),
+                RenderDotnet(registry, persistenceNamespace, version)));
+
+            if (emitStoreJson
+                && RenderStoreJsonConfigurationDotnet(registry, persistenceNamespace, version) is { } storeJsonConfiguration)
+            {
+                files.Add(new SyncPlan.SyncedFile(
+                    Path.Combine(persistenceFolder, $"{registry.ModulePascal}StoreJsonConfiguration.generated.cs"),
+                    storeJsonConfiguration));
+            }
         }
 
         CollectDbContext(model, target, files);
     }
 
-    /// <summary>Whether the executable store JSON configuration class is emitted beside one module registry: never under the marten persistence dialect, never when a hand-written store configuration file for the module already owns it, and never when a Platform project stands in the consumer without declaring the <c>IStoreJsonConfiguration</c> interface it implements.</summary>
+    /// <summary>Whether the executable store JSON configuration class is emitted in its own file beside one module registry: never under the marten persistence dialect, never when a hand-written store configuration file or a hand-written store JSON configuration file for the module already owns the type, and never when a Platform project stands in the consumer without declaring the <c>IStoreJsonConfiguration</c> interface it implements. A hand-written suppressor does not suppress the registry file itself, and suppression is bypassed under a suppression-bypassing build.</summary>
     /// <param name="model">The built project model holding the aggregate records and the consumer configuration.</param>
     /// <param name="isMarten">Whether the resolved persistence dialect is marten.</param>
     /// <param name="persistenceFolder">The module Infrastructure Persistence folder holding a hand-written store configuration when one exists.</param>
@@ -645,9 +724,21 @@ static class PersistenceRegistryRenderer
             return false;
         }
 
-        if (File.Exists(Path.Combine(persistenceFolder, $"{modulePascal}StoreConfiguration.cs")))
+        if (!SyncPlan.CurrentOptions.BypassSuppression)
         {
-            return false;
+            var storeConfigurationPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreConfiguration.cs");
+
+            if (File.Exists(storeConfigurationPath) && !SyncPlan.IsDeletedPath(storeConfigurationPath))
+            {
+                return false;
+            }
+
+            var handWrittenPath = Path.Combine(persistenceFolder, $"{modulePascal}StoreJsonConfiguration.cs");
+
+            if (File.Exists(handWrittenPath) && !SyncPlan.IsDeletedPath(handWrittenPath))
+            {
+                return false;
+            }
         }
 
         return !HasPlatformProject(model, moduleNamespace)

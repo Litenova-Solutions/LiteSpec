@@ -85,10 +85,10 @@ internal static partial class ClosedFolderChecks
     /// <summary>The sorted C# source files of each model, built once per model so a folder lookup slices the sorted files instead of scanning every file.</summary>
     static readonly ConditionalWeakTable<ProjectModel, SourceFileIndex> SourceFileIndexes = new();
 
-    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, the agent tool adapters beside the HTTP endpoints, and the Generated folder that holds only generated files.</summary>
+    /// <summary>Fixed folders at a module project root, whatever its aggregates, use cases, ports, triggers and read models declare: the layers, with the optional read models beside Domain and Ports, and the agent tool adapters beside the HTTP endpoints. No Generated folder sits at a module root: each generated module-level file sits in its explicit architectural home.</summary>
     static readonly HashSet<string> ModuleFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp", "Generated",
+        "Domain", "Application", "Ports", "ReadModels", "Infrastructure", "WebApi", "Mcp",
     };
 
     /// <summary>Fixed folders under one aggregate in Domain: its states, child entities, values, typed identifiers, events, refusals, policies, and the use case folders under UseCases.</summary>
@@ -97,10 +97,10 @@ internal static partial class ClosedFolderChecks
         "States", "Entities", "Values", "Identifiers", "Events", "Exceptions", "Policies", "UseCases",
     };
 
-    /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its process homes, its notifications, its settings and its startup validators.</summary>
+    /// <summary>Fixed folders under a module Application folder: its use cases, its trigger homes, its process homes, its notifications, its settings, its startup validators, its telemetry wiring, its security permissions and its refusal codes.</summary>
     static readonly HashSet<string> ApplicationFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "UseCases", "Reactions", "Jobs", "Processes", "Notifications", "Settings", "Startup",
+        "UseCases", "Reactions", "Jobs", "Processes", "Notifications", "Settings", "Startup", "Telemetry", "Security", "Refusals",
     };
 
     /// <summary>Fixed folders under a module Infrastructure folder besides its adapter folders: its persistence, its message pipeline pieces and its HTTP pipeline pieces.</summary>

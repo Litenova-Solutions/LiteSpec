@@ -1034,6 +1034,34 @@ internal static class ClosedTestFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "Scenarios", StringComparison.OrdinalIgnoreCase))
+            {
+                if (layer == TestLayer.Application)
+                {
+                    CheckScenarios(context, child);
+                }
+                else
+                {
+                    Drift(context, child, $"Folder '{Relative(context, child)}' sits in module '{module}', which holds no Scenarios folder outside Integration tests.");
+                }
+
+                continue;
+            }
+
+            if (string.Equals(name, "Calculations", StringComparison.OrdinalIgnoreCase))
+            {
+                if (layer == TestLayer.Domain)
+                {
+                    CheckCalculations(context, child);
+                }
+                else
+                {
+                    Drift(context, child, $"Folder '{Relative(context, child)}' sits in module '{module}', which holds no Calculations folder outside per-module UnitTests.");
+                }
+
+                continue;
+            }
+
             if (TriggerContainers.Contains(name))
             {
                 if (layer == TestLayer.Application)
@@ -1164,6 +1192,57 @@ internal static class ClosedTestFolderChecks
             {
                 Drift(context, file, $"File '{Relative(context, file)}' sits in Generated/, which holds only synced '.generated.cs' files.");
             }
+        }
+    }
+
+    /// <summary>Reports every subfolder under a Scenarios folder and every file in it outside the generated scenario test files and the clonable scenario store file: the folder holds one generated file per scenario.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="folder">The absolute Scenarios folder.</param>
+    private static void CheckScenarios(Context context, string folder)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits in Scenarios/, which holds files only.");
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if ((fileName.EndsWith("ScenarioTests.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "ScenarioTests.generated.cs".Length)
+                || string.Equals(fileName, "IClonableScenarioStore.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Drift(context, file, $"File '{Relative(context, file)}' sits in Scenarios/, which holds only '*ScenarioTests.generated.cs' files and 'IClonableScenarioStore.generated.cs'.");
+        }
+    }
+
+    /// <summary>Reports every subfolder under a Calculations folder and every file in it outside the generated calculation example and row files: the folder holds the generated examples for the module unit tests.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="folder">The absolute Calculations folder.</param>
+    private static void CheckCalculations(Context context, string folder)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits in Calculations/, which holds files only.");
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if ((fileName.EndsWith("Examples.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "Examples.generated.cs".Length)
+                || (fileName.EndsWith("Row.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "Row.generated.cs".Length))
+            {
+                continue;
+            }
+
+            Drift(context, file, $"File '{Relative(context, file)}' sits in Calculations/, which holds only '*Examples.generated.cs' and '*Row.generated.cs' files.");
         }
     }
 

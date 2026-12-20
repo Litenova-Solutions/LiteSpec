@@ -20,7 +20,7 @@ internal sealed class HealthCheckStoreConfiguration
         var mapping = options.Schema.For<HealthCheck>();
         mapping.DatabaseSchemaName("health");
         mapping.DocumentAlias("health_checks");
-        mapping.Identity(entity => entity.Id);
+        mapping.Identity(entity => entity.Id!);
         mapping.UseOptimisticConcurrency(true);
     }
 }

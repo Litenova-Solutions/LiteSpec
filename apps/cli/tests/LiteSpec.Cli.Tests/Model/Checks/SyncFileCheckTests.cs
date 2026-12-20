@@ -19,7 +19,7 @@ public sealed class SyncFileCheckTests
 
         var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("/Generated/RefusalCodes.generated.cs", drift.Message, StringComparison.Ordinal);
+        Assert.Contains("/Application/Refusals/RefusalCodes.generated.cs", drift.Message, StringComparison.Ordinal);
         Assert.Contains("missing", drift.Message, StringComparison.Ordinal);
     }
 
@@ -95,7 +95,7 @@ public sealed class SyncFileCheckTests
         return model;
     }
 
-    /// <summary>The refusal codes file the sync plan renders for the model, under the module Generated folder.</summary>
+    /// <summary>The refusal codes file the sync plan renders for the model, under the module Application/Refusals folder.</summary>
     /// <param name="model">The project model holding the refusal.</param>
     /// <returns>The planned refusal codes file.</returns>
     static SyncPlan.SyncedFile PlannedRefusalCodes(ProjectModel model)
@@ -107,7 +107,7 @@ public sealed class SyncFileCheckTests
         return Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith(
-                Path.Combine("Generated", "RefusalCodes.generated.cs"),
+                Path.Combine("Application", "Refusals", "RefusalCodes.generated.cs"),
                 StringComparison.Ordinal));
     }
 

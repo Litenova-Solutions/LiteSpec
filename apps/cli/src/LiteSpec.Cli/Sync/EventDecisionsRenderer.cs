@@ -7,6 +7,9 @@ namespace LiteSpec.Cli.Sync;
 ///     constant per event and a dictionary from each event identifier to its decision, so a
 ///     consumer's startup check compares against data instead of typed lists. Each decision
 ///     is the outcome the outbox decision check derives from the records, in the same words.
+///     The sync plan writes each module's table to
+///     <c>Infrastructure/Messaging/EventDecisions.generated.cs</c> beside the module's
+///     <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class EventDecisionsRenderer

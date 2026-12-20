@@ -658,6 +658,8 @@ internal static class TestPlacementChecks
         string.Equals(name, "Support", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "Infrastructure", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "Generated", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Scenarios", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "Calculations", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "Reactions", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "Jobs", StringComparison.OrdinalIgnoreCase)
         || string.Equals(name, "Processes", StringComparison.OrdinalIgnoreCase)

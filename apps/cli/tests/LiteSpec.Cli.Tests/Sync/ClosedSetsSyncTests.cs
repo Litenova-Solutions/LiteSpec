@@ -12,16 +12,16 @@ public sealed class ClosedSetsSyncTests
     private static readonly ClosedSetsRenderer.ClosedSet LoanKindSet =
         new("rule-table/lending.loan-kind", "loan-kind", ["standard", "reference-only", "48-hour"]);
 
-    /// <summary>A closed set renders nested const classes and no record hierarchy.</summary>
+    /// <summary>A closed set renders its own standalone top-level const class and no record hierarchy.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ConstModeRendersNoRecordHierarchy()
     {
-        var text = ClosedSetsRenderer.RenderDotnet("lending", [LoanKindSet], "Library.Lending");
+        var text = ClosedSetsRenderer.RenderSetDotnet(LoanKindSet, "Library.Lending.Domain.Values");
 
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
-        Assert.Contains("public static class LendingClosedSets", text);
-        Assert.Contains("public static class LoanKind", text);
+        Assert.Contains("public static class LoanKindClosedSet", text);
+        Assert.DoesNotContain("LendingClosedSets", text);
         Assert.Contains("public const string Standard = \"standard\";", text);
         Assert.Contains("public const string _48Hour = \"48-hour\";", text);
         Assert.DoesNotContain("abstract record", text);
@@ -30,15 +30,15 @@ public sealed class ClosedSetsSyncTests
         Assert.DoesNotContain("FromCode", text);
     }
 
-    /// <summary>The const rendering compiles on its own with no companion, and at runtime every nested const carries its declared value.</summary>
+    /// <summary>The const rendering compiles on its own with no companion, and at runtime every const carries its declared value.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ConstModeCompilesAndCarriesValuesAtRuntime()
     {
-        var text = ClosedSetsRenderer.RenderDotnet("lending", [LoanKindSet], "Library.Lending");
+        var text = ClosedSetsRenderer.RenderSetDotnet(LoanKindSet, "Library.Lending.Domain.Values");
 
         var assembly = EmitAssembly(text);
-        var loanKind = assembly.GetType("Library.Lending.LendingClosedSets+LoanKind", throwOnError: true)!;
+        var loanKind = assembly.GetType("Library.Lending.Domain.Values.LoanKindClosedSet", throwOnError: true)!;
         Assert.Equal("standard", loanKind.GetField("Standard")!.GetValue(null));
         Assert.Equal("reference-only", loanKind.GetField("ReferenceOnly")!.GetValue(null));
         Assert.Equal("48-hour", loanKind.GetField("_48Hour")!.GetValue(null));
@@ -49,17 +49,27 @@ public sealed class ClosedSetsSyncTests
     [Fact]
     public void EmptyClosedSetCompilesCleanly()
     {
-        var text = ClosedSetsRenderer.RenderDotnet(
-            "lending",
-            [new ClosedSetsRenderer.ClosedSet("rule-table/lending.loan-kind", "loan-kind", [])],
-            "Library.Lending");
+        var text = ClosedSetsRenderer.RenderSetDotnet(
+            new ClosedSetsRenderer.ClosedSet("rule-table/lending.loan-kind", "loan-kind", []),
+            "Library.Lending.Domain.Values");
 
         Assert.Contains("public static class LoanKind", text);
         Assert.DoesNotContain("public const string", text);
 
         var assembly = EmitAssembly(text);
-        var loanKind = assembly.GetType("Library.Lending.LendingClosedSets+LoanKind", throwOnError: true)!;
+        var loanKind = assembly.GetType("Library.Lending.Domain.Values.LoanKindClosedSet", throwOnError: true)!;
         Assert.Empty(loanKind.GetFields(BindingFlags.Public | BindingFlags.Static));
+    }
+
+    /// <summary>The home rendering still renders nested const classes for callers that render a whole home at once.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HomeRenderingStillRendersNestedClasses()
+    {
+        var text = ClosedSetsRenderer.RenderDotnet("lending", [LoanKindSet], "Library.Lending");
+
+        Assert.Contains("public static class LendingClosedSets", text);
+        Assert.Contains("public static class LoanKind", text);
     }
 
     /// <summary>Compiles the given sources against the trusted platform assemblies, requires a clean emit, and loads the emitted assembly.</summary>

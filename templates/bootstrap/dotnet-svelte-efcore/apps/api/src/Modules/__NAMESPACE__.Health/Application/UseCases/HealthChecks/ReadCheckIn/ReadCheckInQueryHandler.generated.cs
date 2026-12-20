@@ -44,6 +44,6 @@ internal sealed class ReadCheckInQueryHandler : IQueryHandler<ReadCheckInQuery, 
             throw new HealthCheckNotFoundDomainException();
         }
 
-        return new ReadCheckInQueryResult(healthCheck.Id, healthCheck.RecordedAt.Value, healthCheck.Note.Value, healthCheck.State.Code);
+        return new ReadCheckInQueryResult(healthCheck.Id, healthCheck.RecordedAt, healthCheck.Note, healthCheck.State.Code);
     }
 }

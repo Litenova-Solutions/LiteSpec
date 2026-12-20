@@ -42,9 +42,11 @@ Rulebooks code lives in `src/Rulebooks/` beside `src/Modules/`: one project per 
 
 ### The Module Tree
 
-Every module organizes its code as the module tree: one `Generated/` folder holding only sealed generated module-level files, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, one `ReadModels/` folder holding one folder per declared read model of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level use case, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate and by read model, `Messaging/`, `Pipeline/`, and one adapter folder per port.
+Every module organizes its code as the module tree: one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, one `ReadModels/` folder holding one folder per declared read model of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus one folder per module-level use case, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate and by read model, `Messaging/`, `Pipeline/`, and one adapter folder per port.
 
-Only the optional `{Module}Module.cs` partial hook file, implementing `partial void ConfigureCustomAdapters(...)`, and the `{Product}.{Module}.csproj` project file sit at the module root beside `Generated/`, `Domain/`, `Application/`, `ReadModels/`, `Ports/`, `Infrastructure/`, `WebApi/`, and `Mcp/`. The sibling `{Product}.{Module}.Contracts` project holds the public surface grouped by aggregate, and other modules reference nothing outside it.
+No `Generated/` folder sits at a module root: the generated entry partial sits at the root beside the hook file, module wiring sits in `Application/Startup/`, telemetry wiring in `Application/Telemetry/`, permissions in `Application/Security/`, refusal codes in `Application/Refusals/`, refusal fields in `WebApi/Refusals/`, outbox wiring and event decisions in `Infrastructure/Messaging/`, the persistence registry and store JSON configuration in `Infrastructure/Persistence/`, transitions in `Domain/{Aggregates}/States/`, and closed sets in `Domain/Values/` or `Domain/Rulebooks/`.
+
+Only the optional `{Module}Module.cs` partial hook file, implementing `partial void ConfigureCustomAdapters(...)`, its `{Module}Module.generated.cs` partial file, and the `{Product}.{Module}.csproj` project file sit at the module root beside `Domain/`, `Application/`, `ReadModels/`, `Ports/`, `Infrastructure/`, `WebApi/`, and `Mcp/`. The sibling `{Product}.{Module}.Contracts` project holds the public surface grouped by aggregate, and other modules reference nothing outside it.
 
 A command writing one aggregate sits in the aggregate folder its record names, and a command writing two or more aggregates sits under the `Module/` segment of each layer folder with its module-level record: the record tree groups the rest by aggregate, and the code mirrors the records.
 
@@ -54,7 +56,8 @@ The Claimwick spending module shows the tree:
 
 ```text
 Spending/
-  Generated/               sealed generated module wiring and registry files only
+  SpendingModule.cs        optional hand-written partial hook file
+  SpendingModule.generated.cs generated entry partial file at the module root
   Contracts/
     Expenses/              ExpenseId, Events/ExpenseReimbursedModuleEvent.generated.cs, ReadExpense/
     ReadExpenseDirectory/  a public module-level query
@@ -97,8 +100,11 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Level | Allowed folders |
 |:---|:---|
 | Product root | `Domain/`, `Application/`, `Infrastructure/`, `WebApi/`, one per declared module |
-| Module | `Generated/`, `Domain/`, `Application/`, `ReadModels/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`; only the optional `{Module}Module.cs` partial hook file, implementing `partial void ConfigureCustomAdapters(...)`, and the `{Product}.{Module}.csproj` project file sit at the module root beside those folders |
-| Module `Generated/` | sealed generated module-level files only, each named `*.generated.cs`; no hand-written file and no hand-written companion |
+| Module | `Domain/`, `Application/`, `ReadModels/`, `Ports/`, `Infrastructure/`, `WebApi/`, `Mcp/`; only the optional `{Module}Module.cs` partial hook file, implementing `partial void ConfigureCustomAdapters(...)`, its `{Module}Module.generated.cs` partial file, and the `{Product}.{Module}.csproj` project file sit at the module root beside those folders; no `Generated/` folder |
+| Module `Application/Telemetry/` | the sealed generated `TelemetryWiring.generated.cs` file only; files only |
+| Module `Application/Security/` | the sealed generated `Permissions.generated.cs` file only; files only |
+| Module `Application/Refusals/` | the sealed generated `RefusalCodes.generated.cs` file only; files only |
+| Module `WebApi/Refusals/` | the sealed generated `{Module}RefusalFields.generated.cs` file; files only |
 | Contracts project root | one folder per aggregate with anything public, in the plural, and one folder per public module-level query; no files |
 | Contracts project `{Aggregates}/` | the aggregate identifier when another module carries it, the types facts or messages of more than one aggregate carry when the aggregate owns the concept, one `Events/` folder for facts about the aggregate another module consumes, and one folder per public query or public command of that aggregate; no other files |
 | Contracts project `{Aggregates}/Events/` | one sealed generated `<Root><Fact>ModuleEvent.generated.cs` file per consumed fact, flat with complex payload types as nested sealed records inside the event file; no `On{Fact}/` folder, no `Models/` subfolder, and no other files or folders |
@@ -107,15 +113,15 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Domain/Rulebooks/` | the dated static rule data only this module reads, with no interfaces and no dependency injection; files only |
 | Module `Domain/Services/` | the rare stateless domain services whose calculation spans aggregates of the module with no owning aggregate, flat as `{Concept}DomainService.cs` files only; no concept subfolders and no `Models/` subfolder |
 | Module `Domain/{Aggregates}/` | the hand-written root file `{Root}.cs` implementing the generated `partial void {Act}Body(...)` hooks, the generated root file declaring those hooks, the repository interface as the aggregate's only store interface, `States/`, `Entities/`, `Values/`, `Policies/`, `Events/`, `Exceptions/`, `Identifiers/`, and `UseCases/`; no other files or folders. An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder |
-| Module `Domain/{Aggregates}/States/` | the abstract state record with one sealed record per state; files only |
+| Module `Domain/{Aggregates}/States/` | the abstract state record with one sealed record per state, plus the sealed generated `{Root}Transitions.generated.cs` file; files only |
 | Module `Domain/{Aggregates}/Entities/` | the child entities of the aggregate; files only; omit when the aggregate has none |
-| Module `Domain/{Aggregates}/Values/` | the immutable value objects and closed-set hierarchies; files, plus one level of PascalCase concept subfolders |
+| Module `Domain/{Aggregates}/Values/` | the immutable value objects and closed-set hierarchies, including sealed generated `{Set}ClosedSet.generated.cs` files in `Domain/Values/` or `Domain/Rulebooks/`; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/Policies/` | pure single-aggregate domain rule types named `{Root}{Concept}Policy.cs`; files only |
 | Module `Domain/{Aggregates}/Events/` | the sealed generated immutable domain event records named `{Root}{Fact}DomainEvent.generated.cs`, flat with complex payload types as nested sealed records inside the event file; no `Models/` subfolder and no other files or folders |
 | Module `Domain/{Aggregates}/Exceptions/` | one exception per refusal rule; files, plus one level of PascalCase concept subfolders |
 | Module `Domain/{Aggregates}/UseCases/` | one folder per use case declared under that aggregate, in the exact PascalCase name of the use case; no files |
 | Module `Domain/{Aggregates}/UseCases/{UseCase}/` | the partial root file and the input records only that use case reads; files only |
-| Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, `Startup/`, each omitted when empty; no `Contexts/` folder and no other files or folders |
+| Module `Application/` | `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, `Startup/`, `Telemetry/`, `Security/`, `Refusals/`, each omitted when empty; no `Contexts/` folder and no other files or folders |
 | Module `Application/UseCases/` | one folder per use case declared under an aggregate the module owns, and one folder per module-level use case; no files |
 | Module `WebApi/{Aggregates}/`, `WebApi/Module/`, `Mcp/{Aggregates}/`, `Mcp/Module/` | one folder per use case declared under that aggregate, and one folder per module-level use case under `Module/`; no files |
 | Module `Application/Settings/` | the module options class; no other files |
@@ -123,11 +129,11 @@ The tree fixes every type's address: a reader moves from a Domain aggregate to i
 | Module `Ports/{Port}/` | the sealed generated interface `I{Port}.generated.cs`, where `{Port}` is `{Capability}{Role}` and `{Role}` is one of `Gateway`, `Client`, `Store`, `Reader`, `Writer`, `Sender`, `Parser`, `Renderer`, `Scanner`, `Registry`, or `Provider`, plus `Models/`; a `*Port` suffix, a bare noun, and a plural suffix are forbidden |
 | Module `Ports/{Port}/Models/` | every sealed generated signature type the interface names, directly or through another type in this folder, each named `*.generated.cs`; no flat signature type beside the interface |
 | Module `Infrastructure/` | `Persistence/`, `Messaging/`, `Pipeline/`, one folder per port the module implements |
-| Module `Infrastructure/Messaging/` | the module's message pipeline pieces: the domain-to-module event mapping, audit writers, and the resolvers and mappers the module registers into the message pipeline; files only |
+| Module `Infrastructure/Messaging/` | the module's message pipeline pieces: the domain-to-module event mapping, audit writers, and the resolvers and mappers the module registers into the message pipeline, plus `{Module}OutboxWiring.generated.cs` and `EventDecisions.generated.cs`; files only |
 | Module `Infrastructure/Pipeline/` | the module's HTTP pipeline pieces serving no single use case: middleware, authorization conditions, authentication handlers; files only, past 12 files one folder per protocol holding that protocol's wire types beside its pieces |
 | Module `Infrastructure/{Port}/` | the adapter class, its options class `{Adapter}Options.cs`, `Models/`, and collaborator files beside the adapter when the adapter needs them; several adapters of one port sit side by side |
 | Module `Infrastructure/{Port}/Models/` | the external system's wire types: requests, responses, file records |
-| Module `Infrastructure/Persistence/` | module-wide store setup, one folder per aggregate with a repository, and one `ReadModelMappings/` folder when the module declares read models; no other files |
+| Module `Infrastructure/Persistence/` | module-wide store setup, the sealed generated `{Module}PersistenceRegistry.generated.cs` file, and `{Module}StoreJsonConfiguration.generated.cs` when store JSON configuration is emitted, one folder per aggregate with a repository, and one `ReadModelMappings/` folder when the module declares read models; no other files |
 | Module `Infrastructure/Persistence/{Aggregates}/` | the aggregate's repository implementation, stored documents, and mapping |
 | Module `Infrastructure/Persistence/ReadModelMappings/{Plural}/` | the read-model table mapping, SQL indexes, and the optional reader implementation and backfill source; files only |
 | Module `WebApi/` | the aggregate use case folders and the `Module/` use case folders of use cases reached over HTTP |
@@ -278,7 +284,7 @@ In the Claimwick product, no architecture test repeats the checks that report an
 
 **Applies to:** artifact: any
 
-**Statement:** Every module MUST organize its code as the module tree with one `Generated/` folder holding only sealed generated module-level files, a sibling `{Product}.{Module}.Contracts` project holding the public surface grouped by aggregate, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, one `ReadModels/` folder holding one folder per declared read model of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus a `Module/` folder holding one folder per module-level use case, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate and by read model, `Messaging/`, `Pipeline/`, and one adapter folder per port, using only the folder names its level allows.
+**Statement:** Every module MUST organize its code as the module tree with no `Generated/` folder at its root, a sibling `{Product}.{Module}.Contracts` project holding the public surface grouped by aggregate, one `Domain/` folder holding one folder per declared aggregate in the plural, one `Ports/` folder holding one folder per driven port of the module, one `ReadModels/` folder holding one folder per declared read model of the module, the `Application/`, `WebApi/`, and `Mcp/` layer folders holding one plural aggregate folder with one folder per use case inside it plus a `Module/` folder holding one folder per module-level use case, and one `Infrastructure/` folder holding `Persistence/` nested by aggregate and by read model, `Messaging/`, `Pipeline/`, and one adapter folder per port, using only the folder names its level allows.
 
 **Rationale:** One plural folder per declared aggregate under `Domain/`, one folder per driven port under `Ports/` with its adapter in `Infrastructure/`, `Messaging/` with the module's message pipeline pieces, one folder per aggregate under `Persistence/`, `Pipeline/` with the module's HTTP pipeline pieces, and one plural aggregate folder with one folder per use case inside each layer that serves it fix every type's address: a reader moves from a Domain aggregate to its handler, its repository, its endpoint, and its tool adapter without a map. The closed folder names at each level keep that reading exact, because a folder outside the allowed set is reported and no second organization grows beside the tree.
 
@@ -292,7 +298,8 @@ A folder named for a technical grouping rather than a module defeats the rule: t
 
 ```text
 Spending/
-  Generated/                  sealed generated module wiring and registry files only
+  SpendingModule.cs           optional hand-written partial hook file
+  SpendingModule.generated.cs generated entry partial file at the module root
   Contracts/
     Expenses/                 ExpenseId, Events/ExpenseReimbursedModuleEvent.generated.cs, ReadExpense/ (query and result)
     Policies/                 the identifier, one Events/ folder per aggregate holding its generated module events, and the public queries and public commands of the policy aggregate

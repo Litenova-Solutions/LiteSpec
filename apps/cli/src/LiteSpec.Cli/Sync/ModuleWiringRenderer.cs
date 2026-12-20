@@ -10,9 +10,14 @@ namespace LiteSpec.Cli.Sync;
 ///     pointing at the generated refusal constants, the message contracts the
 ///     records declare, and the composable LiteBus, outbox, refusal, recurring-job,
 ///     producer-verification and DI helpers the sealed generated wiring class owns.
-///     The generated <c>{Module}Module</c> entry type in <c>Generated/</c> implements
-///     <c>IModule</c> by delegating to those helpers and declares the one sanctioned
-///     partial hook, <c>ConfigureCustomAdapters</c>, for the hand-written module file.
+///     The generated <c>{Module}Module</c> entry type at the module root
+///     (<c>{Module}Module.generated.cs</c> beside the hand-written <c>{Module}Module.cs</c>)
+///     implements <c>IModule</c> by delegating to those helpers, which this renderer
+///     writes to <c>Application/Startup/{Module}ModuleWiring.generated.cs</c>, and declares
+///     the one sanctioned partial hook, <c>ConfigureCustomAdapters</c>, for the
+///     hand-written module file. The outbox wiring contract lives in
+///     <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> and the domain
+///     event decisions in <c>Infrastructure/Messaging/EventDecisions.generated.cs</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ModuleWiringRenderer
@@ -268,7 +273,7 @@ static class ModuleWiringRenderer
     }
 
     /// <summary>
-    ///     Renders one module's generated entry type as C#: a public partial class named
+    ///     Renders one module's generated entry type as C#: a public sealed partial class named
     ///     <c>{Module}Module</c> implementing <c>IModule</c> by delegating to the module
     ///     wiring helpers, plus the one sanctioned partial hook
     ///     <c>ConfigureCustomAdapters(IServiceCollection, IConfiguration)</c> the optional
@@ -336,7 +341,7 @@ static class ModuleWiringRenderer
             $"namespace {@namespace};",
             "",
             $"/// <summary>The generated entry type of the {module} module: it registers the module services, store, commands, refusals and outbox decisions through the platform <c>IModule</c> contract.</summary>",
-            $"public partial class {name}Module : IModule",
+            $"public sealed partial class {name}Module : IModule",
             "{",
             "    /// <inheritdoc />",
             "    public void AddServices(IServiceCollection services, IConfiguration configuration)",

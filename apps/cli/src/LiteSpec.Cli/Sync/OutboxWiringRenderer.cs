@@ -5,6 +5,7 @@ using System.Text.Json;
 using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks;
+using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Settings;
@@ -23,7 +24,7 @@ namespace LiteSpec.Cli.Sync;
 ///     under <c>Infrastructure/Messaging/{DomainEvent}Translator.generated.cs</c>
 ///     delegating to <see cref="ContractEventsRenderer"/>'s <c>From</c> factory while
 ///     preserving domain-event or deterministic message identities across retries, plus
-///     one sealed generated <c>Generated/OutboxWiring.generated.cs</c> per module
+///     one sealed generated <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> per module
 ///     carrying <c>ConfigureGeneratedOutbox</c>, <c>AddRecurringJobs</c>, and
 ///     <c>VerifyEventProducers</c>, and delegating refusal contribution to the module
 ///     wiring class of the same module when that class is generated, which alone
@@ -548,7 +549,7 @@ static class OutboxWiringRenderer
         return translators;
     }
 
-    /// <summary>Collects per-module <c>Generated/OutboxWiring.generated.cs</c> files combining refusals, outbox decisions, contracts, failure policies, jobs, and services.</summary>
+    /// <summary>Collects per-module <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> files combining refusals, outbox decisions, contracts, failure policies, jobs, and services.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>outbox-wiring</c> sync target.</param>
     /// <param name="translatorsByDomainEvent">The active translators keyed by domain-event identifier.</param>
@@ -698,7 +699,7 @@ static class OutboxWiringRenderer
                 isOutboxWiring: true);
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(moduleFolder, "Generated", "OutboxWiring.generated.cs"),
+                Path.Combine(moduleFolder, "Infrastructure", "Messaging", $"{moduleName}OutboxWiring.generated.cs"),
                 rendered));
         }
     }
@@ -1540,7 +1541,7 @@ static class OutboxWiringRenderer
         var repoFiles = model.Code.DomainTypes
             .Where(domainType => domainType.Name.EndsWith("Repository", StringComparison.Ordinal))
             .GroupBy(domainType => domainType.Name, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.First().File, StringComparer.Ordinal);
+            .ToDictionary(group => group.Key, group => group.Select(domainType => domainType.File).ToList(), StringComparer.Ordinal);
 
         void AddUsingFromFile(string? module, string? file)
         {
@@ -1569,8 +1570,16 @@ static class OutboxWiringRenderer
 
         foreach (var implementation in model.Code.RepositoryImplementations)
         {
-            repoFiles.TryGetValue(implementation.Interface, out var faceFile);
-            AddService(ModuleOfFile(implementation.File, modules), implementation.Interface, implementation.Class, faceFile, implementation.File);
+            var implementationModule = ModuleOfFile(implementation.File, modules);
+            string? faceFile = null;
+
+            if (repoFiles.TryGetValue(implementation.Interface, out var faceFiles))
+            {
+                faceFile = faceFiles.FirstOrDefault(file => string.Equals(ModuleOfFile(file, modules), implementationModule, StringComparison.Ordinal))
+                    ?? faceFiles.FirstOrDefault();
+            }
+
+            AddService(implementationModule, implementation.Interface, implementation.Class, faceFile, implementation.File);
         }
 
         foreach (var element in model.Code.Elements.Where(entry => !entry.InTests))
@@ -1600,7 +1609,7 @@ static class OutboxWiringRenderer
 
             if (isAdapter)
             {
-                var portElement = SyncPlan.MatchAdapterPort(element, ports, baseTypes);
+                var portElement = MatchAdapterPortForModule(element, elementModule, ports, baseTypes, modules);
                 if (portElement is not null)
                 {
                     AddService(elementModule, portElement.Class, element.Class, portElement.File, element.File);
@@ -1615,7 +1624,11 @@ static class OutboxWiringRenderer
                 var readerInterface = baseTypes.FirstOrDefault(name => name == $"I{element.Class}");
                 if (readerInterface is not null)
                 {
-                    var faceFile = model.Code.Elements.FirstOrDefault(candidate => !candidate.InTests && candidate.Class == readerInterface)?.File;
+                    var faceCandidates = model.Code.Elements
+                        .Where(candidate => !candidate.InTests && candidate.Class == readerInterface)
+                        .ToList();
+                    var faceFile = faceCandidates.FirstOrDefault(candidate => string.Equals(ModuleOfFile(candidate.File, modules), elementModule, StringComparison.Ordinal))?.File
+                        ?? faceCandidates.FirstOrDefault()?.File;
                     AddService(elementModule, readerInterface, element.Class, faceFile, element.File);
                 }
                 else
@@ -1676,6 +1689,37 @@ static class OutboxWiringRenderer
         }
 
         return byModule;
+    }
+
+    /// <summary>Matches an adapter to the port interface it implements, preferring a port declared inside the adapter module own folder over a same-named port declared in another module.</summary>
+    /// <param name="adapter">The concrete adapter element.</param>
+    /// <param name="module">The record module owning the adapter.</param>
+    /// <param name="ports">Every port element outside tests, in class name order.</param>
+    /// <param name="baseTypes">The simple type names in the adapter declared base list.</param>
+    /// <param name="modules">The modules that render a wiring file.</param>
+    /// <returns>The matched port element, or null when the adapter implements no known port interface.</returns>
+    private static MarkedElement? MatchAdapterPortForModule(
+        MarkedElement adapter,
+        string module,
+        IReadOnlyList<MarkedElement> ports,
+        HashSet<string> baseTypes,
+        List<string> modules)
+    {
+        var marks = adapter.Marks.Select(mark => mark.RecordId).ToHashSet(StringComparer.Ordinal);
+
+        MarkedElement? Pick(Func<MarkedElement, bool> predicate) =>
+            ports.FirstOrDefault(candidate => predicate(candidate)
+                && string.Equals(ModuleOfFile(candidate.File, modules), module, StringComparison.Ordinal))
+            ?? ports.FirstOrDefault(predicate);
+
+        if (baseTypes.Count > 0)
+        {
+            return Pick(candidate => baseTypes.Contains(candidate.Class)
+                    && candidate.Marks.Any(mark => marks.Contains(mark.RecordId)))
+                ?? Pick(candidate => baseTypes.Contains(candidate.Class));
+        }
+
+        return Pick(candidate => candidate.Marks.Any(mark => marks.Contains(mark.RecordId)));
     }
 
     /// <summary>Reads refusal categories by refusal code from all <c>refusals.yaml</c> files in the project.</summary>
@@ -1779,8 +1823,9 @@ static class OutboxWiringRenderer
 
         var legacyFile = Path.Combine(moduleFolder, $"{moduleName}RefusalCodes.cs");
         var generatedFile = Path.Combine(moduleFolder, $"{moduleName}RefusalCodes.generated.cs");
+        var refusalCodesFile = Path.Combine(moduleFolder, "Application", "Refusals", "RefusalCodes.generated.cs");
 
-        if (File.Exists(legacyFile) || File.Exists(generatedFile))
+        if (File.Exists(legacyFile) || File.Exists(generatedFile) || File.Exists(refusalCodesFile))
         {
             return SyncNaming.ResolveModule(fallbackTarget.Namespace, module);
         }

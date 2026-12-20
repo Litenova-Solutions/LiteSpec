@@ -253,7 +253,7 @@ public sealed class ServeSwarmToolsTests : IClassFixture<ServeSwarmToolsTests.Sw
         var (text, isError) = ServeTools.TaskPacketText(state, BorrowId);
 
         Assert.False(isError);
-        Assert.Contains("Owned implementation and tests (14 implementation, 0 tests, 5 synced):", text, StringComparison.Ordinal);
+        Assert.Contains("Owned implementation and tests (14 implementation, 0 tests, 6 synced):", text, StringComparison.Ordinal);
         Assert.Contains("- synced: ", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs", text, StringComparison.Ordinal);
         Assert.Contains("- implementation: apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.generated.cs", text, StringComparison.Ordinal);

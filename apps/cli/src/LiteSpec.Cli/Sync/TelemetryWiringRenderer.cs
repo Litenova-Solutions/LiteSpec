@@ -24,7 +24,9 @@ static class TelemetryWiringRenderer
     ///     Collects one generated telemetry wiring file per module that declares use cases:
     ///     a static helper carrying the record-tagged attribute names and the per-use-case
     ///     rules and refusals the records state, so a module can stamp mediation spans and
-    ///     counters without hand-written maps.
+    ///     counters without hand-written maps. Each file lands at
+    ///     <c>{Module}/Application/Telemetry/TelemetryWiring.generated.cs</c> in namespace
+    ///     <c>{Module}</c>.
     /// </summary>
     /// <param name="model">The built project model holding the use case records.</param>
     /// <param name="target">The validated telemetry-wiring sync target.</param>
@@ -64,7 +66,8 @@ static class TelemetryWiringRenderer
 
             var folder = Path.Combine(
                 SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module),
-                "Generated");
+                "Application",
+                "Telemetry");
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(folder, "TelemetryWiring.generated.cs"),

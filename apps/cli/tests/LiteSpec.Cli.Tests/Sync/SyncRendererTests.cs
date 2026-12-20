@@ -192,7 +192,7 @@ public sealed class SyncRendererTests
         var plan = SyncPlan.Build(model);
         var file = Assert.Single(
             plan.Files,
-            candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Generated", "EventDecisions.generated.cs"), StringComparison.Ordinal));
+            candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Infrastructure", "Messaging", "EventDecisions.generated.cs"), StringComparison.Ordinal));
         var values = DecisionValues(file.Content);
         var events = model.Records
             .Where(record => record.Type == RecordTypes.DomainEvent && !record.Derived)

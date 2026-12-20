@@ -21,8 +21,9 @@ static class StackReaders
 {
     /// <summary>Picks the readers for the consumer.</summary>
     /// <param name="config">The consumer configuration that locates the roots and files to read.</param>
+    /// <param name="includeFrontends">Whether to launch frontend readers (skipped when building for sync, which never consumes frontend facts).</param>
     /// <returns>The reader set chosen for the consumer, with any selection problems.</returns>
-    public static StackSet For(ConsumerConfig config)
+    public static StackSet For(ConsumerConfig config, bool includeFrontends = true)
     {
         var dotnet = config.Stacks.Contains("dotnet", StringComparer.Ordinal);
 
@@ -31,15 +32,18 @@ static class StackReaders
 
         var frontends = new List<IFrontendReader>();
         // The Node reader needs no code model, so it starts now and runs beside the .NET reads.
-        var webRun = config.Frontends.Any(frontend => frontend.Platform is "svelte")
+        var webRun = includeFrontends && config.Frontends.Any(frontend => frontend.Platform is "svelte")
             ? Task.Run(() => NodeFrontendReader.Read(config))
             : Task.FromResult<IReadOnlyList<FrontendFacts>>([]);
 
-        foreach (var frontend in config.Frontends)
+        if (includeFrontends)
         {
-            if (frontend.Platform is "svelte")
+            foreach (var frontend in config.Frontends)
             {
-                frontends.Add(new TypeScriptFrontendReader(frontend, webRun));
+                if (frontend.Platform is "svelte")
+                {
+                    frontends.Add(new TypeScriptFrontendReader(frontend, webRun));
+                }
             }
         }
 

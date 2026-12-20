@@ -44,5 +44,5 @@ internal sealed partial class HealthCheck : AggregateRoot<HealthCheckId>
     /// <param name="checkInId">The check-in identifier the endpoint mints for one record attempt, so a repeated request finds the same check-in.</param>
     /// <param name="recordedAt">The moment the check-in was recorded, taken from the endpoint clock.</param>
     /// <param name="note">The note recorded with the check-in, if any.</param>
-    private partial void RecordCheckInBody(HealthCheckId checkInId, DateTimeOffset recordedAt, string? note);
+    partial void RecordCheckInBody(HealthCheckId checkInId, DateTimeOffset recordedAt, string? note);
 }

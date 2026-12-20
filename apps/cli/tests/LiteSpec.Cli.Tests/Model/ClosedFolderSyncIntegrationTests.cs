@@ -33,7 +33,7 @@ public sealed class ClosedFolderSyncIntegrationTests
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpointContract.generated.cs", StringComparison.Ordinal));
         Assert.Contains(sync.Files, file => file.AbsolutePath.EndsWith("BorrowCopyEndpoint.generated.cs", StringComparison.Ordinal));
-        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalFields.generated.cs")));
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs")));
         Assert.Empty(Run(model));
     }
 
@@ -155,28 +155,10 @@ public sealed class ClosedFolderSyncIntegrationTests
 
         foreach (var file in sync.Files)
         {
-            WriteFile(SyncWritePath(root, file.AbsolutePath), file.Content);
+            WriteFile(file.AbsolutePath, file.Content);
         }
 
         return (scaffold, sync);
-    }
-
-    /// <summary>The path one synced file is written to: a generated file the plan renders directly in a module root is written under that module's Generated folder, where module-root generated files live.</summary>
-    /// <param name="root">The fixture root folder.</param>
-    /// <param name="absolutePath">The absolute path the sync plan renders.</param>
-    /// <returns>The path the file is written to.</returns>
-    static string SyncWritePath(string root, string absolutePath)
-    {
-        var segments = Path.GetRelativePath(root, absolutePath).Replace('\\', '/').Split('/');
-
-        if (segments.Length == 6
-            && string.Equals(segments[3], "Modules", StringComparison.Ordinal)
-            && absolutePath.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
-        {
-            return Path.Combine(Path.GetDirectoryName(absolutePath)!, "Generated", Path.GetFileName(absolutePath));
-        }
-
-        return absolutePath;
     }
 
     /// <summary>Runs the closed folder check and keeps the code placement findings.</summary>

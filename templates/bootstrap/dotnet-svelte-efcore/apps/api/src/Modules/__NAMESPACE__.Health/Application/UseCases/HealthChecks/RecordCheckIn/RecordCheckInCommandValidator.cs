@@ -11,23 +11,22 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn;
 /// generated structural checks, and the unknown identifier stays in the
 /// repository.
 /// </summary>
-/// <implements>use-case/health.record-check-in#validation</implements>
 internal sealed partial class RecordCheckInCommandValidator
 {
     /// <summary>The longest note the sample stores.</summary>
     private const int MaxNoteLength = 500;
 
     /// <summary>Appends the note length failure when the note is longer than the sample allows.</summary>
-    /// <param name="command">The command under validation.</param>
+    /// <param name="message">The command under validation.</param>
     /// <param name="failures">The failure list to append to.</param>
-    partial void ValidateCrossFieldRules(RecordCheckInCommand command, List<ValidationFailure> failures)
+    partial void ValidateCrossFieldRules(RecordCheckInCommand message, List<ValidationFailure> failures)
     {
-        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(message);
         ArgumentNullException.ThrowIfNull(failures);
-        if (command.Note is { Length: > MaxNoteLength })
+        if (message.Note is { Length: > MaxNoteLength })
         {
             failures.Add(new ValidationFailure(
-                "The note holds at most 500 characters.", nameof(command.Note), ValidationCodes.TooLong));
+                "The note holds at most 500 characters.", nameof(message.Note), ValidationCodes.TooLong));
         }
     }
 }

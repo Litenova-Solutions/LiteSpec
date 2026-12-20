@@ -38,6 +38,6 @@ internal sealed class ListCheckInsQueryHandler : IQueryHandler<ListCheckInsQuery
         var source = _readContext.Set<HealthCheck>().AsNoTracking();
         var rows = await source.ToListAsync(cancellationToken).ConfigureAwait(false);
 
-        return new ListCheckInsQueryResult(rows.Select(candidate => new ListCheckInsQueryResultCheckInRow(candidate.Id, candidate.RecordedAt.Value, candidate.Note?.Value, candidate.State.Code)).ToList());
+        return new ListCheckInsQueryResult(rows.Select(candidate => new ListCheckInsQueryResultCheckInRow(candidate.Id, candidate.RecordedAt, candidate.Note, candidate.State.Code)).ToList());
     }
 }

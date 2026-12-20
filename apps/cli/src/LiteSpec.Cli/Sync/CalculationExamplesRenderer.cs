@@ -8,12 +8,13 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the calculation examples the scenario records declare: one static class
-///     per module holding, per scenario, a strongly typed row record with one property
-///     per examples column, the scenario identifier constant, and one method that
-///     returns every example row verbatim as a plain row list. The sync plan writes
-///     this file into the <c>{Product}.{Module}.UnitTests</c> Generated folder, beside
-///     the hand-written calculation examples tests that read these rows. Numeric
+///     Renders the calculation examples the scenario records declare: per scenario,
+///     one top-level strongly typed row record with one property per examples column
+///     in its own file, and one top-level static examples class in a sibling file
+///     holding the scenario identifier constant and one method that returns every
+///     example row verbatim as a plain row list. The sync plan writes these files
+///     into the <c>{Product}.{Module}.UnitTests</c> Calculations folder, beside the
+///     hand-written calculation examples tests that read these rows. Numeric
 ///     columns render as decimal literals, so expected money outputs never pass
 ///     through binary floats.
 ///     ISO date columns render as DateOnly values, so date expectations never parse from
@@ -27,6 +28,11 @@ static class CalculationExamplesRenderer
     /// <param name="ScenarioId">The scenario record identifier, such as scenario/borrow-copy.late-fee-examples-hold.</param>
     /// <param name="Rows">The example row objects in declaration order.</param>
     public sealed record ScenarioExamples(string ScenarioId, IReadOnlyList<JsonElement> Rows);
+
+    /// <summary>One generated calculation examples file: its file name in the Calculations folder and its full text.</summary>
+    /// <param name="FileName">The generated file name, such as BorrowCopyLateFeeExamplesHoldRow.generated.cs or BorrowCopyLateFeeExamplesHoldExamples.generated.cs.</param>
+    /// <param name="Content">The full generated file text with LF line endings.</param>
+    public sealed record GeneratedFile(string FileName, string Content);
 
     /// <summary>How every non-null value of one examples column reads, for the row property type.</summary>
     private enum ColumnKind
@@ -69,20 +75,21 @@ static class CalculationExamplesRenderer
     };
 
     /// <summary>
-    ///     Renders one module's calculation examples as C#: a public static class with,
-    ///     per scenario, one nested public sealed row record whose properties are typed
-    ///     from the column values across the table, one public const string holding the
-    ///     scenario identifier, and one public static method returning a plain
-    ///     <c>IReadOnlyList</c> of the row record with every example row verbatim. A
+    ///     Renders one module's calculation examples as C#: per scenario, a file
+    ///     holding one top-level public sealed row record whose properties are typed
+    ///     from the column values across the table, and a file holding one top-level
+    ///     public static examples class with the scenario identifier constant and one
+    ///     public static method returning a plain <c>IReadOnlyList</c> of the row
+    ///     record with every example row verbatim. Scenarios render in home and
+    ///     identifier order, each row file immediately before its examples file. A
     ///     scenario with no rows renders nothing.
     /// </summary>
     /// <param name="module">The record module name in kebab-case, such as lending.</param>
     /// <param name="scenarios">The scenarios that carry an examples table, in any order.</param>
-    /// <param name="namespace">The C# namespace of the synced class.</param>
-    /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(string module, IReadOnlyList<ScenarioExamples> scenarios, string @namespace)
+    /// <param name="namespace">The C# namespace of the synced types.</param>
+    /// <returns>The generated files, two per scenario in render order.</returns>
+    public static IReadOnlyList<GeneratedFile> RenderDotnetFiles(string module, IReadOnlyList<ScenarioExamples> scenarios, string @namespace)
     {
-        var pascalModule = SyncNaming.ModulePascal(module);
         var kebab = Naming.Kebab(module);
         var planned = scenarios
             .Where(scenario => scenario.Rows.Count > 0)
@@ -90,7 +97,35 @@ static class CalculationExamplesRenderer
             .ThenBy(scenario => scenario.ScenarioId, StringComparer.Ordinal)
             .Select(scenario => (Scenario: scenario, Columns: ColumnsOf(scenario.Rows)))
             .ToList();
+        var files = new List<GeneratedFile>();
+        var taken = new HashSet<string>(StringComparer.Ordinal);
 
+        foreach (var entry in planned)
+        {
+            var scenario = entry.Scenario;
+            var stem = SyncNaming.UniqueName(StemOf(scenario.ScenarioId), taken);
+            var rowName = stem + "Row";
+            files.Add(new GeneratedFile(
+                $"{rowName}.generated.cs",
+                RowText(@namespace, scenario, stem, entry.Columns)));
+            files.Add(new GeneratedFile(
+                $"{stem}Examples.generated.cs",
+                ExamplesText(@namespace, kebab, scenario, stem, rowName, entry.Columns)));
+        }
+
+        return files;
+    }
+
+    /// <summary>Assembles the text of one row file: the sync header, the generated mark, the nullable context, the usings the row record needs, the namespace and the one top-level row record.</summary>
+    /// <param name="namespace">The C# namespace of the synced row record.</param>
+    /// <param name="scenario">The scenario whose examples table the row record holds.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
+    /// <param name="columns">The examples columns of the scenario in render order.</param>
+    /// <returns>The full generated file text with LF line endings and exactly one trailing newline.</returns>
+    private static string RowText(string @namespace, ScenarioExamples scenario, string stem, IReadOnlyList<Column> columns)
+    {
+        var id = SyncNaming.EscapeXml(scenario.ScenarioId);
+        var rowName = stem + "Row";
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -99,61 +134,74 @@ static class CalculationExamplesRenderer
             "",
         };
 
-        if (planned.Any(entry => entry.Columns.Any(column => column.Kind == ColumnKind.DateOnly)))
+        if (columns.Any(column => column.Kind == ColumnKind.DateOnly))
         {
             lines.Add("using System;");
         }
 
-        lines.AddRange(
-        [
-            "using System.Collections.Generic;",
-            "",
-            $"namespace {@namespace};",
-            "",
-            $"/// <summary>Calculation example rows for the {SyncNaming.EscapeXml(kebab)} module.</summary>",
-            "/// <remarks>Each nested row record and rows method holds one scenario examples table verbatim from its YAML record. Edit the records, then run litespec sync.</remarks>",
-            $"public static class {pascalModule}CalculationExamples",
-            "{",
-        ]);
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add($"/// <summary>One example row of scenario <c>{id}</c>.</summary>");
 
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var entry in planned)
+        foreach (var column in columns)
         {
-            var scenario = entry.Scenario;
-            var stem = SyncNaming.UniqueName(StemOf(scenario.ScenarioId), taken);
-            var columns = entry.Columns;
-            var rowName = stem + "Row";
-            var id = SyncNaming.EscapeXml(scenario.ScenarioId);
-
-            lines.Add("");
-            lines.Add($"    /// <summary>One example row of scenario <c>{id}</c>.</summary>");
-
-            foreach (var column in columns)
-            {
-                lines.Add($"    /// <param name=\"{column.PropertyName}\">The <c>{SyncNaming.EscapeXml(column.Name)}</c> column of scenario <c>{id}</c>.</param>");
-            }
-
-            lines.Add($"    public sealed record {rowName}({string.Join(", ", columns.Select(column => $"{TypeOf(column)} {column.PropertyName}"))});");
-            lines.Add("");
-            lines.Add($"    /// <summary>The identifier of the scenario whose example rows <c>{SyncNaming.EscapeXml(stem)}</c> returns.</summary>");
-            lines.Add($"    /// <remarks>Scenario <c>{id}</c>.</remarks>");
-            lines.Add($"    public const string {stem}ScenarioId = \"{SyncNaming.EscapeLiteral(scenario.ScenarioId)}\";");
-            lines.Add("");
-            lines.Add($"    /// <summary>The example rows of scenario <c>{id}</c>.</summary>");
-            lines.Add($"    /// <returns>Every row of the examples table of scenario <c>{id}</c>, verbatim.</returns>");
-            lines.Add($"    public static IReadOnlyList<{rowName}> {stem}() =>");
-            lines.Add("    [");
-
-            foreach (var row in scenario.Rows)
-            {
-                var arguments = string.Join(", ", columns.Select(column => $"{column.PropertyName}: {LiteralOf(ValueOf(row, column.Name), column)}"));
-                lines.Add($"        new {rowName}({arguments}),");
-            }
-
-            lines.Add("    ];");
+            lines.Add($"/// <param name=\"{column.PropertyName}\">The <c>{SyncNaming.EscapeXml(column.Name)}</c> column of scenario <c>{id}</c>.</param>");
         }
 
+        lines.Add($"public sealed record {rowName}({string.Join(", ", columns.Select(column => $"{TypeOf(column)} {column.PropertyName}"))});");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Assembles the text of one examples file: the sync header, the generated mark, the nullable context, the usings the examples class needs, the namespace and the one top-level examples class holding the scenario identifier and the verbatim rows method.</summary>
+    /// <param name="namespace">The C# namespace of the synced examples class.</param>
+    /// <param name="kebab">The record module name in kebab-case.</param>
+    /// <param name="scenario">The scenario whose examples table the class returns.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
+    /// <param name="rowName">The row record name of the scenario.</param>
+    /// <param name="columns">The examples columns of the scenario in render order.</param>
+    /// <returns>The full generated file text with LF line endings and exactly one trailing newline.</returns>
+    private static string ExamplesText(string @namespace, string kebab, ScenarioExamples scenario, string stem, string rowName, IReadOnlyList<Column> columns)
+    {
+        var id = SyncNaming.EscapeXml(scenario.ScenarioId);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        if (columns.Any(column => column.Kind == ColumnKind.DateOnly))
+        {
+            lines.Add("using System;");
+        }
+
+        lines.Add("using System.Collections.Generic;");
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add($"/// <summary>Calculation examples of scenario <c>{id}</c> in the {SyncNaming.EscapeXml(kebab)} module.</summary>");
+        lines.Add("/// <remarks>Each row record and rows method holds one scenario examples table verbatim from its YAML record. Edit the records, then run litespec sync.</remarks>");
+        lines.Add($"public static class {stem}Examples");
+        lines.Add("{");
+        lines.Add("    /// <summary>The identifier of the scenario whose example rows this class returns.</summary>");
+        lines.Add($"    /// <remarks>Scenario <c>{id}</c>.</remarks>");
+        lines.Add($"    public const string ScenarioId = \"{SyncNaming.EscapeLiteral(scenario.ScenarioId)}\";");
+        lines.Add("");
+        lines.Add($"    /// <summary>The example rows of scenario <c>{id}</c>.</summary>");
+        lines.Add($"    /// <returns>Every row of the examples table of scenario <c>{id}</c>, verbatim.</returns>");
+        lines.Add($"    public static IReadOnlyList<{rowName}> {stem}() =>");
+        lines.Add("    [");
+
+        foreach (var row in scenario.Rows)
+        {
+            var arguments = string.Join(", ", columns.Select(column => $"{column.PropertyName}: {LiteralOf(ValueOf(row, column.Name), column)}"));
+            lines.Add($"        new {rowName}({arguments}),");
+        }
+
+        lines.Add("    ];");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -442,11 +490,11 @@ static class CalculationExamplesRenderer
     }
 }
 
-/// <summary>The calculation examples part of the sync plan: collects one generated examples file per module.</summary>
+/// <summary>The calculation examples part of the sync plan: collects one generated row file and one generated examples file per scenario.</summary>
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated calculation example files when linked.</summary>
+    /// <summary>Collects generated calculation example files, two per scenario, when linked.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -473,12 +521,13 @@ static partial class SyncPlan
             var folder = ResolveDotnetFolder(model.Config.Root, target, module);
             var examplesNamespace = SyncNaming.ResolveModule(target.Namespace, module);
 
-            files.Add(new SyncedFile(
-                Path.Combine(folder, $"{SyncNaming.ModulePascal(module)}CalculationExamples.generated.cs"),
-                CalculationExamplesRenderer.RenderDotnet(
-                    module,
-                    [.. group.Select(entry => entry.Scenario)],
-                    examplesNamespace)));
+            foreach (var rendered in CalculationExamplesRenderer.RenderDotnetFiles(
+                module,
+                [.. group.Select(entry => entry.Scenario)],
+                examplesNamespace))
+            {
+                files.Add(new SyncedFile(Path.Combine(folder, rendered.FileName), rendered.Content));
+            }
         }
     }
 }

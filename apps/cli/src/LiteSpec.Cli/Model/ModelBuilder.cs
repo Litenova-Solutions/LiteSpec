@@ -850,7 +850,7 @@ static partial class ModelBuilder
         // the scenario reader has no phase and its time is not added to
         // otherReaders, so wall time that overlaps the concurrent reads is
         // never counted twice.
-        var stacks = config.ReadsCode ? StackReaders.For(config) : null;
+        var stacks = config.ReadsCode ? StackReaders.For(config, includeFrontends: !forSync) : null;
         var primedSyntaxFiles = stacks?.Backend is DotnetBackendReader
             ? PrimeSyntaxCache(config, onlyModule, model)
             : new HashSet<string>(StringComparer.Ordinal);

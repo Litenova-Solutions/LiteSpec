@@ -251,22 +251,23 @@ internal sealed class BootstrapContractValidator
 
             var generatedFolder = Path.Combine(moduleFolder, "Generated");
             var moduleRelative = FileText.Slash(PathText.Relative(Context.Root, moduleFolder));
-            if (!Directory.Exists(generatedFolder))
+            if (Directory.Exists(generatedFolder))
             {
-                add(moduleRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "generated health-module files are not under Generated/");
+                add(moduleRelative + "/Generated", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "module Generated/ catch-all folder is retired; place generated files in their architectural homes");
                 continue;
             }
 
-            foreach (var file in Directory.GetFiles(generatedFolder, "*", SearchOption.TopDirectoryOnly))
+            var generatedFiles = Directory.GetFiles(moduleFolder, "*.generated.cs", SearchOption.AllDirectories);
+            if (generatedFiles.Length == 0)
+            {
+                add(moduleRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "health module holds no generated files in its architectural homes");
+                continue;
+            }
+
+            foreach (var file in generatedFiles)
             {
                 var fileRelative = FileText.Slash(PathText.Relative(Context.Root, file));
                 var name = Path.GetFileName(file);
-                if (!name.EndsWith(".generated.cs", StringComparison.Ordinal))
-                {
-                    add(fileRelative, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "only generated files sit under Generated/");
-                    continue;
-                }
-
                 var stem = name[..^".generated.cs".Length];
                 var lines = PageText.SplitLines(FileText.ReadText(file));
                 for (var index = 0; index < lines.Length; index++)
@@ -287,16 +288,16 @@ internal sealed class BootstrapContractValidator
                     // must seal, whatever its file stem ends with.
                     var isHook = stem.EndsWith("Module", StringComparison.Ordinal)
                         && string.Equals(typeName, stem, StringComparison.Ordinal)
-                        && Has("partial")
-                        && !Has("sealed");
+                        && Has("partial");
                     if (isHook)
                     {
                         continue;
                     }
 
-                    // A struct is sealed by its kind. A class or record must state
-                    // sealed, static, or abstract beside any partial modifier.
-                    var implicitlySealed = kind.Contains("struct", StringComparison.Ordinal);
+                    // A struct is sealed by its kind, and an interface cannot be sealed.
+                    // A class or record must state sealed, static, or abstract beside any partial modifier.
+                    var implicitlySealed = kind.Contains("struct", StringComparison.Ordinal)
+                        || kind.Contains("interface", StringComparison.Ordinal);
                     if (!implicitlySealed && !Has("sealed") && !Has("static") && !Has("abstract"))
                     {
                         add(fileRelative, index + 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"non-hook generated type '{typeName}' is not sealed");

@@ -251,7 +251,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every dotted partial beside one aggregate root once the aggregate groups its state-changing methods under UseCases/: the root keeps its own files, and every Root.Part file lives in its use case folder.</summary>
+    /// <summary>Reports every dotted partial beside one aggregate root once the aggregate groups its state-changing methods under UseCases/: the root keeps its own files, including the generated companion of the root itself, and every Root.Part file lives in its use case folder.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="aggregate">The absolute aggregate folder under Domain.</param>
     /// <param name="model">The loaded project model that holds every marked code element.</param>
@@ -266,6 +266,11 @@ internal static partial class ClosedFolderChecks
             }
 
             var stem = Path.GetFileName(file)[..^".cs".Length];
+
+            if (stem.EndsWith(".generated", StringComparison.OrdinalIgnoreCase))
+            {
+                stem = stem[..^".generated".Length];
+            }
 
             if (!stem.Contains('.', StringComparison.Ordinal))
             {
@@ -425,7 +430,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder under one aggregate States folder, which stays flat, and every state file that names no aggregate root prefix or state suffix.</summary>
+    /// <summary>Reports every subfolder under one aggregate States folder, which stays flat, and every state file that names no aggregate root prefix or state suffix. The generated transitions file for the aggregate sits here beside its state files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="states">The absolute States folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
@@ -444,9 +449,15 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(fileName, root + "Transitions.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, root + "Transitions.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (!fileName.EndsWith("State.cs", StringComparison.Ordinal) || !fileName.StartsWith(root, StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'States/', which holds only '<Root>State.cs' files starting with '{root}'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'States/', which holds only '<Root>State.cs' files starting with '{root}' and the '<Root>Transitions.generated.cs' file.", file, 1, null));
             }
         }
     }
@@ -576,6 +587,11 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (fileName.EndsWith("ClosedSet.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
             {
                 CheckAggregateRootPrefix(config, file, fileName, root, findings);
@@ -696,9 +712,14 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (Path.GetFileName(file).EndsWith("ClosedSet.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
             if (!Path.GetFileName(file).StartsWith(prefix, StringComparison.Ordinal))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Domain/Values/', which holds only shared values starting with '{prefix}'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Domain/Values/', which holds only shared values starting with '{prefix}' and generated closed-set files.", file, 1, null));
             }
         }
     }

@@ -16,28 +16,34 @@ The slice holds a minimal health-check aggregate with one command recording a ch
 
 ### How Files Are Organized
 
-Only the optional `{Module}Module.cs` hook file and the project file sit at the module project root. Every generated module-level file sits in `Generated/`, and no generated file takes a hand-written companion. Each use case still owns its folder under `Application/UseCases/` and its aggregate, and each file in the folder holds one thing.
+Only the optional `{Module}Module.cs` hook file, its `{Module}Module.generated.cs` partial beside it, and the project file sit at the module project root. No `Generated/` folder sits at the root: each generated module-level file sits in its explicit home in its layer folder, and no generated file takes a hand-written companion. Each use case still owns its folder under `Application/UseCases/` and its aggregate, and each file in the folder holds one thing.
 
 ```text
 apps/api/src/Modules/{Product}.Health/{Product}.Health.csproj
-apps/api/src/Modules/{Product}.Health/Generated/
-  HealthModule.generated.cs
+apps/api/src/Modules/{Product}.Health/HealthModule.generated.cs
+apps/api/src/Modules/{Product}.Health/Application/Startup/
   HealthModuleWiring.generated.cs
-  OutboxWiring.generated.cs
+apps/api/src/Modules/{Product}.Health/Application/Telemetry/
   TelemetryWiring.generated.cs
-  RefusalCodes.generated.cs
-  RefusalFields.generated.cs
+apps/api/src/Modules/{Product}.Health/Application/Security/
   Permissions.generated.cs
+apps/api/src/Modules/{Product}.Health/Application/Refusals/
+  RefusalCodes.generated.cs
+apps/api/src/Modules/{Product}.Health/WebApi/Refusals/
+  HealthRefusalFields.generated.cs
+apps/api/src/Modules/{Product}.Health/Infrastructure/Messaging/
+  HealthOutboxWiring.generated.cs
   EventDecisions.generated.cs
-  ClosedSets.generated.cs
-  PersistenceRegistry.generated.cs
-  AggregateTransitions.generated.cs
+apps/api/src/Modules/{Product}.Health/Infrastructure/Persistence/
+  HealthPersistenceRegistry.generated.cs
+  HealthStoreJsonConfiguration.generated.cs
 apps/api/src/Modules/{Product}.Health/Domain/Checks/
   HealthCheck.cs
   HealthCheck.generated.cs
   IHealthCheckRepository.cs
   Identifiers/HealthCheckId.generated.cs
   States/HealthCheckState.generated.cs
+  States/HealthCheckTransitions.generated.cs
   Values/HealthCheckNote.cs
   Policies/HealthCheckCompletenessPolicy.cs
   Events/HealthCheckRecordedDomainEvent.generated.cs
@@ -86,7 +92,7 @@ The probe scenario records a check-in through the endpoint and reads it back thr
 
 ### Related Reading
 
-The [architecture page](architecture.md) states the Kernel, the Platform, the module folders, and the `Generated/` folder the slice follows. The [domain page](domain.md) states the generated states, identifiers, events, exceptions, policies, and domain services the slice uses. The [persistence page](persistence.md) states the repository, the single commit, and the serializer the slice uses.
+The [architecture page](architecture.md) states the Kernel, the Platform, and the module folders with each generated file in its explicit home, which the slice follows. The [domain page](domain.md) states the generated states, identifiers, events, exceptions, policies, and domain services the slice uses. The [persistence page](persistence.md) states the repository, the single commit, and the serializer the slice uses.
 
 ## Standards
 

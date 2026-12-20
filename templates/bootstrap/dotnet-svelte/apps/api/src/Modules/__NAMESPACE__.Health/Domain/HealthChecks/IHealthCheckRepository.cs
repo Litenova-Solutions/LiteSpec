@@ -18,8 +18,4 @@ internal interface IHealthCheckRepository
     /// <summary>Stages a check-in into the current commit.</summary>
     /// <param name="checkIn">The check-in.</param>
     void Store(HealthCheck checkIn);
-
-    /// <summary>Stages a check-in removal into the current commit.</summary>
-    /// <param name="checkIn">The check-in.</param>
-    void Remove(HealthCheck checkIn);
 }

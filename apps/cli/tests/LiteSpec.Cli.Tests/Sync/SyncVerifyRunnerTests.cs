@@ -34,7 +34,7 @@ public sealed class SyncVerifyRunnerTests
 
         var result = SyncVerifyRunner.Verify(
             "consumer-root",
-            ["src/Generated/RefusalCodes.generated.cs", "src/Generated/Permissions.generated.cs"],
+            ["src/Application/Refusals/RefusalCodes.generated.cs", "src/Application/Security/Permissions.generated.cs"],
             runner: fake.Runner);
 
         Assert.True(result.Passed);
@@ -47,7 +47,7 @@ public sealed class SyncVerifyRunnerTests
         Assert.Equal("fuse", call.FileName);
         Assert.Equal("consumer-root", call.WorkingDirectory);
         Assert.Equal(
-            ["check", "src/Generated/RefusalCodes.generated.cs", "src/Generated/Permissions.generated.cs", "--brief"],
+            ["check", "src/Application/Refusals/RefusalCodes.generated.cs", "src/Application/Security/Permissions.generated.cs", "--brief"],
             call.Arguments);
     }
 
@@ -60,7 +60,7 @@ public sealed class SyncVerifyRunnerTests
 
         var result = SyncVerifyRunner.Verify(
             "consumer-root",
-            ["src/Generated/RefusalCodes.generated.cs"],
+            ["src/Application/Refusals/RefusalCodes.generated.cs"],
             runner: fake.Runner);
 
         Assert.False(result.Passed);
@@ -165,7 +165,7 @@ public sealed class SyncVerifyRunnerTests
 
             var result = SyncVerifyRunner.Verify(
                 "consumer-root",
-                ["src/Generated/RefusalCodes.generated.cs"],
+                ["src/Application/Refusals/RefusalCodes.generated.cs"],
                 runner: fake.Runner);
 
             Assert.False(result.Passed);
@@ -247,7 +247,7 @@ public sealed class SyncVerifyRunnerTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs"));
 
         var fake = new RecordingRunner { Respond = _ => (0, "fuse-check-ok", "") };
         var previous = SyncVerifyRunner.TestRunner.Value;
@@ -285,7 +285,7 @@ public sealed class SyncVerifyRunnerTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs"));
 
         var fake = new RecordingRunner { Respond = _ => (1, "", "error CS9999: generated code does not compile") };
         var previous = SyncVerifyRunner.TestRunner.Value;

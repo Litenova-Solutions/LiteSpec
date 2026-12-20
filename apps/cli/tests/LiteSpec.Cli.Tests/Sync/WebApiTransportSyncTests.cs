@@ -353,8 +353,10 @@ public sealed class WebApiTransportSyncTests
         File.WriteAllText(
             Path.Combine(webFolder, "ListLoansEndpoint.cs"),
             "internal sealed class ListLoansEndpoint : IEndpoint\n{\n}\n");
+        var refusalFieldsHandFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(refusalFieldsHandFile)!);
         File.WriteAllText(
-            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingRefusalFields.cs"),
+            refusalFieldsHandFile,
             "public static class LendingRefusalFields\n{\n}\n");
 
         var third = BuildWebApi(model);
@@ -785,7 +787,7 @@ public sealed class WebApiTransportSyncTests
 
         Assert.Empty(plan.Errors);
         var refusalFields = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(
-            Path.Combine("Library.Lending", "Generated", "RefusalFields.generated.cs"),
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs"),
             StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending;", refusalFields.Content);
         Assert.Contains("public static class LendingRefusalFields", refusalFields.Content);
@@ -807,10 +809,10 @@ public sealed class WebApiTransportSyncTests
         Assert.DoesNotContain(barePlan.Files, file => file.AbsolutePath.Contains("RefusalFields", StringComparison.Ordinal));
     }
 
-    /// <summary>A refusal-fields file left at the module root by an earlier sync renders now only under Generated, and the audit registers the former file for deletion.</summary>
+    /// <summary>Refusal-fields files left at the module root and in the former Generated folder by an earlier sync render now only under WebApi Refusals, and the audit registers both former files for deletion.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void LegacyRefusalFieldsAtModuleRootIsRegisteredForDeletion()
+    public void LegacyRefusalFieldsFilesAreRegisteredForDeletion()
     {
         using var temp = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
@@ -819,22 +821,204 @@ public sealed class WebApiTransportSyncTests
             LoanAggregateRecord(temp.Path),
             EntryPointRecord(temp.Path, "api"),
             ListLoansRecord(temp.Path));
-        var legacy = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingRefusalFields.generated.cs");
-        Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
-        File.WriteAllText(legacy, "// stale module-root refusal fields\n");
+        var legacyAtRoot = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingRefusalFields.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyAtRoot)!);
+        File.WriteAllText(legacyAtRoot, "// stale module-root refusal fields\n");
+        var legacyInGenerated = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalFields.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyInGenerated)!);
+        File.WriteAllText(legacyInGenerated, "// stale Generated-folder refusal fields\n");
 
         var audit = new List<SyncPlan.SyncAuditEntry>();
         var plan = BuildWebApi(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
 
         Assert.Empty(plan.Errors);
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith(
-            Path.Combine("Library.Lending", "Generated", "RefusalFields.generated.cs"),
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs"),
             StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacy, StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacyAtRoot, StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacyInGenerated, StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Status == "deleted"
             && entry.TargetPath.EndsWith("Library.Lending/LendingRefusalFields.generated.cs", StringComparison.Ordinal)
             && entry.SuppressorPath is not null
-            && entry.SuppressorPath.EndsWith("Library.Lending/Generated/RefusalFields.generated.cs", StringComparison.Ordinal));
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Status == "deleted"
+            && entry.TargetPath.EndsWith("Library.Lending/Generated/RefusalFields.generated.cs", StringComparison.Ordinal)
+            && entry.SuppressorPath is not null
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written refusal-fields file in WebApi Refusals suppresses the generated file and records a suppressed audit entry; a hand-written file in the former Generated folder does not suppress it.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenRefusalFieldsInWebApiRefusalsSuppressesGeneratedFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var handFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(handFile)!);
+        File.WriteAllText(handFile, "public static class LendingRefusalFields\n{\n}\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = BuildWebApi(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("RefusalFields", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Status == "suppressed"
+            && entry.TargetPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal)
+            && entry.SuppressorPath is not null
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.cs", StringComparison.Ordinal));
+
+        using var legacyRoot = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(legacyRoot.Path, "Loans", "ListLoans");
+        var legacyHandFile = Path.Combine(legacyRoot.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingRefusalFields.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyHandFile)!);
+        File.WriteAllText(legacyHandFile, "public static class LendingRefusalFields\n{\n}\n");
+        var legacyPlan = BuildWebApi(TestModel.Model(
+            TestModel.Config(legacyRoot.Path),
+            LoanAggregateRecord(legacyRoot.Path),
+            EntryPointRecord(legacyRoot.Path, "api"),
+            ListLoansRecord(legacyRoot.Path)));
+
+        Assert.Empty(legacyPlan.Errors);
+        Assert.Contains(legacyPlan.Files, file => file.AbsolutePath.EndsWith(
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs"),
+            StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written endpoint under a different stem whose documentation names the use case in an implements tag suppresses the generated endpoint for that use case, so the same route is never mapped twice.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void DifferentStemEndpointWithImplementsTagSuppressesGeneratedEndpoint()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var webFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans");
+        Directory.CreateDirectory(webFolder);
+        File.WriteAllText(
+            Path.Combine(webFolder, "SharedListEndpoint.cs"),
+            "/// <summary>Lists loans through a shared hand-written endpoint.</summary>\n/// <implements>use-case/lending.list-loans</implements>\npublic sealed class SharedListEndpoint : IEndpoint\n{\n    /// <summary>Maps the route.</summary>\n    /// <param name=\"group\">The route builder.</param>\n    public void MapEndpoint(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder group)\n    {\n    }\n}\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = BuildWebApi(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Status == "suppressed"
+            && entry.RecordId == "use-case/lending.list-loans"
+            && entry.TargetPath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal)
+            && entry.SuppressorPath is not null
+            && entry.SuppressorPath.EndsWith("SharedListEndpoint.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written type that declares the MapEndpoint route-mapping method without implementing the endpoint contract, and whose documentation names the use case in an implements tag, also suppresses the generated endpoint for that use case.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void MapEndpointMethodWithImplementsTagSuppressesGeneratedEndpoint()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var webFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans");
+        Directory.CreateDirectory(webFolder);
+        File.WriteAllText(
+            Path.Combine(webFolder, "SharedListEndpoint.cs"),
+            "/// <summary>Lists loans through a shared hand-written endpoint.</summary>\n/// <implements>use-case/lending.list-loans</implements>\npublic sealed class SharedListEndpoint\n{\n    /// <summary>Maps the route.</summary>\n    /// <param name=\"group\">The route builder.</param>\n    public void MapEndpoint(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder group)\n    {\n    }\n}\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written type that is not an endpoint does not suppress the generated endpoint, even when its documentation names the use case in an implements tag.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NonEndpointTypeWithImplementsTagDoesNotSuppressGeneratedEndpoint()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var webFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans");
+        Directory.CreateDirectory(webFolder);
+        File.WriteAllText(
+            Path.Combine(webFolder, "SharedListEndpoint.cs"),
+            "/// <summary>Describes the shared loan list.</summary>\n/// <implements>use-case/lending.list-loans</implements>\npublic sealed class SharedListEndpoint\n{\n    /// <summary>Publishes the description.</summary>\n    public void Publish()\n    {\n    }\n}\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written positional response record is constructed positionally by the generated endpoint, in the declaration order of the hand-written record.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenPositionalResponseIsConstructedPositionallyInDeclarationOrder()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var responsesFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "Responses");
+        Directory.CreateDirectory(responsesFolder);
+        File.WriteAllText(
+            Path.Combine(responsesFolder, "ListLoansResponse.cs"),
+            "using System;\nusing Library.Lending.Domain.Loans.Identifiers;\n\nnamespace Library.Lending.WebApi.Loans.ListLoans.Responses;\n\npublic sealed record ListLoansResponse(DateOnly DueDate, LoanId LoanId);\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("new ListLoansResponse(result.DueDate, result.LoanId)", endpoint.Content);
+        Assert.DoesNotContain("new ListLoansResponse {", endpoint.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>A hand-written response record with init properties and no positional constructor is constructed with an object initializer by the generated endpoint.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenInitResponseIsConstructedWithObjectInitializer()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
+        var responsesFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Loans", "ListLoans", "Responses");
+        Directory.CreateDirectory(responsesFolder);
+        File.WriteAllText(
+            Path.Combine(responsesFolder, "ListLoansResponse.cs"),
+            "using System;\nusing Library.Lending.Domain.Loans.Identifiers;\n\nnamespace Library.Lending.WebApi.Loans.ListLoans.Responses;\n\npublic sealed record ListLoansResponse\n{\n    public LoanId LoanId { get; init; }\n    public DateOnly DueDate { get; init; }\n}\n");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            EntryPointRecord(temp.Path, "api"),
+            ListLoansRecord(temp.Path));
+
+        var plan = BuildWebApi(model);
+
+        Assert.Empty(plan.Errors);
+        var endpoint = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("new ListLoansResponse { LoanId = result.LoanId, DueDate = result.DueDate }", endpoint.Content);
     }
 
     /// <summary>A query whose result holds file bytes with content type and file name companions renders no response model and returns the bytes through a direct file result.</summary>

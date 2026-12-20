@@ -386,13 +386,14 @@ public sealed class ProcessDispatchPrecisionTests
 
     /// <summary>
     ///     A public command declared in Contracts whose required init properties reference
-    ///     typed identifiers declared inside combined <c>Generated/TypedIds.generated.cs</c>
-    ///     files (both its own Contracts project and another module's Contracts project)
-    ///     generates its dispatch factory cleanly with exact property names and usings.
+    ///     typed identifiers declared in per-aggregate files (a generated file in its own
+    ///     Contracts aggregate folder and a hand-written file in another module's Contracts
+    ///     aggregate folder) generates its dispatch factory cleanly with exact property
+    ///     names and usings.
     /// </summary>
     /// <returns>A task representing the asynchronous test.</returns>
-    [Fact(DisplayName = "Contracts command using combined TypedIds.generated.cs generates its dispatch factory")]
-    public Task ContractsCommandWithCombinedTypedIdsFileGeneratesDispatchFactory()
+    [Fact(DisplayName = "Contracts command using per-aggregate typed identifier files generates its dispatch factory")]
+    public Task ContractsCommandWithPerAggregateTypedIdFilesGeneratesDispatchFactory()
     {
         using var temp = ModelFixture.Prepare("small");
         EnableReactionDispatchSync(temp.Path);
@@ -413,16 +414,16 @@ public sealed class ProcessDispatchPrecisionTests
             }
             """);
         WriteCommandFile(
-            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Notifications.Contracts", "Generated"),
-            "TypedIds.generated.cs",
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Notifications.Contracts", "Reminders"),
+            "ReminderId.generated.cs",
             """
             namespace Library.Notifications.Contracts;
 
             public readonly record struct ReminderId(System.Guid Value);
             """);
         WriteCommandFile(
-            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Tenancy.Contracts", "Generated"),
-            "TypedIds.generated.cs",
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Tenancy.Contracts", "TenantWorkspaces"),
+            "TenantWorkspaceId.cs",
             """
             namespace Library.Tenancy.Contracts;
 

@@ -69,9 +69,9 @@ static class ProcessDispatchRenderer
     /// <summary>Per-model cache of indexed C# source file paths and declared type names under each scanned root directory.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, ConcurrentDictionary<string, RootTypeFileIndex>> RootTypeFileCache = new();
 
-    /// <summary>Cached C# file index under one scanned directory root, avoiding repeated recursive walks and re-parsing of shared TypedIds files across dispatch factories.</summary>
+    /// <summary>Cached C# file index under one scanned directory root, avoiding repeated recursive walks and re-parsing of shared typed identifier files across dispatch factories.</summary>
     /// <param name="FilesByFileName">File paths keyed case-insensitively by file name.</param>
-    /// <param name="TypedIdFiles">Paths of <c>TypedIds.generated.cs</c> / <c>TypedIds.cs</c> files with their parsed top-level type names.</param>
+    /// <param name="TypedIdFiles">Paths of per-aggregate typed identifier files (<c>{Plural}/{Pascal}Id.generated.cs</c> and hand-written <c>*Id.cs</c>), legacy combined <c>Generated/TypedIds.generated.cs</c> and <c>TypedIds.cs</c> files, with their parsed top-level type names.</param>
     private sealed record RootTypeFileIndex(
         Dictionary<string, List<string>> FilesByFileName,
         List<(string Path, HashSet<string> TypeNames)> TypedIdFiles);
@@ -1335,8 +1335,7 @@ static class ProcessDispatchRenderer
             var name = Path.GetFileName(path);
             return string.Equals(name, token + ".cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(name, token + ".generated.cs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "TypedIds.generated.cs", StringComparison.OrdinalIgnoreCase)
-                || string.Equals(name, "TypedIds.cs", StringComparison.OrdinalIgnoreCase);
+                || IsTypedIdFileName(name);
         }
 
         foreach (var file in files)
@@ -1432,7 +1431,7 @@ static class ProcessDispatchRenderer
         return paths;
     }
 
-    /// <summary>Returns the cached C# file-name and TypedIds index for one root directory under <paramref name="model"/>.</summary>
+    /// <summary>Returns the cached C# file-name and typed identifier index for one root directory under <paramref name="model"/>.</summary>
     /// <param name="model">The built project model owning the cache.</param>
     /// <param name="root">The normalized directory root to index.</param>
     /// <returns>The cached <see cref="RootTypeFileIndex"/>.</returns>
@@ -1449,8 +1448,7 @@ static class ProcessDispatchRenderer
                 var full = Path.GetFullPath(file);
                 var name = Path.GetFileName(full);
 
-                if (string.Equals(name, "TypedIds.generated.cs", StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(name, "TypedIds.cs", StringComparison.OrdinalIgnoreCase))
+                if (IsTypedIdFileName(name))
                 {
                     try
                     {
@@ -1483,6 +1481,17 @@ static class ProcessDispatchRenderer
             return new RootTypeFileIndex(filesByFileName, typedIdFiles);
         });
     }
+
+    /// <summary>Whether one file name is a typed identifier file whose declared types the index parses instead of keying by file name: a per-aggregate generated or hand-written identifier file, or a legacy combined identifiers file.</summary>
+    /// <param name="name">The file name as written on disk.</param>
+    /// <returns>True when the file name names a typed identifier file; otherwise false.</returns>
+    private static bool IsTypedIdFileName(string name) =>
+        string.Equals(name, "TypedIds.generated.cs", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(name, "TypedIds.cs", StringComparison.OrdinalIgnoreCase)
+        || (name.Length > "Id.generated.cs".Length
+            && name.EndsWith("Id.generated.cs", StringComparison.OrdinalIgnoreCase))
+        || (name.Length > "Id.cs".Length
+            && name.EndsWith("Id.cs", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Whether one compilation unit declares one simple type name.</summary>
     /// <param name="root">The compilation unit to search.</param>

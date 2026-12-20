@@ -19,7 +19,7 @@ namespace TodoReference.Tasks;
 /// repositories, the summary reader, and the domain event translator the
 /// generated module root calls through its custom adapter hook.
 /// </summary>
-public partial class TasksModule
+public sealed partial class TasksModule
 {
     /// <summary>Registers the in-memory stores, repositories, summary reader, and translator.</summary>
     /// <param name="services">The service collection.</param>

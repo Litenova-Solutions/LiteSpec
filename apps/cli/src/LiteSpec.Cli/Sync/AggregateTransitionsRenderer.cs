@@ -3,6 +3,9 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -240,21 +243,22 @@ static class AggregateTransitionsRenderer
             : null;
 
     /// <summary>
-    ///     Renders one module's transition matrices as C#: a public static class holding
-    ///     one nested public static class per aggregate, each with its declared state
-    ///     codes, its allowed and disallowed row lists, the refusal code each disallowed
-    ///     movement raises, and an <c>IsAllowed</c> check over the same rows. Every
-    ///     generated member carries a
-    ///     documentation comment, so a consumer with documentation generation and
-    ///     warnings as errors compiles the file without warnings.
+    ///     Renders one aggregate's transition matrix as C#: a top-level public static
+    ///     class named for the aggregate and suffixed with Transitions, holding its
+    ///     declared state codes, its allowed and disallowed row lists, the refusal
+    ///     code each disallowed movement raises, and an <c>IsAllowed</c> check over
+    ///     the same rows. Every generated member carries a documentation comment, so
+    ///     a consumer with documentation generation and warnings as errors compiles
+    ///     the file without warnings.
     /// </summary>
-    /// <param name="module">The module name in kebab-case, such as lending.</param>
-    /// <param name="matrices">The stateful aggregates of the module, in file order.</param>
+    /// <param name="matrix">The transition matrix of the aggregate.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
+    /// <param name="className">The top-level class name, or null to derive it from the aggregate name.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(string module, IReadOnlyList<Matrix> matrices, string @namespace)
+    public static string RenderDotnet(Matrix matrix, string @namespace, string? className = null)
     {
-        var moduleKebab = Naming.Kebab(module);
+        var kebab = Naming.Kebab(matrix.Name);
+        var topLevel = className ?? SyncNaming.ModulePascal(matrix.Name) + "Transitions";
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -266,17 +270,14 @@ static class AggregateTransitionsRenderer
             "",
             $"namespace {@namespace};",
             "",
-            $"/// <summary>The transition matrices of the {SyncNaming.EscapeXml(moduleKebab)} module.</summary>",
-            $"public static class {SyncNaming.ModulePascal(module)}AggregateTransitions",
+            $"/// <summary>The transition matrix of one {SyncNaming.EscapeXml(kebab)}.</summary>",
+            $"public static class {topLevel}",
             "{",
         };
 
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var matrix in matrices)
+        foreach (var line in MatrixLines(matrix))
         {
-            var nested = SyncNaming.UniqueName(SyncNaming.ModulePascal(matrix.Name), taken);
-            lines.AddRange(NestedLines(matrix, nested));
+            lines.Add(line.Length > 4 ? line[4..] : line);
         }
 
         lines.Add("}");
@@ -285,19 +286,15 @@ static class AggregateTransitionsRenderer
         return string.Join('\n', lines);
     }
 
-    /// <summary>Builds the lines of one aggregate's nested matrix class.</summary>
+    /// <summary>Builds the member lines of one aggregate's top-level matrix class.</summary>
     /// <param name="matrix">The transition matrix of the aggregate.</param>
-    /// <param name="nested">The unique nested class name of the aggregate.</param>
-    /// <returns>The lines of the nested class, indented one level.</returns>
-    private static List<string> NestedLines(Matrix matrix, string nested)
+    /// <returns>The member lines of the matrix class, indented one level.</returns>
+    private static List<string> MatrixLines(Matrix matrix)
     {
         var kebab = Naming.Kebab(matrix.Name);
         var lines = new List<string>
         {
             "",
-            $"    /// <summary>The transition matrix of one {SyncNaming.EscapeXml(kebab)}.</summary>",
-            $"    public static class {nested}",
-            "    {",
             $"        /// <summary>Every declared state code of the {SyncNaming.EscapeXml(kebab)} aggregate, in declaration order.</summary>",
             $"        public static readonly IReadOnlyList<string> States = [{CodesOf(matrix.States)}];",
         };
@@ -319,7 +316,6 @@ static class AggregateTransitionsRenderer
         lines.AddRange(DisallowedRefusalsLines(kebab));
         lines.AddRange(RefusalCodeForLines(kebab));
         lines.AddRange(IsAllowedLines(kebab));
-        lines.Add("    }");
 
         return lines;
     }
@@ -330,7 +326,7 @@ static class AggregateTransitionsRenderer
     private static string CodesOf(IReadOnlyList<string> states) =>
         string.Join(", ", states.Select(state => $"\"{SyncNaming.EscapeLiteral(state)}\""));
 
-    /// <summary>Builds the lines of one private transition table of a nested matrix class.</summary>
+    /// <summary>Builds the lines of one private transition table of a matrix class.</summary>
     /// <param name="field">The table field name.</param>
     /// <param name="docLine">The documentation line of the field.</param>
     /// <param name="rows">The rows the table holds.</param>
@@ -358,7 +354,7 @@ static class AggregateTransitionsRenderer
         return lines;
     }
 
-    /// <summary>Builds the lines of one row list method of a nested matrix class.</summary>
+    /// <summary>Builds the lines of one row list method of a matrix class.</summary>
     /// <param name="method">The method name.</param>
     /// <param name="what">What the rows are, in kebab-case words for the documentation.</param>
     /// <returns>The lines of the method.</returns>
@@ -403,7 +399,7 @@ static class AggregateTransitionsRenderer
         return lines;
     }
 
-    /// <summary>Builds the lines of the DisallowedTransitionRefusals method of a nested matrix class.</summary>
+    /// <summary>Builds the lines of the DisallowedTransitionRefusals method of a matrix class.</summary>
     /// <param name="kebab">The aggregate name in kebab-case.</param>
     /// <returns>The lines of the method.</returns>
     private static List<string> DisallowedRefusalsLines(string kebab) =>
@@ -414,7 +410,7 @@ static class AggregateTransitionsRenderer
         "        public static IReadOnlyList<(string From, string To, string MovedBy, string RefusalCode)> DisallowedTransitionRefusals() => DisallowedRefusalsTable;",
     ];
 
-    /// <summary>Builds the lines of the RefusalCodeFor check of a nested matrix class.</summary>
+    /// <summary>Builds the lines of the RefusalCodeFor check of a matrix class.</summary>
     /// <param name="kebab">The aggregate name in kebab-case.</param>
     /// <returns>The lines of the RefusalCodeFor method.</returns>
     private static List<string> RefusalCodeForLines(string kebab) =>
@@ -441,7 +437,7 @@ static class AggregateTransitionsRenderer
         "        }",
     ];
 
-    /// <summary>Builds the lines of the IsAllowed check of a nested matrix class.</summary>
+    /// <summary>Builds the lines of the IsAllowed check of a matrix class.</summary>
     /// <param name="kebab">The aggregate name in kebab-case.</param>
     /// <returns>The lines of the IsAllowed method.</returns>
     private static List<string> IsAllowedLines(string kebab) =>
@@ -481,62 +477,137 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectAggregateTransitions(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        var aggregates = model.Records
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is { Length: > 0 })
             .OrderBy(record => record.Module, StringComparer.Ordinal)
-            .ThenBy(record => record.Id, StringComparer.Ordinal)
-            .ToList();
-
-        foreach (var group in aggregates.GroupBy(record => record.Module!, StringComparer.Ordinal)
-            .OrderBy(group => group.Key, StringComparer.Ordinal))
+            .ThenBy(record => record.Id, StringComparer.Ordinal))
         {
-            if (!MatchesModuleFilter(group.Key))
+            var module = record.Module!;
+
+            if (!MatchesModuleFilter(module))
             {
                 continue;
             }
 
-            var matrices = new List<AggregateTransitionsRenderer.Matrix>();
-
-            foreach (var record in group)
-            {
-                if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
-                {
-                    continue;
-                }
-
-                var transitions = record.Transitions();
-
-                if (transitions.Count == 0)
-                {
-                    continue;
-                }
-
-                var matrix = AggregateTransitionsRenderer.MatrixOf(
-                    name,
-                    AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States)),
-                    transitions,
-                    RefusalCodesByTrigger(model, record, transitions));
-
-                if (matrix.States.Count == 0)
-                {
-                    continue;
-                }
-
-                matrices.Add(matrix);
-            }
-
-            if (matrices.Count == 0)
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var name) || name.Length == 0)
             {
                 continue;
             }
 
-            var folder = Path.Combine(ResolveDotnetFolder(model.Config.Root, target, group.Key), "Generated");
-            var fileNamespace = SyncNaming.ResolveModule(target.Namespace, group.Key);
+            var transitions = record.Transitions();
+
+            if (transitions.Count == 0)
+            {
+                continue;
+            }
+
+            var matrix = AggregateTransitionsRenderer.MatrixOf(
+                name,
+                AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States)),
+                transitions,
+                RefusalCodesByTrigger(model, record, transitions));
+
+            if (matrix.States.Count == 0)
+            {
+                continue;
+            }
+
+            var pascal = SyncNaming.UniqueName(SyncNaming.ModulePascal(name), taken);
+            var plural = Naming.PluralPascal(name);
+            var folder = Path.Combine(
+                ResolveDotnetFolder(model.Config.Root, target, module),
+                "Domain",
+                plural,
+                "States");
+            var fileNamespace = SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".States";
+            var typeName = pascal + "Transitions";
+            var fileName = typeName + ".generated.cs";
+            var targetPath = Path.Combine(folder, fileName);
+
+            if (!CurrentOptions.BypassSuppression
+                && HandWrittenTransitionsSuppressorOf(folder, typeName) is { } suppressor)
+            {
+                RecordAudit(new SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    record.Id,
+                    RelativeTo(model.Config.Root, targetPath),
+                    "suppressed",
+                    RelativeTo(model.Config.Root, suppressor.Path),
+                    suppressor.Trigger,
+                    $"Hand-written transition matrix '{typeName}' suppresses the generated transition matrix file '{fileName}'."));
+                continue;
+            }
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, "AggregateTransitions.generated.cs"),
-                AggregateTransitionsRenderer.RenderDotnet(group.Key, matrices, fileNamespace)));
+                targetPath,
+                AggregateTransitionsRenderer.RenderDotnet(matrix, fileNamespace, typeName)));
         }
+    }
+
+    /// <summary>The hand-written suppressor of one generated transition matrix type: the hand-written file named for the type when it exists, otherwise any non-generated file in the folder declaring the type, or null when no hand-written file declares it. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="folder">The States folder the generated transition matrix file lands in.</param>
+    /// <param name="typeName">The generated type name, such as LoanTransitions.</param>
+    /// <returns>The suppressing file path and trigger, or null.</returns>
+    private static (string Path, string Trigger)? HandWrittenTransitionsSuppressorOf(string folder, string typeName)
+    {
+        var handWrittenFile = Path.Combine(folder, typeName + ".cs");
+
+        if (File.Exists(handWrittenFile) && !IsDeletedPath(handWrittenFile))
+        {
+            return (handWrittenFile, "hand-written-file");
+        }
+
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder, "*.cs").OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                {
+                    if (declaration.Parent is TypeDeclarationSyntax
+                        || declaration.Identifier.ValueText != typeName)
+                    {
+                        continue;
+                    }
+
+                    var trigger = declaration.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PartialKeyword))
+                        ? "partial-companion"
+                        : "non-partial-type";
+
+                    return (file, trigger);
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return null;
     }
 
     /// <summary>

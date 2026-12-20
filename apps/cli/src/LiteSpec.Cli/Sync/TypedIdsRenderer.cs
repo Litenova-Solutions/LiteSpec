@@ -10,8 +10,8 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>ITypedId</c> for the shared identifier contract and <c>IParsable</c> for route
 ///     and query binding. The struct is public so a public Contracts message can name it
 ///     without an inconsistent accessibility error, whether it sits in the module Domain
-///     Identifiers folder or in the grouped identifiers file of a sibling Contracts
-///     project. Every factory turns away the empty GUID value, and the default struct
+///     Identifiers folder or in the aggregate folder of a sibling Contracts project.
+///     Every factory turns away the empty GUID value, and the default struct
 ///     value stays unusable because the constructor is private.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -32,8 +32,8 @@ static class TypedIdsRenderer
 
     /// <summary>
     ///     Renders several aggregate identifiers as public readonly record structs in one file
-    ///     under one namespace, for the grouped Contracts identifiers file of a module with a
-    ///     sibling Contracts project.
+    ///     under one namespace. One aggregate per file is the emitted shape; this grouped form
+    ///     renders that single struct through the same lines.
     /// </summary>
     /// <param name="aggregates">The aggregate names in kebab-case.</param>
     /// <param name="namespace">The C# namespace shared by every synced struct.</param>
@@ -157,7 +157,7 @@ static class TypedIdsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated typed aggregate identifier files when linked: one grouped public file in the sibling Contracts project when the module has one, otherwise one public file per aggregate under its Domain Identifiers folder.</summary>
+    /// <summary>Collects generated typed aggregate identifier files when linked: one public file per aggregate in the sibling Contracts project aggregate folder when the module has one, otherwise one public file per aggregate under its Domain Identifiers folder. A hand-written identifier of one aggregate suppresses only that aggregate file.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -211,11 +211,25 @@ static partial class SyncPlan
             {
                 var contractsFolder = ResolveContractsFolder(moduleFolder);
 
-                files.Add(new SyncedFile(
-                    Path.Combine(contractsFolder, "Generated", "TypedIds.generated.cs"),
-                    TypedIdsRenderer.RenderGroupedDotnet(
-                        [.. group.Select(item => item.Name)],
-                        resolvedModule + ".Contracts")));
+                foreach (var item in group)
+                {
+                    var plural = Naming.PluralPascal(item.Name);
+                    var pascal = SyncNaming.ModulePascal(item.Name);
+
+                    if (HasHandWrittenTypedIdDeclaration(
+                        model,
+                        contractsFolder,
+                        pascal + "Id",
+                        Path.Combine(contractsFolder, plural, $"{pascal}Id.cs"),
+                        Path.Combine(contractsFolder, plural, "Identifiers", $"{pascal}Id.cs")))
+                    {
+                        continue;
+                    }
+
+                    files.Add(new SyncedFile(
+                        Path.Combine(contractsFolder, plural, $"{pascal}Id.generated.cs"),
+                        TypedIdsRenderer.RenderDotnet(item.Name, resolvedModule + ".Contracts")));
+                }
 
                 continue;
             }
@@ -224,6 +238,17 @@ static partial class SyncPlan
             {
                 var plural = Naming.PluralPascal(item.Name);
                 var pascal = SyncNaming.ModulePascal(item.Name);
+
+                if (HasHandWrittenTypedIdDeclaration(
+                    model,
+                    Path.Combine(moduleFolder, segment),
+                    pascal + "Id",
+                    Path.Combine(moduleFolder, segment, plural, "Identifiers", $"{pascal}Id.cs"),
+                    Path.Combine(moduleFolder, segment, plural, $"{pascal}Id.cs")))
+                {
+                    continue;
+                }
+
                 var folder = Path.Combine(moduleFolder, segment, plural, "Identifiers");
                 var identifierNamespace = $"{resolvedModule}.{segment}.{plural}.Identifiers";
 
@@ -232,6 +257,30 @@ static partial class SyncPlan
                     TypedIdsRenderer.RenderDotnet(item.Name, identifierNamespace)));
             }
         }
+    }
+
+    /// <summary>Whether a hand-written source file declares one typed identifier, so sync leaves that aggregate to hand-written code: a non-generated declaration of the type under the search root, or a hand-written file at one candidate path.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="searchRoot">The folder scanned for a hand-written declaration: the Contracts project folder, or the Domain segment folder of the module.</param>
+    /// <param name="typeName">The typed identifier type name, such as LoanId.</param>
+    /// <param name="candidatePaths">The hand-written candidate file paths of this one aggregate.</param>
+    /// <returns>True when a hand-written declaration of the type stands; otherwise false.</returns>
+    private static bool HasHandWrittenTypedIdDeclaration(ProjectModel model, string searchRoot, string typeName, params string[] candidatePaths)
+    {
+        if (FindDeclaredTypeNamespace(model, searchRoot, null, typeName) is { Length: > 0 })
+        {
+            return true;
+        }
+
+        foreach (var candidate in candidatePaths)
+        {
+            if (File.Exists(candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }
 #pragma warning restore SA1402

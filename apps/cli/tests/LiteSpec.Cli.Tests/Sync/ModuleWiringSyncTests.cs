@@ -229,6 +229,102 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("new RefusalProblemEntry(\"spending.budget-exceeded\", 409, \"The expense exceeds the category budget.\", \"spending\"),", moduleWiring);
     }
 
+    /// <summary>
+    ///     Two modules declaring a port interface with the same simple name each import their own
+    ///     module Ports namespace in the module wiring and outbox wiring files: the port matched
+    ///     for an adapter is the declaration inside the adapter module own folder, never the
+    ///     same-named declaration of another module.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SameNamedPortInterfacesInTwoModulesImportOwnModulePortsNamespace()
+    {
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        var billingUseCases = Path.Combine(temp.Path, ".litespec", "behavior", "modules", "billing", "use-cases", "pay-invoice");
+        Directory.CreateDirectory(billingUseCases);
+        File.WriteAllText(
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "billing", "module.yaml"),
+            """
+            type: module
+            id: module/billing
+            title: Billing
+            summary: Invoice payment.
+            """);
+        File.WriteAllText(
+            Path.Combine(billingUseCases, "pay-invoice.yaml"),
+            """
+            type: use-case
+            id: use-case/billing.pay-invoice
+            title: Pay Invoice
+            kind: command
+            """);
+        WritePortAndAdapter(temp.Path, "Spending");
+        WritePortAndAdapter(temp.Path, "Billing");
+
+        var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
+        var model = ModelBuilder.Build(config);
+        var outboxPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "outbox-wiring"));
+        var modulePlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+        Assert.Empty(outboxPlan.Errors);
+        Assert.Empty(modulePlan.Errors);
+
+        var spendingOutbox = Assert.Single(outboxPlan.Files, f => f.AbsolutePath.EndsWith("SpendingOutboxWiring.generated.cs", StringComparison.Ordinal));
+        var billingOutbox = Assert.Single(outboxPlan.Files, f => f.AbsolutePath.EndsWith("BillingOutboxWiring.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith(
+            Path.Combine("Infrastructure", "Messaging", "SpendingOutboxWiring.generated.cs"),
+            spendingOutbox.AbsolutePath,
+            StringComparison.Ordinal);
+        Assert.EndsWith(
+            Path.Combine("Infrastructure", "Messaging", "BillingOutboxWiring.generated.cs"),
+            billingOutbox.AbsolutePath,
+            StringComparison.Ordinal);
+        Assert.Contains("using Claimwick.Spending.Ports.TextGateway;", spendingOutbox.Content);
+        Assert.DoesNotContain("using Claimwick.Billing.Ports.TextGateway;", spendingOutbox.Content);
+        Assert.Contains("using Claimwick.Billing.Ports.TextGateway;", billingOutbox.Content);
+        Assert.DoesNotContain("using Claimwick.Spending.Ports.TextGateway;", billingOutbox.Content);
+
+        var spendingWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var billingWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("BillingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("using Claimwick.Spending.Ports.TextGateway;", spendingWiring);
+        Assert.DoesNotContain("using Claimwick.Billing.Ports.TextGateway;", spendingWiring);
+        Assert.Contains("using Claimwick.Billing.Ports.TextGateway;", billingWiring);
+        Assert.DoesNotContain("using Claimwick.Spending.Ports.TextGateway;", billingWiring);
+        Assert.Contains("services.AddScoped<ITextGatewayPort, TextGatewayAdapter>();", spendingWiring);
+        Assert.Contains("services.AddScoped<ITextGatewayPort, TextGatewayAdapter>();", billingWiring);
+
+        static void WritePortAndAdapter(string root, string modulePascal)
+        {
+            var moduleFolder = Path.Combine(root, "apps", "api", "src", "Modules", $"Claimwick.{modulePascal}");
+            var portsFolder = Path.Combine(moduleFolder, "Ports", "TextGateway");
+            Directory.CreateDirectory(portsFolder);
+            File.WriteAllText(
+                Path.Combine(portsFolder, "ITextGatewayPort.cs"),
+                """
+                namespace Claimwick.__MODULE__.Ports.TextGateway;
+
+                /// <implements>external-system/text-gateway</implements>
+                public interface ITextGatewayPort
+                {
+                    void Send(string text);
+                }
+                """.Replace("__MODULE__", modulePascal, StringComparison.Ordinal));
+            File.WriteAllText(
+                Path.Combine(portsFolder, "TextGatewayAdapter.cs"),
+                """
+                namespace Claimwick.__MODULE__.Ports.TextGateway;
+
+                /// <implements>external-system/text-gateway</implements>
+                public sealed class TextGatewayAdapter : ITextGatewayPort
+                {
+                    /// <inheritdoc />
+                    public void Send(string text)
+                    {
+                    }
+                }
+                """.Replace("__MODULE__", modulePascal, StringComparison.Ordinal));
+        }
+    }
+
     /// <summary>The generated module entry type is a public partial class implementing IModule by delegating to the wiring helpers, declares the ConfigureCustomAdapters hook, and calls each store configuration under the marten binding.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -243,7 +339,7 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("namespace Library.Lending;", text);
         Assert.Contains("using Library.Platform.Modules;", text);
         Assert.Contains("using Marten;", text);
-        Assert.Contains("public partial class LendingModule : IModule", text);
+        Assert.Contains("public sealed partial class LendingModule : IModule", text);
         Assert.Contains("services.AddLendingGeneratedServices();", text);
         Assert.Contains("ConfigureCustomAdapters(services, configuration);", text);
         Assert.Contains("partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);", text);
@@ -266,7 +362,7 @@ public sealed class ModuleWiringSyncTests
             "efcore",
             ["Library.Lending.Infrastructure.Persistence.Loans.LoanStoreConfiguration"]);
 
-        Assert.Contains("public partial class LendingModule : IModule", text);
+        Assert.Contains("public sealed partial class LendingModule : IModule", text);
         Assert.DoesNotContain("ConfigureStore", text);
         Assert.DoesNotContain("using Marten;", text);
         Assert.DoesNotContain("LoanStoreConfiguration", text);

@@ -243,10 +243,61 @@ static class AggregateTransitionGuardsRenderer
 
             lines.Add("");
             lines.AddRange(SyncNaming.XmlDocLines(summary, "    "));
-            lines.Add($"    public {data.CSharpType}{nullable} {property} {{ get; private set; }}");
+            lines.Add($"    public {data.CSharpType}{nullable} {property} {{ get; private set; }}{InitializerOf(data)}");
         }
 
         return lines;
+    }
+
+    /// <summary>The property initializer one required data entry needs so a factory-pattern root compiles without CS8618: an empty string for a required string, an empty collection expression for a required list, collection, set, or array, a new dictionary for a required dictionary, and a null forgiving initializer for a required nested record type; empty when the entry is optional or its type is a value type that needs none.</summary>
+    /// <param name="data">The data entry the property renders.</param>
+    /// <returns>The initializer text with its leading space, or empty.</returns>
+    private static string InitializerOf(DataProperty data)
+    {
+        if (!data.Required)
+        {
+            return "";
+        }
+
+        var type = data.CSharpType.Trim();
+
+        if (type == "string")
+        {
+            return " = string.Empty;";
+        }
+
+        if (type.StartsWith("IReadOnlyDictionary<", StringComparison.Ordinal)
+            || type.StartsWith("Dictionary<", StringComparison.Ordinal))
+        {
+            var arguments = type[(type.IndexOf('<') + 1)..^1].Trim();
+
+            return $" = new Dictionary<{arguments}>();";
+        }
+
+        if (type.StartsWith("IReadOnlySet<", StringComparison.Ordinal))
+        {
+            var arguments = type[(type.IndexOf('<') + 1)..^1].Trim();
+
+            return $" = new HashSet<{arguments}>();";
+        }
+
+        if (type.StartsWith("IReadOnlyList<", StringComparison.Ordinal)
+            || type.StartsWith("IReadOnlyCollection<", StringComparison.Ordinal)
+            || type.StartsWith("ICollection<", StringComparison.Ordinal)
+            || type.StartsWith("IEnumerable<", StringComparison.Ordinal)
+            || type.StartsWith("List<", StringComparison.Ordinal)
+            || type.StartsWith("HashSet<", StringComparison.Ordinal)
+            || type.EndsWith("[]", StringComparison.Ordinal))
+        {
+            return " = [];";
+        }
+
+        if (type.Contains('.') || type == "object")
+        {
+            return " = null!;";
+        }
+
+        return "";
     }
 
     /// <summary>Normalizes a guard argument name (including dotted nested input paths such as <c>binding.capacityId</c>) into a valid camelCase C# parameter identifier without leading <c>@</c>.</summary>

@@ -6,6 +6,8 @@ namespace LiteSpec.Cli.Sync;
 ///     Renders the refusal codes the records declare: per module a C# constant class, and
 ///     for a TypeScript client one file with the codes as a const array, their union type,
 ///     their record meanings, and optional per-use-case localized refusal dictionary skeletons.
+///     The C# file lands at <c>{Module}/Application/Refusals/RefusalCodes.generated.cs</c>
+///     in namespace <c>{Module}</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class RefusalCodesRenderer

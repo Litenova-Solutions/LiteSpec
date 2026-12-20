@@ -31,9 +31,10 @@ public sealed class AggregateTransitionsSyncTests
                 new TransitionFact("Submitted", "Approved", "approve", ""),
                 new TransitionFact("Submitted", "Rejected", "reject", ""),
             ]);
-        var text = AggregateTransitionsRenderer.RenderDotnet("app", [matrix], "App.Tests.Transitions");
+        var text = AggregateTransitionsRenderer.RenderDotnet(matrix, "App.Tests.Transitions");
 
-        Assert.Contains("public static class AppAggregateTransitions", text);
+        Assert.Contains("public static class ApplicationTransitions", text);
+        Assert.DoesNotContain("AppAggregateTransitions", text);
         Assert.Contains("public static class Application", text);
         Assert.Contains("public static readonly IReadOnlyList<string> States = [\"draft\", \"submitted\", \"approved\", \"rejected\"];", text);
         Assert.Contains("(\"-\", \"draft\", \"create\"),", text);
@@ -41,7 +42,7 @@ public sealed class AggregateTransitionsSyncTests
         Assert.DoesNotContain("TheoryData", text, StringComparison.Ordinal);
         Assert.DoesNotContain('\r', text);
 
-        var type = CompileMatrix(text, "App.Tests.Transitions.AppAggregateTransitions+Application");
+        var type = CompileMatrix(text, "App.Tests.Transitions.ApplicationTransitions");
 
         Assert.Equal(["draft", "submitted", "approved", "rejected"], StatesOf(type));
         Assert.Equal(
@@ -92,9 +93,9 @@ public sealed class AggregateTransitionsSyncTests
                 new TransitionFact("Active", "Active", "", ""),
                 new TransitionFact("Active", "Active", "refresh", ""),
             ]);
-        var text = AggregateTransitionsRenderer.RenderDotnet("lending", [matrix], "Library.Lending.Tests.Transitions");
+        var text = AggregateTransitionsRenderer.RenderDotnet(matrix, "Library.Lending.Tests.Transitions");
 
-        var type = CompileMatrix(text, "Library.Lending.Tests.Transitions.LendingAggregateTransitions+Loan");
+        var type = CompileMatrix(text, "Library.Lending.Tests.Transitions.LoanTransitions");
 
         Assert.Equal(["active"], StatesOf(type));
         Assert.Equal(
@@ -158,15 +159,15 @@ public sealed class AggregateTransitionsSyncTests
                 new TransitionFact("-", "Available", "register", ""),
                 new TransitionFact("Available", "OnLoan", "", ""),
             ]);
-        var text = AggregateTransitionsRenderer.RenderDotnet("lending", [matrix], "Library.Lending.Tests.Transitions");
+        var text = AggregateTransitionsRenderer.RenderDotnet(matrix, "Library.Lending.Tests.Transitions");
         var tree = CSharpSyntaxTree.ParseText(text, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Empty(tree.GetDiagnostics(TestContext.Current.CancellationToken));
-        _ = CompileMatrix(text, "Library.Lending.Tests.Transitions.LendingAggregateTransitions+Copy");
+        _ = CompileMatrix(text, "Library.Lending.Tests.Transitions.CopyTransitions");
     }
 
     /// <summary>
-    ///     Sync writes one transition matrix file per module for the fixture aggregates,
+    ///     Sync writes one transition matrix file per fixture aggregate beside its states,
     ///     reports drift with --check, and clears it on the next sync.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
@@ -175,7 +176,7 @@ public sealed class AggregateTransitionsSyncTests
     {
         using var temp = ModelFixture.Prepare("small");
         RestoreOverdueLoanState(temp.Path);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States", "LoanTransitions.generated.cs"));
         var projectPath = Path.Combine(temp.Path, ".litespec", "project.yaml");
         File.WriteAllText(
             projectPath,
@@ -185,17 +186,22 @@ public sealed class AggregateTransitionsSyncTests
 
         Assert.Equal(0, result.Status);
 
-        var file = Path.Combine(
-            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs");
-        Assert.True(File.Exists(file), "lending transition matrix file");
-        Assert.Single(Directory.GetFiles(temp.Path, "*AggregateTransitions.generated.cs", SearchOption.AllDirectories));
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain");
+        var file = Path.Combine(folder, "Loans", "States", "LoanTransitions.generated.cs");
+        var copyFile = Path.Combine(folder, "Copies", "States", "CopyTransitions.generated.cs");
+        var holdFile = Path.Combine(folder, "Holds", "States", "HoldTransitions.generated.cs");
+        Assert.True(File.Exists(file), "loan transition matrix file");
+        Assert.True(File.Exists(copyFile), "copy transition matrix file");
+        Assert.True(File.Exists(holdFile), "hold transition matrix file");
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs")), "module generated transition matrix file");
+        Assert.Equal(3, Directory.GetFiles(temp.Path, "*Transitions.generated.cs", SearchOption.AllDirectories).Length);
 
         var text = File.ReadAllText(file);
-        Assert.Contains("namespace Library.Lending;", text);
-        Assert.Contains("public static class LendingAggregateTransitions", text);
-        Assert.Contains("public static class Copy", text);
-        Assert.Contains("public static class Hold", text);
-        Assert.Contains("public static class Loan", text);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.States;", text);
+        Assert.Contains("public static class LoanTransitions", text);
+        Assert.DoesNotContain("LendingAggregateTransitions", text);
+        Assert.Contains("public static class CopyTransitions", File.ReadAllText(copyFile));
+        Assert.Contains("public static class HoldTransitions", File.ReadAllText(holdFile));
         Assert.Contains("public static readonly IReadOnlyList<string> States = [\"active\", \"returned\", \"overdue\"];", text);
         Assert.Contains("(\"-\", \"active\", \"use-case/lending.borrow-copy\"),", text);
         Assert.Contains("(\"returned\", \"\", \"use-case/lending.return-copy\"),", text);
@@ -234,9 +240,9 @@ public sealed class AggregateTransitionsSyncTests
         File.WriteAllText(aggregate, text);
     }
 
-    /// <summary>Compiles the rendered file and loads one nested matrix class from the result.</summary>
+    /// <summary>Compiles the rendered file and loads one top-level matrix class from the result.</summary>
     /// <param name="text">The rendered C# file text.</param>
-    /// <param name="typeName">The full name of the nested matrix class.</param>
+    /// <param name="typeName">The full name of the top-level matrix class.</param>
     /// <returns>The loaded matrix class.</returns>
     static Type CompileMatrix(string text, string typeName)
     {

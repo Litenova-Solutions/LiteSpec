@@ -7,7 +7,7 @@ using LiteSpec.Model;
 
 namespace LiteSpec.Cli.Tests.Model.Checks;
 
-/// <summary>Proves the Application root closed set: only UseCases, Reactions, Jobs, Processes, Settings and Startup sit directly under Application, and no aggregate or file sits beside them.</summary>
+/// <summary>Proves the Application root closed set: only UseCases, Reactions, Jobs, Processes, Notifications, Settings, Startup, Telemetry, Security and Refusals sit directly under Application, and no aggregate or file sits beside them.</summary>
 public sealed class ApplicationLayerFolderCheckTests
 {
     /// <summary>The fixed Application homes with an empty use case, reaction and job each report nothing.</summary>
@@ -38,6 +38,12 @@ public sealed class ApplicationLayerFolderCheckTests
         Directory.CreateDirectory(settings);
         File.WriteAllText(Path.Combine(settings, "SpendingOptions.cs"), "namespace Library.Spending.Application.Settings;\n\npublic sealed class SpendingOptions\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(application, "Startup"));
+        Directory.CreateDirectory(Path.Combine(application, "Telemetry"));
+        File.WriteAllText(Path.Combine(application, "Telemetry", "TelemetryWiring.generated.cs"), "namespace Library.Spending.Application.Telemetry;\n\npublic static class TelemetryWiring\n{\n}\n");
+        Directory.CreateDirectory(Path.Combine(application, "Security"));
+        File.WriteAllText(Path.Combine(application, "Security", "Permissions.generated.cs"), "namespace Library.Spending.Application.Security;\n\npublic static class Permissions\n{\n}\n");
+        Directory.CreateDirectory(Path.Combine(application, "Refusals"));
+        File.WriteAllText(Path.Combine(application, "Refusals", "RefusalCodes.generated.cs"), "namespace Library.Spending.Application.Refusals;\n\npublic static class RefusalCodes\n{\n}\n");
 
         Assert.Empty(Run(model));
     }
@@ -53,7 +59,7 @@ public sealed class ApplicationLayerFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/;", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/;", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 
@@ -70,7 +76,7 @@ public sealed class ApplicationLayerFolderCheckTests
 
         var finding = Assert.Single(Run(model));
         Assert.Equal("code-placement-drift", finding.Code);
-        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/ and Startup/.", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("sits directly in Application/, which holds only UseCases/, Reactions/, Jobs/, Processes/, Notifications/, Settings/, Startup/, Telemetry/, Security/ and Refusals/.", finding.Message, StringComparison.Ordinal);
         Assert.Null(finding.Subject);
     }
 

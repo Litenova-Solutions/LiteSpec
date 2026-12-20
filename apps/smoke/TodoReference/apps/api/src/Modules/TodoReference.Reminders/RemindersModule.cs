@@ -15,7 +15,7 @@ namespace TodoReference.Reminders;
 /// the generated outbox decisions the generated module root calls through its
 /// custom adapter hook.
 /// </summary>
-public partial class RemindersModule
+public sealed partial class RemindersModule
 {
     /// <summary>Registers the in-memory store, the repository, and the sync worker.</summary>
     /// <param name="services">The service collection.</param>

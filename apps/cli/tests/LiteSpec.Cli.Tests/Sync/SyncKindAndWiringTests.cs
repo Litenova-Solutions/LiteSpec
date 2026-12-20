@@ -63,7 +63,7 @@ public sealed class SyncKindAndWiringTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "EventDecisions.generated.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "EventDecisions.generated.cs");
         Assert.True(File.Exists(file), "event decisions file");
 
         var text = File.ReadAllText(file);
@@ -72,7 +72,7 @@ public sealed class SyncKindAndWiringTests
         Assert.Contains("[\"domain-event/loan.loan-borrowed\"] = LoanLoanBorrowed,", text);
     }
 
-    /// <summary>Sync writes one closed set file per home with a nested class per set.</summary>
+    /// <summary>Sync writes one closed set file per set at the module values home with a top-level class per set.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesClosedSets()
@@ -101,12 +101,12 @@ public sealed class SyncKindAndWiringTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "ClosedSets.generated.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Values", "LoanKindClosedSet.generated.cs");
         Assert.True(File.Exists(file), "closed sets file");
 
         var text = File.ReadAllText(file);
-        Assert.Contains("public static class LendingClosedSets", text);
-        Assert.Contains("public static class LoanKind", text);
+        Assert.Contains("public static class LoanKindClosedSet", text);
+        Assert.DoesNotContain("LendingClosedSets", text);
         Assert.Contains("public const string Standard = \"standard\";", text);
         Assert.Contains("public const string ReferenceOnly = \"reference-only\";", text);
     }
@@ -157,7 +157,7 @@ public sealed class SyncKindAndWiringTests
         Assert.Equal(0, result.Status);
         Assert.False(Directory.Exists(Path.Combine(temp.Path, "apps", "web")));
         Assert.True(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalCodes.generated.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs")),
             "derived refusal codes file");
     }
 
@@ -184,16 +184,21 @@ public sealed class SyncKindAndWiringTests
         using var temp = ModelFixture.Prepare("small");
         SetProductName(temp.Path);
         File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingModule.cs"));
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingModuleWiring.generated.cs"));
+        var staleWiringFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Startup", "LendingModuleWiring.generated.cs");
+
+        if (File.Exists(staleWiringFile))
+        {
+            File.Delete(staleWiringFile);
+        }
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingModuleWiring.generated.cs");
-        var entryFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "LendingModule.generated.cs");
+        var file = staleWiringFile;
+        var entryFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "LendingModule.generated.cs");
         Assert.True(File.Exists(file), "module wiring file");
         Assert.True(File.Exists(entryFile), "module entry file");
-        Assert.Contains("public partial class LendingModule : IModule", File.ReadAllText(entryFile));
+        Assert.Contains("public sealed partial class LendingModule : IModule", File.ReadAllText(entryFile));
         Assert.Contains("partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);", File.ReadAllText(entryFile));
 
         var text = File.ReadAllText(file);
@@ -242,32 +247,32 @@ public sealed class SyncKindAndWiringTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "LendingModuleWiring.generated.cs")), "module wiring file");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Application", "Startup", "LendingModuleWiring.generated.cs")), "module wiring file");
         Assert.False(File.Exists(entryFile), "generated module entry must not stand beside a complete hand-written module entry");
+        Assert.False(File.Exists(Path.Combine(moduleFolder, "LendingModule.generated.cs")), "no generated module entry at the module root beside a complete hand-written module entry");
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }
 
-    /// <summary>Legacy generated files in their former folders are deleted when sync writes their replacements under the module Generated folder.</summary>
+    /// <summary>Legacy generated files under the module Generated folder are deleted when sync writes their replacements at their homes outside that folder, and the new homes are kept.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SyncDeletesLegacyGeneratedFilesReplacedByGeneratedFolderFiles()
+    public void SyncDeletesLegacyGeneratedFolderFilesAndWritesReplacementHomes()
     {
         using var temp = ModelFixture.Prepare("small");
         SetProductName(temp.Path);
 
         var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
-        var legacyRegistry = Path.Combine(moduleFolder, "Infrastructure", "Persistence", "LendingPersistenceRegistry.generated.cs");
-        var legacyOutbox = Path.Combine(moduleFolder, "Infrastructure", "Messaging", "LendingOutboxWiring.generated.cs");
+        var legacyRegistry = Path.Combine(moduleFolder, "Generated", "PersistenceRegistry.generated.cs");
+        var legacyOutbox = Path.Combine(moduleFolder, "Generated", "OutboxWiring.generated.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(legacyRegistry)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(legacyOutbox)!);
         File.WriteAllText(legacyRegistry, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
         File.WriteAllText(legacyOutbox, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "PersistenceRegistry.generated.cs")), "persistence registry file");
-        Assert.True(File.Exists(Path.Combine(moduleFolder, "Generated", "OutboxWiring.generated.cs")), "outbox wiring file");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Infrastructure", "Persistence", "LendingPersistenceRegistry.generated.cs")), "persistence registry file");
+        Assert.True(File.Exists(Path.Combine(moduleFolder, "Infrastructure", "Messaging", "LendingOutboxWiring.generated.cs")), "outbox wiring file");
         Assert.False(File.Exists(legacyRegistry), "legacy persistence registry file deleted");
         Assert.False(File.Exists(legacyOutbox), "legacy outbox wiring file deleted");
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);

@@ -3,17 +3,19 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves <c>litespec sync</c> renders calculation examples and aggregate transitions into the per-module Domain test folders.</summary>
+/// <summary>Proves <c>litespec sync</c> renders per-scenario calculation example row and examples files into the module UnitTests Calculations folder and one aggregate transition matrix per aggregate beside its states.</summary>
 public sealed class PerModuleDomainSyncTests
 {
-    /// <summary>Both kinds emit one file per module into its Domain test folder, report drift before the files exist, and pass a check run once written.</summary>
+    /// <summary>The calculation examples emit one row file and one examples file per scenario into the UnitTests Calculations folder, sync emits one transition matrix file per aggregate beside its states, and both report drift before the files exist and pass a check run once written.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncWritesPerModuleDomainFilesAndCheckPasses()
     {
         using var temp = ModelFixture.Prepare("small");
         RestoreOverdueLoanState(temp.Path);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs"));
+        File.Delete(Path.Combine(
+            temp.Path,
+            "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States", "LoanTransitions.generated.cs"));
         var useCase = Path.Combine(
             temp.Path,
             ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "borrow-copy", "borrow-copy.yaml");
@@ -37,36 +39,57 @@ public sealed class PerModuleDomainSyncTests
         var drift = TestCli.Run("sync", "--root", temp.Path, "--check");
 
         Assert.Equal(1, drift.Status);
-        Assert.Contains("LendingCalculationExamples.generated.cs", drift.Stdout);
-        Assert.Contains("Generated/AggregateTransitions.generated.cs", drift.Stdout);
+        Assert.Contains("BorrowCopyLateFeeExamplesHoldRow.generated.cs", drift.Stdout);
+        Assert.Contains("BorrowCopyLateFeeExamplesHoldExamples.generated.cs", drift.Stdout);
+        Assert.Contains("Domain/Loans/States/LoanTransitions.generated.cs", drift.Stdout);
 
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
 
-        var calculationFile = Path.Combine(
+        var calculationRowFile = Path.Combine(
             temp.Path,
-            "apps", "api", "tests", "Library.Lending.UnitTests", "Generated", "LendingCalculationExamples.generated.cs");
+            "apps", "api", "tests", "Library.Lending.UnitTests", "Calculations", "BorrowCopyLateFeeExamplesHoldRow.generated.cs");
+        var calculationExamplesFile = Path.Combine(
+            temp.Path,
+            "apps", "api", "tests", "Library.Lending.UnitTests", "Calculations", "BorrowCopyLateFeeExamplesHoldExamples.generated.cs");
         var transitionsFile = Path.Combine(
             temp.Path,
-            "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs");
-        Assert.True(File.Exists(calculationFile), "lending calculation examples file");
-        Assert.True(File.Exists(transitionsFile), "lending aggregate transitions file");
+            "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States", "LoanTransitions.generated.cs");
+        var copyTransitionsFile = Path.Combine(
+            temp.Path,
+            "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Copies", "States", "CopyTransitions.generated.cs");
+        var holdTransitionsFile = Path.Combine(
+            temp.Path,
+            "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Holds", "States", "HoldTransitions.generated.cs");
+        Assert.True(File.Exists(calculationRowFile), "lending calculation example row file");
+        Assert.True(File.Exists(calculationExamplesFile), "lending calculation examples file");
+        Assert.True(File.Exists(transitionsFile), "loan transitions file");
+        Assert.True(File.Exists(copyTransitionsFile), "copy transitions file");
+        Assert.True(File.Exists(holdTransitionsFile), "hold transitions file");
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "AggregateTransitions.generated.cs")), "module generated transitions file");
 
-        var calculation = File.ReadAllText(calculationFile);
-        Assert.Contains("namespace Library.Lending.UnitTests.Generated;", calculation);
-        Assert.Contains("public static class LendingCalculationExamples", calculation);
-        Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee);", calculation);
-        Assert.Contains("Fee: 1.5m", calculation);
-        Assert.Contains("Fee: 5.25m", calculation);
-        Assert.DoesNotContain('\r', calculation);
-        Assert.EndsWith("}\n", calculation);
+        var calculationRow = File.ReadAllText(calculationRowFile);
+        var calculationExamples = File.ReadAllText(calculationExamplesFile);
+        Assert.Contains("namespace Library.Lending.UnitTests.Calculations;", calculationRow);
+        Assert.Contains("namespace Library.Lending.UnitTests.Calculations;", calculationExamples);
+        Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee);", calculationRow);
+        Assert.DoesNotContain("public static class", calculationRow);
+        Assert.Contains("public static class BorrowCopyLateFeeExamplesHoldExamples", calculationExamples);
+        Assert.Contains("public const string ScenarioId = \"scenario/borrow-copy.late-fee-examples-hold\";", calculationExamples);
+        Assert.Contains("Fee: 1.5m", calculationExamples);
+        Assert.Contains("Fee: 5.25m", calculationExamples);
+        Assert.DoesNotContain('\r', calculationRow);
+        Assert.DoesNotContain('\r', calculationExamples);
+        Assert.EndsWith(";\n", calculationRow);
+        Assert.EndsWith("}\n", calculationExamples);
 
         var transitions = File.ReadAllText(transitionsFile);
-        Assert.Contains("public static class LendingAggregateTransitions", transitions);
-        Assert.Contains("public static class Copy", transitions);
-        Assert.Contains("public static class Hold", transitions);
-        Assert.Contains("public static class Loan", transitions);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.States;", transitions);
+        Assert.Contains("public static class LoanTransitions", transitions);
+        Assert.DoesNotContain("LendingAggregateTransitions", transitions);
+        Assert.Contains("public static class CopyTransitions", File.ReadAllText(copyTransitionsFile));
+        Assert.Contains("public static class HoldTransitions", File.ReadAllText(holdTransitionsFile));
         Assert.Contains("public static readonly IReadOnlyList<string> States = [\"active\", \"returned\", \"overdue\"];", transitions);
         Assert.DoesNotContain('\r', transitions);
         Assert.EndsWith("}\n", transitions);
