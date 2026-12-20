@@ -12,12 +12,15 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders recurring job registrations and per-tenant batch sources from the job
-///     records: one <c>internal static class {Job}RecurringRegistration</c> and,
-///     when the job declares <c>perTenant: true</c> or <c>scope: tenant</c>, one
-///     <c>internal sealed class {Job}BatchSource</c> implementing LiteBus 8.3's
-///     <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> under
-///     <c>Application/Jobs/{Job}/</c>.
+///     Renders recurring job output from the job records under
+///     <c>Application/Jobs/{Job}/</c>: one
+///     <c>internal static class {Job}RecurringRegistration</c> for scheduled and
+///     <c>recurring-command</c> jobs, one <c>internal sealed class {Job}BatchSource</c>
+///     implementing LiteBus 8.3's <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c> when
+///     the job declares <c>perTenant: true</c> or <c>scope: tenant</c>, and one
+///     <c>internal static class {Job}Schedule</c> of schedule constants plus a DI
+///     registration hook for <c>fan-out-worker</c> jobs, whose hand-written
+///     <c>BackgroundService</c> worker owns the fan-out work.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class RecurringJobsRenderer
@@ -28,11 +31,13 @@ static class RecurringJobsRenderer
     /// <param name="Module">The owning module name in kebab-case.</param>
     /// <param name="Folder">The PascalCase job folder name.</param>
     /// <param name="JobNamespace">The C# namespace under <c>Application.Jobs.{Folder}</c>.</param>
-    /// <param name="Command">The target <c>runs</c> command descriptor.</param>
+    /// <param name="Kind">The job kind (<c>scheduled</c>, <c>recurring-command</c>, or <c>fan-out-worker</c>).</param>
+    /// <param name="Command">The target <c>runs</c> command descriptor, or null for a <c>fan-out-worker</c> job.</param>
     /// <param name="PerTenant">Whether the job runs per tenant via <c>IRecurringCommandBatchSource&lt;TCommand&gt;</c>.</param>
     /// <param name="IntervalTicks">The repeat interval in ticks, or null when cron or startup is used.</param>
     /// <param name="Cron">The cron expression, or null.</param>
     /// <param name="TimeZoneLiteral">The literal IANA time zone identifier, or null.</param>
+    /// <param name="RunAtStartup">Whether the schedule runs the job once at host startup.</param>
     /// <param name="BatchSize">The configured batch size limit, or null.</param>
     /// <param name="LeaseName">The declared distributed lease name, or null.</param>
     /// <param name="ErrorBackoffTicks">Optional initial error backoff duration in ticks from <c>onFailure</c>.</param>
@@ -43,11 +48,13 @@ static class RecurringJobsRenderer
         string Module,
         string Folder,
         string JobNamespace,
-        ReactionDispatchRenderer.ResolvedCommand Command,
+        string Kind,
+        ReactionDispatchRenderer.ResolvedCommand? Command,
         bool PerTenant,
         long? IntervalTicks,
         string? Cron,
         string? TimeZoneLiteral,
+        bool RunAtStartup,
         int? BatchSize,
         string? LeaseName,
         long? ErrorBackoffTicks,
@@ -61,10 +68,25 @@ static class RecurringJobsRenderer
     /// <param name="TypeNamespace">The namespace declaring the hand-written type, or null.</param>
     private sealed record SuppressInspection(bool Suppressed, string? SuppressorPath, string? Trigger, string? TypeName = null, string? TypeNamespace = null);
 
+    /// <summary>The member names the generated fan-out schedule class declares, matched against hand-written schedule companions.</summary>
+    private static readonly string[] FanOutScheduleMembers =
+    [
+        "JobId",
+        "Interval",
+        "CronExpression",
+        "TimeZoneId",
+        "RunAtStartup",
+        "BatchSize",
+        "LeaseName",
+        "Register",
+    ];
+
     /// <summary>
     ///     Collects generated <c>{Job}RecurringRegistration.generated.cs</c> and optional
-    ///     <c>{Job}BatchSource.generated.cs</c> files for every scheduled <c>job</c> record
-    ///     that declares <c>runs</c> and a <c>schedule</c> or <c>cadence</c>.
+    ///     <c>{Job}BatchSource.generated.cs</c> files for every scheduled or
+    ///     <c>recurring-command</c> <c>job</c> record that declares <c>runs</c> and a
+    ///     <c>schedule</c> or <c>cadence</c>, plus the <c>{Job}Schedule.generated.cs</c>
+    ///     constants for every <c>fan-out-worker</c> job record.
     /// </summary>
     /// <param name="model">The built project model holding the job records.</param>
     /// <param name="target">The validated <c>recurring-jobs</c> sync target.</param>
@@ -101,6 +123,38 @@ static class RecurringJobsRenderer
             var dir = Path.Combine(moduleFolder, "Application", "Jobs", spec.Folder);
             var bypass = SyncPlan.CurrentOptions.BypassSuppression;
 
+            if (string.Equals(spec.Kind, "fan-out-worker", StringComparison.Ordinal))
+            {
+                var scheduleName = spec.Folder + "Schedule";
+                var schedulePath = Path.Combine(dir, scheduleName + ".generated.cs");
+                var scheduleInspection = InspectHandWrittenJobFile(
+                    dir,
+                    scheduleName,
+                    FanOutScheduleMembers,
+                    interfaceName: null,
+                    commandTypeName: null);
+
+                if (scheduleInspection.Suppressed && !bypass)
+                {
+                    RecordAudit(
+                        model,
+                        target.Kind,
+                        module,
+                        job.Id,
+                        schedulePath,
+                        "suppressed",
+                        scheduleInspection.SuppressorPath ?? Path.Combine(dir, scheduleName + ".cs"),
+                        scheduleInspection.Trigger ?? "non-partial-type",
+                        $"Hand-written {scheduleName} suppresses the generated fan-out schedule.");
+                }
+                else
+                {
+                    files.Add(new SyncPlan.SyncedFile(schedulePath, RenderScheduleDotnet(spec)));
+                }
+
+                continue;
+            }
+
             if (!spec.PerTenant && FindCustomBatchJobFile(dir) is { } customBatchFile)
             {
                 RecordAudit(
@@ -128,7 +182,7 @@ static class RecurringJobsRenderer
                     batchName,
                     ["CreateBatchAsync"],
                     interfaceName: "IRecurringCommandBatchSource",
-                    commandTypeName: spec.Command.MessageName);
+                    commandTypeName: spec.Command?.MessageName);
 
                 if (batchInspection.Suppressed && !bypass)
                 {
@@ -153,10 +207,13 @@ static class RecurringJobsRenderer
 
             var regName = spec.Folder + "RecurringRegistration";
             var regPath = Path.Combine(dir, regName + ".generated.cs");
+            string[] regMembers = string.Equals(spec.Kind, "recurring-command", StringComparison.Ordinal)
+                ? ["Register", "ConfigureOptions", "CreateCommand", "SystemIdentity"]
+                : ["Register", "ConfigureOptions", "CreateCommand"];
             var regInspection = InspectHandWrittenJobFile(
                 dir,
                 regName,
-                ["Register", "ConfigureOptions"],
+                regMembers,
                 interfaceName: null,
                 commandTypeName: null);
 
@@ -189,6 +246,11 @@ static class RecurringJobsRenderer
     {
         ArgumentNullException.ThrowIfNull(spec);
 
+        var isRecurringCommand = string.Equals(spec.Kind, "recurring-command", StringComparison.Ordinal);
+        var command = spec.Command
+            ?? throw new InvalidOperationException(
+                $"Recurring job '{spec.JobId}' declares kind '{spec.Kind}', which renders no command registration; declare a scheduled or recurring-command job with a runs command.");
+
         var kebab = Naming.Kebab(spec.Folder);
         var regName = spec.Folder + "RecurringRegistration";
         var batchName = batchTypeName is { Length: > 0 } ? batchTypeName : spec.Folder + "BatchSource";
@@ -204,9 +266,14 @@ static class RecurringJobsRenderer
             usings.Add("LiteBus.Commands.Recurring.Schedules.Cron");
         }
 
+        if (isRecurringCommand)
+        {
+            usings.Add("LiteBus.Messaging.Abstractions");
+        }
+
         if (!spec.PerTenant)
         {
-            usings.Add(spec.Command.InputsNamespace);
+            usings.Add(command.InputsNamespace);
         }
         else if (batchNamespace is { Length: > 0 }
             && !string.Equals(batchNamespace, spec.JobNamespace, StringComparison.Ordinal))
@@ -238,6 +305,12 @@ static class RecurringJobsRenderer
             : $"Registers the {SyncNaming.EscapeXml(kebab)} recurring job.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.JobId));
+
+        if (isRecurringCommand)
+        {
+            lines.Add("[SingleInstancePass]");
+        }
+
         lines.Add($"internal static class {regName}");
         lines.Add("{");
         lines.Add($"    /// <summary>Registers the {SyncNaming.EscapeXml(kebab)} recurring job on the LiteBus command module.</summary>");
@@ -251,6 +324,10 @@ static class RecurringJobsRenderer
         {
             lines.Add($"        commands.AddRecurringBatch<{batchName}>(ConfigureOptions);");
         }
+        else if (isRecurringCommand)
+        {
+            lines.Add("        commands.AddRecurring(CreateCommand, ConfigureOptions, SystemIdentity);");
+        }
         else
         {
             lines.Add("        commands.AddRecurring(CreateCommand, ConfigureOptions);");
@@ -261,23 +338,41 @@ static class RecurringJobsRenderer
         if (!spec.PerTenant)
         {
             lines.Add("");
-            lines.Add($"    /// <summary>Creates the <see cref=\"{spec.Command.MessageName}\"/> command dispatched on each pass.</summary>");
+            lines.Add($"    /// <summary>Creates the <see cref=\"{command.MessageName}\"/> command dispatched on each pass.</summary>");
             lines.Add("    /// <returns>The command instance.</returns>");
-            lines.Add($"    private static {spec.Command.MessageName} CreateCommand()");
+            lines.Add($"    private static {command.MessageName} CreateCommand()");
             lines.Add("    {");
 
-            if (spec.Command.Inputs.All(input => !input.Required) && spec.Command.CanConstructWithDefaults)
+            if (command.Inputs.All(input => !input.Required) && command.CanConstructWithDefaults)
             {
-                var defaultArgs = spec.Command.Inputs.Select(_ => "default").ToList();
-                var ctor = ReactionDispatchRenderer.BuildCommandConstruction(spec.Command, defaultArgs);
-                lines.Add($"        {spec.Command.MessageName}? command = {ctor};");
+                var defaultArgs = command.Inputs.Select(_ => "default").ToList();
+                var ctor = ReactionDispatchRenderer.BuildCommandConstruction(command, defaultArgs);
+                lines.Add($"        return {ctor};");
+            }
+            else if (isRecurringCommand)
+            {
+                throw new InvalidOperationException(
+                    $"Recurring job '{spec.JobId}' declares kind 'recurring-command' running '{command.MessageName}', which cannot be constructed from its declared inputs; declare a command with only optional inputs.");
             }
             else
             {
-                lines.Add($"        {spec.Command.MessageName}? command = null;");
+                lines.Add($"        {command.MessageName}? command = null;");
+                lines.Add($"        return command ?? throw new InvalidOperationException(\"Recurring job '{SyncNaming.EscapeLiteral(spec.JobId)}' cannot construct {command.MessageName} from its declared inputs.\");");
             }
 
-            lines.Add($"        return command ?? throw new InvalidOperationException(\"Recurring job '{SyncNaming.EscapeLiteral(spec.JobId)}' cannot construct {spec.Command.MessageName} from its declared inputs.\");");
+            lines.Add("    }");
+        }
+
+        if (isRecurringCommand && !spec.PerTenant)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Computes the system mediation identity every pass sends under.</summary>");
+            lines.Add($"    /// <param name=\"command\">The command built for the pass.</param>");
+            lines.Add("    /// <returns>The system execution identity.</returns>");
+            lines.Add($"    private static ExecutionIdentity SystemIdentity({command.MessageName} command)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(command);");
+            lines.Add("        return ExecutionIdentity.System;");
             lines.Add("    }");
         }
 
@@ -325,6 +420,10 @@ static class RecurringJobsRenderer
     {
         ArgumentNullException.ThrowIfNull(spec);
 
+        var command = spec.Command
+            ?? throw new InvalidOperationException(
+                $"Recurring job '{spec.JobId}' declares kind '{spec.Kind}', which renders no batch source; declare a per-tenant scheduled job with a runs command.");
+
         var kebab = Naming.Kebab(spec.Folder);
         var batchName = spec.Folder + "BatchSource";
         var usings = new SortedSet<string>(StringComparer.Ordinal)
@@ -334,7 +433,7 @@ static class RecurringJobsRenderer
             "System.Threading",
             "System.Threading.Tasks",
             "LiteBus.Commands.Recurring",
-            spec.Command.InputsNamespace,
+            command.InputsNamespace,
         };
 
         foreach (var extra in spec.ExtraUsings)
@@ -366,7 +465,7 @@ static class RecurringJobsRenderer
             : $"Enumerates tenants and builds per-tenant commands for the {SyncNaming.EscapeXml(kebab)} recurring job.";
         lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.JobId));
-        lines.Add($"internal sealed class {batchName} : IRecurringCommandBatchSource<{spec.Command.MessageName}>");
+        lines.Add($"internal sealed class {batchName} : IRecurringCommandBatchSource<{command.MessageName}>");
         lines.Add("{");
         lines.Add("    /// <summary>The recurring tenant source enumerated on each pass.</summary>");
         lines.Add("    private readonly IRecurringTenantSource _tenantSource;");
@@ -379,9 +478,9 @@ static class RecurringJobsRenderer
         lines.Add("    }");
         lines.Add("");
         lines.Add("    /// <inheritdoc />");
-        lines.Add($"    public async Task<RecurringCommandBatch<{spec.Command.MessageName}>> CreateBatchAsync(CancellationToken cancellationToken = default)");
+        lines.Add($"    public async Task<RecurringCommandBatch<{command.MessageName}>> CreateBatchAsync(CancellationToken cancellationToken = default)");
         lines.Add("    {");
-        lines.Add($"        var items = new List<{spec.Command.MessageName}>();");
+        lines.Add($"        var items = new List<{command.MessageName}>();");
         lines.Add("        var hasMoreWork = false;");
         lines.Add("");
         lines.Add("        await foreach (var tenantId in _tenantSource.GetTenantsAsync(cancellationToken).ConfigureAwait(false))");
@@ -397,7 +496,7 @@ static class RecurringJobsRenderer
             lines.Add("");
         }
 
-        EmitTenantCommandBuild(spec.Command, lines);
+        EmitTenantCommandBuild(command, lines);
         lines.Add("");
         lines.Add("            if (command is not null)");
         lines.Add("            {");
@@ -405,7 +504,94 @@ static class RecurringJobsRenderer
         lines.Add("            }");
         lines.Add("        }");
         lines.Add("");
-        lines.Add($"        return RecurringCommandBatch<{spec.Command.MessageName}>.From(items, hasMoreWork);");
+        lines.Add($"        return RecurringCommandBatch<{command.MessageName}>.From(items, hasMoreWork);");
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the static <c>{Job}Schedule</c> constants and DI registration hook for a <c>fan-out-worker</c> job.</summary>
+    /// <param name="spec">The resolved recurring job specification.</param>
+    /// <returns>The rendered C# file text with LF line endings.</returns>
+    public static string RenderScheduleDotnet(RecurringJobSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var kebab = Naming.Kebab(spec.Folder);
+        var scheduleName = spec.Folder + "Schedule";
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+            "using System;",
+            "using Microsoft.Extensions.DependencyInjection;",
+            "using Microsoft.Extensions.Hosting;",
+            "",
+            $"namespace {spec.JobNamespace};",
+            "",
+        };
+
+        var summary = spec.Title.Length > 0
+            ? $"The schedule constants of the {SyncNaming.EscapeXml(kebab)} fan-out worker job ({SyncNaming.EscapeXml(spec.Title)})."
+            : $"The schedule constants of the {SyncNaming.EscapeXml(kebab)} fan-out worker job.";
+        lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+        lines.Add(SyncNaming.ImplementsLine(spec.JobId));
+        lines.Add($"internal static class {scheduleName}");
+        lines.Add("{");
+        lines.Add("    /// <summary>Gets the job record identifier.</summary>");
+        lines.Add($"    public const string JobId = \"{SyncNaming.EscapeLiteral(spec.JobId)}\";");
+
+        if (spec.IntervalTicks is { } intervalTicks)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets the repeat interval between worker passes.</summary>");
+            lines.Add($"    public static readonly TimeSpan Interval = {ModuleWiringRenderer.FormatTimeSpan(intervalTicks)};");
+        }
+
+        if (spec.Cron is { Length: > 0 } cron)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets the cron expression aligning worker passes to wall-clock occurrences.</summary>");
+            lines.Add($"    public const string CronExpression = \"{SyncNaming.EscapeLiteral(cron)}\";");
+        }
+
+        if (spec.TimeZoneLiteral is { Length: > 0 } timeZone)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets the IANA time zone identifier the cron schedule reads in.</summary>");
+            lines.Add($"    public const string TimeZoneId = \"{SyncNaming.EscapeLiteral(timeZone)}\";");
+        }
+
+        lines.Add("");
+        lines.Add("    /// <summary>Gets a value indicating whether the worker runs once at host startup.</summary>");
+        lines.Add($"    public const bool RunAtStartup = {(spec.RunAtStartup ? "true" : "false")};");
+
+        if (spec.BatchSize is { } batchSize)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets the maximum number of records one worker pass fans out across.</summary>");
+            lines.Add($"    public const int BatchSize = {batchSize.ToString(CultureInfo.InvariantCulture)};");
+        }
+
+        if (spec.LeaseName is { Length: > 0 } leaseName)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Gets the distributed lease name keeping one worker pass in flight at a time.</summary>");
+            lines.Add($"    public const string LeaseName = \"{SyncNaming.EscapeLiteral(leaseName)}\";");
+        }
+
+        lines.Add("");
+        lines.Add("    /// <summary>Registers the hand-written fan-out worker as a hosted service.</summary>");
+        lines.Add("    /// <typeparam name=\"TWorker\">The hand-written background worker type owning the fan-out work.</typeparam>");
+        lines.Add("    /// <param name=\"services\">The service collection to register the worker on.</param>");
+        lines.Add("    public static void Register<TWorker>(IServiceCollection services)");
+        lines.Add("        where TWorker : BackgroundService");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(services);");
+        lines.Add("        services.AddHostedService<TWorker>();");
         lines.Add("    }");
         lines.Add("}");
 
@@ -479,28 +665,43 @@ static class RecurringJobsRenderer
     {
         spec = null;
 
+        var kind = job.Field(RecordFields.Kind)?.Trim().ToLowerInvariant() ?? "scheduled";
+
+        if (kind is not ("scheduled" or "one-off" or "recurring-command" or "fan-out-worker"))
+        {
+            errors.Add($"Job '{job.Id}' declares unsupported kind '{kind}'; declare kind scheduled, recurring-command, or fan-out-worker.");
+            return false;
+        }
+
         if (!TryReadScheduleNode(job, out var scheduleNode, out var cadenceText))
         {
             return false;
         }
 
-        var runsId = ReadRunsCommandId(job);
+        var isFanOutWorker = string.Equals(kind, "fan-out-worker", StringComparison.Ordinal);
+        ReactionDispatchRenderer.ResolvedCommand? command = null;
 
-        if (runsId.Length == 0)
+        if (!isFanOutWorker)
         {
-            return false;
-        }
+            var runsId = ReadRunsCommandId(job);
 
-        if (!ReactionDispatchRenderer.TryResolveCommand(model, target, job.Id, runsId, out var command, out var cmdError)
-            || command is null)
-        {
-            errors.Add(cmdError!);
-            return false;
+            if (runsId.Length == 0)
+            {
+                return false;
+            }
+
+            if (!ReactionDispatchRenderer.TryResolveCommand(model, target, job.Id, runsId, out command, out var cmdError)
+                || command is null)
+            {
+                errors.Add(cmdError!);
+                return false;
+            }
         }
 
         long? intervalTicks = null;
         string? cron = null;
         string? tzLiteral = null;
+        var runAtStartup = false;
 
         if (scheduleNode is { ValueKind: JsonValueKind.Object } schedule)
         {
@@ -540,6 +741,11 @@ static class RecurringJobsRenderer
                 cron = cronRaw;
             }
 
+            if (string.Equals(SyncPlan.EntryText(schedule, RecordFields.At), "startup", StringComparison.OrdinalIgnoreCase))
+            {
+                runAtStartup = true;
+            }
+
             if (schedule.TryGetProperty(RecordFields.TimeZone, out var tzNode))
             {
                 if (tzNode.ValueKind == JsonValueKind.String && tzNode.GetString() is { Length: > 0 } tzText)
@@ -570,7 +776,11 @@ static class RecurringJobsRenderer
             {
                 intervalTicks = parsedCadence.Ticks;
             }
-            else if (!string.Equals(cadenceText, "startup", StringComparison.OrdinalIgnoreCase))
+            else if (string.Equals(cadenceText, "startup", StringComparison.OrdinalIgnoreCase))
+            {
+                runAtStartup = true;
+            }
+            else
             {
                 cron = cadenceText;
             }
@@ -614,11 +824,29 @@ static class RecurringJobsRenderer
             leaseName = rawLeaseName;
         }
 
-        var perTenant = IsPerTenant(job, scheduleNode);
+        var perTenant = !isFanOutWorker && IsPerTenant(job, scheduleNode);
+
+        if (string.Equals(kind, "recurring-command", StringComparison.Ordinal))
+        {
+            if (perTenant)
+            {
+                errors.Add($"Job '{job.Id}' declares kind 'recurring-command' per tenant; a recurring-command job dispatches one tenantless command under the system identity.");
+                return false;
+            }
+
+            if (command is null || command.Inputs.Any(input => input.Required) || !command.CanConstructWithDefaults)
+            {
+                errors.Add($"Job '{job.Id}' declares kind 'recurring-command' running '{command?.MessageName}', which cannot be constructed from its declared inputs; declare a command with only optional inputs.");
+                return false;
+            }
+        }
+
         var folder = Naming.Pascal(name);
         var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
         var jobNamespace = $"{moduleNamespace}.Application.Jobs.{folder}";
-        var extraUsings = CollectBatchUsings(model, target, module, command, perTenant);
+        var extraUsings = command is not null
+            ? CollectBatchUsings(model, target, module, command, perTenant)
+            : new List<string>();
         var errorBackoffTicks = ReadErrorBackoffTicks(job);
 
         spec = new RecurringJobSpec(
@@ -627,11 +855,13 @@ static class RecurringJobsRenderer
             module,
             folder,
             jobNamespace,
+            kind,
             command,
             perTenant,
             intervalTicks,
             cron,
             tzLiteral,
+            runAtStartup,
             batchSize,
             leaseName,
             errorBackoffTicks,

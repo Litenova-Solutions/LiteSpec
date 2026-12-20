@@ -12,7 +12,10 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>FromCode</c> factories that read a state back from its code, with one sealed
 ///     record per declared state beside it, each one overriding <c>Code</c> with the
 ///     constant of its state. Payload-bearing state cases emit <c>TryFromCode</c>-only
-///     without constructing payload cases from codes alone.
+///     without constructing payload cases from codes alone. Payload fields carry an
+///     explicit stable JSON property name and inclusion hook, so the member names in
+///     the stored document stay fixed across state transitions under any serializer
+///     naming policy and raw JSONB lookups over the document keep reading them.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateStatesRenderer
@@ -78,6 +81,7 @@ static class AggregateStatesRenderer
 
         if (allPayloadFields.Count > 0)
         {
+            usings.Add("System.Text.Json.Serialization");
             usings.UnionWith(model is not null
                 ? SyncPlan.FieldUsingsOf(allPayloadFields, @namespace, model, target)
                 : SyncPlan.FieldUsingsOf(allPayloadFields, @namespace));
@@ -206,7 +210,7 @@ static class AggregateStatesRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Adds one payload-bearing sealed state case: a positional record over its declared fields deriving from the state base, overriding <c>Code</c> in its body, with one nested record per object or multi-field list field it carries.</summary>
+    /// <summary>Adds one payload-bearing sealed state case: a positional record over its declared fields deriving from the state base, each field under its stable JSON property name with an explicit inclusion hook, overriding <c>Code</c> in its body, with one nested record per object or multi-field list field it carries.</summary>
     /// <param name="lines">The file lines being built.</param>
     /// <param name="fields">The payload fields the case carries, in record order.</param>
     /// <param name="indent">The indentation of the case declaration.</param>
@@ -222,6 +226,7 @@ static class AggregateStatesRenderer
         string constant)
     {
         var taken = new HashSet<string>(StringComparer.Ordinal);
+        var takenJsonNames = new HashSet<string>(StringComparer.Ordinal);
         var hasNested = fields.Any(field => field.NestedFields is not null);
         lines.Add($"{indent}internal sealed record {sealedName}(");
 
@@ -229,7 +234,10 @@ static class AggregateStatesRenderer
         {
             var field = fields[index];
             var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var jsonName = SyncNaming.UniqueName(field.Name, takenJsonNames);
             var comma = index + 1 < fields.Count ? "," : $") : {baseName}";
+            lines.Add($"{indent}    [property: JsonPropertyName(\"{SyncNaming.EscapeLiteral(jsonName)}\")]");
+            lines.Add($"{indent}    [property: JsonInclude]");
             lines.Add($"{indent}    {field.CSharpType} {parameter}{comma}");
         }
 
@@ -240,7 +248,7 @@ static class AggregateStatesRenderer
         if (hasNested)
         {
             lines.Add("");
-            SyncPlan.AddNestedFieldRecords(lines, fields, indent + "    ", sealedName, "internal");
+            SyncPlan.AddNestedFieldRecords(lines, fields, indent + "    ", sealedName, "internal", emitJsonAttributes: true);
         }
 
         lines.Add($"{indent}}}");

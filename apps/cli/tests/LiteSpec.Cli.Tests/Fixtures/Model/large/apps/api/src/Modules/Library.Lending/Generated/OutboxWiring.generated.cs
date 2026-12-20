@@ -51,13 +51,6 @@ public static class LendingOutboxWiring
     /// <param name="AggregateName">The harvested aggregate type name.</param>
     public sealed record OutboxHarvestEntry(string AggregateName);
 
-    /// <summary>One refusal problem catalog entry the module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>
-    /// <param name="Code">The refusal code.</param>
-    /// <param name="Status">The HTTP status the refusal answers with.</param>
-    /// <param name="Meaning">What the refusal says to the caller.</param>
-    /// <param name="Owner">The module name that declares the refusal.</param>
-    public sealed record RefusalProblemEntry(string Code, int Status, string Meaning, string Owner);
-
     /// <summary>One declared failure policy for a reaction or recurring job.</summary>
     /// <param name="RecordId">The reaction or job identifier.</param>
     /// <param name="SourceKind">The record kind: reaction or job.</param>
@@ -102,17 +95,6 @@ public static class LendingOutboxWiring
         string? LeaseName,
         TimeSpan? LeaseDuration);
 
-    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
-    public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["lending.copy-already-registered"] = LendingRefusalCodes.CopyAlreadyRegistered,
-        ["lending.copy-not-available"] = LendingRefusalCodes.CopyNotAvailable,
-        ["lending.copy-on-loan"] = LendingRefusalCodes.CopyOnLoan,
-        ["lending.extension-refused"] = LendingRefusalCodes.ExtensionRefused,
-        ["lending.hold-already-waiting"] = LendingRefusalCodes.HoldAlreadyWaiting,
-        ["lending.hold-not-waiting"] = LendingRefusalCodes.HoldNotWaiting,
-        ["lending.loan-not-active"] = LendingRefusalCodes.LoanNotActive,
-    };
 
     /// <summary>Every message contract the module publishes, in identifier order.</summary>
     public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>
@@ -136,17 +118,6 @@ public static class LendingOutboxWiring
         new OutboxHarvestEntry("Library.Lending.Domain.Loans.Loan"),
     };
 
-    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>
-    public static readonly IReadOnlyList<RefusalProblemEntry> RefusalProblemCatalog = new List<RefusalProblemEntry>
-    {
-        new RefusalProblemEntry("lending.copy-already-registered", 409, "The copy is already registered.", "lending"),
-        new RefusalProblemEntry("lending.copy-not-available", 409, "The copy is on loan or on hold for another reader.", "lending"),
-        new RefusalProblemEntry("lending.copy-on-loan", 409, "The copy is on loan.", "lending"),
-        new RefusalProblemEntry("lending.extension-refused", 422, "The loan is not due within the extension window.", "lending"),
-        new RefusalProblemEntry("lending.hold-already-waiting", 409, "The copy already has a hold waiting for this reader.", "lending"),
-        new RefusalProblemEntry("lending.hold-not-waiting", 422, "The hold is no longer waiting.", "lending"),
-        new RefusalProblemEntry("lending.loan-not-active", 422, "The loan is already returned.", "lending"),
-    };
 
     /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
     public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>
@@ -171,10 +142,7 @@ public static class LendingOutboxWiring
     public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        foreach (var entry in RefusalMap)
-        {
-            registry[entry.Key] = entry.Value;
-        }
+        LendingModuleWiring.AddLendingRefusalMap(registry);
     }
 
     /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>
@@ -182,13 +150,7 @@ public static class LendingOutboxWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        refusals.Map(LendingRefusalCodes.CopyAlreadyRegistered, RefusalKind.Conflict, "The copy is already registered.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.CopyNotAvailable, RefusalKind.Conflict, "The copy is on loan or on hold for another reader.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.CopyOnLoan, RefusalKind.Conflict, "The copy is on loan.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.ExtensionRefused, RefusalKind.Invalid, "The loan is not due within the extension window.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.HoldAlreadyWaiting, RefusalKind.Conflict, "The copy already has a hold waiting for this reader.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.HoldNotWaiting, RefusalKind.Invalid, "The hold is no longer waiting.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.LoanNotActive, RefusalKind.Invalid, "The loan is already returned.", retryable: false, owner: "lending");
+        LendingModuleWiring.ContributeGeneratedRefusals(refusals);
     }
 
     /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
@@ -196,13 +158,7 @@ public static class LendingOutboxWiring
     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        catalog.Replace(LendingRefusalCodes.CopyAlreadyRegistered, 409, "The copy is already registered.", "lending");
-        catalog.Replace(LendingRefusalCodes.CopyNotAvailable, 409, "The copy is on loan or on hold for another reader.", "lending");
-        catalog.Replace(LendingRefusalCodes.CopyOnLoan, 409, "The copy is on loan.", "lending");
-        catalog.Replace(LendingRefusalCodes.ExtensionRefused, 422, "The loan is not due within the extension window.", "lending");
-        catalog.Replace(LendingRefusalCodes.HoldAlreadyWaiting, 409, "The copy already has a hold waiting for this reader.", "lending");
-        catalog.Replace(LendingRefusalCodes.HoldNotWaiting, 422, "The hold is no longer waiting.", "lending");
-        catalog.Replace(LendingRefusalCodes.LoanNotActive, 422, "The loan is already returned.", "lending");
+        LendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);
     }
 
     /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
@@ -442,10 +398,6 @@ public static class LendingOutboxWiring
         services.AddScoped<ITextGateway, TextGatewayAdapter>();
         services.AddOptions<ActiveLoansPerReaderSettingAccessor>().BindConfiguration("active-loans-per-reader-setting-accessor").ValidateOnStart();
         foreach (var entry in OutboxHarvestEntries)
-        {
-            services.AddSingleton(entry);
-        }
-        foreach (var entry in RefusalProblemCatalog)
         {
             services.AddSingleton(entry);
         }

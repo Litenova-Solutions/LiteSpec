@@ -2987,13 +2987,68 @@ static partial class SyncPlan
 
             if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name))
             {
+                var storeConfigs = MartenStoreConfigurationsForModule(model, target, module, resolvedNamespace);
                 files.Add(new SyncedFile(
                     Path.Combine(folder, $"{name}Module.generated.cs"),
-                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, [])));
+                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs)));
             }
         }
 
         return files;
+    }
+
+    /// <summary>Collects the fully qualified Marten store configuration types declared for one module so the generated module entry registers every aggregate and summary projection.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The module-wiring sync target.</param>
+    /// <param name="module">The module slug.</param>
+    /// <param name="resolvedNamespace">The resolved module root namespace.</param>
+    /// <returns>The sorted store configuration type names for Marten modules, or empty for non-Marten modules.</returns>
+    private static IReadOnlyList<string> MartenStoreConfigurationsForModule(
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string resolvedNamespace)
+    {
+        if (!string.Equals(target.PersistenceDialect, "marten", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(model.Config.DotnetPersistenceOrm, "marten", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
+        var configs = new SortedSet<string>(StringComparer.Ordinal);
+        var moduleFolder = DotnetFolder(model.Config.Root, target, module);
+
+        foreach (var record in model.Records)
+        {
+            if (record.Derived || !string.Equals(record.Module, module, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (record.Type is not (RecordTypes.Aggregate or RecordTypes.ReadModel))
+            {
+                continue;
+            }
+
+            if (!Identifiers.TrySplit(record.Id, out _, out _, out var rawName) || rawName.Length == 0)
+            {
+                continue;
+            }
+
+            var entityName = SyncNaming.Pascal(rawName);
+            var plural = SyncNaming.Pascal(Naming.PluralKebab(rawName));
+            var configName = $"{entityName}StoreConfiguration";
+            var persistenceDir = Path.Combine(moduleFolder, "Infrastructure", "Persistence", plural);
+
+            if (record.Type == RecordTypes.ReadModel
+                || File.Exists(Path.Combine(persistenceDir, $"{configName}.generated.cs"))
+                || File.Exists(Path.Combine(persistenceDir, $"{configName}.cs")))
+            {
+                configs.Add($"{resolvedNamespace}.Infrastructure.Persistence.{plural}.{configName}");
+            }
+        }
+
+        return [.. configs];
     }
 
     /// <summary>Whether the module root already carries a complete hand-written module entry: a top-level <c>{Module}Module</c> class that is not partial, or that already declares <c>AddServices</c>, so the generated partial entry would collide with it.</summary>

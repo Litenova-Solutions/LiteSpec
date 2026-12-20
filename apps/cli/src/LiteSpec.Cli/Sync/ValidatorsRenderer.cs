@@ -19,7 +19,11 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Application/UseCases/Module/{Stem}/</c>, checking required fields, choice
 ///     membership, file content types and byte-converted size limits, unique row fields,
 ///     and required nested row fields, returning <c>Validity.Valid</c> when empty and
-///     calling <c>partial void ValidateCrossFieldRules</c> for cross-field custom checks.
+///     calling <c>partial void ValidateCrossFieldRules</c> for cross-field custom checks. Optional
+///     fields are never required-checked, collection non-empty checks appear only when
+///     <c>nonEmpty: true</c> is declared on a required collection, declared numeric and string
+///     length bounds are enforced, and identity fields declared with <c>validationStatus: 422</c>
+///     defer empty checks to domain rules.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ValidatorsRenderer
@@ -41,6 +45,14 @@ static class ValidatorsRenderer
     /// <param name="NestedFields">The nested fields for an object or row-list field, or null.</param>
     /// <param name="Discriminator">The discriminator field name for a discriminated object input, or null.</param>
     /// <param name="Variants">The variants of a discriminated object input, or null.</param>
+    /// <param name="NonEmpty">Whether a required collection must contain at least one element (<c>nonEmpty: true</c>).</param>
+    /// <param name="Min">The declared inclusive numeric minimum bound, or null.</param>
+    /// <param name="Max">The declared inclusive numeric maximum bound, or null.</param>
+    /// <param name="ExclusiveMin">The declared exclusive numeric minimum bound, or null.</param>
+    /// <param name="ExclusiveMax">The declared exclusive numeric maximum bound, or null.</param>
+    /// <param name="MinLength">The declared minimum string length bound, or null.</param>
+    /// <param name="MaxLength">The declared maximum string length bound, or null.</param>
+    /// <param name="ValidationStatus">The declared HTTP status for identity validation (<c>400</c> or <c>422</c>), or null.</param>
     internal sealed record ValidatorField(
         string Name,
         string PropertyName,
@@ -57,7 +69,15 @@ static class ValidatorsRenderer
         ValidatorField? ScalarItem,
         IReadOnlyList<ValidatorField>? NestedFields,
         string? Discriminator = null,
-        IReadOnlyList<ValidatorVariant>? Variants = null);
+        IReadOnlyList<ValidatorVariant>? Variants = null,
+        bool NonEmpty = false,
+        decimal? Min = null,
+        decimal? Max = null,
+        decimal? ExclusiveMin = null,
+        decimal? ExclusiveMax = null,
+        int? MinLength = null,
+        int? MaxLength = null,
+        int? ValidationStatus = null);
 
     /// <summary>One variant of a discriminated object input.</summary>
     internal sealed record ValidatorVariant(string Value, IReadOnlyList<ValidatorField> Fields);
@@ -541,6 +561,14 @@ static class ValidatorsRenderer
         var contentTypes = StringArrayOf(node, RecordFields.ContentTypes);
         var maxSizeBytes = ReadMaxSizeBytes(record, name, node, errors);
         var uniqueFlag = FlagOf(node, RecordFields.Unique);
+        var nonEmpty = FlagOf(node, RecordFields.NonEmpty);
+        var min = DecimalOf(node, RecordFields.Min);
+        var max = DecimalOf(node, RecordFields.Max);
+        var exclusiveMin = DecimalOf(node, RecordFields.ExclusiveMin);
+        var exclusiveMax = DecimalOf(node, RecordFields.ExclusiveMax);
+        var minLength = IntOf(node, RecordFields.MinLength);
+        var maxLength = IntOf(node, RecordFields.MaxLength);
+        var validationStatus = IntOf(node, RecordFields.ValidationStatus);
 
         if (type == "object")
         {
@@ -566,7 +594,15 @@ static class ValidatorsRenderer
                 null,
                 children,
                 discriminator,
-                variants);
+                variants,
+                NonEmpty: nonEmpty,
+                Min: min,
+                Max: max,
+                ExclusiveMin: exclusiveMin,
+                ExclusiveMax: exclusiveMax,
+                MinLength: minLength,
+                MaxLength: maxLength,
+                ValidationStatus: validationStatus);
         }
 
         if (type == "list" && ObjectOf(node, RecordFields.Items) is { } itemsNode)
@@ -603,7 +639,15 @@ static class ValidatorsRenderer
                     uniqueKeys,
                     nestedName,
                     null,
-                    children);
+                    children,
+                    NonEmpty: nonEmpty,
+                    Min: min,
+                    Max: max,
+                    ExclusiveMin: exclusiveMin,
+                    ExclusiveMax: exclusiveMax,
+                    MinLength: minLength,
+                    MaxLength: maxLength,
+                    ValidationStatus: validationStatus);
             }
 
             var scalarItem = ReadField(
@@ -631,7 +675,15 @@ static class ValidatorsRenderer
                 [],
                 null,
                 scalarItem,
-                null);
+                null,
+                NonEmpty: nonEmpty,
+                Min: min,
+                Max: max,
+                ExclusiveMin: exclusiveMin,
+                ExclusiveMax: exclusiveMax,
+                MinLength: minLength,
+                MaxLength: maxLength,
+                ValidationStatus: validationStatus);
         }
 
         return new ValidatorField(
@@ -648,7 +700,15 @@ static class ValidatorsRenderer
             [],
             null,
             null,
-            null);
+            null,
+            NonEmpty: nonEmpty,
+            Min: min,
+            Max: max,
+            ExclusiveMin: exclusiveMin,
+            ExclusiveMax: exclusiveMax,
+            MinLength: minLength,
+            MaxLength: maxLength,
+            ValidationStatus: validationStatus);
     }
 
     /// <summary>Emits the validation code for one top-level message property.</summary>
@@ -693,6 +753,7 @@ static class ValidatorsRenderer
         if (field.Type == "choice")
         {
             EmitChoiceChecks(field, expr, nameofExpr, field.Required, staticMembers, bodyLines, state, "        ");
+            EmitScalarBounds(field, expr, nameofExpr, "        ", bodyLines);
             return;
         }
 
@@ -705,6 +766,8 @@ static class ValidatorsRenderer
             bodyLines.Add($"                \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
             bodyLines.Add("        }");
         }
+
+        EmitScalarBounds(field, expr, nameofExpr, "        ", bodyLines);
     }
 
     /// <summary>Emits a switch on the discriminator of a discriminated object input, checking each variant's required fields.</summary>
@@ -728,44 +791,54 @@ static class ValidatorsRenderer
     {
         var discProp = Naming.Pascal(discriminator);
         var label = LabelOf(field.Name);
+        var pad = field.Required ? string.Empty : "    ";
 
         AppendLineGap(bodyLines);
-        bodyLines.Add($"        switch ({expr}.{discProp})");
-        bodyLines.Add("        {");
+
+        if (pad.Length > 0)
+        {
+            bodyLines.Add($"        if ({expr} is not null)");
+            bodyLines.Add("        {");
+        }
+
+        bodyLines.Add($"{pad}        switch ({expr}.{discProp})");
+        bodyLines.Add($"{pad}        {{");
 
         foreach (var variant in variants)
         {
-            bodyLines.Add($"            case \"{SyncNaming.EscapeLiteral(variant.Value)}\":");
+            bodyLines.Add($"{pad}            case \"{SyncNaming.EscapeLiteral(variant.Value)}\":");
 
             foreach (var child in variant.Fields)
             {
-                if (!child.Required)
-                {
-                    continue;
-                }
-
                 var childExpr = $"{expr}.{child.PropertyName}";
                 var childNameof = $"$\"{{{nameofExpr}}}.{{nameof({expr}.{child.PropertyName})}}\"";
                 var childLabel = LabelOf(child.Name);
 
-                if (PresenceExpression(child, childExpr) is { } check)
+                if (child.Required && PresenceExpression(child, childExpr) is { } check)
                 {
-                    bodyLines.Add("                if (" + check + ")");
-                    bodyLines.Add("                {");
-                    bodyLines.Add("                    failures.Add(new ValidationFailure(");
-                    bodyLines.Add($"                        \"A {SyncNaming.EscapeLiteral(childLabel)} is required.\", {childNameof}, \"required\"));");
-                    bodyLines.Add("                }");
+                    bodyLines.Add($"{pad}                if (" + check + ")");
+                    bodyLines.Add($"{pad}                {{");
+                    bodyLines.Add($"{pad}                    failures.Add(new ValidationFailure(");
+                    bodyLines.Add($"{pad}                        \"A {SyncNaming.EscapeLiteral(childLabel)} is required.\", {childNameof}, \"required\"));");
+                    bodyLines.Add($"{pad}                }}");
                 }
+
+                EmitScalarBounds(child, childExpr, childNameof, pad + "                ", bodyLines);
             }
 
-            bodyLines.Add("                break;");
+            bodyLines.Add($"{pad}                break;");
         }
 
-        bodyLines.Add("            default:");
-        bodyLines.Add("                failures.Add(new ValidationFailure(");
-        bodyLines.Add($"                    \"The {SyncNaming.EscapeLiteral(label)} variant is not supported.\", {nameofExpr}, \"invalid-variant\"));");
-        bodyLines.Add("                break;");
-        bodyLines.Add("        }");
+        bodyLines.Add($"{pad}            default:");
+        bodyLines.Add($"{pad}                failures.Add(new ValidationFailure(");
+        bodyLines.Add($"{pad}                    \"The {SyncNaming.EscapeLiteral(label)} variant is not supported.\", {nameofExpr}, \"invalid-variant\"));");
+        bodyLines.Add($"{pad}                break;");
+        bodyLines.Add($"{pad}        }}");
+
+        if (pad.Length > 0)
+        {
+            bodyLines.Add("        }");
+        }
     }
 
     /// <summary>Emits structural checks for an <c>object</c> field and its scalar group fields.</summary>
@@ -849,10 +922,8 @@ static class ValidatorsRenderer
             if (child.Type == "choice")
             {
                 EmitChoiceChecks(child, childExpr, childNameof, child.Required, staticMembers, bodyLines, state, indent);
-                continue;
             }
-
-            if (child.Required && PresenceExpression(child, childExpr) is { } check)
+            else if (child.Required && PresenceExpression(child, childExpr) is { } check)
             {
                 bodyLines.Add($"{indent}if ({check})");
                 bodyLines.Add($"{indent}{{");
@@ -860,6 +931,8 @@ static class ValidatorsRenderer
                 bodyLines.Add($"{indent}        \"A {SyncNaming.EscapeLiteral(childLabel)} is required.\", {childNameof}, \"required\"));");
                 bodyLines.Add($"{indent}}}");
             }
+
+            EmitScalarBounds(child, childExpr, childNameof, indent, bodyLines);
         }
     }
 
@@ -882,10 +955,10 @@ static class ValidatorsRenderer
         var hasRowRules = field.NestedFields is { Count: > 0 } rows
             && (field.UniqueFields.Count > 0 || rows.Any(HasStructuralRule));
         var hasScalarItemRules = field.ScalarItem is not null
-            && (field.Unique || HasStructuralRule(field.ScalarItem));
-        var needsLoop = hasRowRules || hasScalarItemRules || (field.MinItems is > 0 && !(field.Required && field.MinItems == 1));
+            && HasPerElementScalarRules(field.ScalarItem, field.Unique);
+        var needsBody = hasRowRules || hasScalarItemRules || field.MinItems is > 0;
 
-        if (!field.Required && !needsLoop)
+        if (!field.Required && !needsBody)
         {
             return;
         }
@@ -894,14 +967,15 @@ static class ValidatorsRenderer
 
         if (field.Required)
         {
+            var pattern = field.NonEmpty ? "{ Count: > 0 }" : "{ }";
             AppendLineGap(bodyLines);
-            bodyLines.Add($"        if ({expr} is not {{ Count: > 0 }} {listLocal})");
+            bodyLines.Add($"        if ({expr} is not {pattern} {listLocal})");
             bodyLines.Add("        {");
             bodyLines.Add("            failures.Add(new ValidationFailure(");
             bodyLines.Add($"                \"A {SyncNaming.EscapeLiteral(label)} is required.\", {nameofExpr}, \"required\"));");
             bodyLines.Add("        }");
 
-            if (needsLoop)
+            if (needsBody)
             {
                 bodyLines.Add("        else");
                 bodyLines.Add("        {");
@@ -909,7 +983,7 @@ static class ValidatorsRenderer
                 bodyLines.Add("        }");
             }
         }
-        else if (needsLoop)
+        else if (needsBody)
         {
             AppendLineGap(bodyLines);
             bodyLines.Add($"        if ({expr} is {{ }} {listLocal})");
@@ -936,7 +1010,7 @@ static class ValidatorsRenderer
         EmitState state,
         string indent)
     {
-        if (field.MinItems is { } minItems && minItems > 0 && !(field.Required && minItems == 1))
+        if (field.MinItems is { } minItems && minItems > 0)
         {
             bodyLines.Add($"{indent}if ({listVar}.Count < {minItems})");
             bodyLines.Add($"{indent}{{");
@@ -1083,10 +1157,8 @@ static class ValidatorsRenderer
             if (rowField.Type == "choice")
             {
                 EmitChoiceChecks(rowField, rowFieldExpr, rowFieldNameof, rowField.Required, staticMembers, bodyLines, state, indent + "    ");
-                continue;
             }
-
-            if (rowField.Required && PresenceExpression(rowField, rowFieldExpr) is { } check)
+            else if (rowField.Required && PresenceExpression(rowField, rowFieldExpr) is { } check)
             {
                 bodyLines.Add($"{indent}    if ({check})");
                 bodyLines.Add($"{indent}    {{");
@@ -1094,6 +1166,8 @@ static class ValidatorsRenderer
                 bodyLines.Add($"{indent}            \"A {SyncNaming.EscapeLiteral(LabelOf(rowField.Name))} is required.\", {rowFieldNameof}, \"required\"));");
                 bodyLines.Add($"{indent}    }}");
             }
+
+            EmitScalarBounds(rowField, rowFieldExpr, rowFieldNameof, indent + "    ", bodyLines);
         }
 
         bodyLines.Add($"{indent}}}");
@@ -1119,9 +1193,8 @@ static class ValidatorsRenderer
         string indent)
     {
         var hasUnique = listField.Unique || itemField.Unique;
-        var hasItemRules = HasStructuralRule(itemField);
 
-        if (!hasUnique && !hasItemRules)
+        if (!HasPerElementScalarRules(itemField, hasUnique))
         {
             return;
         }
@@ -1159,8 +1232,10 @@ static class ValidatorsRenderer
         }
         else if (itemField.Type == "choice")
         {
-            EmitChoiceChecks(itemField, itemVar, itemNameof, required: true, staticMembers, bodyLines, state, indent + "    ");
+            EmitChoiceChecks(itemField, itemVar, itemNameof, itemField.Required, staticMembers, bodyLines, state, indent + "    ");
         }
+
+        EmitScalarBounds(itemField, itemVar, itemNameof, indent + "    ", bodyLines);
 
         bodyLines.Add($"{indent}}}");
     }
@@ -1508,7 +1583,7 @@ static class ValidatorsRenderer
 
         if (field.Type == "choice")
         {
-            return field.Required || field.Choices.Count > 0;
+            return field.Required || field.Choices.Count > 0 || HasLengthBounds(field);
         }
 
         if (field.Type == "object")
@@ -1522,19 +1597,150 @@ static class ValidatorsRenderer
                 || field.MinItems is > 0
                 || field.Unique
                 || field.UniqueFields.Count > 0
-                || (field.ScalarItem is not null && HasStructuralRule(field.ScalarItem))
+                || (field.ScalarItem is not null && HasPerElementScalarRules(field.ScalarItem, field.Unique))
                 || (field.NestedFields?.Any(HasStructuralRule) ?? false);
         }
 
-        return field.Required && PresenceExpression(field, "x") is not null;
+        return (field.Required && PresenceExpression(field, "x") is not null) || HasApplicableBounds(field);
     }
 
-    /// <summary>The presence-check expression for a required scalar field, or null when its type carries no empty sentinel.</summary>
+    /// <summary>Whether the field declares any string length bound.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <returns>True when <c>minLength</c> or <c>maxLength</c> is declared; otherwise false.</returns>
+    private static bool HasLengthBounds(ValidatorField field) =>
+        field.MinLength is not null || field.MaxLength is not null;
+
+    /// <summary>Whether the field declares any numeric bound.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <returns>True when <c>min</c>, <c>max</c>, <c>exclusiveMin</c>, or <c>exclusiveMax</c> is declared; otherwise false.</returns>
+    private static bool HasNumericBounds(ValidatorField field) =>
+        field.Min is not null || field.Max is not null || field.ExclusiveMin is not null || field.ExclusiveMax is not null;
+
+    /// <summary>Whether the field declares a bound its C# type can enforce.</summary>
+    /// <param name="field">The validator field descriptor.</param>
+    /// <returns>True when a numeric bound sits on a numeric field or a length bound sits on a string field; otherwise false.</returns>
+    private static bool HasApplicableBounds(ValidatorField field) =>
+        (field.Type is "integer" or "decimal" && HasNumericBounds(field))
+        || (IsStringType(field) && HasLengthBounds(field));
+
+    /// <summary>Whether one scalar list element carries a per-element validation rule worth a loop.</summary>
+    /// <param name="itemField">The scalar or file item descriptor.</param>
+    /// <param name="unique">Whether the parent list or the item declares uniqueness.</param>
+    /// <returns>True when uniqueness, a file presence check, a choice check, or an applicable bound applies; otherwise false.</returns>
+    private static bool HasPerElementScalarRules(ValidatorField itemField, bool unique)
+    {
+        if (unique || HasApplicableBounds(itemField))
+        {
+            return true;
+        }
+
+        if (itemField.Type == "file")
+        {
+            return true;
+        }
+
+        return itemField.Type == "choice" && (itemField.Required || itemField.Choices.Count > 0);
+    }
+
+    /// <summary>Emits the declared numeric and string length bound checks for one scalar value.</summary>
+    /// <param name="field">The scalar field descriptor.</param>
+    /// <param name="expr">The C# expression reading the scalar value.</param>
+    /// <param name="nameofExpr">The C# property name expression for failure reporting.</param>
+    /// <param name="indent">The line indentation.</param>
+    /// <param name="bodyLines">The <c>ValidateAsync</c> method body lines.</param>
+    private static void EmitScalarBounds(
+        ValidatorField field,
+        string expr,
+        string nameofExpr,
+        string indent,
+        List<string> bodyLines)
+    {
+        var label = LabelOf(field.Name);
+        var checks = new List<(string Condition, string Message, string Code)>();
+
+        if (field.Type is "integer" or "decimal")
+        {
+            if (field.Min is { } min)
+            {
+                checks.Add(($"{expr} < {BoundLiteral(min)}", $"The {label} must be at least {BoundText(min)}.", "out-of-range"));
+            }
+
+            if (field.Max is { } max)
+            {
+                checks.Add(($"{expr} > {BoundLiteral(max)}", $"The {label} must be at most {BoundText(max)}.", "out-of-range"));
+            }
+
+            if (field.ExclusiveMin is { } exclusiveMin)
+            {
+                checks.Add(($"{expr} <= {BoundLiteral(exclusiveMin)}", $"The {label} must be greater than {BoundText(exclusiveMin)}.", "out-of-range"));
+            }
+
+            if (field.ExclusiveMax is { } exclusiveMax)
+            {
+                checks.Add(($"{expr} >= {BoundLiteral(exclusiveMax)}", $"The {label} must be less than {BoundText(exclusiveMax)}.", "out-of-range"));
+            }
+        }
+
+        if (IsStringType(field))
+        {
+            if (field.MinLength is { } minLength)
+            {
+                checks.Add(($"{expr} is not null && {expr}.Length < {minLength}", $"The {label} must be at least {minLength} character(s).", "invalid-length"));
+            }
+
+            if (field.MaxLength is { } maxLength)
+            {
+                checks.Add(($"{expr} is not null && {expr}.Length > {maxLength}", $"The {label} must be at most {maxLength} character(s).", "invalid-length"));
+            }
+        }
+
+        if (checks.Count == 0)
+        {
+            return;
+        }
+
+        if (indent == "        ")
+        {
+            AppendLineGap(bodyLines);
+        }
+
+        foreach (var (condition, message, code) in checks)
+        {
+            bodyLines.Add($"{indent}if ({condition})");
+            bodyLines.Add($"{indent}{{");
+            bodyLines.Add($"{indent}    failures.Add(new ValidationFailure(");
+            bodyLines.Add($"{indent}        \"{SyncNaming.EscapeLiteral(message)}\", {nameofExpr}, \"{code}\"));");
+            bodyLines.Add($"{indent}}}");
+        }
+    }
+
+    /// <summary>The invariant plain text of one numeric bound for failure messages.</summary>
+    /// <param name="value">The bound value.</param>
+    /// <returns>The invariant decimal text.</returns>
+    private static string BoundText(decimal value) =>
+        value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>The C# literal of one numeric bound.</summary>
+    /// <param name="value">The bound value.</param>
+    /// <returns>The literal text, with a decimal suffix for fractional values.</returns>
+    private static string BoundLiteral(decimal value)
+    {
+        var text = BoundText(value);
+
+        return text.Contains('.') ? text + "m" : text;
+    }
+
+    /// <summary>The presence-check expression for a required field, or null when its type carries no empty sentinel or domain rules enforce the identity check with HTTP 422. A list field reports emptiness only when <c>nonEmpty: true</c> is declared on the required collection.</summary>
     /// <param name="field">The validator field descriptor.</param>
     /// <param name="expr">The C# expression reading the field value.</param>
     /// <returns>The boolean C# expression evaluating emptiness, or null.</returns>
     private static string? PresenceExpression(ValidatorField field, string expr)
     {
+        if (field.Type == "id" && field.ValidationStatus == 422)
+        {
+            return null;
+        }
+
         if (field.Type is "text" or "email" or "choice")
         {
             return $"string.IsNullOrWhiteSpace({expr})";
@@ -1559,7 +1765,9 @@ static class ValidatorsRenderer
 
         if (field.Type == "list")
         {
-            return $"{expr} is null || {expr}.Count == 0";
+            return field.Required && field.NonEmpty
+                ? $"{expr} is null || {expr}.Count == 0"
+                : $"{expr} is null";
         }
 
         if (field.Type == "object")
@@ -1855,12 +2063,17 @@ static class ValidatorsRenderer
     private static string RowNameOf(string fieldName) =>
         ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
 
-    /// <summary>Reads the <c>required</c> boolean flag according to input or row context.</summary>
+    /// <summary>Reads the <c>required</c> boolean flag according to input or row context; <c>optional: true</c> always makes the field not required.</summary>
     /// <param name="node">The field JSON object.</param>
     /// <param name="isInputContext">Whether omitted <c>required</c> defaults to false.</param>
     /// <returns>True when the field is required.</returns>
     private static bool RequiredOf(JsonElement node, bool isInputContext)
     {
+        if (FlagOf(node, RecordFields.Optional))
+        {
+            return false;
+        }
+
         bool? stated = node.ValueKind == JsonValueKind.Object
             && node.TryGetProperty(RecordFields.Required, out var flag)
             && flag.ValueKind is JsonValueKind.True or JsonValueKind.False
@@ -1868,6 +2081,32 @@ static class ValidatorsRenderer
                 : null;
 
         return isInputContext ? stated == true : stated ?? true;
+    }
+
+    /// <summary>Reads an optional numeric bound property or returns null.</summary>
+    /// <param name="node">The JSON object.</param>
+    /// <param name="name">The property name.</param>
+    /// <returns>The numeric bound as a decimal, or null.</returns>
+    private static decimal? DecimalOf(JsonElement node, string name)
+    {
+        if (node.ValueKind != JsonValueKind.Object
+            || !node.TryGetProperty(name, out var value)
+            || value.ValueKind != JsonValueKind.Number)
+        {
+            return null;
+        }
+
+        if (value.TryGetDecimal(out var parsed))
+        {
+            return parsed;
+        }
+
+        if (value.TryGetInt64(out var whole))
+        {
+            return whole;
+        }
+
+        return value.TryGetDouble(out var floating) ? (decimal)floating : null;
     }
 
     /// <summary>Reads an optional string property or returns null.</summary>

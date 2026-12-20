@@ -23,7 +23,8 @@ namespace LiteSpec.Cli.Sync;
 ///     entry point reaches it, matching the HTTP resolution the scaffold plan
 ///     uses. Server-derived inputs never travel in the request: an input the
 ///     endpoint mints from the clock or reads from the verified session stays
-///     out, as do the identities the route binds. A hand-written transport file
+///     out, as do the identities the route binds and every input whose source is
+///     session, clock or system. A hand-written transport file
 ///     in the same folder suppresses the generated file of the same name, so
 ///     consumer code never meets two declarations of one type.
 /// </summary>
@@ -453,7 +454,7 @@ static class WebApiTransportRenderer
         foreach (var input in useCase.Objects(RecordFields.Inputs))
         {
             if (!SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))
-                || (TextOf(input, RecordFields.Origin) ?? "caller") != "verified-claim")
+                || !BindsFromSession(input))
             {
                 continue;
             }
@@ -1023,7 +1024,7 @@ static class WebApiTransportRenderer
         var messageInputs = MessageInputsOf(model, target, module, segment, stem, messageName, inputs, cache);
         var hasClock = messageInputs.Any(input =>
             !routeNames.Contains(TextOf(input, RecordFields.Name) ?? "")
-            && (TextOf(input, RecordFields.Origin) ?? "") == "derived"
+            && IsServerMinted(input)
             && (TextOf(input, RecordFields.Type) ?? "") is "date-time" or "date");
         var outputs = OutputNodes(useCase);
         var downloadField = FileDownloadFieldOf(useCase);
@@ -1065,7 +1066,7 @@ static class WebApiTransportRenderer
         var responseTargetFields = ResponseFieldsOf(useCase, stem + "Response");
         var messageInitProperties = IsMessageInitProperties(model, target, module, segment, stem, messageName, cache);
         var hasSession = inputs.Any(input =>
-            (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim"
+            BindsFromSession(input)
             && !routeNames.Contains(TextOf(input, RecordFields.Name) ?? ""));
         var extraUsingsFromTypes = new SortedSet<string>(StringComparer.Ordinal);
         var messageValue = BuildMessageValue(
@@ -1108,11 +1109,11 @@ static class WebApiTransportRenderer
                 if (needsExplicitRouteName)
                 {
                     usings.Add("Microsoft.AspNetCore.Mvc");
-                    parameters.Add($"[FromRoute(Name = \"{SyncNaming.EscapeLiteral(binding.PlaceholderName)}\")] {binding.CSharpType} {routeParam}");
+                    parameters.Add($"[FromRoute(Name = \"{SyncNaming.EscapeLiteral(binding.PlaceholderName)}\")] {WithoutDefaultClause(binding.CSharpType)} {routeParam}");
                 }
                 else
                 {
-                    parameters.Add($"{binding.CSharpType} {routeParam}");
+                    parameters.Add($"{WithoutDefaultClause(binding.CSharpType)} {routeParam}");
                 }
 
                 parameterDocs.Add((routeParam, binding.IsIdType ? "The route identity." : "The route parameter."));
@@ -1566,14 +1567,13 @@ static class WebApiTransportRenderer
         var values = inputs.Zip(targetFields, (input, field) =>
         {
             var name = TextOf(input, RecordFields.Name) ?? "value";
-            var origin = TextOf(input, RecordFields.Origin) ?? "caller";
             var property = ScaffoldNaming.PropertyName(name);
 
             return routeNames.Contains(name)
                 ? routeSource is not null ? routeSource + "." + property : name
-                : origin == "verified-claim"
+                : BindsFromSession(input)
                     ? SessionValueOf(input)
-                    : origin == "derived"
+                    : IsServerMinted(input)
                         ? DerivedValueOf(input)
                         : PartValueOf((queryNames is not null && queryNames.Contains(name) ? "query." : "request.") + property, field, useInitProperties: useInitProperties);
         }).ToList();
@@ -1922,7 +1922,7 @@ static class WebApiTransportRenderer
     /// <returns>True when a derived money value needs the Kernel money using.</returns>
     private static bool DerivedNeedsMoney(IReadOnlyList<JsonElement> inputs) =>
         inputs.Any(input =>
-            (TextOf(input, RecordFields.Origin) ?? "") == "derived"
+            IsServerMinted(input)
             && ((TextOf(input, RecordFields.Type) ?? "") == "money"
                 || ((TextOf(input, RecordFields.Type) ?? "") == "list" && ItemTypeOf(input) == "Money")));
 
@@ -2120,6 +2120,12 @@ static class WebApiTransportRenderer
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderRecordDotnet(Record useCase, string typeName, string @namespace, string targetNamespace, IReadOnlyList<TransportField> fields, string summary, string facet, string? binding = null, string typedIdSegment = "Domain", ProjectModel? model = null, SyncTarget? typedIdTarget = null)
     {
+        if (string.Equals(facet, "query-string", StringComparison.Ordinal)
+            || string.Equals(binding, "query-string", StringComparison.Ordinal))
+        {
+            fields = fields.Select(WithArrayTypes).ToList();
+        }
+
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -2179,7 +2185,7 @@ static class WebApiTransportRenderer
                 "query-string" => $"[FromQuery(Name = \"{SyncNaming.EscapeLiteral(Naming.Camel(field.Name))}\")] ",
                 _ => "",
             };
-            lines.Add($"    {attribute}{field.CSharpType} {propName}{comma}");
+            lines.Add($"    {attribute}{WithoutDefaultClause(field.CSharpType)} {propName}{comma}");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -2266,6 +2272,51 @@ static class WebApiTransportRenderer
     /// <returns>The unique parameter name.</returns>
     private static string ParamNameOf(TransportField field, HashSet<string> taken) =>
         SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+
+    /// <summary>The parameter type text with any default clause removed: a generated DTO or endpoint parameter never carries <c>= default</c>, because build-time OpenAPI generation throws on a default value declared on a non-nullable struct parameter.</summary>
+    /// <param name="csharpType">The rendered C# type text.</param>
+    /// <returns>The type text without a default clause.</returns>
+    private static string WithoutDefaultClause(string csharpType)
+    {
+        var at = csharpType.IndexOf(" = default", StringComparison.Ordinal);
+
+        return at >= 0 ? csharpType[..at].TrimEnd() : csharpType;
+    }
+
+    /// <summary>The array type text of one collection type: <c>T[]</c> for <c>IReadOnlyList&lt;T&gt;</c>, keeping the nullability marker, and the type unchanged when it is no read-only list.</summary>
+    /// <param name="csharpType">The rendered C# type text.</param>
+    /// <returns>The array type text.</returns>
+    private static string AsArrayType(string csharpType)
+    {
+        const string prefix = "IReadOnlyList<";
+
+        if (!csharpType.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return csharpType;
+        }
+
+        var close = csharpType.LastIndexOf('>');
+
+        if (close < 0)
+        {
+            return csharpType;
+        }
+
+        var nullable = close == csharpType.Length - 2 && csharpType.EndsWith('?');
+        var inner = csharpType[prefix.Length..close];
+
+        return AsArrayType(inner) + "[]" + (nullable ? "?" : "");
+    }
+
+    /// <summary>The field with every collection type in its tree rewritten as an array: its own type and the types of its nested part fields at any depth, so a query-string part record never renders a read-only list.</summary>
+    /// <param name="field">The field to rewrite.</param>
+    /// <returns>The rewritten field.</returns>
+    private static TransportField WithArrayTypes(TransportField field) =>
+        field with
+        {
+            CSharpType = AsArrayType(field.CSharpType),
+            NestedFields = field.NestedFields?.Select(WithArrayTypes).ToList(),
+        };
 
     /// <summary>The typed fields of one set of field nodes, in record order, with fields that state no name left out.</summary>
     /// <param name="nodes">The field nodes as written.</param>
@@ -2453,7 +2504,7 @@ static class WebApiTransportRenderer
         return nodes;
     }
 
-    /// <summary>The inputs the request carries: the caller inputs that are not route bindings. A verified claim or a derived value never travels in the request.</summary>
+    /// <summary>The inputs the request carries: the caller inputs that are not route bindings. A verified claim, a derived value, and every server-bound input (source session, clock or system) never travels in the request.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="routeBindings">Optional resolved route bindings to exclude from the request/query payload.</param>
     /// <returns>The HTTP-bound input nodes, in record order.</returns>
@@ -2480,7 +2531,7 @@ static class WebApiTransportRenderer
 
             var origin = TextOf(input, RecordFields.Origin) ?? "caller";
 
-            if (origin is "verified-claim" or "derived" || routeNames.Contains(name))
+            if (origin is "verified-claim" or "derived" || IsServerBoundSource(input) || routeNames.Contains(name))
             {
                 continue;
             }
@@ -2490,6 +2541,26 @@ static class WebApiTransportRenderer
 
         return bound;
     }
+
+    /// <summary>Whether one input is server-bound: its source is session, clock or system, so it never stands on a client DTO and the endpoint binds it from the verified session or server context instead.</summary>
+    /// <param name="input">The input node as written.</param>
+    /// <returns>True when the input states a server-bound source.</returns>
+    private static bool IsServerBoundSource(JsonElement input) =>
+        TextOf(input, RecordFields.Source) is "session" or "clock" or "system";
+
+    /// <summary>Whether one input binds from the verified session: a verified-claim origin, or a session source such as the claim-bound acting account.</summary>
+    /// <param name="input">The input node as written.</param>
+    /// <returns>True when the endpoint reads the value from the session binder.</returns>
+    private static bool BindsFromSession(JsonElement input) =>
+        (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim"
+        || string.Equals(TextOf(input, RecordFields.Source), "session", StringComparison.Ordinal);
+
+    /// <summary>Whether one input is minted by the server inside the endpoint instead of travelling on a DTO: a derived origin, or a clock or system source.</summary>
+    /// <param name="input">The input node as written.</param>
+    /// <returns>True when the endpoint mints the value beside the handler.</returns>
+    private static bool IsServerMinted(JsonElement input) =>
+        (TextOf(input, RecordFields.Origin) ?? "") == "derived"
+        || TextOf(input, RecordFields.Source) is "clock" or "system";
 
     /// <summary>The first downloadable output field of a use case: an output whose type is <c>file</c>, <c>stream</c> or <c>binary</c>, read in record order, or null when the use case returns no downloadable result. A use case that sets <c>customHandler: true</c> with such a response takes the same path, because the detection reads its outputs.</summary>
     /// <param name="useCase">The use case record.</param>
@@ -2576,14 +2647,16 @@ static class WebApiTransportRenderer
         && TextOf(paging, RecordFields.Mode) is { Length: > 0 } mode
         && !string.Equals(mode, "none", StringComparison.Ordinal);
 
-    /// <summary>Builds the typed query-string fields for a bodyless use case, adding optional <c>Limit</c> and <c>Cursor</c> inputs when a paged query omits them.</summary>
+    /// <summary>Builds the typed query-string fields for a bodyless use case, adding optional <c>Limit</c> and <c>Cursor</c> inputs when a paged query omits them. Collection fields render as arrays (<c>T[]</c>) so Minimal API query binding on the <c>[AsParameters]</c> record succeeds.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="boundInputs">The HTTP-bound non-route caller input nodes.</param>
     /// <param name="queryTypeName">The query-string record name.</param>
     /// <returns>The typed query-string fields.</returns>
     private static List<TransportField> QueryStringFieldsOf(Record useCase, IReadOnlyList<JsonElement> boundInputs, string queryTypeName)
     {
-        var fields = FieldsOf(boundInputs, queryTypeName, defaultRequired: false);
+        var fields = FieldsOf(boundInputs, queryTypeName, defaultRequired: false)
+            .Select(WithArrayTypes)
+            .ToList();
 
         if (!IsPagedQuery(useCase))
         {
@@ -2658,10 +2731,11 @@ static class WebApiTransportRenderer
     /// <returns>The route transport fields.</returns>
     private static List<TransportField> RouteTransportFieldsOf(IReadOnlyList<RouteBinding> routeBindings) =>
         routeBindings
+            .Where(binding => binding.InputNode is not { } matched || !IsServerBoundSource(matched))
             .Select(binding => new TransportField(binding.PlaceholderName, binding.Meaning, binding.CSharpType, binding.Identifies))
             .ToList();
 
-    /// <summary>Resolves every route parameter binding of <paramref name="useCase" />, matching any input type or origin to explicit placeholders or falling back to caller identities when no explicit route is declared.</summary>
+    /// <summary>Resolves every route parameter binding of <paramref name="useCase" />: inputs matched to explicit placeholders bind on the route unless the input states a server-bound source (session, clock or system), which the endpoint binds from the verified session or server context instead; a legacy derived or verified-claim origin without a stated source still binds when an explicit placeholder matches it, or falling back to caller identities when no explicit route is declared.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="messageShape">Optional on-disk message type shape resolving implicit placeholder types.</param>
     /// <returns>The ordered route bindings.</returns>
@@ -2693,6 +2767,12 @@ static class WebApiTransportRenderer
                 {
                     usedInputIndices.Add(inputIndex);
                     var input = allInputs[inputIndex];
+
+                    if (IsServerBoundSource(input))
+                    {
+                        continue;
+                    }
+
                     var name = TextOf(input, RecordFields.Name)!;
                     var type = TextOf(input, RecordFields.Type) ?? "text";
                     var opaque = IsHeldOpaque(input);
@@ -2749,6 +2829,7 @@ static class WebApiTransportRenderer
         {
             if ((TextOf(input, RecordFields.Type) ?? "") != "id"
                 || ((TextOf(input, RecordFields.Origin) ?? "caller") != "caller")
+                || IsServerBoundSource(input)
                 || IsHeldOpaque(input)
                 || ScaffoldNaming.IdType(TextOf(input, RecordFields.Identifies)) == "Guid")
             {
@@ -3218,7 +3299,7 @@ static class WebApiTransportRenderer
 
         var claimInputs = useCase.Objects(RecordFields.Inputs)
             .Where(input => SyncPlan.IsTopLevelFieldName(TextOf(input, RecordFields.Name))
-                && (TextOf(input, RecordFields.Origin) ?? "caller") == "verified-claim")
+                && BindsFromSession(input))
             .ToList();
 
         bool BinderSatisfiesClaims(string candidate, bool requireExplicitDeclaration)
@@ -3724,7 +3805,7 @@ static class WebApiTransportRenderer
 
         foreach (var input in inputs)
         {
-            if ((TextOf(input, RecordFields.Origin) ?? "") == "verified-claim"
+            if (BindsFromSession(input)
                 && TextOf(input, RecordFields.Name) is { Length: > 0 } name
                 && !byName.ContainsKey(name))
             {
@@ -4183,7 +4264,10 @@ static class WebApiTransportRenderer
         {
             var field = fields[index];
 
-            if (field.NestedFields is not null || field.CSharpType.Contains('<', StringComparison.Ordinal))
+            if (field.NestedFields is not null
+                || field.CSharpType.Contains('<', StringComparison.Ordinal)
+                || field.CSharpType.EndsWith(']')
+                || field.CSharpType.EndsWith("[]?", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -4305,7 +4389,6 @@ static class WebApiTransportRenderer
             var input = namedInputs[index];
             var field = targetFields[index];
             var name = TextOf(input, RecordFields.Name) ?? "value";
-            var origin = TextOf(input, RecordFields.Origin) ?? "caller";
             var property = ScaffoldNaming.PropertyName(name);
             string value;
 
@@ -4314,11 +4397,12 @@ static class WebApiTransportRenderer
                 var routeProp = FindDtoPropertyName(routeShape, binding.PlaceholderName, binding.PropertyName);
                 value = hasRoute ? "route." + routeProp : binding.ParameterName;
             }
-            else if (origin == "verified-claim")
+            else if (BindsFromSession(input))
             {
                 value = SessionValueOf(input, model, sessionBinder, nullableSession);
+                hasSession = true;
             }
-            else if (origin == "derived")
+            else if (IsServerMinted(input))
             {
                 value = DerivedValueOf(input);
             }

@@ -531,12 +531,14 @@ static partial class SyncPlan
     /// <param name="indent">The indentation of the nested record declarations.</param>
     /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
     /// <param name="visibility">The visibility the nested records carry, matching the holding record.</param>
+    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every nested field parameter for JSONB stability.</param>
     internal static void AddNestedFieldRecords(
         List<string> lines,
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
         string indent,
         string ownerName,
-        string visibility)
+        string visibility,
+        bool emitJsonAttributes = false)
     {
         var emitted = 0;
 
@@ -552,7 +554,7 @@ static partial class SyncPlan
                 lines.Add("");
             }
 
-            AddNestedFieldRecord(lines, field, indent, ownerName, visibility);
+            AddNestedFieldRecord(lines, field, indent, ownerName, visibility, emitJsonAttributes);
         }
     }
 
@@ -562,12 +564,14 @@ static partial class SyncPlan
     /// <param name="indent">The indentation of the nested record declaration.</param>
     /// <param name="ownerName">The simple name of the record holding the nested record, for the summary fallback.</param>
     /// <param name="visibility">The visibility the nested record carries, matching the holding record.</param>
+    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every nested field parameter for JSONB stability.</param>
     private static void AddNestedFieldRecord(
         List<string> lines,
         DomainEventsRenderer.DomainEventField field,
         string indent,
         string ownerName,
-        string visibility)
+        string visibility,
+        bool emitJsonAttributes = false)
     {
         var summary = field.Meaning is { Length: > 0 } meaning
             ? meaning
@@ -595,13 +599,21 @@ static partial class SyncPlan
                 ? ","
                 : hasNested ? ")" : ");";
 
-            lines.Add($"{indent}    {child.CSharpType} {parameter}{comma}");
+            if (emitJsonAttributes)
+            {
+                var jsonName = SyncNaming.EscapeLiteral(child.Name);
+                lines.Add($"{indent}    [property: JsonPropertyName(\"{jsonName}\"), JsonInclude] {child.CSharpType} {parameter}{comma}");
+            }
+            else
+            {
+                lines.Add($"{indent}    {child.CSharpType} {parameter}{comma}");
+            }
         }
 
         if (hasNested)
         {
             lines.Add($"{indent}{{");
-            AddNestedFieldRecords(lines, children, indent + "    ", field.NestedTypeName ?? ownerName, visibility);
+            AddNestedFieldRecords(lines, children, indent + "    ", field.NestedTypeName ?? ownerName, visibility, emitJsonAttributes);
             lines.Add($"{indent}}}");
         }
     }

@@ -407,7 +407,14 @@ static class ModuleWiringRenderer
 
     /// <summary>
     ///     Renders a module wiring or outbox wiring class sharing the same composable
-    ///     LiteBus, outbox, refusal, recurring-job, producer-verification and DI helpers.
+    ///     LiteBus, outbox, recurring-job, producer-verification and DI helpers.
+    ///     Refusal registration has one owner: the module wiring class emits the refusal
+    ///     map, the refusal problem catalog, and every refusal registration line, while
+    ///     the outbox wiring class emits no refusal registration line and delegates its
+    ///     contribution helpers to the module wiring class of the same module only when
+    ///     that class is generated (the module holds refusals or use cases); a module
+    ///     holding neither generates no module wiring class, so its outbox refusal
+    ///     helpers register nothing instead of referencing a type that is never generated.
     ///     The class is a sealed generated static class: no hand-written companion and no
     ///     partial hook may sit beside it.
     /// </summary>
@@ -419,6 +426,7 @@ static class ModuleWiringRenderer
     /// <param name="namespace">The C# namespace of the synced class.</param>
     /// <param name="services">Every generated service registration of the module.</param>
     /// <param name="liteBus">Optional record-derived LiteBus, outbox, refusal and recurring job wiring.</param>
+    /// <param name="isOutboxWiring">Whether the class renders outbox wiring, which delegates refusal contribution to the module wiring class instead of registering refusals itself.</param>
     /// <returns>The file text with LF line endings.</returns>
     internal static string RenderWiringClass(
         string module,
@@ -428,7 +436,8 @@ static class ModuleWiringRenderer
         IReadOnlyList<WiredUseCase> useCases,
         string @namespace,
         GeneratedServices services,
-        LiteBusWiringSpec? liteBus)
+        LiteBusWiringSpec? liteBus,
+        bool isOutboxWiring = false)
     {
         var name = SyncNaming.ModulePascal(module);
         var orderedRefusals = refusals.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
@@ -466,6 +475,8 @@ static class ModuleWiringRenderer
             .Distinct(StringComparer.Ordinal)
             .OrderBy(typeName => typeName, StringComparer.Ordinal)
             .ToList();
+        // The sync plan emits the module wiring class only for a module holding refusals or use cases, so outbox wiring delegates to it only then; otherwise its refusal helpers register nothing.
+        var delegateRefusalsToModuleWiring = isOutboxWiring && (orderedRefusals.Count > 0 || orderedContracts.Count > 0);
 
         var usings = CollectUsings(@namespace, services, liteBus, orderedJobs, emitGeneratedCodeAttribute);
         var lines = new List<string>
@@ -505,6 +516,11 @@ static class ModuleWiringRenderer
             "    /// <param name=\"AggregateName\">The harvested aggregate type name.</param>",
             "    public sealed record OutboxHarvestEntry(string AggregateName);",
             "",
+        ]);
+
+        if (!isOutboxWiring)
+        {
+            lines.AddRange([
             "    /// <summary>One refusal problem catalog entry the module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>",
             "    /// <param name=\"Code\">The refusal code.</param>",
             "    /// <param name=\"Status\">The HTTP status the refusal answers with.</param>",
@@ -512,6 +528,10 @@ static class ModuleWiringRenderer
             "    /// <param name=\"Owner\">The module name that declares the refusal.</param>",
             "    public sealed record RefusalProblemEntry(string Code, int Status, string Meaning, string Owner);",
             "",
+            ]);
+        }
+
+        lines.AddRange([
             "    /// <summary>One declared failure policy for a reaction or recurring job.</summary>",
             "    /// <param name=\"RecordId\">The reaction or job identifier.</param>",
             "    /// <param name=\"SourceKind\">The record kind: reaction or job.</param>",
@@ -556,20 +576,27 @@ static class ModuleWiringRenderer
             "        string? LeaseName,",
             "        TimeSpan? LeaseDuration);",
             "",
+        ]);
+
+        if (!isOutboxWiring)
+        {
+            lines.AddRange([
             "    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>",
             "    public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)",
             "    {",
-        ]);
+            ]);
 
-        foreach (var entry in orderedRefusals)
-        {
-            var refExpr = liteBus is { RefusalCodesNamespace: null }
-                ? $"\"{SyncNaming.EscapeLiteral(entry.Code)}\""
-                : $"{name}RefusalCodes.{refusalConstNames[entry.Code]}";
-            lines.Add($"        [\"{SyncNaming.EscapeLiteral(entry.Code)}\"] = {refExpr},");
+            foreach (var entry in orderedRefusals)
+            {
+                var refExpr = liteBus is { RefusalCodesNamespace: null }
+                    ? $"\"{SyncNaming.EscapeLiteral(entry.Code)}\""
+                    : $"{name}RefusalCodes.{refusalConstNames[entry.Code]}";
+                lines.Add($"        [\"{SyncNaming.EscapeLiteral(entry.Code)}\"] = {refExpr},");
+            }
+
+            lines.Add("    };");
         }
 
-        lines.Add("    };");
         lines.Add("");
         lines.Add("    /// <summary>Every message contract the module publishes, in identifier order.</summary>");
         lines.Add("    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>");
@@ -593,16 +620,20 @@ static class ModuleWiringRenderer
 
         lines.Add("    };");
         lines.Add("");
-        lines.Add("    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>");
-        lines.Add("    public static readonly IReadOnlyList<RefusalProblemEntry> RefusalProblemCatalog = new List<RefusalProblemEntry>");
-        lines.Add("    {");
-
-        foreach (var problem in orderedProblems)
+        if (!isOutboxWiring)
         {
-            lines.Add($"        new RefusalProblemEntry(\"{SyncNaming.EscapeLiteral(problem.Code)}\", {problem.Status}, \"{SyncNaming.EscapeLiteral(problem.Meaning)}\", \"{SyncNaming.EscapeLiteral(problem.Owner)}\"),");
+            lines.Add("    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>");
+            lines.Add("    public static readonly IReadOnlyList<RefusalProblemEntry> RefusalProblemCatalog = new List<RefusalProblemEntry>");
+            lines.Add("    {");
+
+            foreach (var problem in orderedProblems)
+            {
+                lines.Add($"        new RefusalProblemEntry(\"{SyncNaming.EscapeLiteral(problem.Code)}\", {problem.Status}, \"{SyncNaming.EscapeLiteral(problem.Meaning)}\", \"{SyncNaming.EscapeLiteral(problem.Owner)}\"),");
+            }
+
+            lines.Add("    };");
         }
 
-        lines.Add("    };");
         lines.Add("");
         lines.Add("    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>");
         lines.Add("    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>");
@@ -642,10 +673,19 @@ static class ModuleWiringRenderer
         lines.Add($"    public static void Add{name}RefusalMap(System.Collections.Generic.IDictionary<string, string> registry)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(registry);");
-        lines.Add("        foreach (var entry in RefusalMap)");
-        lines.Add("        {");
-        lines.Add("            registry[entry.Key] = entry.Value;");
-        lines.Add("        }");
+
+        if (delegateRefusalsToModuleWiring)
+        {
+            lines.Add($"        {name}ModuleWiring.Add{name}RefusalMap(registry);");
+        }
+        else if (!isOutboxWiring)
+        {
+            lines.Add("        foreach (var entry in RefusalMap)");
+            lines.Add("        {");
+            lines.Add("            registry[entry.Key] = entry.Value;");
+            lines.Add("        }");
+        }
+
         lines.Add("    }");
         lines.Add("");
         lines.Add("    /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>");
@@ -654,12 +694,19 @@ static class ModuleWiringRenderer
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(refusals);");
 
-        foreach (var contribution in orderedRefusalContributions)
+        if (delegateRefusalsToModuleWiring)
         {
-            var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
-            var owner = contribution.Owner ?? module;
-            lines.Add(
-                $"        refusals.Map({codeExpr}, RefusalKind.{contribution.Kind}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", retryable: {(contribution.Retryable ? "true" : "false")}, owner: \"{SyncNaming.EscapeLiteral(owner)}\");");
+            lines.Add($"        {name}ModuleWiring.ContributeGeneratedRefusals(refusals);");
+        }
+        else if (!isOutboxWiring)
+        {
+            foreach (var contribution in orderedRefusalContributions)
+            {
+                var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
+                var owner = contribution.Owner ?? module;
+                lines.Add(
+                    $"        refusals.Map({codeExpr}, RefusalKind.{contribution.Kind}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", retryable: {(contribution.Retryable ? "true" : "false")}, owner: \"{SyncNaming.EscapeLiteral(owner)}\");");
+            }
         }
 
         lines.Add("    }");
@@ -670,12 +717,19 @@ static class ModuleWiringRenderer
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(catalog);");
 
-        foreach (var contribution in orderedRefusalContributions.Where(item => item.Status is not null))
+        if (delegateRefusalsToModuleWiring)
         {
-            var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
-            var owner = contribution.Owner ?? module;
-            lines.Add(
-                $"        catalog.Replace({codeExpr}, {contribution.Status!.Value.ToString(CultureInfo.InvariantCulture)}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", \"{SyncNaming.EscapeLiteral(owner)}\");");
+            lines.Add($"        {name}ModuleWiring.ContributeGeneratedRefusalProblems(catalog);");
+        }
+        else if (!isOutboxWiring)
+        {
+            foreach (var contribution in orderedRefusalContributions.Where(item => item.Status is not null))
+            {
+                var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
+                var owner = contribution.Owner ?? module;
+                lines.Add(
+                    $"        catalog.Replace({codeExpr}, {contribution.Status!.Value.ToString(CultureInfo.InvariantCulture)}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", \"{SyncNaming.EscapeLiteral(owner)}\");");
+            }
         }
 
         lines.Add("    }");
@@ -817,7 +871,7 @@ static class ModuleWiringRenderer
             lines.Add("        }");
         }
 
-        if (orderedProblems.Count > 0)
+        if (orderedProblems.Count > 0 && !isOutboxWiring)
         {
             lines.Add("        foreach (var entry in RefusalProblemCatalog)");
             lines.Add("        {");

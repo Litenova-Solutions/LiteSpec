@@ -23,7 +23,7 @@ namespace LiteSpec.Cli.Sync;
 ///     and idempotency key forwarding, and one sealed schedule and job pair per declared
 ///     job under <c>Application/Jobs/{Job}/</c> carrying <c>every</c> (duration or setting),
 ///     <c>cron</c>, <c>at: startup</c>, <c>timeZone</c>, <c>batchSize</c>, and <c>lease</c>.
-///     Sealed dispatch declares no companion hooks: a reaction declaring <c>skippedWhen</c> or
+///     Each handler subscribes strictly to the contract type of its publishing event visibility, so an integration publisher yields an <c>IEventHandler</c> of its <c>*IntegrationEvent</c> and a module publisher yields one of its <c>*ModuleEvent</c>, and a publisher declaring a visibility its type does not carry refuses instead of emitting the wrong subscription. Sealed dispatch declares no companion hooks: a reaction declaring <c>skippedWhen</c> or
 ///     <c>sends</c>, <c>calls</c>, or <c>queries</c> effects shape-refuses instead of emitting
 ///     a handler that would silently drop the declared behavior.
 /// </summary>
@@ -33,18 +33,31 @@ static class ReactionDispatchRenderer
     /// <summary>The threshold above which a command message without an explicit record style uses init properties.</summary>
     private const int InitPropertiesThreshold = 6;
 
+    /// <summary>The domain visibility: the event stays inside its publishing module.</summary>
+    internal const string DomainVisibility = "domain";
+
+    /// <summary>The module visibility: the event crosses between modules of the product.</summary>
+    internal const string ModuleVisibility = "module";
+
+    /// <summary>The integration visibility: the event crosses the product boundary.</summary>
+    internal const string IntegrationVisibility = "integration";
+
     /// <summary>One resolved trigger event with its C# type, namespace, fact folder, and carried fields.</summary>
     /// <param name="EventId">The bare trigger event identifier.</param>
     /// <param name="EventType">The C# event type name.</param>
     /// <param name="EventNamespace">The C# namespace declaring <paramref name="EventType"/>.</param>
     /// <param name="FactFolder">The <c>On{Fact}</c> folder name under <c>Application/Reactions/</c>.</param>
     /// <param name="Fields">The fields carried by the event in declaration order.</param>
+    /// <param name="Visibility">The effective visibility of the publishing event (<c>domain</c>, <c>module</c>, or <c>integration</c>), or empty when a hand-built trigger states none and rendering derives it from <paramref name="EventType"/>.</param>
+    /// <param name="EventRecordType">The publisher record type (<c>domain-event</c>, <c>module-event</c>, or <c>integration-event</c>), or empty when a hand-built trigger states none.</param>
     internal sealed record ResolvedTrigger(
         string EventId,
         string EventType,
         string EventNamespace,
         string FactFolder,
-        IReadOnlyList<TriggerField> Fields);
+        IReadOnlyList<TriggerField> Fields,
+        string Visibility = "",
+        string EventRecordType = "");
 
     /// <summary>One field carried by a trigger event.</summary>
     /// <param name="Name">The field name as written in YAML.</param>
@@ -690,6 +703,7 @@ static class ReactionDispatchRenderer
     public static string RenderReactionDotnet(ReactionHandlerSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        ValidateTriggerVisibility(spec);
 
         var hasCommands = spec.Effects.Count > 0;
         var hasAnyRefusal = spec.Effects.Any(effect => effect.Refusal is not null);
@@ -1185,6 +1199,13 @@ static class ReactionDispatchRenderer
             return false;
         }
 
+        var visibility = EffectiveVisibilityOf(trigger);
+
+        if (!TryValidatePublisherVisibility(ownerId, rawTriggerId, trigger, visibility, out error))
+        {
+            return false;
+        }
+
         var factStem = eventName.StartsWith(home + "-", StringComparison.OrdinalIgnoreCase)
             ? eventName
             : home + "-" + eventName;
@@ -1207,7 +1228,7 @@ static class ReactionDispatchRenderer
                 fallbackNamespace);
             var fields = ReadTriggerObjectFields(trigger.Objects(RecordFields.Fields));
 
-            resolved = new ResolvedTrigger(bare, eventType, eventNamespace, factFolder, fields);
+            resolved = new ResolvedTrigger(bare, eventType, eventNamespace, factFolder, fields, visibility, kind);
             return true;
         }
 
@@ -1271,7 +1292,7 @@ static class ReactionDispatchRenderer
                 }
             }
 
-            resolved = new ResolvedTrigger(bare, eventType, eventNamespace, factFolder, fields);
+            resolved = new ResolvedTrigger(bare, eventType, eventNamespace, factFolder, fields, visibility, kind);
             return true;
         }
 
@@ -1299,8 +1320,213 @@ static class ReactionDispatchRenderer
                 .Select(value => new TriggerField(value, ScaffoldNaming.PropertyName(value), "text", null, true))
                 .ToList();
 
-        resolved = new ResolvedTrigger(bare, intType, intNamespace, factFolder, intFields);
+        resolved = new ResolvedTrigger(bare, intType, intNamespace, factFolder, intFields, visibility, kind);
         return true;
+    }
+
+    /// <summary>The visibility an event record type carries: domain, module or integration by type, and null for a record that is no event.</summary>
+    /// <param name="recordType">The record type to read.</param>
+    /// <returns>The visibility the type implies, or null when the type is no event type.</returns>
+    internal static string? ImpliedVisibilityOf(string recordType) => recordType switch
+    {
+        RecordTypes.DomainEvent => DomainVisibility,
+        RecordTypes.ModuleEvent => ModuleVisibility,
+        RecordTypes.IntegrationEvent => IntegrationVisibility,
+        _ => null,
+    };
+
+    /// <summary>The visibility an event carries: its declared <c>visibility</c> when it states one, otherwise the visibility its type implies.</summary>
+    /// <param name="published">The event record whose visibility is read.</param>
+    /// <returns>The declared visibility, or the type-implied visibility when none is declared.</returns>
+    internal static string EffectiveVisibilityOf(Record published) =>
+        published.Field(RecordFields.Visibility) is { Length: > 0 } declared
+            ? declared
+            : ImpliedVisibilityOf(published.Type) ?? "";
+
+    /// <summary>Validates that a publishing event declares the visibility its record type carries, so a reaction subscribes to the contract type that publisher actually emits.</summary>
+    /// <param name="ownerId">The reaction or process identifier for error reporting.</param>
+    /// <param name="rawTriggerId">The raw trigger identifier as declared.</param>
+    /// <param name="trigger">The resolved publishing event record.</param>
+    /// <param name="effectiveVisibility">The effective visibility of <paramref name="trigger"/>.</param>
+    /// <param name="error">The sync error message on failure.</param>
+    /// <returns>True when the declared visibility matches the event type; otherwise false.</returns>
+    private static bool TryValidatePublisherVisibility(
+        string ownerId,
+        string rawTriggerId,
+        Record trigger,
+        string effectiveVisibility,
+        out string? error)
+    {
+        error = null;
+        var implied = ImpliedVisibilityOf(trigger.Type);
+
+        if (implied is null
+            || effectiveVisibility is not (DomainVisibility or ModuleVisibility or IntegrationVisibility)
+            || (trigger.Field(RecordFields.Visibility) is { Length: > 0 } declared && declared != implied))
+        {
+            error = $"Record '{ownerId}' trigger '{rawTriggerId}' names event '{trigger.Id}' of type '{trigger.Type}' which declares visibility '{trigger.Field(RecordFields.Visibility)}'; events of that type carry visibility '{implied ?? "none"}'. Align the declared visibility with the event type, or trigger on an event whose type matches the declared visibility.";
+            return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>The visibility a contract event type name carries from its suffix: integration for <c>*IntegrationEvent</c>, module for <c>*ModuleEvent</c>, and domain for every other event type name.</summary>
+    /// <param name="eventType">The C# event type name to read.</param>
+    /// <returns>The visibility the type name carries.</returns>
+    internal static string VisibilityOfTypeName(string eventType) =>
+        eventType.EndsWith("IntegrationEvent", StringComparison.Ordinal)
+            ? IntegrationVisibility
+            : eventType.EndsWith("ModuleEvent", StringComparison.Ordinal)
+                ? ModuleVisibility
+                : DomainVisibility;
+
+    /// <summary>Refuses a hand-built handler specification whose subscribed event type contradicts the publishing event visibility, so rendering never emits a <c>*ModuleEvent</c> handler for an integration publisher or the reverse.</summary>
+    /// <param name="spec">The handler specification to validate.</param>
+    /// <exception cref="ArgumentException">The trigger visibility contradicts the subscribed event type or the publisher record type.</exception>
+    private static void ValidateTriggerVisibility(ReactionHandlerSpec spec)
+    {
+        var trigger = spec.Trigger;
+        ArgumentNullException.ThrowIfNull(trigger);
+        var effective = trigger.Visibility.Length > 0
+            ? trigger.Visibility
+            : VisibilityOfTypeName(trigger.EventType);
+
+        if (effective is not (DomainVisibility or ModuleVisibility or IntegrationVisibility))
+        {
+            throw new ArgumentException(
+                $"Reaction handler '{spec.ClassName}' trigger '{trigger.EventId}' declares unknown visibility '{effective}'; a publishing event carries visibility 'domain', 'module', or 'integration'.",
+                nameof(spec));
+        }
+
+        if (trigger.EventRecordType.Length > 0
+            && ImpliedVisibilityOf(trigger.EventRecordType) is { } implied
+            && implied != effective)
+        {
+            throw new ArgumentException(
+                $"Reaction handler '{spec.ClassName}' trigger '{trigger.EventId}' has visibility '{effective}', but events of type '{trigger.EventRecordType}' carry visibility '{implied}'.",
+                nameof(spec));
+        }
+
+        var mismatch = effective switch
+        {
+            IntegrationVisibility => !trigger.EventType.EndsWith("IntegrationEvent", StringComparison.Ordinal),
+            ModuleVisibility => !trigger.EventType.EndsWith("ModuleEvent", StringComparison.Ordinal),
+            _ => trigger.EventType.EndsWith("IntegrationEvent", StringComparison.Ordinal)
+                || trigger.EventType.EndsWith("ModuleEvent", StringComparison.Ordinal),
+        };
+
+        if (mismatch)
+        {
+            var required = effective switch
+            {
+                IntegrationVisibility => "*IntegrationEvent",
+                ModuleVisibility => "*ModuleEvent",
+                _ => "a domain event type",
+            };
+            throw new ArgumentException(
+                $"Reaction handler '{spec.ClassName}' subscribes to '{trigger.EventType}' for trigger '{trigger.EventId}', but the publishing event has visibility '{effective}', which requires {required}.",
+                nameof(spec));
+        }
+    }
+
+    /// <summary>The bare identifiers of every event a reaction, process trigger, or read model in the model subscribes to.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The subscribed event identifiers, fragments stripped.</returns>
+    internal static HashSet<string> SubscribedEventIds(ProjectModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var subscribed = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var reaction in model.Records.Where(record => record.Type == RecordTypes.Reaction))
+        {
+            foreach (var trigger in reaction.Ids(RecordFields.TriggeredBy))
+            {
+                if (trigger.Length > 0)
+                {
+                    subscribed.Add(Identifiers.BaseId(trigger));
+                }
+            }
+        }
+
+        foreach (var process in model.Records.Where(record => record.Type == RecordTypes.Process && !record.Derived))
+        {
+            if (process.Field(RecordFields.TriggeredBy) is { Length: > 0 } triggeredBy)
+            {
+                subscribed.Add(Identifiers.BaseId(triggeredBy));
+            }
+        }
+
+        foreach (var readModel in model.Records.Where(record => record.Type == RecordTypes.ReadModel))
+        {
+            foreach (var field in readModel.Objects(RecordFields.Fields))
+            {
+                if (field.ValueKind == JsonValueKind.Object
+                    && field.TryGetProperty(RecordFields.From, out var from)
+                    && from.ValueKind == JsonValueKind.String
+                    && from.GetString() is { Length: > 0 } fromId)
+                {
+                    var hash = fromId.IndexOf('#');
+
+                    subscribed.Add(Identifiers.BaseId(hash < 0 ? fromId : fromId[..hash]));
+                }
+
+                if (field.ValueKind == JsonValueKind.Object
+                    && field.TryGetProperty(RecordFields.ErasedBy, out var erasedBy)
+                    && erasedBy.ValueKind == JsonValueKind.String
+                    && erasedBy.GetString() is { Length: > 0 } erasedId)
+                {
+                    subscribed.Add(Identifiers.BaseId(erasedId));
+                }
+            }
+
+            foreach (var removedBy in readModel.Ids(RecordFields.RemovedBy))
+            {
+                if (removedBy.Length > 0)
+                {
+                    subscribed.Add(Identifiers.BaseId(removedBy));
+                }
+            }
+        }
+
+        return subscribed;
+    }
+
+    /// <summary>Whether any reaction, process trigger, or read model in the model subscribes to one event.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="eventId">The event identifier, with or without a fragment.</param>
+    /// <returns>True when a subscriber names the event; otherwise false.</returns>
+    internal static bool HasSubscriber(ProjectModel model, string eventId) =>
+        SubscribedEventIds(model).Contains(Identifiers.BaseId(eventId));
+
+    /// <summary>Whether an outbox translator may stage one contract event: integration events always, and a module event only when a subscriber answers it, so staging never produces an event no handler receives. The outbox translator generation path in <see cref="OutboxWiringRenderer"/> calls this before adding a translation target for a contract event record.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="candidate">The contract event record considered for staging.</param>
+    /// <returns>True when the event may be staged; otherwise false.</returns>
+    internal static bool ShouldStageModuleEvent(ProjectModel model, Record candidate)
+    {
+        ArgumentNullException.ThrowIfNull(candidate);
+
+        return candidate.Type != RecordTypes.ModuleEvent
+            || HasSubscriber(model, candidate.Id);
+    }
+
+    /// <summary>Every module event no reaction, process trigger, or read model in the model subscribes to, in identifier order. The outbox translator generation path in <see cref="OutboxWiringRenderer"/> stages none of these records.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <returns>The unsubscribed module event records.</returns>
+    internal static IReadOnlyList<Record> UnsubscribedModuleEvents(ProjectModel model)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+        var subscribed = SubscribedEventIds(model);
+
+        return
+        [
+            .. model.Records
+                .Where(record => record.Type == RecordTypes.ModuleEvent
+                    && !record.Derived
+                    && !subscribed.Contains(Identifiers.BaseId(record.Id)))
+                .OrderBy(record => record.Id, StringComparer.Ordinal),
+        ];
     }
 
     /// <summary>Resolves one command use case record with its message type, namespace, inputs, and idempotency settings.</summary>

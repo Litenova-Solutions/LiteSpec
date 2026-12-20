@@ -20,6 +20,14 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Application/UseCases/{Aggregates}/{Stem}/</c> or
 ///     <c>Application/UseCases/Module/{Stem}/</c> whenever inputs carry closed-set codes,
 ///     typed identifiers, dates, months, decimals, or <c>shape</c> references.
+///     The parser is the explicit LiteBus parsing stage: it converts raw untrusted
+///     inputs into strongly typed domain values and typed identifiers and reports only
+///     conversion failures (a required value left blank, an unparsable value, a value
+///     outside its closed choice set, or a decimal outside its declared sign). It never
+///     repeats the validator stage declarative checks, never emits per-element loops
+///     for list or object pass-through fields, and never conversion-fails a server-bound
+///     field (<c>source: session</c>, <c>source: clock</c>, or <c>source: system</c>)
+///     that server binding already typed.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ParsersRenderer
@@ -30,7 +38,7 @@ static class ParsersRenderer
     /// <param name="YamlType">The LiteSpec field type.</param>
     /// <param name="SourceType">The C# type on the inbound message.</param>
     /// <param name="TargetType">The strongly typed C# type on <c>{UseCase}Parsed</c>.</param>
-    /// <param name="Required">Whether the input is required.</param>
+    /// <param name="Required">Whether the input is required; false when the record declares <c>optional: true</c>.</param>
     /// <param name="Identifies">The optional <c>identifies</c> target.</param>
     /// <param name="Choices">The declared choice values, if any.</param>
     /// <param name="Shape">The optional <c>shape</c> identifier.</param>
@@ -39,6 +47,8 @@ static class ParsersRenderer
     /// <param name="IsMonth">Whether this field parses a <c>yyyy-MM</c> month value.</param>
     /// <param name="ClosedSetType">Optional closed-set type name when a closed-set type exists in source.</param>
     /// <param name="ClosedSetNamespace">Optional namespace declaring <paramref name="ClosedSetType"/>.</param>
+    /// <param name="Optional">Whether the record declares <c>optional: true</c> for this input.</param>
+    /// <param name="Source">The declared <c>source</c> binding (<c>body</c>, <c>route</c>, <c>query</c>, <c>session</c>, <c>header</c>, <c>clock</c>, or <c>system</c>), or null when omitted.</param>
     internal sealed record ParserField(
         string Name,
         string PropertyName,
@@ -53,7 +63,13 @@ static class ParsersRenderer
         bool NeedsParsing,
         bool IsMonth = false,
         string? ClosedSetType = null,
-        string? ClosedSetNamespace = null);
+        string? ClosedSetNamespace = null,
+        bool Optional = false,
+        string? Source = null)
+    {
+        /// <summary>Gets a value indicating whether server binding already supplies this field typed (<c>source: session</c>, <c>source: clock</c>, or <c>source: system</c>).</summary>
+        public bool IsServerBound => Source is "session" or "clock" or "system";
+    }
 
     /// <summary>Resolved parser generation specification for one command or query use case.</summary>
     /// <param name="UseCaseId">The use case record identifier.</param>
@@ -386,12 +402,21 @@ static class ParsersRenderer
             lines.Add("");
         }
 
+        // The failures list exists only when a field can actually fail conversion:
+        // a parser whose fields all pass through (server-bound values, list and
+        // object payloads) never declares it and returns the parsed value directly.
+        var needsFailures = bodyLines.Any(line => line.Contains("failures.Add", StringComparison.Ordinal));
+
         lines.Add("    /// <inheritdoc />");
         lines.Add($"    public Task<ParseResult<{spec.ParsedTypeName}>> ParseAsync({spec.MessageName} message, CancellationToken cancellationToken = default)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(message);");
         lines.Add("        cancellationToken.ThrowIfCancellationRequested();");
-        lines.Add("        var failures = new List<ValidationFailure>();");
+
+        if (needsFailures)
+        {
+            lines.Add("        var failures = new List<ValidationFailure>();");
+        }
 
         if (bodyLines.Count > 0)
         {
@@ -399,11 +424,15 @@ static class ParsersRenderer
             lines.AddRange(bodyLines);
         }
 
-        lines.Add("");
-        lines.Add("        if (failures.Count > 0)");
-        lines.Add("        {");
-        lines.Add($"            return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Invalid<{spec.ParsedTypeName}>(failures));");
-        lines.Add("        }");
+        if (needsFailures)
+        {
+            lines.Add("");
+            lines.Add("        if (failures.Count > 0)");
+            lines.Add("        {");
+            lines.Add($"            return Task.FromResult<ParseResult<{spec.ParsedTypeName}>>(ParseResult.Invalid<{spec.ParsedTypeName}>(failures));");
+            lines.Add("        }");
+        }
+
         lines.Add("");
 
         if (ctorArgs.Count == 0)
@@ -452,6 +481,17 @@ static class ParsersRenderer
         var label = LabelOf(field.Name);
         var sourceBase = StripNullable(field.SourceType);
         var targetBase = StripNullable(field.TargetType);
+
+        // 0. Server-bound fields (session, clock, system) arrive already typed from
+        // server binding, so the parser carries them into {UseCase}Parsed unchanged
+        // and never conversion-fails them. When the message property still carries a
+        // raw type that differs from the target, the conversion branches below apply.
+        if (field.IsServerBound
+            && string.Equals(sourceBase, targetBase, StringComparison.Ordinal)
+            && IsNullableSource(field.SourceType) == IsNullableSource(field.TargetType))
+        {
+            return expr;
+        }
 
         // 1. Closed-set type with TryFromCode
         if (field.ClosedSetType is { Length: > 0 } closedSetType)
@@ -668,7 +708,7 @@ static class ParsersRenderer
                     return IsNullableSource(field.SourceType) ? $"{expr}!" : expr;
                 }
 
-                bodyLines.Add($"        if ({expr} is not null && !{setName}.Contains({expr}))");
+                bodyLines.Add($"        if (!string.IsNullOrWhiteSpace({expr}) && !{setName}.Contains({expr}))");
                 bodyLines.Add("        {");
                 bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
                 bodyLines.Add("        }");
@@ -735,7 +775,9 @@ static class ParsersRenderer
             return EmitTemporalOrDecimalParse(field, expr, nameofExpr, label, sourceBase, targetBase, bodyLines, state, usings);
         }
 
-        // 6. Shape-referenced text or plain pass-through
+        // 6. Shape-referenced text or plain pass-through. List and object fields reach
+        // here unchanged: their items carry no raw-to-typed conversion, so the parser
+        // emits no per-element loop and no element checks for them.
         if (field.Required && string.Equals(sourceBase, "string", StringComparison.Ordinal))
         {
             AppendLineGap(bodyLines);
@@ -893,7 +935,27 @@ static class ParsersRenderer
             if (field.Sign is "positive" or "non-negative")
             {
                 AppendLineGap(bodyLines);
-                EmitSignCheck(field, expr, nameofExpr, label, bodyLines, "        ");
+
+                if (field.Required)
+                {
+                    EmitSignCheck(field, expr, nameofExpr, label, bodyLines, "        ");
+                }
+                else
+                {
+                    // An optional input on a non-nullable decimal source carries
+                    // absence as the default 0: only a present non-zero value is
+                    // sign-checked, and the absent default passes into {UseCase}Parsed
+                    // as null instead of conversion-failing the sign constraint.
+                    bodyLines.Add($"        if ({expr} != 0m)");
+                    bodyLines.Add("        {");
+                    EmitSignCheck(field, expr, nameofExpr, label, bodyLines, "            ");
+                    bodyLines.Add("        }");
+
+                    if (IsNullableSource(field.TargetType))
+                    {
+                        return $"{expr} == 0m ? null : {expr}";
+                    }
+                }
             }
         }
 
@@ -965,9 +1027,17 @@ static class ParsersRenderer
 
             var propName = SyncNaming.UniqueName(ScaffoldNaming.PropertyName(name), takenProps);
             var yamlType = TextOf(node, RecordFields.Type) ?? "text";
-            var required = node.ValueKind == JsonValueKind.Object
+            var optional = node.ValueKind == JsonValueKind.Object
+                && node.TryGetProperty(RecordFields.Optional, out var optionalFlag)
+                && optionalFlag.ValueKind == JsonValueKind.True;
+            var statedRequired = node.ValueKind == JsonValueKind.Object
                 && node.TryGetProperty(RecordFields.Required, out var flag)
                 && flag.ValueKind == JsonValueKind.True;
+
+            // optional: true always wins: an optional input is never over-validated
+            // as required, whatever the legacy required flag beside it states.
+            var required = statedRequired && !optional;
+            var source = TextOf(node, RecordFields.Source);
             var opaque = IsHeldOpaque(node);
             var identifies = opaque ? null : TextOf(node, RecordFields.Identifies);
             var choices = SyncPlan.EntryStrings(node, RecordFields.Choices);
@@ -1031,7 +1101,9 @@ static class ParsersRenderer
                 needsParsing,
                 isMonth,
                 closedSetType,
-                closedSetNs));
+                closedSetNs,
+                optional,
+                source));
         }
 
         return fields;

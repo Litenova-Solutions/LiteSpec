@@ -52,7 +52,9 @@ static class ScenarioBrowserHarnessRenderer
     ///     the traffic recorder and matcher, the fixture factory with one typed
     ///     fixture per scenario, and the screen, action and field locator helpers.
     ///     Operations render in scenario identifier order with refusals in code
-    ///     order, so a second render of the same records is byte-identical.
+    ///     order, so a second render of the same records is byte-identical. Indexed
+    ///     array elements are narrowed before any property access, so the render
+    ///     stays clean under <c>noUncheckedIndexedAccess</c>.
     /// </summary>
     /// <param name="operations">Every scenario operation the harness covers.</param>
     /// <returns>The file text with LF line endings.</returns>
@@ -176,8 +178,12 @@ static class ScenarioBrowserHarnessRenderer
         "  const actual = pathSegments(pathname);",
         "",
         "  return expected.length === actual.length",
-        "    && expected.every((segment, index) =>",
-        "      segment.startsWith(\"{\") && segment.endsWith(\"}\") ? actual[index].length > 0 : segment === actual[index]);",
+        "    && expected.every((segment, index) => {",
+        "      const candidate = actual[index];",
+        "",
+        "      return candidate !== undefined",
+        "        && (segment.startsWith(\"{\") && segment.endsWith(\"}\") ? candidate.length > 0 : segment === candidate);",
+        "    });",
         "}",
         "",
         "/** The declared operation a request belongs to, by method and path template, or undefined when none declares it. */",

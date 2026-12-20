@@ -21,7 +21,10 @@ namespace LiteSpec.Cli.Sync;
 ///     facts emit no shell and no error, and targets outside <c>src/</c> record an explicit sync
 ///     error. A target path still carrying the <c>{screen}</c> placeholder emits the shared
 ///     archetype shells into the serving frontend's <c>src/lib/components/blocks</c> folder, once
-///     per archetype, instead of one wrapper file per screen.
+///     per archetype, instead of one wrapper file per screen. When a UI package is configured, a
+///     shell emits only when a floorplan matching its archetype is exported by that package or
+///     present as a local block adapter, so no orphan shell referencing a missing floorplan lands
+///     on disk.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenShellsRenderer
@@ -146,6 +149,14 @@ static class ScreenShellsRenderer
                 continue;
             }
 
+            // A configured UI package must export a floorplan matching this archetype (or the
+            // frontend must carry the matching local block adapter); otherwise the shell would
+            // reference a floorplan nothing exports and sit unreferenced on disk.
+            if (!HasMatchingFloorplanExport(archetype, model.Config.UiPackage, servingFrontend?.Path))
+            {
+                continue;
+            }
+
             var fileName = ShellFileName(archetype);
             var content = RenderShell(
                 archetype,
@@ -190,6 +201,14 @@ static class ScreenShellsRenderer
             _ => throw new ArgumentOutOfRangeException(nameof(archetype), archetype, "Unsupported shell archetype."),
         };
     }
+
+    /// <summary>Whether a floorplan matching one CRUD archetype is available to a generated shell: a local block adapter in the frontend, or a matching export of the configured UI package.</summary>
+    /// <param name="archetype">The CRUD archetype: <c>list</c>, <c>detail</c>, <c>form</c>, or <c>settings</c>.</param>
+    /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter floorplans.</param>
+    /// <param name="frontendPath">Optional absolute frontend directory used to detect a local block adapter.</param>
+    /// <returns>True when a matching floorplan export or local adapter exists; otherwise false.</returns>
+    internal static bool HasMatchingFloorplanExport(string archetype, UiPackageConfig? uiPackage, string? frontendPath = null) =>
+        ShellImports.HasMatchingFloorplanExport(archetype, uiPackage, frontendPath);
 
     /// <summary>Resolved TypeScript module specifiers and export style for generated screen shells.</summary>
     private sealed record ShellImports(
@@ -406,6 +425,62 @@ static class ScreenShellsRenderer
                 combobox,
                 formFields,
                 cnUtils);
+        }
+
+        /// <summary>Whether a floorplan matching one CRUD archetype is available: the frontend carries the matching local block adapter, or the configured UI package exports a matching floorplan.</summary>
+        /// <param name="archetype">The CRUD archetype: <c>list</c>, <c>detail</c>, <c>form</c>, or <c>settings</c>.</param>
+        /// <param name="uiPackage">The configured <c>ui.package</c>, or null for local starter floorplans.</param>
+        /// <param name="frontendPath">Optional absolute frontend directory used to detect a local block adapter.</param>
+        /// <returns>True when no UI package is configured, the local adapter exists, or the package exports the root entry, <c>/floorplans</c>, or the archetype block; otherwise false.</returns>
+        public static bool HasMatchingFloorplanExport(string archetype, UiPackageConfig? uiPackage, string? frontendPath = null)
+        {
+            var block = archetype switch
+            {
+                "list" => "ListPage.svelte",
+                "detail" => "DetailPage.svelte",
+                "form" => "FormPage.svelte",
+                "settings" => "SettingsPage.svelte",
+                _ => throw new ArgumentOutOfRangeException(nameof(archetype), archetype, "Unsupported shell archetype."),
+            };
+
+            if (uiPackage is null || string.IsNullOrWhiteSpace(uiPackage.Name))
+            {
+                return true;
+            }
+
+            if (LocalFileExists(frontendPath, $"src/lib/components/blocks/{block}"))
+            {
+                return true;
+            }
+
+            var pkg = uiPackage.Name.Trim();
+            var normalized = NormalizeExports(pkg, uiPackage.PublicExports ?? []);
+
+            if (normalized.Contains(""))
+            {
+                return true;
+            }
+
+            bool HasExport(string subpath)
+            {
+                if (normalized.Contains(subpath))
+                {
+                    return true;
+                }
+
+                foreach (var entry in normalized)
+                {
+                    if (entry.EndsWith("/*", StringComparison.Ordinal)
+                        && subpath.StartsWith(entry[..^1], StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+
+                return false;
+            }
+
+            return HasExport("/floorplans") || HasExport($"/blocks/{block}");
         }
 
         /// <summary>Resolves the frontend library alias (<c>#lib</c> or <c>$lib</c>) from <c>package.json</c> and local block files.</summary>

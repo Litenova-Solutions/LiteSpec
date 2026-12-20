@@ -23,7 +23,11 @@ namespace LiteSpec.Cli.Sync;
 ///     constants of an integration event, a computed <c>SchemaFingerprint</c> constant
 ///     over its normalized fields and CloudEvents metadata, and a deterministic
 ///     <c>From</c> factory copying the translated domain event field by field when the
-///     declared fields match the domain event it translates.
+///     declared fields match the domain event it translates. An integration event never
+///     carries the domain <c>Money</c> type: a money field renders as a primitive decimal
+///     amount and string currency code pair. The sync plan claims every emitted wire name
+///     across both module and integration events and refuses a collision with a second
+///     record before any file is written.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ContractEventsRenderer
@@ -134,7 +138,8 @@ static class ContractEventsRenderer
     ///     in record order, implementing <c>IEvent</c> or <c>IIntegrationEvent</c>, the
     ///     CloudEvents constants and schema fingerprint of an integration event, and
     ///     the <c>From</c> factory when the record translates a domain event its fields
-    ///     match.
+    ///     match. On an integration event a money field renders as its primitive decimal
+    ///     amount and string currency code pair instead of the domain <c>Money</c> type.
     /// </summary>
     /// <param name="contractEvent">The contract event, its fields and its translation.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
@@ -152,10 +157,11 @@ static class ContractEventsRenderer
         };
         var usings = new SortedSet<string>(StringComparer.Ordinal);
         var contractName = ContractNameOf(contractEvent, @namespace);
+        var effectiveEvent = contractEvent with { Fields = PrimitiveMoneyFieldsOf(contractEvent) };
 
         usings.UnionWith(model is not null
-            ? SyncPlan.FieldUsingsOf(contractEvent.Fields, @namespace, model, target)
-            : SyncPlan.FieldUsingsOf(contractEvent.Fields, @namespace));
+            ? SyncPlan.FieldUsingsOf(effectiveEvent.Fields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(effectiveEvent.Fields, @namespace));
         usings.Add("LiteBus.Events.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
 
@@ -194,11 +200,11 @@ static class ContractEventsRenderer
         lines.Add(SyncNaming.ImplementsLine(contractEvent.RecordId));
         lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(contractName)}\", 1)]");
 
-        var hasNested = contractEvent.Fields.Any(field => field.NestedFields is not null);
+        var hasNested = effectiveEvent.Fields.Any(field => field.NestedFields is not null);
         var bases = contractEvent.IsIntegrationEvent ? " : IEvent, IIntegrationEvent" : " : IEvent";
         var taken = new HashSet<string>(StringComparer.Ordinal);
 
-        if (contractEvent.Fields.Count == 0)
+        if (effectiveEvent.Fields.Count == 0)
         {
             lines.Add($"public sealed record {contractEvent.TypeName}{bases}");
         }
@@ -206,11 +212,11 @@ static class ContractEventsRenderer
         {
             lines.Add($"public sealed record {contractEvent.TypeName}(");
 
-            for (var index = 0; index < contractEvent.Fields.Count; index++)
+            for (var index = 0; index < effectiveEvent.Fields.Count; index++)
             {
-                var field = contractEvent.Fields[index];
+                var field = effectiveEvent.Fields[index];
                 var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-                var suffix = index + 1 < contractEvent.Fields.Count ? "," : $"){bases}";
+                var suffix = index + 1 < effectiveEvent.Fields.Count ? "," : $"){bases}";
 
                 lines.Add($"    {field.CSharpType} {parameter}{suffix}");
             }
@@ -219,19 +225,106 @@ static class ContractEventsRenderer
         lines.Add("{");
         var positionalNames = new HashSet<string>(taken, StringComparer.Ordinal);
         var eventTypeMember = AddConstantsOf(lines, contractEvent, taken);
-        AddFingerprintOf(lines, contractEvent, contractName);
+        AddFingerprintOf(lines, effectiveEvent, contractName);
         AddEnvelopeOf(lines, contractEvent, contractName, eventTypeMember, positionalNames);
         AddFromFactoryOf(lines, contractEvent);
 
         if (hasNested)
         {
             AddBlankBefore(lines);
-            SyncPlan.AddNestedFieldRecords(lines, contractEvent.Fields, "    ", contractEvent.TypeName, "public");
+            SyncPlan.AddNestedFieldRecords(lines, effectiveEvent.Fields, "    ", contractEvent.TypeName, "public");
         }
 
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The fields an integration event renders: every money field expanded to its primitive decimal amount and string currency code pair, recursively through nested object and list row fields, and every field unchanged on a module event.</summary>
+    /// <param name="contractEvent">The contract event whose declared fields are read.</param>
+    /// <returns>The rendered fields, in declaration order with each money pair in the money field's place.</returns>
+    /// <exception cref="InvalidOperationException">An integration field holds the domain Money type inside a composite type, such as a list of money values, which no scalar pair can carry.</exception>
+    internal static IReadOnlyList<DomainEventsRenderer.DomainEventField> PrimitiveMoneyFieldsOf(ContractEvent contractEvent)
+    {
+        if (!contractEvent.IsIntegrationEvent)
+        {
+            return contractEvent.Fields;
+        }
+
+        var fields = new List<DomainEventsRenderer.DomainEventField>();
+
+        foreach (var field in contractEvent.Fields)
+        {
+            fields.AddRange(ExpandMoneyFieldOf(field, contractEvent));
+        }
+
+        return fields;
+    }
+
+    /// <summary>The rendered form of one integration event field: a scalar money field as its amount and currency code pair, a field holding money inside a composite type refused loudly, and any other field with its nested fields expanded the same way.</summary>
+    /// <param name="field">The declared field to expand.</param>
+    /// <param name="contractEvent">The owning contract event, for the refusal message.</param>
+    /// <returns>The rendered field or pair in declaration order.</returns>
+    /// <exception cref="InvalidOperationException">The field holds the domain Money type inside a composite type.</exception>
+    private static List<DomainEventsRenderer.DomainEventField> ExpandMoneyFieldOf(
+        DomainEventsRenderer.DomainEventField field,
+        ContractEvent contractEvent)
+    {
+        var nested = field.NestedFields is null
+            ? null
+            : field.NestedFields.SelectMany(child => ExpandMoneyFieldOf(child, contractEvent)).ToList();
+        var typeText = field.CSharpType.Trim();
+
+        if (string.Equals(typeText, "Money", StringComparison.Ordinal)
+            || string.Equals(typeText, "Money?", StringComparison.Ordinal))
+        {
+            var nullable = typeText.EndsWith('?');
+
+            return
+            [
+                new DomainEventsRenderer.DomainEventField(
+                    field.Name + "Amount",
+                    nullable ? "decimal?" : "decimal",
+                    Meaning: field.Meaning),
+                new DomainEventsRenderer.DomainEventField(
+                    field.Name + "CurrencyCode",
+                    nullable ? "string?" : "string"),
+            ];
+        }
+
+        if (SyncPlan.HoldsFieldType(typeText, "Money"))
+        {
+            throw new InvalidOperationException(
+                $"Integration event '{contractEvent.RecordId}' field '{field.Name}' carries type '{field.CSharpType}', which holds the domain Money type inside a composite type. "
+                + "Declare primitive decimal amount and string currency code fields instead of a money field on an integration event.");
+        }
+
+        return [nested is null ? field : field with { NestedFields = nested }];
+    }
+
+    /// <summary>Claims one message contract wire name for one record in the names already emitted across module and integration events.</summary>
+    /// <param name="emittedWireNames">The wire names already claimed, by the record identifier that claimed each.</param>
+    /// <param name="wireName">The stable wire name the record publishes.</param>
+    /// <param name="recordId">The identifier of the record claiming the wire name.</param>
+    /// <returns>True when the record claimed a new wire name and its file must be emitted; false when the same record already claimed the same wire name and the duplicate emission is skipped.</returns>
+    /// <exception cref="InvalidOperationException">A different record already claimed the wire name.</exception>
+    internal static bool RegisterWireName(IDictionary<string, string> emittedWireNames, string wireName, string recordId)
+    {
+        if (emittedWireNames.TryGetValue(wireName, out var existingRecordId))
+        {
+            if (string.Equals(existingRecordId, recordId, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            throw new InvalidOperationException(
+                $"Duplicate message contract wire name '{wireName}': records '{existingRecordId}' and '{recordId}' both claim it. "
+                + "Each MessageContract wire name must be unique across module and integration events; rename one record or move it to another module.");
+        }
+
+        emittedWireNames.Add(wireName, recordId);
+
+        return true;
     }
 
     /// <summary>The stable message contract name of one contract event: its module and kebab-case name, with a module suffix on a module event.</summary>
@@ -424,9 +517,9 @@ static class ContractEventsRenderer
         return constants;
     }
 
-    /// <summary>Adds the deterministic From factory of a translated contract event: it turns away a null domain event and copies every translated field by name.</summary>
+    /// <summary>Adds the deterministic From factory of a translated contract event: it turns away a null domain event and copies every translated field by name, reading a translated money field of an integration event as its amount and currency pair.</summary>
     /// <param name="lines">The output lines to append the factory to.</param>
-    /// <param name="contractEvent">The contract event being rendered.</param>
+    /// <param name="contractEvent">The contract event being rendered, with its declared fields.</param>
     private static void AddFromFactoryOf(List<string> lines, ContractEvent contractEvent)
     {
         if (contractEvent.TranslatedFields.Count == 0 || contractEvent.DomainEventType is null)
@@ -443,21 +536,43 @@ static class ContractEventsRenderer
         lines.Add("        ArgumentNullException.ThrowIfNull(domainEvent);");
         lines.Add("");
 
-        if (contractEvent.TranslatedFields.Count == 1)
+        var arguments = new List<string>();
+
+        foreach (var field in contractEvent.TranslatedFields)
         {
-            var field = contractEvent.TranslatedFields[0];
-            lines.Add($"        return new {contractEvent.TypeName}(domainEvent.{SyncNaming.SanitizeConstName(field)});");
+            var member = SyncNaming.SanitizeConstName(field);
+            var declared = contractEvent.Fields.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, field, StringComparison.Ordinal)
+                || string.Equals(Naming.Pascal(candidate.Name), Naming.Pascal(field), StringComparison.Ordinal));
+            var typeText = declared?.CSharpType.Trim() ?? "";
+
+            if (contractEvent.IsIntegrationEvent
+                && (string.Equals(typeText, "Money", StringComparison.Ordinal)
+                    || string.Equals(typeText, "Money?", StringComparison.Ordinal)))
+            {
+                var access = typeText.EndsWith('?') ? "?." : ".";
+                arguments.Add($"domainEvent.{member}{access}Amount");
+                arguments.Add($"domainEvent.{member}{access}Currency");
+            }
+            else
+            {
+                arguments.Add($"domainEvent.{member}");
+            }
+        }
+
+        if (arguments.Count == 1)
+        {
+            lines.Add($"        return new {contractEvent.TypeName}({arguments[0]});");
         }
         else
         {
             lines.Add($"        return new {contractEvent.TypeName}(");
 
-            for (var index = 0; index < contractEvent.TranslatedFields.Count; index++)
+            for (var index = 0; index < arguments.Count; index++)
             {
-                var field = contractEvent.TranslatedFields[index];
-                var comma = index + 1 < contractEvent.TranslatedFields.Count ? "," : ");";
+                var comma = index + 1 < arguments.Count ? "," : ");";
 
-                lines.Add($"            domainEvent.{SyncNaming.SanitizeConstName(field)}{comma}");
+                lines.Add($"            {arguments[index]}{comma}");
             }
         }
 
@@ -929,15 +1044,17 @@ static partial class SyncPlan
     /// <param name="files">The output list to append generated files to.</param>
     static partial void CollectContractEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
-        CollectModuleEvents(model, target, files);
-        CollectIntegrationEvents(model, target, files);
+        var emittedWireNames = new Dictionary<string, string>(StringComparer.Ordinal);
+        CollectModuleEvents(model, target, files, emittedWireNames);
+        CollectIntegrationEvents(model, target, files, emittedWireNames);
     }
 
     /// <summary>Collects the generated module event files of the target module.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
-    private static void CollectModuleEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files)
+    /// <param name="emittedWireNames">The wire names already claimed across module and integration events, by claiming record identifier.</param>
+    private static void CollectModuleEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files, Dictionary<string, string> emittedWireNames)
     {
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.ModuleEvent && !record.Derived)
@@ -1014,6 +1131,14 @@ static partial class SyncPlan
                 separateContracts ? [] : translated,
                 IsIntegrationEvent: false);
 
+            if (!ContractEventsRenderer.RegisterWireName(
+                    emittedWireNames,
+                    ContractEventsRenderer.ContractNameOf(contractEvent, eventNamespace),
+                    record.Id))
+            {
+                continue;
+            }
+
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
                 ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
@@ -1024,7 +1149,8 @@ static partial class SyncPlan
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
-    private static void CollectIntegrationEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files)
+    /// <param name="emittedWireNames">The wire names already claimed across module and integration events, by claiming record identifier.</param>
+    private static void CollectIntegrationEvents(ProjectModel model, SyncTarget target, List<SyncedFile> files, Dictionary<string, string> emittedWireNames)
     {
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.IntegrationEvent && !record.Derived)
@@ -1103,6 +1229,14 @@ static partial class SyncPlan
                 !separateContracts && translated.Count > 0 ? domainEventNamespace : null,
                 separateContracts ? [] : translated,
                 IsIntegrationEvent: true);
+
+            if (!ContractEventsRenderer.RegisterWireName(
+                    emittedWireNames,
+                    ContractEventsRenderer.ContractNameOf(contractEvent, eventNamespace),
+                    record.Id))
+            {
+                continue;
+            }
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),

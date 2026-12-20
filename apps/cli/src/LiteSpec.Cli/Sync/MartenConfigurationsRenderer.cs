@@ -15,7 +15,10 @@ namespace LiteSpec.Cli.Sync;
 ///     its snake_case plural document alias, optimistic concurrency, and its declared
 ///     indexes as JSONB computed indexes. A tenant-scoped index is composite over
 ///     the tenant field in row-level tenancy, and a declared index order sets the
-///     sort order.
+///     sort order. A stored type whose name ends in Summary is a summary projection
+///     document: its configuration registers the document through an explicit
+///     <c>ConfigureGeneratedProjections</c> method that <c>Configure</c> invokes, so
+///     the module store configuration hook always registers summary documents.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class MartenConfigurationsRenderer
@@ -76,13 +79,36 @@ static class MartenConfigurationsRenderer
         lines.Add($"internal sealed class {configuration.EntityType}StoreConfiguration");
         lines.Add("{");
         AddRefusalConstants(lines, [configuration]);
+        var isSummaryProjection = configuration.EntityType.EndsWith("Summary", StringComparison.Ordinal);
         lines.Add("    /// <summary>Registers the document on the store options.</summary>");
         lines.Add("    /// <param name=\"options\">The store options.</param>");
         lines.Add("    internal static void Configure(StoreOptions options)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(options);");
-        AddMappingOf(lines, configuration, "        ");
+
+        if (isSummaryProjection)
+        {
+            lines.Add("        ConfigureGeneratedProjections(options);");
+        }
+        else
+        {
+            AddMappingOf(lines, configuration, "        ");
+        }
+
         lines.Add("    }");
+
+        if (isSummaryProjection)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>Registers the summary projection document on the store options, so summary queries never fail for an unregistered document.</summary>");
+            lines.Add("    /// <param name=\"options\">The store options.</param>");
+            lines.Add("    internal static void ConfigureGeneratedProjections(StoreOptions options)");
+            lines.Add("    {");
+            lines.Add("        ArgumentNullException.ThrowIfNull(options);");
+            AddMappingOf(lines, configuration, "        ");
+            lines.Add("    }");
+        }
+
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";

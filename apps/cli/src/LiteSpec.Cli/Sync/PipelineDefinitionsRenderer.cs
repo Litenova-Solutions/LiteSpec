@@ -857,52 +857,212 @@ static class PipelineDefinitionsRenderer
     }
 
     /// <summary>
-    ///     The hold patience expression of a consistency object: the stated ISO
-    ///     duration as a TimeSpan, a stated number of seconds, or a stated TimeSpan
-    ///     expression emitted as written (the configurable form a fast test profile
-    ///     states instead of the production wait); thirty seconds when it states none.
+    ///     The hold patience expression of a consistency object: the stated positive
+    ///     <c>patience</c> duration, else the stated positive <c>holdDuration</c>, else
+    ///     thirty seconds. A stated duration is an ISO duration as a TimeSpan, a number
+    ///     of seconds, or a TimeSpan expression emitted as written (the configurable
+    ///     form a fast test profile states instead of the production wait). A zero or
+    ///     negative stated duration never renders: a zero patience refuses every hold
+    ///     at once, so the guard falls through to the next stated duration and finally
+    ///     to the positive default.
     /// </summary>
     /// <param name="consistency">The consistency object, or null when the record states none.</param>
-    /// <returns>The TimeSpan expression.</returns>
-    private static string PatienceOf(JsonElement? consistency)
+    /// <returns>The positive TimeSpan expression.</returns>
+    private static string PatienceOf(JsonElement? consistency) =>
+        PositiveDurationOf(consistency, RecordFields.Patience)
+        ?? PositiveDurationOf(consistency, RecordFields.HoldDuration)
+        ?? "TimeSpan.FromSeconds(30)";
+
+    /// <summary>The positive duration expression one consistency member states: a positive number of seconds, a positive ISO duration as a TimeSpan, or a positive TimeSpan expression as written; null when the member states none or a non-positive duration.</summary>
+    /// <param name="consistency">The consistency object, or null when the record states none.</param>
+    /// <param name="field">The duration member name: patience or holdDuration.</param>
+    /// <returns>The positive TimeSpan expression, or null.</returns>
+    private static string? PositiveDurationOf(JsonElement? consistency, string field)
     {
         if (consistency is JsonElement element
-            && element.TryGetProperty(RecordFields.Patience, out var stated)
+            && element.TryGetProperty(field, out var stated)
             && stated.ValueKind == JsonValueKind.Number
             && stated.TryGetInt64(out var seconds)
-            && seconds >= 0)
+            && seconds > 0)
         {
             return $"TimeSpan.FromSeconds({seconds})";
         }
 
-        var patience = TextOf(consistency, RecordFields.Patience)?.Trim();
+        var text = TextOf(consistency, field)?.Trim();
 
-        if (patience is not { Length: > 0 })
+        if (text is not { Length: > 0 })
         {
-            return "TimeSpan.FromSeconds(30)";
+            return null;
         }
 
-        if (IsoDurationTicks(patience, out var ticks))
+        if (IsoDurationTicks(text, out var ticks))
         {
-            return DurationOf(ticks);
+            return ticks > 0 ? DurationOf(ticks) : null;
         }
 
-        if (long.TryParse(patience, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeSeconds) && wholeSeconds >= 0)
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeSeconds) && wholeSeconds > 0)
         {
             return $"TimeSpan.FromSeconds({wholeSeconds})";
         }
 
-        return IsTimeSpanExpression(patience) ? patience : "TimeSpan.FromSeconds(30)";
+        return IsTimeSpanExpression(text) && !IsNonPositiveTimeSpanExpression(text) ? text : null;
     }
 
-    /// <summary>Whether one patience text reads as a C# TimeSpan expression: a qualified member access or factory call with no literal, separator, or line break.</summary>
+    /// <summary>Whether one TimeSpan expression states a zero or negative duration: a qualified or parenthesised <c>TimeSpan.Zero</c>, a qualified or parenthesised <c>TimeSpan.From...</c> factory call whose numeric argument is zero or negative, even when that argument itself is parenthesised, or a <c>TimeSpan</c> construction whose arguments state no positive duration.</summary>
+    /// <param name="text">The TimeSpan expression as written.</param>
+    /// <returns>True when the expression can only render a non-positive duration.</returns>
+    private static bool IsNonPositiveTimeSpanExpression(string text)
+    {
+        var compact = WithoutOuterParentheses(
+            new string(text.Where(ch => !char.IsWhiteSpace(ch)).ToArray()).Replace("global::", string.Empty, StringComparison.Ordinal));
+
+        if (string.Equals(compact, "TimeSpan.Zero", StringComparison.Ordinal)
+            || compact.EndsWith(".TimeSpan.Zero", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        var marker = compact.IndexOf("TimeSpan.From", StringComparison.Ordinal);
+
+        if (marker >= 0)
+        {
+            var factoryOpen = compact.IndexOf('(', marker);
+
+            if (factoryOpen < 0)
+            {
+                return false;
+            }
+
+            var factoryClose = MatchingParenIndexOf(compact, factoryOpen);
+
+            return factoryClose > factoryOpen + 1
+                && NonPositiveNumericOf(compact[(factoryOpen + 1)..factoryClose]);
+        }
+
+        var construction = compact.IndexOf("TimeSpan(", StringComparison.Ordinal);
+
+        if (construction < 0)
+        {
+            return false;
+        }
+
+        var open = construction + "TimeSpan".Length;
+
+        if (MatchingParenIndexOf(compact, open) != compact.Length - 1)
+        {
+            return false;
+        }
+
+        var arguments = compact[(open + 1)..^1].Split(',');
+
+        return arguments.Length == 1
+            ? NonPositiveNumericOf(arguments[0])
+            : arguments.Length > 0 && arguments.All(argument => NumericAmountOf(argument, out var amount) && amount == 0);
+    }
+
+    /// <summary>Whether one numeric argument text, possibly parenthesised or signed, states a zero or negative amount.</summary>
+    /// <param name="text">The numeric argument as written.</param>
+    /// <returns>True when the argument parses to an amount that is zero or negative.</returns>
+    private static bool NonPositiveNumericOf(string text) =>
+        NumericAmountOf(text, out var amount) && amount <= 0;
+
+    /// <summary>The numeric amount one argument text states: its parenthesised, signed, suffixed numeric text parsed in the invariant culture.</summary>
+    /// <param name="text">The numeric argument as written.</param>
+    /// <param name="amount">The parsed amount, or zero when the text parses to no amount.</param>
+    /// <returns>True when the text parses to a numeric amount.</returns>
+    private static bool NumericAmountOf(string text, out decimal amount)
+    {
+        amount = 0;
+        var value = WithoutOuterParentheses(text.Replace(" ", "", StringComparison.Ordinal));
+        var negative = false;
+
+        if (value.StartsWith('-'))
+        {
+            negative = true;
+            value = WithoutOuterParentheses(value[1..]);
+        }
+        else if (value.StartsWith('+'))
+        {
+            value = WithoutOuterParentheses(value[1..]);
+        }
+
+        if (value.Length > 1 && char.IsLetter(value[^1]) && "dDmMfFlL".Contains(value[^1]))
+        {
+            value = value[..^1];
+        }
+
+        if (!decimal.TryParse(value, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent, CultureInfo.InvariantCulture, out amount))
+        {
+            return false;
+        }
+
+        if (negative)
+        {
+            amount = -amount;
+        }
+
+        return true;
+    }
+
+    /// <summary>The text with every pair of parentheses that encloses the whole text removed.</summary>
+    /// <param name="text">The expression text as written.</param>
+    /// <returns>The unwrapped expression text.</returns>
+    private static string WithoutOuterParentheses(string text)
+    {
+        var value = text;
+
+        while (value.Length >= 2
+            && value[0] == '('
+            && value[^1] == ')'
+            && MatchingParenIndexOf(value, 0) == value.Length - 1)
+        {
+            value = value[1..^1];
+        }
+
+        return value;
+    }
+
+    /// <summary>The index of the closing parenthesis matching the opening parenthesis at one position, or negative one when none matches.</summary>
+    /// <param name="text">The expression text as written.</param>
+    /// <param name="open">The index of the opening parenthesis.</param>
+    /// <returns>The matching closing parenthesis index, or negative one.</returns>
+    private static int MatchingParenIndexOf(string text, int open)
+    {
+        if (open < 0 || open >= text.Length || text[open] != '(')
+        {
+            return -1;
+        }
+
+        var depth = 0;
+
+        for (var index = open; index < text.Length; index++)
+        {
+            if (text[index] == '(')
+            {
+                depth++;
+            }
+            else if (text[index] == ')')
+            {
+                depth--;
+
+                if (depth == 0)
+                {
+                    return index;
+                }
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Whether one patience text reads as a C# TimeSpan expression: a plain, qualified, or parenthesised member access or factory call with no literal, separator, or line break.</summary>
     /// <param name="text">The patience text as written.</param>
     /// <returns>True when the text is a plain dotted expression.</returns>
     private static bool IsTimeSpanExpression(string text) =>
         text.Length > 0
-        && char.IsLetter(text[0])
+        && (char.IsLetter(text[0]) || text[0] == '(')
         && text.Contains('.', StringComparison.Ordinal)
-        && text.All(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '(' or ')' or ',' or ' ');
+        && text.All(ch => char.IsLetterOrDigit(ch) || ch is '.' or '_' or '(' or ')' or ',' or ' ' or ':' or '\t');
 
     /// <summary>The body expression of the hold key selector for one hold key template: the template read from the command, through the same placeholder rule as the idempotency key.</summary>
     /// <param name="holdKey">The hold key template the record states.</param>
@@ -1391,7 +1551,7 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
-    /// <summary>The authorization declaration for one access grant: the one-argument authorized policy of LiteBus 8.2.0, wrapped for the system identity when the record states runsAs system and for the module policy condition when the record states one.</summary>
+    /// <summary>The authorization declaration for one access grant: the one-argument authorized policy of LiteBus 8.2.0, wrapped for the system identity when the record states runsAs system or orSystem true and for the module policy condition when the record states one.</summary>
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
@@ -1405,7 +1565,8 @@ static class PipelineDefinitionsRenderer
                 : $"AuthorizationDeclaration.Exempt(\"The {SyncNaming.EscapeLiteral(grant)} grant reaches this use case.\")";
         }
 
-        if (TextOf(access, RecordFields.RunsAs) == "system" && grant is not ("system" or "anonymous"))
+        if ((TextOf(access, RecordFields.RunsAs) == "system" || BoolOf(access, RecordFields.OrSystem))
+            && grant is not ("system" or "anonymous"))
         {
             policy = $"AccessPolicies.SystemOr({policy})";
         }
@@ -1418,14 +1579,16 @@ static class PipelineDefinitionsRenderer
         return $"AuthorizationDeclaration.Authorized({policy})";
     }
 
-    /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead: a permission names its permission policy, a self permission its self policy, and a stated recent sign-in window binds the recent sign-in form of the same policy.</summary>
+    /// <summary>The access policy expression of one grant, or null when the grant exempts the use case instead: a permission names its permission policy, a self permission its self policy, and a stated recent sign-in window (or a stated recentSignIn member) binds the recent sign-in form of the same policy.</summary>
     /// <param name="grant">The access grant as written.</param>
     /// <param name="access">The access object, or null when the record states none.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
     /// <returns>The policy expression, or null.</returns>
     private static string? PolicyOf(string grant, JsonElement? access, bool inTenantIsMethod = true)
     {
-        var window = TextOf(access, RecordFields.RecentSignInWindow);
+        var window = TextOf(access, RecordFields.RecentSignInWindow)
+            ?? (TextOf(access, "recentSignIn") is { Length: > 0 } inlineWindow ? inlineWindow : null);
+        var recentSignIn = BoolOf(access, "recentSignIn");
         var tenant = TextOf(access, RecordFields.Tenant);
 
         var basePolicy = grant switch
@@ -1433,15 +1596,17 @@ static class PipelineDefinitionsRenderer
             "system" => "AccessPolicies.System",
             "signed-in" => window is { Length: > 0 }
                 ? $"AccessPolicies.RecentSignIn({RecentSignInWindowOf(window)})"
-                : tenant == "own"
-                    ? inTenantIsMethod
-                        ? "AccessPolicies.InTenant(AccessPolicies.SignedIn)"
-                        : "AccessPolicies.InTenant"
-                    : "AccessPolicies.SignedIn",
+                : recentSignIn
+                    ? "AccessPolicies.RecentSignIn(TimeSpan.FromMinutes(15))"
+                    : tenant == "own"
+                        ? inTenantIsMethod
+                            ? "AccessPolicies.InTenant(AccessPolicies.SignedIn)"
+                            : "AccessPolicies.InTenant"
+                        : "AccessPolicies.SignedIn",
             _ when grant.StartsWith("self(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
-                PermissionPolicyOf("SelfPermission", grant["self(permission/".Length..^1], window, self: true),
+                PermissionPolicyOf("SelfPermission", grant["self(permission/".Length..^1], window, recentSignIn, self: true),
             _ when grant.StartsWith("permission/", StringComparison.Ordinal) =>
-                PermissionPolicyOf("Permission", grant["permission/".Length..], window, self: false),
+                PermissionPolicyOf("Permission", grant["permission/".Length..], window, recentSignIn, self: false),
             _ when grant.StartsWith("any(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
                 AnyPermissionOf(grant["any(permission/".Length..^1]),
             _ when grant.StartsWith("in-tenant(permission/", StringComparison.Ordinal) && grant.EndsWith(')') =>
@@ -1497,17 +1662,18 @@ static class PipelineDefinitionsRenderer
         return values;
     }
 
-    /// <summary>The policy expression of one permission: its plain form, or its recent sign-in form when the record states a recent sign-in window.</summary>
+    /// <summary>The policy expression of one permission: its plain form, or its recent sign-in form when the record states a recent sign-in window or a true recentSignIn member.</summary>
     /// <param name="plainForm">The plain policy factory name: Permission or SelfPermission.</param>
     /// <param name="permission">The permission identifier segment, without its permission prefix.</param>
     /// <param name="window">The recent sign-in window as written, or null when the record states none.</param>
+    /// <param name="recentSignIn">Whether the record states a true recentSignIn member beside no window.</param>
     /// <param name="self">Whether the permission is self-scoped.</param>
     /// <returns>The policy expression.</returns>
-    private static string PermissionPolicyOf(string plainForm, string permission, string? window, bool self)
+    private static string PermissionPolicyOf(string plainForm, string permission, string? window, bool recentSignIn, bool self)
     {
         var escaped = SyncNaming.EscapeLiteral(permission);
 
-        if (window is not { Length: > 0 })
+        if (window is not { Length: > 0 } && !recentSignIn)
         {
             return $"AccessPolicies.{plainForm}(\"{escaped}\")";
         }
@@ -1696,8 +1862,8 @@ static class PipelineDefinitionsRenderer
             else if (targets is { Count: > 0 })
             {
                 var projector = targets.Count == 1
-                    ? $"static command => command.{targets[0]}.ToString()"
-                    : $"static command => $\"{string.Join(":", targets.Select(target => $"{{command.{target}}}"))}\"";
+                    ? $"static command => {AuditMemberTextOf(useCase, targets[0], "command")}"
+                    : $"static command => $\"{string.Join(":", targets.Select(target => $"{{{AuditInterpolationTextOf(useCase, target, "command")}}}"))}\"";
                 declaration += $".WithTargetFrom<{message}>({projector})";
             }
 
@@ -1786,6 +1952,103 @@ static class PipelineDefinitionsRenderer
         }
 
         return names;
+    }
+
+    /// <summary>The declared type of one input member in PascalCase, or null when the record declares no such input or states no type for it.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="member">The input member name in PascalCase.</param>
+    /// <returns>The declared input type as written, or null.</returns>
+    private static string? InputTypeOf(Record useCase, string member) =>
+        InputsOf(useCase).FirstOrDefault(input => string.Equals(input.PascalName, member, StringComparison.Ordinal))?.Type;
+
+    /// <summary>The declared type of one output member in PascalCase, or null when the record declares no such output or states no type for it.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="member">The output member name in PascalCase.</param>
+    /// <returns>The declared output type as written, or null.</returns>
+    private static string? OutputTypeOf(Record useCase, string member)
+    {
+        if (useCase.Field(RecordFields.Kind) == "query")
+        {
+            if (useCase.Raw.ValueKind == JsonValueKind.Object
+                && useCase.Raw.TryGetProperty(RecordFields.Outputs, out var outputs)
+                && outputs.ValueKind == JsonValueKind.Object
+                && outputs.TryGetProperty(RecordFields.Include, out var include)
+                && include.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var group in include.EnumerateObject())
+                {
+                    if (group.Value.ValueKind == JsonValueKind.Object
+                        && group.Value.TryGetProperty(RecordFields.Fields, out var listed)
+                        && listed.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var entry in listed.EnumerateArray())
+                        {
+                            if (TextOf(entry, RecordFields.Name) is { Length: > 0 } name
+                                && string.Equals(Naming.Pascal(name), member, StringComparison.Ordinal))
+                            {
+                                return TextOf(entry, RecordFields.Type);
+                            }
+                        }
+                    }
+                }
+            }
+
+            return null;
+        }
+
+        foreach (var entry in useCase.Objects(RecordFields.Outputs))
+        {
+            if (TextOf(entry, RecordFields.Name) is { Length: > 0 } name
+                && string.Equals(Naming.Pascal(name), member, StringComparison.Ordinal))
+            {
+                return TextOf(entry, RecordFields.Type);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one declared type is a strongly-typed identifier type: a simple type name ending in Id, never a collection or generic type. The untyped id type and the primitive types never qualify.</summary>
+    /// <param name="type">The declared type as written, or null.</param>
+    /// <returns>True when the type names a typed identifier carrying a Value.</returns>
+    private static bool IsTypedIdType(string? type)
+    {
+        if (type is null)
+        {
+            return false;
+        }
+
+        var trimmed = type.Trim().TrimEnd('?');
+
+        return trimmed.EndsWith("Id", StringComparison.Ordinal)
+            && !trimmed.Contains('<')
+            && !trimmed.Contains('[');
+    }
+
+    /// <summary>The text expression reading one member for an audit projector: a strongly-typed identifier member reads its Value, so the audit carries the identifier text and never the wrapper text.</summary>
+    /// <param name="useCase">The use case record holding the member declaration.</param>
+    /// <param name="member">The member name in PascalCase.</param>
+    /// <param name="prefix">The read prefix: command or message for an input member, result for an output member.</param>
+    /// <returns>The member read with its ToString suffix.</returns>
+    private static string AuditMemberTextOf(Record useCase, string member, string prefix)
+    {
+        var type = prefix == "result" ? OutputTypeOf(useCase, member) : InputTypeOf(useCase, member);
+        var access = $"{prefix}.{member}";
+
+        return IsTypedIdType(type) ? $"{access}.Value.ToString()" : $"{access}.ToString()";
+    }
+
+    /// <summary>The interpolation expression reading one member inside an audit target or reason template: a strongly-typed identifier member reads its Value with ToString, so the interpolated text never carries the wrapper text; any other member reads plainly, as the interpolation itself renders its text.</summary>
+    /// <param name="useCase">The use case record holding the member declaration.</param>
+    /// <param name="member">The member name in PascalCase.</param>
+    /// <param name="prefix">The read prefix: command or message for an input member, result for an output member.</param>
+    /// <returns>The member read for one interpolation hole.</returns>
+    private static string AuditInterpolationTextOf(Record useCase, string member, string prefix)
+    {
+        var type = prefix == "result" ? OutputTypeOf(useCase, member) : InputTypeOf(useCase, member);
+        var access = $"{prefix}.{member}";
+
+        return IsTypedIdType(type) ? $"{access}.Value.ToString()" : access;
     }
 
     /// <summary>The declared output member names of a use case record, in PascalCase: the names of its outputs array for a command, or of every include group field for a query.</summary>
@@ -1890,10 +2153,11 @@ static class PipelineDefinitionsRenderer
 
     /// <summary>
     ///     The audit target selector members, an overriding projector expression, and the note for a target
-    ///     the message cannot carry: the named inputs, validated against the declared inputs when the record
-    ///     declares any, or the batch boundary input, each as PascalCase member names read off the message; an
-    ///     interpolated template target and a conditional target render their projector directly; an outputs
-    ///     field or a per-record aggregate names no message member and keeps the note the definition states.
+    ///     the message cannot carry: the stated targetProperty input when the record states one, else the
+    ///     named inputs, validated against the declared inputs when the record declares any, or the batch
+    ///     boundary input, each as PascalCase member names read off the message; an interpolated template
+    ///     target and a conditional target render their projector directly; an outputs field or a per-record
+    ///     aggregate names no message member and keeps the note the definition states.
     /// </summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="audit">The audit object, or null when the record states none.</param>
@@ -1902,8 +2166,7 @@ static class PipelineDefinitionsRenderer
     private static (List<string>? Targets, string? Note, string? Projector) AuditTargetOf(Record useCase, JsonElement? audit, string message)
     {
         if (audit is not JsonElement element
-            || element.ValueKind != JsonValueKind.Object
-            || !element.TryGetProperty(RecordFields.Target, out var target))
+            || element.ValueKind != JsonValueKind.Object)
         {
             return (null, null, null);
         }
@@ -1924,11 +2187,21 @@ static class PipelineDefinitionsRenderer
             return kept.Count > 0 ? kept : null;
         }
 
+        if (TextOf(element, RecordFields.TargetProperty) is { Length: > 0 } targetProperty)
+        {
+            return (MembersOf([targetProperty]), null, null);
+        }
+
+        if (!element.TryGetProperty(RecordFields.Target, out var target))
+        {
+            return (null, null, null);
+        }
+
         if (target.ValueKind == JsonValueKind.String && target.GetString() is { Length: > 0 } single)
         {
             if (single.Contains('{', StringComparison.Ordinal))
             {
-                return (null, null, InterpolatedTargetProjector(single, declared));
+                return (null, null, InterpolatedTargetProjector(useCase, single));
             }
 
             return (MembersOf([single]), null, null);
@@ -1950,7 +2223,7 @@ static class PipelineDefinitionsRenderer
             && TextOf(target, "then") is { Length: > 0 } then
             && TextOf(target, "else") is { Length: > 0 } otherwise)
         {
-            return (null, null, ConditionalTargetProjector(when, then, otherwise, declared));
+            return (null, null, ConditionalTargetProjector(useCase, when, then, otherwise, declared));
         }
 
         if (target.ValueKind == JsonValueKind.Object
@@ -1958,7 +2231,7 @@ static class PipelineDefinitionsRenderer
             && TextOf(target, "field") is { Length: > 0 } field)
         {
             var resultType = ResultTypeNameOf(message);
-            return (null, null, $"WithTargetFromResult<{message}, {resultType}>((message, result) => result.{Naming.Pascal(field)}.ToString())");
+            return (null, null, $"WithTargetFromResult<{message}, {resultType}>((message, result) => {AuditMemberTextOf(useCase, Naming.Pascal(field), "result")})");
         }
 
         if (target.ValueKind == JsonValueKind.Object
@@ -1979,10 +2252,10 @@ static class PipelineDefinitionsRenderer
     }
 
     /// <summary>The WithTargetFrom projector of one interpolated audit target template: each placeholder read from the command with the literal segments kept, or null when a placeholder names no declared input.</summary>
+    /// <param name="useCase">The use case record holding the declared inputs.</param>
     /// <param name="template">The target template as written, such as {expenseId}:{periodCode}.</param>
-    /// <param name="declared">The declared input member names in PascalCase.</param>
     /// <returns>One projector expression, or null.</returns>
-    private static string? InterpolatedTargetProjector(string template, HashSet<string> declared)
+    private static string? InterpolatedTargetProjector(Record useCase, string template)
     {
         var placeholders = PlaceholderNames(template, out var malformed);
 
@@ -1992,6 +2265,7 @@ static class PipelineDefinitionsRenderer
         }
 
         var members = placeholders.Select(Naming.Pascal).ToList();
+        var declared = DeclaredInputNames(useCase);
 
         if (declared.Count > 0 && members.Any(member => !declared.Contains(member)))
         {
@@ -2000,7 +2274,7 @@ static class PipelineDefinitionsRenderer
 
         if (members.Count == 1 && string.Equals(template, $"{{{placeholders[0]}}}", StringComparison.Ordinal))
         {
-            return $"static command => command.{members[0]}.ToString()";
+            return $"static command => {AuditMemberTextOf(useCase, members[0], "command")}";
         }
 
         var builder = new StringBuilder();
@@ -2019,8 +2293,8 @@ static class PipelineDefinitionsRenderer
 
             var close = template.IndexOf('}', open + 1);
             builder.Append(SyncNaming.EscapeLiteral(template[index..open]));
-            builder.Append("{command.");
-            builder.Append(members[at++]);
+            builder.Append('{');
+            builder.Append(AuditInterpolationTextOf(useCase, members[at++], "command"));
             builder.Append('}');
             index = close + 1;
         }
@@ -2029,12 +2303,13 @@ static class PipelineDefinitionsRenderer
     }
 
     /// <summary>The WithTargetFrom projector of one conditional audit target: the then input when the when flag holds, else the else input, or null when a named input is not declared.</summary>
+    /// <param name="useCase">The use case record holding the declared inputs.</param>
     /// <param name="when">The boolean input name as written.</param>
     /// <param name="then">The input name read when the flag holds.</param>
     /// <param name="otherwise">The input name read when the flag does not hold.</param>
     /// <param name="declared">The declared input member names in PascalCase.</param>
     /// <returns>One projector expression, or null.</returns>
-    private static string? ConditionalTargetProjector(string when, string then, string otherwise, HashSet<string> declared)
+    private static string? ConditionalTargetProjector(Record useCase, string when, string then, string otherwise, HashSet<string> declared)
     {
         var condition = Naming.Pascal(when);
         var thenMember = Naming.Pascal(then);
@@ -2046,10 +2321,10 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        return $"static command => command.{condition} ? command.{thenMember}.ToString() : command.{elseMember}.ToString()";
+        return $"static command => command.{condition} ? {AuditMemberTextOf(useCase, thenMember, "command")} : {AuditMemberTextOf(useCase, elseMember, "command")}";
     }
 
-    /// <summary>The result-aware audit reason selector of one audit record: <c>WithReasonFromResult</c> when the reason is carried by one outputs field, <c>WithReasonFrom</c> for a reason template over the inputs, or null when the record states neither.</summary>
+    /// <summary>The result-aware audit reason selector of one audit record: null when <c>reasonSource</c> states runtime, <c>WithReasonFrom</c> when <c>reasonSource</c> names one message property, <c>WithReasonFromResult</c> when the reason is carried by one outputs field, <c>WithReasonFrom</c> for a reason template over the inputs, or null when the record states none of them.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="audit">The audit object, or null when the record states none.</param>
     /// <param name="message">The message type name.</param>
@@ -2062,6 +2337,24 @@ static class PipelineDefinitionsRenderer
         }
 
         var resultType = ResultTypeNameOf(message);
+
+        if (TextOf(element, RecordFields.ReasonSource) is { Length: > 0 } reasonSource)
+        {
+            if (string.Equals(reasonSource, "runtime", StringComparison.Ordinal))
+            {
+                return null;
+            }
+
+            if (reasonSource.StartsWith("message.", StringComparison.Ordinal))
+            {
+                var member = Naming.Pascal(reasonSource["message.".Length..]);
+                var declared = DeclaredInputNames(useCase);
+
+                return declared.Count == 0 || declared.Contains(member)
+                    ? $"WithReasonFrom<{message}>(static command => {AuditMemberTextOf(useCase, member, "command")})"
+                    : null;
+            }
+        }
 
         if (element.TryGetProperty("reasonFromOutput", out var reasonFromOutput)
             && reasonFromOutput.ValueKind == JsonValueKind.Object
@@ -2076,15 +2369,15 @@ static class PipelineDefinitionsRenderer
 
                 if (!malformed && placeholders.Count > 0 && placeholders.All(name => string.Equals(Naming.Pascal(name), member, StringComparison.Ordinal)))
                 {
-                    return $"WithReasonFromResult<{message}, {resultType}>((message, result) => {InterpolatedResultProjector(template, member)})";
+                    return $"WithReasonFromResult<{message}, {resultType}>((message, result) => {InterpolatedResultProjector(useCase, template, member)})";
                 }
             }
 
-            return $"WithReasonFromResult<{message}, {resultType}>((message, result) => result.{member}.ToString())";
+            return $"WithReasonFromResult<{message}, {resultType}>((message, result) => {AuditMemberTextOf(useCase, member, "result")})";
         }
 
         if (TextOf(element, "reasonTemplate") is { Length: > 0 } reasonTemplate
-            && InterpolatedTargetProjector(reasonTemplate, DeclaredInputNames(useCase)) is { Length: > 0 } projector)
+            && InterpolatedTargetProjector(useCase, reasonTemplate) is { Length: > 0 } projector)
         {
             return $"WithReasonFrom<{message}>({projector})";
         }
@@ -2093,10 +2386,11 @@ static class PipelineDefinitionsRenderer
     }
 
     /// <summary>The interpolated projector of one audit reason template read from the result member.</summary>
+    /// <param name="useCase">The use case record holding the result member declaration.</param>
     /// <param name="template">The reason template as written.</param>
     /// <param name="member">The result member name in PascalCase.</param>
     /// <returns>The projector expression.</returns>
-    private static string InterpolatedResultProjector(string template, string member)
+    private static string InterpolatedResultProjector(Record useCase, string template, string member)
     {
         var builder = new StringBuilder();
         var index = 0;
@@ -2113,8 +2407,8 @@ static class PipelineDefinitionsRenderer
 
             var close = template.IndexOf('}', open + 1);
             builder.Append(SyncNaming.EscapeLiteral(template[index..open]));
-            builder.Append("{result.");
-            builder.Append(member);
+            builder.Append('{');
+            builder.Append(AuditInterpolationTextOf(useCase, member, "result"));
             builder.Append('}');
             index = close + 1;
         }
@@ -2161,8 +2455,8 @@ static class PipelineDefinitionsRenderer
                     $"Audit property '{field}' of use case '{useCase.Id}' names neither a declared input nor a declared output; pipeline-definitions cannot project it from the result.");
             }
 
-            var source = declaredInputs.Contains(member) ? $"message.{member}" : $"result.{member}";
-            entries.Add($"new KeyValuePair<string, string>(\"{SyncNaming.EscapeLiteral(field)}\", {source}.ToString())");
+            var text = AuditMemberTextOf(useCase, member, declaredInputs.Contains(member) ? "message" : "result");
+            entries.Add($"new KeyValuePair<string, string>(\"{SyncNaming.EscapeLiteral(field)}\", {text})");
         }
 
         if (entries.Count == 0)
@@ -2192,7 +2486,7 @@ static class PipelineDefinitionsRenderer
         var reason = TextOf(access, RecordFields.TenantReason);
         var declaration = tenant switch
         {
-            "cross" => reason is { Length: > 0 }
+            "cross" or "cross-tenant" => reason is { Length: > 0 }
                 ? $"TenancyDeclaration.CrossTenant(\"{SyncNaming.EscapeLiteral(reason)}\")"
                 : "TenancyDeclaration.CrossTenant(\"The record declares cross-tenant reach.\")",
             "none" => reason is { Length: > 0 }
@@ -2246,7 +2540,7 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
-    /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position, its stated release condition, and its non-default scope, or the exemption of a state or none mode.</summary>
+    /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position, its stated release condition, and its non-default scope, or the exemption of a state, none, create-conflict or state-exempt mode.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
@@ -2255,23 +2549,24 @@ static class PipelineDefinitionsRenderer
     /// <exception cref="InvalidOperationException">The record declares a refuses replay on a result-producing command, which LiteBus 8.2.0 cannot declare.</exception>
     private static string IdempotencyDeclarationOf(Record useCase, string message, JsonElement? idempotency, string mode)
     {
-        if (mode != "key")
+        if (mode is not ("key" or "keyed"))
         {
             var reason = TextOf(idempotency, "reason") ?? TextOf(idempotency, "recognizedBy");
 
             return $"IdempotencyDeclaration.Exempt(\"{SyncNaming.EscapeLiteral(reason ?? mode)}\")";
         }
 
-        if (TextOf(idempotency, RecordFields.Replay) == "refuses"
+        var replay = EffectiveReplayOf(idempotency);
+
+        if (replay == "refuses"
             && useCase.Objects(RecordFields.Outputs).Count > 0)
         {
             throw new InvalidOperationException(
-                $"Pipeline definitions for '{useCase.Id}': idempotency replay 'refuses' on a result-producing command cannot be declared; " +
+                $"Pipeline definitions for '{useCase.Id}': idempotency replay '{StatedReplayOf(idempotency)}' on a result-producing command cannot be declared; " +
                 "LiteBus 8.2.0 requires ReplayResult = true for a command that returns a result. Change the record's replay to returns-first-result or acts-again, or remove its outputs.");
         }
 
         var declaration = $"IdempotencyDeclaration.KeyedBy<{message}>({KeySelector(TextOf(idempotency, "key"), DeclaredInputNames(useCase))})";
-        var replay = TextOf(idempotency, RecordFields.Replay);
         var releaseWhen = ReleaseWhenOf(idempotency);
         string? replayPart = null;
 
@@ -2315,6 +2610,31 @@ static class PipelineDefinitionsRenderer
 
         return declaration;
     }
+
+    /// <summary>The effective replay position of one idempotency record: the stated replay word as written, a boolean true replay as returns-first-result, and a boolean false replay as refuses; null when the record states no replay.</summary>
+    /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
+    /// <returns>The replay position word, or null.</returns>
+    private static string? EffectiveReplayOf(JsonElement? idempotency)
+    {
+        if (TextOf(idempotency, RecordFields.Replay) is { Length: > 0 } stated)
+        {
+            return stated;
+        }
+
+        return BoolMemberOf(idempotency, RecordFields.Replay) switch
+        {
+            true => "returns-first-result",
+            false => "refuses",
+            null => null,
+        };
+    }
+
+    /// <summary>The replay position as the record states it, for the refuses error: the stated word, or the boolean text when the record states a boolean replay.</summary>
+    /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
+    /// <returns>The stated replay text.</returns>
+    private static string StatedReplayOf(JsonElement? idempotency) =>
+        TextOf(idempotency, RecordFields.Replay)
+        ?? (BoolMemberOf(idempotency, RecordFields.Replay) == false ? "false" : "refuses");
 
     /// <summary>The released-result property names an idempotency object states in its releaseWhen list, in PascalCase and declaration order, with nameless entries left out.</summary>
     /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
@@ -2433,6 +2753,35 @@ static class PipelineDefinitionsRenderer
 
         return lines;
     }
+
+    /// <summary>Reads one boolean member of a JSON object: a JSON true or false, or the text true or false; null when the member is absent or states another shape.</summary>
+    /// <param name="entry">The object to read, or null.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>The boolean value, or null.</returns>
+    private static bool? BoolMemberOf(JsonElement? entry, string name)
+    {
+        if (entry is not JsonElement element
+            || element.ValueKind != JsonValueKind.Object
+            || !element.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        return value.ValueKind switch
+        {
+            JsonValueKind.True => true,
+            JsonValueKind.False => false,
+            JsonValueKind.String when string.Equals(value.GetString(), "true", StringComparison.Ordinal) => true,
+            JsonValueKind.String when string.Equals(value.GetString(), "false", StringComparison.Ordinal) => false,
+            _ => null,
+        };
+    }
+
+    /// <summary>Whether one boolean member of a JSON object states true.</summary>
+    /// <param name="entry">The object to read, or null.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>True when the member states true.</returns>
+    private static bool BoolOf(JsonElement? entry, string name) => BoolMemberOf(entry, name) == true;
 
     /// <summary>Reads one string member of a JSON object, or null when it is missing or not a string.</summary>
     /// <param name="entry">The object to read, or null.</param>

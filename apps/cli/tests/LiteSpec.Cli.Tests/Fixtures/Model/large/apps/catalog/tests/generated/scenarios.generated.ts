@@ -226,8 +226,12 @@ function pathMatches(template: string, pathname: string): boolean {
   const actual = pathSegments(pathname);
 
   return expected.length === actual.length
-    && expected.every((segment, index) =>
-      segment.startsWith("{") && segment.endsWith("}") ? actual[index].length > 0 : segment === actual[index]);
+    && expected.every((segment, index) => {
+      const candidate = actual[index];
+
+      return candidate !== undefined
+        && (segment.startsWith("{") && segment.endsWith("}") ? candidate.length > 0 : segment === candidate);
+    });
 }
 
 /** The declared operation a request belongs to, by method and path template, or undefined when none declares it. */

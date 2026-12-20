@@ -150,7 +150,7 @@ public sealed class ModuleWiringSyncTests
     [Fact]
     public void OutboxWiringGeneratesTranslatorsOutboxRefusalsLiteBusAndRecurringJobs()
     {
-        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true, subscribeModuleEvent: true);
         var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
         var model = ModelBuilder.Build(config);
         Assert.DoesNotContain(model.Problems, p => p.Code == "record-invalid");
@@ -185,10 +185,11 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("outbox.UseReactionRetry(retry =>", wiring);
         Assert.Contains("retry.MaxAttempts = 5;", wiring);
         Assert.Contains("Backoff = RetryBackoff.Exponential,", wiring);
-        Assert.Contains("refusals.Map(SpendingRefusalCodes.BudgetExceeded, RefusalKind.Conflict, \"The expense exceeds the category budget.\", retryable: false, owner: \"spending\");", wiring);
-        Assert.Contains("refusals.Map(SpendingRefusalCodes.RateLimited, RefusalKind.Unavailable, \"Upstream ledger rate limit reached.\", retryable: true, owner: \"spending\");", wiring);
-        Assert.Contains("catalog.Replace(SpendingRefusalCodes.BudgetExceeded, 409, \"The expense exceeds the category budget.\", \"spending\");", wiring);
-        Assert.Contains("catalog.Replace(SpendingRefusalCodes.RateLimited, 429, \"Upstream ledger rate limit reached.\", \"spending\");", wiring);
+        Assert.Contains("SpendingModuleWiring.AddSpendingRefusalMap(registry);", wiring);
+        Assert.Contains("SpendingModuleWiring.ContributeGeneratedRefusals(refusals);", wiring);
+        Assert.Contains("SpendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);", wiring);
+        Assert.DoesNotContain("refusals.Map(", wiring);
+        Assert.DoesNotContain("catalog.Replace(", wiring);
         Assert.Contains("liteBus.AddCommands(commands =>", wiring);
         Assert.Contains("commands.Contracts.Register<SubmitExpenseCommand>(\"spending.submit-expense\", 1);", wiring);
         Assert.Contains("AddRecurringJobs(commands);", wiring);
@@ -551,7 +552,7 @@ public sealed class ModuleWiringSyncTests
     [Fact]
     public void UnmatchedTranslatedFieldsReportErrorUntilHandWrittenTranslatorOverrides()
     {
-        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true, unmatchedContractField: true);
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true, unmatchedContractField: true, subscribeModuleEvent: true);
         var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
         var model = ModelBuilder.Build(config);
         Assert.DoesNotContain(model.Problems, p => p.Code == "record-invalid");
@@ -618,7 +619,7 @@ public sealed class ModuleWiringSyncTests
     [Fact]
     public async Task CompiledTranslatorPreservesMessageIdAndStartupCheckVerifiesProducers()
     {
-        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: false);
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: false, subscribeModuleEvent: true);
         var config = ConsumerRoot.Open(temp.Path, json: false, out _)!;
         var model = ModelBuilder.Build(config);
         Assert.DoesNotContain(model.Problems, p => p.Code == "record-invalid");
@@ -626,12 +627,15 @@ public sealed class ModuleWiringSyncTests
         // Only the messaging targets feed this probe; a full derived build also emits handlers, parsers, scenario tests, and typed identifiers whose platform surfaces the stubs do not carry.
         // The generated module entry type is compile-proven by ModuleEntryCompilesAgainstStubPlatform; the messaging probe stubs carry no platform module contract.
         var generatedSources = new List<string>();
-        foreach (var kind in new[] { "refusal-codes", "domain-events", "contract-events", "outbox-wiring" })
+        foreach (var kind in new[] { "refusal-codes", "domain-events", "contract-events", "outbox-wiring", "module-wiring" })
         {
             var kindPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: kind));
             Assert.Empty(kindPlan.Errors);
 
-            generatedSources.AddRange(kindPlan.Files.Select(file => file.Content));
+            // The module-wiring kind also emits the module entry type, which ModuleEntryCompilesAgainstStubPlatform compile-proves separately; the outbox wiring delegates refusal registration to the module wiring class, so that file joins the probe.
+            generatedSources.AddRange(kindPlan.Files
+                .Where(file => kind != "module-wiring" || file.AbsolutePath.EndsWith("ModuleWiring.generated.cs", StringComparison.Ordinal))
+                .Select(file => file.Content));
         }
 
         var supportSource = """
@@ -1121,7 +1125,7 @@ public sealed class ModuleWiringSyncTests
         return await task.ConfigureAwait(false);
     }
 
-    private static TempFolder CreateClaimwickSyncFixture(bool includeEventIdOnDomainEvent, bool unmatchedContractField = false)
+    private static TempFolder CreateClaimwickSyncFixture(bool includeEventIdOnDomainEvent, bool unmatchedContractField = false, bool subscribeModuleEvent = false)
     {
         var temp = new TempFolder("outbox-wiring");
         Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "aggregates", "expenses", "domain-events", "expense-submitted"));
@@ -1314,6 +1318,23 @@ public sealed class ModuleWiringSyncTests
               surfacesIn: entry-point/finance-ops
             """);
 
+        if (subscribeModuleEvent)
+        {
+            Directory.CreateDirectory(Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "reactions", "notify-submitter"));
+
+            File.WriteAllText(
+                Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "reactions", "notify-submitter", "notify-submitter.yaml"),
+                """
+                type: reaction
+                id: reaction/spending.notify-submitter
+                title: Notify Submitter
+                triggeredBy: module-event/spending.expense-submitted
+                effects:
+                - sends: notification/submitter-alert
+                  timing: async
+                """);
+        }
+
         File.WriteAllText(
             Path.Combine(temp.Path, ".litespec", "behavior", "modules", "spending", "jobs", "sweep-overdue", "sweep-overdue.yaml"),
             """
@@ -1436,7 +1457,7 @@ public sealed class ModuleWiringSyncTests
     [InlineData("public static ExpenseSubmittedModuleEvent From(Claimwick.Spending.Domain.Expenses.Events.ExpenseSubmittedDomainEvent e, string extra) => new(e.ExpenseId, extra);")]
     public void TranslatorSkipsHandWrittenContractEventWithoutMatchingFromFactory(string fromMember)
     {
-        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true, subscribeModuleEvent: true);
         var eventsDir = Path.Combine(
             temp.Path,
             "apps",
@@ -1482,7 +1503,7 @@ public sealed class ModuleWiringSyncTests
     [Fact]
     public void TranslatorEmitsWhenModuleEventMappingExtensionBlockDeclaresMatchingFrom()
     {
-        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true);
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: true, subscribeModuleEvent: true);
         var eventsDir = Path.Combine(
             temp.Path,
             "apps",
@@ -1555,7 +1576,7 @@ public sealed class ModuleWiringSyncTests
     [Fact]
     public void HandWrittenMessageContractTypesDoNotSuppressGenerationAndCompileInOutboxWiring()
     {
-        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: false);
+        using var temp = CreateClaimwickSyncFixture(includeEventIdOnDomainEvent: false, subscribeModuleEvent: true);
         var customContractsDir = Path.Combine(
             temp.Path,
             "apps",
@@ -1636,10 +1657,12 @@ public sealed class ModuleWiringSyncTests
         var outboxPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "outbox-wiring"));
         var domainPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "domain-events"));
         var refusalPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "refusal-codes"));
+        var modulePlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
         Assert.Empty(contractPlan.Errors);
         Assert.Empty(outboxPlan.Errors);
         Assert.Empty(domainPlan.Errors);
         Assert.Empty(refusalPlan.Errors);
+        Assert.Empty(modulePlan.Errors);
         Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedIntegrationEvent.generated.cs", StringComparison.Ordinal));
         Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedModuleEvent.generated.cs", StringComparison.Ordinal));
         Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("WebhookReceivedIntegrationEvent.generated.cs", StringComparison.Ordinal));
@@ -1796,6 +1819,7 @@ public sealed class ModuleWiringSyncTests
         allSources.AddRange(outboxPlan.Files.Select(file => file.Content));
         allSources.AddRange(domainPlan.Files.Select(file => file.Content));
         allSources.AddRange(refusalPlan.Files.Select(file => file.Content));
+        allSources.AddRange(modulePlan.Files.Where(file => file.AbsolutePath.EndsWith("ModuleWiring.generated.cs", StringComparison.Ordinal)).Select(file => file.Content));
 
         CompileProbe("ClaimwickCustomContractEventProbe", [.. allSources]);
     }

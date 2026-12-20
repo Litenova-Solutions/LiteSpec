@@ -24,9 +24,11 @@ namespace LiteSpec.Cli.Sync;
 ///     delegating to <see cref="ContractEventsRenderer"/>'s <c>From</c> factory while
 ///     preserving domain-event or deterministic message identities across retries, plus
 ///     one sealed generated <c>Generated/OutboxWiring.generated.cs</c> per module
-///     carrying <c>ConfigureGeneratedOutbox</c>, <c>ContributeGeneratedRefusals</c>,
-///     <c>ContributeGeneratedRefusalProblems</c>, <c>ConfigureGeneratedLiteBus</c>,
-///     <c>AddRecurringJobs</c>, <c>AddGeneratedServices</c>, and <c>VerifyEventProducers</c>.
+///     carrying <c>ConfigureGeneratedOutbox</c>, <c>ConfigureGeneratedLiteBus</c>,
+///     <c>AddRecurringJobs</c>, <c>AddGeneratedServices</c>, and <c>VerifyEventProducers</c>,
+///     and delegating refusal contribution to the module wiring class of the same
+///     module when that class is generated, which alone registers the refusal map
+///     and the refusal problem catalog.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class OutboxWiringRenderer
@@ -334,6 +336,11 @@ static class OutboxWiringRenderer
                 continue;
             }
 
+            if (!isIntegration && !ReactionDispatchRenderer.ShouldStageModuleEvent(model, record))
+            {
+                continue;
+            }
+
             var translates = record.Field(RecordFields.Translates);
 
             if (translates is not { Length: > 0 })
@@ -420,6 +427,11 @@ static class OutboxWiringRenderer
 
         foreach (var (_, group) in groupedTargets.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
+            if (group.Targets.Count == 0)
+            {
+                continue;
+            }
+
             var domainEvent = group.DomainEvent;
             var module = group.Module;
             var domainModuleNs = SyncNaming.ResolveModule(domainTarget.Namespace, module);
@@ -679,7 +691,8 @@ static class OutboxWiringRenderer
                 useCases,
                 wiringNs,
                 mergedServices,
-                spec);
+                spec,
+                isOutboxWiring: true);
 
             files.Add(new SyncPlan.SyncedFile(
                 Path.Combine(moduleFolder, "Generated", "OutboxWiring.generated.cs"),
@@ -1798,12 +1811,14 @@ static class OutboxWiringRenderer
         return model.Records
             .Where(candidate => candidate.Type == RecordTypes.Aggregate
                 && !candidate.Derived
-                && candidate.Module is { Length: > 0 }
-                && Identifiers.TrySplit(candidate.Id, out _, out _, out var aggName)
-                && string.Equals(aggName, aggregateHome, StringComparison.Ordinal))
+                && Identifiers.TrySplit(candidate.Id, out _, out var aggHome, out var aggName)
+                && string.Equals(aggName, aggregateHome, StringComparison.Ordinal)
+                && (candidate.Module is { Length: > 0 } || aggHome is { Length: > 0 }))
             .OrderBy(candidate => candidate.Id, StringComparer.Ordinal)
-            .FirstOrDefault()
-            ?.Module;
+            .Select(candidate => candidate.Module is { Length: > 0 } mod
+                ? mod
+                : Identifiers.TrySplit(candidate.Id, out _, out var aggHome, out _) ? aggHome : null)
+            .FirstOrDefault();
     }
 
     /// <summary>Extracts the simple type name of an aggregate reference, stripping any namespace prefix.</summary>
