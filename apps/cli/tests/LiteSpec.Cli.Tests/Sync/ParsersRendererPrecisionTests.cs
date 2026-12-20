@@ -545,6 +545,32 @@ public sealed class ParsersRendererPrecisionTests
         Assert.Contains("ApprovalTicketId TicketId", parsedFile.Content);
     }
 
+    /// <summary>A plain pass-through required <c>text</c> field whose command property is already non-nullable <c>string</c> with no shape emits no duplicate required check in the parser, leaving declarative validation codes to the validator stage.</summary>
+    [Fact]
+    public void PlainPassThroughTextFieldLeavesRequiredValidationToValidator()
+    {
+        var spec = new ParsersRenderer.ParserSpec(
+            "use-case/spending.submit-expense",
+            "Submit Expense",
+            "command",
+            "SubmitExpenseCommand",
+            "SubmitExpenseParsed",
+            "SubmitExpenseParser",
+            "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense",
+            "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs",
+            [
+                new("expenseId", "ExpenseId", "id", "string", "ExpenseId", true, "aggregate/spending.expense", [], null, null, true),
+                new("title", "Title", "text", "string", "string", true, null, [], null, null, false),
+            ],
+            ["Claimwick.Spending.Domain.Expenses.Identifiers"]);
+
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.DoesNotContain("A title is required.", parser);
+        Assert.DoesNotContain("string.IsNullOrWhiteSpace(message.Title)", parser);
+        Assert.Contains("message.Title", parser);
+    }
+
     /// <summary>The generated parser compiles and accepts a blank optional choice plus a default session value, and still refuses a present value outside the choice set.</summary>
     /// <returns>A task that completes when the assertions finish.</returns>
     [Fact]

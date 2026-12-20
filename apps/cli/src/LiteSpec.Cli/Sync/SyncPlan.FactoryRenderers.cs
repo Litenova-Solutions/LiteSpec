@@ -1155,7 +1155,7 @@ static partial class SyncPlan
     /// <returns>The scanned <see cref="ModuleTypeIndex" />.</returns>
     private static ModuleTypeIndex GetModuleTypeIndex(ProjectModel? model, string moduleFolder, string? contractsFolder)
     {
-        if (model is null || CurrentOptions.DeletedPaths is { Count: > 0 } || CurrentOptions.BypassSuppression)
+        if (model is null || CurrentOptions.DeletedPaths is { Count: > 0 })
         {
             return BuildModuleTypeIndex(model, moduleFolder, contractsFolder);
         }

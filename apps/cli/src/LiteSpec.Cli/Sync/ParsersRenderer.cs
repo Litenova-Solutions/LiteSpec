@@ -823,10 +823,12 @@ static class ParsersRenderer
             return EmitTemporalOrDecimalParse(field, expr, nameofExpr, label, sourceBase, targetBase, bodyLines, state, usings);
         }
 
-        // 6. Shape-referenced text or plain pass-through. List and object fields reach
-        // here unchanged: their items carry no raw-to-typed conversion, so the parser
-        // emits no per-element loop and no element checks for them.
-        if (field.Required && string.Equals(sourceBase, "string", StringComparison.Ordinal))
+        // 6. Shape-referenced text or nullable-to-non-nullable narrowing. Plain pass-through
+        // string -> string fields without a shape belong to the validator stage so the parser
+        // never short-circuits validator-owned error codes. List and object fields reach here
+        // unchanged: their items carry no raw-to-typed conversion.
+        if (field.Required && string.Equals(sourceBase, "string", StringComparison.Ordinal)
+            && (IsNullableSource(field.SourceType) || field.Shape is { Length: > 0 }))
         {
             AppendLineGap(bodyLines);
             bodyLines.Add($"        if (string.IsNullOrWhiteSpace({expr}))");

@@ -483,6 +483,19 @@ public sealed class PipelineDefinitionsFidelityTests
         Assert.Contains(
             "IdempotencyDeclaration.KeyedBy<AddTodoItemCommand>(static command => command.Title.ToString()) with { ReplayResult = true }",
             Render(callerKey, "AddTodoItemCommand"));
+
+        var handWrittenText = PipelineDefinitionsRenderer.RenderConcernDotnet(
+            mixedKey,
+            "AddTodoItemCommand",
+            "Idempotency",
+            "Sample.Tasks.Application.UseCases.TodoLists.AddTodoItem.Definitions",
+            "Sample.Tasks.Application.UseCases.TodoLists.AddTodoItem.Inputs",
+            handWrittenMessageMembers: new HashSet<string>(StringComparer.Ordinal) { "TodoListId", "TodoItemId", "Title" });
+        Assert.NotNull(handWrittenText);
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedBy<AddTodoItemCommand>(static command => $\"{command.TodoListId}:{command.TodoItemId}\") with { ReplayResult = true }",
+            handWrittenText);
+        Assert.DoesNotContain("KeyedByContext", handWrittenText);
     }
 
     /// <summary>A zero or negative stated hold patience never renders: each zero form falls through to the thirty-second default, and no rendered hold names a zero duration.</summary>

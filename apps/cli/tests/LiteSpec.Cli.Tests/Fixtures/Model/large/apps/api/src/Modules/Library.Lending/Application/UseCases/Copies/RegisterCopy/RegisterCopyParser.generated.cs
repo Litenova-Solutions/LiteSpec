@@ -29,11 +29,6 @@ internal sealed class RegisterCopyParser : ICommandParser<RegisterCopyCommand, R
             failures.Add(new ValidationFailure("A copy id is required.", nameof(message.CopyId), "required"));
         }
 
-        if (string.IsNullOrWhiteSpace(message.Shelf))
-        {
-            failures.Add(new ValidationFailure("A shelf is required.", nameof(message.Shelf), "required"));
-        }
-
         if (failures.Count > 0)
         {
             return Task.FromResult<ParseResult<RegisterCopyParsed>>(ParseResult.Invalid<RegisterCopyParsed>(failures));

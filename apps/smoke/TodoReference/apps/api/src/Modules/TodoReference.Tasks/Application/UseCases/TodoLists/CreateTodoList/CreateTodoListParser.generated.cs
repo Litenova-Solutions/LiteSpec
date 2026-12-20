@@ -29,11 +29,6 @@ internal sealed class CreateTodoListParser : ICommandParser<CreateTodoListComman
             failures.Add(new ValidationFailure("A todo list id is required.", nameof(message.TodoListId), "required"));
         }
 
-        if (string.IsNullOrWhiteSpace(message.Title))
-        {
-            failures.Add(new ValidationFailure("A title is required.", nameof(message.Title), "required"));
-        }
-
         if (failures.Count > 0)
         {
             return Task.FromResult<ParseResult<CreateTodoListParsed>>(ParseResult.Invalid<CreateTodoListParsed>(failures));

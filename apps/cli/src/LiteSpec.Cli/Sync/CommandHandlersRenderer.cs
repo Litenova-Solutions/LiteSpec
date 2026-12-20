@@ -767,6 +767,13 @@ static class CommandHandlersRenderer
             string? notFoundException = null;
             string? notFoundNamespace = null;
             var notFoundRequiresMessage = false;
+
+            if (PlatformTypeLocator.ResolveKernelTypeNamespace(model, "UnknownRecordDomainException") is { Length: > 0 } kernelNotFoundNs)
+            {
+                notFoundException = "UnknownRecordDomainException";
+                notFoundNamespace = kernelNotFoundNs;
+                notFoundRequiresMessage = ExceptionRequiresMessage(model, notFoundException);
+            }
             var valueObjectNamespaces = new List<string>();
 
             foreach (var convertedType in convertedValueTypes)
@@ -4643,6 +4650,57 @@ static class CommandHandlersRenderer
         NullableTypeSyntax nullable => SimpleNameOf(nullable.ElementType),
         _ => "",
     };
+
+    /// <summary>Returns true when the named exception type declared in the consumer declares explicit constructors and none of them is parameterless, meaning it requires a message string.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="exceptionTypeName">The simple C# exception type name.</param>
+    /// <returns>True when the exception requires a message argument; otherwise false.</returns>
+    private static bool ExceptionRequiresMessage(ProjectModel model, string exceptionTypeName)
+    {
+        var roots = new List<string>();
+        if (!string.IsNullOrWhiteSpace(model.Config.KernelRoot) && Directory.Exists(model.Config.KernelRoot))
+        {
+            roots.Add(model.Config.KernelRoot);
+        }
+
+        foreach (var root in roots)
+        {
+            foreach (var file in LiteSpec.Cli.Files.SourceTree.Files(root, ".cs"))
+            {
+                if (!string.Equals(Path.GetFileName(file), exceptionTypeName + ".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    var syntaxRoot = CSharpSyntaxTree.ParseText(File.ReadAllText(file), path: file).GetCompilationUnitRoot();
+                    var decl = syntaxRoot.DescendantNodes().OfType<ClassDeclarationSyntax>()
+                        .FirstOrDefault(c => string.Equals(c.Identifier.ValueText, exceptionTypeName, StringComparison.Ordinal));
+                    if (decl is null)
+                    {
+                        continue;
+                    }
+
+                    var ctors = decl.Members.OfType<ConstructorDeclarationSyntax>()
+                        .Where(c => !c.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)))
+                        .ToList();
+                    if (ctors.Count == 0)
+                    {
+                        return false;
+                    }
+
+                    return !ctors.Any(c => c.ParameterList.Parameters.Count == 0);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // Ignore unreadable files.
+                }
+            }
+        }
+
+        return true;
+    }
 
     /// <summary>Unwraps a possibly namespace-qualified generic type syntax to its <see cref="GenericNameSyntax" />, or null.</summary>
     /// <param name="type">The type syntax to inspect.</param>

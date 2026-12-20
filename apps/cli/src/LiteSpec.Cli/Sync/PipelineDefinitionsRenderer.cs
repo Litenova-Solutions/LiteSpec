@@ -105,6 +105,10 @@ static class PipelineDefinitionsRenderer
                     SyncPlan.AccessPoliciesNamespaceOf(target, moduleNamespace.Split('.')[0]),
                     module));
 
+            var handWrittenMessageMembers = declared.Contains("Idempotency")
+                ? HandWrittenMessageMembersOf(model, moduleFolder, contractsFolder, useCaseFolder, message)
+                : null;
+
             foreach (var concern in declared)
             {
                 var targetPath = Path.Combine(folder, message + concern + "Definition.generated.cs");
@@ -124,7 +128,7 @@ static class PipelineDefinitionsRenderer
                     continue;
                 }
 
-                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod) is { } content)
+                if (RenderConcernDotnet(record, message, concern, appNamespace + ".Definitions", inputsNamespace, accessPoliciesNamespace, outputsNamespace, inTenantIsMethod, handWrittenMessageMembers) is { } content)
                 {
                     files.Add(new SyncPlan.SyncedFile(targetPath, content));
                 }
@@ -238,15 +242,16 @@ static class PipelineDefinitionsRenderer
     /// <param name="accessPoliciesNamespace">The namespace holding the AccessPolicies helpers, or null to derive the platform access namespace from the definitions namespace root.</param>
     /// <param name="outputsNamespace">Optional resolved namespace holding the result type; defaults to the Outputs sibling of <paramref name="inputsNamespace" /> when null.</param>
     /// <param name="inTenantIsMethod">Whether <c>AccessPolicies.InTenant</c> is an invocable method; when false, the constant/property form is emitted.</param>
+    /// <param name="handWrittenMessageMembers">Optional member names declared on a hand-written message type in source, so derived inputs explicitly carried by a hand-written command still render <c>KeyedBy</c>.</param>
     /// <returns>The file text with LF line endings, or null when the record declares no such concern.</returns>
-    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true)
+    public static string? RenderConcernDotnet(Record useCase, string message, string concern, string definitionsNamespace, string inputsNamespace, string? accessPoliciesNamespace = null, string? outputsNamespace = null, bool inTenantIsMethod = true, IReadOnlySet<string>? handWrittenMessageMembers = null)
     {
         var block = concern switch
         {
             "Authorization" => AuthorizationBlock(useCase, message, inTenantIsMethod),
             "Audit" => AuditBlock(useCase, message),
             "Tenancy" => TenancyBlock(useCase, message),
-            "Idempotency" => IdempotencyBlock(useCase, message),
+            "Idempotency" => IdempotencyBlock(useCase, message, handWrittenMessageMembers),
             "Hold" => HoldBlock(useCase, message),
             _ => null,
         };
@@ -2533,8 +2538,9 @@ static class PipelineDefinitionsRenderer
     /// <summary>Renders the idempotency definition from the idempotency record of a command, or null when it states none.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
+    /// <param name="handWrittenMessageMembers">Optional member names declared on a hand-written message type in source.</param>
     /// <returns>The class lines, or null.</returns>
-    private static List<string>? IdempotencyBlock(Record useCase, string message)
+    private static List<string>? IdempotencyBlock(Record useCase, string message, IReadOnlySet<string>? handWrittenMessageMembers = null)
     {
         if (useCase.Field(RecordFields.Kind) != "command")
         {
@@ -2549,7 +2555,7 @@ static class PipelineDefinitionsRenderer
             return null;
         }
 
-        var declaration = IdempotencyDeclarationOf(useCase, message, idempotency, mode);
+        var declaration = IdempotencyDeclarationOf(useCase, message, idempotency, mode, handWrittenMessageMembers);
         var lines = DefinitionDocs($"Declares the {mode} idempotency of {useCase.Title}.", useCase.Id, "idempotency");
         lines.Add($"internal sealed class {message}IdempotencyDefinition : IIdempotencyDefinition<{message}>");
         lines.Add("{");
@@ -2560,14 +2566,127 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
+    /// <summary>Reads the public property and primary-constructor parameter names declared on a hand-written command file in source, or null when no hand-written command file exists.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="moduleFolder">The owning module folder.</param>
+    /// <param name="contractsFolder">The owning module's Contracts folder.</param>
+    /// <param name="useCaseFolder">The resolved use-case folder.</param>
+    /// <param name="message">The command type name.</param>
+    /// <returns>The set of PascalCase member names on the hand-written command type, or null.</returns>
+    private static HashSet<string>? HandWrittenMessageMembersOf(
+        ProjectModel model,
+        string moduleFolder,
+        string contractsFolder,
+        string useCaseFolder,
+        string message)
+    {
+        var candidatePaths = new List<string>();
+        var localInput = Path.Combine(useCaseFolder, "Inputs", message + ".cs");
+        if (File.Exists(localInput) && !SyncPlan.IsDeletedPath(localInput))
+        {
+            candidatePaths.Add(Path.GetFullPath(localInput));
+        }
+
+        var roots = new[] { moduleFolder, contractsFolder }
+            .Where(dir => !string.IsNullOrWhiteSpace(dir))
+            .Select(dir => Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var treeLookup = SyncPlan.GetNormalizedSourceTrees(model).Lookup;
+        var members = new HashSet<string>(StringComparer.Ordinal);
+
+        void CollectMembers(SyntaxTree tree)
+        {
+            foreach (var decl in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (!string.Equals(decl.Identifier.ValueText, message, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (decl is RecordDeclarationSyntax { ParameterList: { } recParams })
+                {
+                    foreach (var p in recParams.Parameters)
+                    {
+                        if (p.Identifier.ValueText.Length > 0)
+                        {
+                            members.Add(p.Identifier.ValueText);
+                        }
+                    }
+                }
+                else if (decl is ClassDeclarationSyntax { ParameterList: { } clsParams })
+                {
+                    foreach (var p in clsParams.Parameters)
+                    {
+                        if (p.Identifier.ValueText.Length > 0)
+                        {
+                            members.Add(p.Identifier.ValueText);
+                        }
+                    }
+                }
+
+                foreach (var prop in decl.Members.OfType<PropertyDeclarationSyntax>())
+                {
+                    if (prop.Identifier.ValueText.Length > 0
+                        && !prop.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)))
+                    {
+                        members.Add(prop.Identifier.ValueText);
+                    }
+                }
+            }
+        }
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var path in candidatePaths)
+        {
+            if (!seen.Add(path))
+            {
+                continue;
+            }
+
+            if (treeLookup.TryGetValue(path, out var cached))
+            {
+                CollectMembers(cached);
+                continue;
+            }
+
+            try
+            {
+                CollectMembers(CSharpSyntaxTree.ParseText(File.ReadAllText(path), path: path));
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable files.
+            }
+        }
+
+        foreach (var (normalized, tree) in SyncPlan.GetNormalizedSourceTrees(model).SortedEntries)
+        {
+            if (!string.Equals(Path.GetFileName(normalized), message + ".cs", StringComparison.OrdinalIgnoreCase)
+                || !roots.Any(root => normalized.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                || SyncPlan.IsDeletedPath(normalized)
+                || !seen.Add(normalized))
+            {
+                continue;
+            }
+
+            CollectMembers(tree);
+        }
+
+        return members.Count > 0 ? members : null;
+    }
+
     /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position, its stated release condition, and its non-default scope, the context-keyed declaration when the stated key names an input the command does not carry, or the exemption of a state, none, create-conflict or state-exempt mode.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
     /// <param name="mode">The idempotency mode as written.</param>
+    /// <param name="handWrittenMessageMembers">Optional member names declared on a hand-written message type in source.</param>
     /// <returns>The declaration expression.</returns>
     /// <exception cref="InvalidOperationException">The record declares a refuses replay on a result-producing command, which LiteBus 8.2.0 cannot declare.</exception>
-    private static string IdempotencyDeclarationOf(Record useCase, string message, JsonElement? idempotency, string mode)
+    private static string IdempotencyDeclarationOf(Record useCase, string message, JsonElement? idempotency, string mode, IReadOnlySet<string>? handWrittenMessageMembers = null)
     {
         if (mode is not ("key" or "keyed"))
         {
@@ -2589,6 +2708,10 @@ static class PipelineDefinitionsRenderer
         var key = TextOf(idempotency, "key");
         var declaredInputs = DeclaredInputNames(useCase);
         var messageInputs = MessageInputNamesOf(useCase);
+        if (handWrittenMessageMembers is not null)
+        {
+            messageInputs.UnionWith(handWrittenMessageMembers);
+        }
         var declaration = KeyReferencesMissingInput(key, declaredInputs.Count > 0, messageInputs)
             ? "IdempotencyDeclaration.KeyedByContext()"
             : $"IdempotencyDeclaration.KeyedBy<{message}>({KeySelector(key, messageInputs, declaredInputs.Count > 0)})";
