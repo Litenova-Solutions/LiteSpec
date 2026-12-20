@@ -1,11 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
+using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.CompletionStages;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Records;
 using LiteSpec.Cli.Scaffold;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
@@ -30,6 +34,46 @@ static class ProcessDispatchRenderer
         string MethodName,
         ReactionDispatchRenderer.MappedDispatch Dispatch,
         IReadOnlyList<string> After);
+
+    /// <summary>One constructor parameter or settable property of one command declaration found in source.</summary>
+    /// <param name="TypeText">The parameter or property type text exactly as the declaration writes it.</param>
+    /// <param name="Name">The parameter or property name exactly as the declaration writes it.</param>
+    private sealed record CommandParameter(string TypeText, string Name);
+
+    /// <summary>One using alias directive of one command declaration found in source.</summary>
+    /// <param name="Name">The alias name.</param>
+    /// <param name="Target">The aliased type or namespace text.</param>
+    private sealed record CommandUsingAlias(string Name, string Target);
+
+    /// <summary>One command declaration found in source: its constructor parameters or settable properties, its using directives, and every type name its file declares.</summary>
+    /// <param name="FilePath">The absolute path of the declaring file.</param>
+    /// <param name="IsGenerated">Whether the declaring file is a generated file.</param>
+    /// <param name="Rank">The candidate priority: 0 for a hand-written file, 1 for a file synced in this build, and 2 for a generated file on disk.</param>
+    /// <param name="ConstructorParameters">The chosen constructor parameters in declaration order, or none for an init-properties declaration.</param>
+    /// <param name="InitProperties">The settable properties in declaration order, used when the declaration carries no constructor parameters.</param>
+    /// <param name="UsingNamespaces">The plain using namespaces the declaring file writes, in file order.</param>
+    /// <param name="Aliases">The using alias directives the declaring file writes.</param>
+    /// <param name="DeclaredTypeNames">Every type name the declaring file declares, nested types included.</param>
+    private sealed record CommandDeclaration(
+        string FilePath,
+        bool IsGenerated,
+        int Rank,
+        IReadOnlyList<CommandParameter> ConstructorParameters,
+        IReadOnlyList<CommandParameter> InitProperties,
+        IReadOnlyList<string> UsingNamespaces,
+        IReadOnlyList<CommandUsingAlias> Aliases,
+        IReadOnlyList<string> DeclaredTypeNames);
+
+    /// <summary>The simple type names that need no declaration lookup when a Contracts dispatch factory names them: framework primitives, framework values, and generic wrappers.</summary>
+    private static readonly HashSet<string> FrameworkTypeNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bool", "Boolean", "byte", "Byte", "char", "Char", "DateOnly", "DateTime", "DateTimeOffset", "decimal", "Decimal",
+        "double", "Double", "dynamic", "float", "Guid", "int", "Int16", "Int32", "Int64", "long", "nint", "nuint",
+        "object", "Object", "sbyte", "SByte", "short", "Single", "string", "String", "TimeOnly", "TimeSpan", "uint",
+        "UInt16", "UInt32", "UInt64", "ulong", "ushort", "Uri", "Version", "void",
+        "Action", "Dictionary", "Func", "HashSet", "ICollection", "IDictionary", "IEnumerable", "IReadOnlyCollection",
+        "IReadOnlyDictionary", "IReadOnlyList", "ISet", "List", "Nullable", "Queue", "Stack", "Task", "ValueTask",
+    };
 
     /// <summary>One state input carried by the generated <c>{Stem}ProcessState</c> record.</summary>
     /// <param name="Name">The input name as written in YAML.</param>
@@ -125,7 +169,7 @@ static class ProcessDispatchRenderer
                 continue;
             }
 
-            AddProcessRecordCrossModuleDispatchFactories(model, target, process, module, files, emittedDispatchPaths);
+            AddProcessRecordCrossModuleDispatchFactories(model, target, process, module, files, emittedDispatchPaths, errors);
 
             if (!TryBuildSpec(model, target, process, module, processName, out var spec, errors) || spec is null)
             {
@@ -157,11 +201,11 @@ static class ProcessDispatchRenderer
                     RenderOrchestratorDotnet(spec)));
             }
 
-            AddCrossModuleDispatchFactories(model, target, spec, files, emittedDispatchPaths);
+            AddCrossModuleDispatchFactories(model, target, spec, files, emittedDispatchPaths, errors);
         }
 
-        AddReactionCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths);
-        AddJobCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths);
+        AddReactionCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths, errors);
+        AddJobCrossModuleDispatchFactories(model, target, files, emittedDispatchPaths, errors);
     }
 
     /// <summary>
@@ -177,12 +221,14 @@ static class ProcessDispatchRenderer
     /// <param name="spec">The resolved process specification.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    /// <param name="errors">The error list to append skipped dispatch factory warnings to.</param>
     private static void AddCrossModuleDispatchFactories(
         ProjectModel model,
         SyncTarget target,
         ProcessSpec spec,
         List<SyncPlan.SyncedFile> files,
-        HashSet<string> emittedDispatchPaths)
+        HashSet<string> emittedDispatchPaths,
+        List<string> errors)
     {
         var seenCommands = new HashSet<string>(StringComparer.Ordinal);
 
@@ -195,7 +241,7 @@ static class ProcessDispatchRenderer
                 continue;
             }
 
-            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths, errors);
         }
     }
 
@@ -215,13 +261,15 @@ static class ProcessDispatchRenderer
     /// <param name="module">The owning module name in kebab-case.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    /// <param name="errors">The error list to append skipped dispatch factory warnings to.</param>
     private static void AddProcessRecordCrossModuleDispatchFactories(
         ProjectModel model,
         SyncTarget target,
         Record process,
         string module,
         List<SyncPlan.SyncedFile> files,
-        HashSet<string> emittedDispatchPaths)
+        HashSet<string> emittedDispatchPaths,
+        List<string> errors)
     {
         var rawCommands = new List<string>();
 
@@ -253,7 +301,7 @@ static class ProcessDispatchRenderer
                 continue;
             }
 
-            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+            EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths, errors);
         }
     }
 
@@ -268,11 +316,13 @@ static class ProcessDispatchRenderer
     /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    /// <param name="errors">The error list to append skipped dispatch factory warnings to.</param>
     private static void AddReactionCrossModuleDispatchFactories(
         ProjectModel model,
         SyncTarget target,
         List<SyncPlan.SyncedFile> files,
-        HashSet<string> emittedDispatchPaths)
+        HashSet<string> emittedDispatchPaths,
+        List<string> errors)
     {
         foreach (var reaction in model.Records
             .Where(candidate => candidate.Type == RecordTypes.Reaction && !candidate.Derived)
@@ -301,7 +351,7 @@ static class ProcessDispatchRenderer
                         continue;
                     }
 
-                    EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+                    EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths, errors);
                 }
             }
         }
@@ -320,11 +370,13 @@ static class ProcessDispatchRenderer
     /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    /// <param name="errors">The error list to append skipped dispatch factory warnings to.</param>
     private static void AddJobCrossModuleDispatchFactories(
         ProjectModel model,
         SyncTarget target,
         List<SyncPlan.SyncedFile> files,
-        HashSet<string> emittedDispatchPaths)
+        HashSet<string> emittedDispatchPaths,
+        List<string> errors)
     {
         foreach (var job in model.Records
             .Where(candidate => candidate.Type == RecordTypes.Job && !candidate.Derived)
@@ -373,25 +425,27 @@ static class ProcessDispatchRenderer
                     continue;
                 }
 
-                EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths);
+                EmitDispatchFactory(model, target, record, command, files, emittedDispatchPaths, errors);
             }
         }
     }
 
-    /// <summary>Appends the generated dispatch factory file for one cross-module command unless a hand-written factory suppresses it or the collect pass already emitted it.</summary>
+    /// <summary>Appends the generated dispatch factory file for one cross-module command unless a hand-written factory suppresses it or the collect pass already emitted it. The factory mirrors the constructor the command declaration in source actually carries, including derived parameters the record inputs omit, and carries the using directives that declaration writes; a command in a separate Contracts project whose parameter type is unreachable there skips the factory with a warning instead of emitting uncompilable code.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>reaction-dispatch</c> sync target.</param>
     /// <param name="record">The command use case record.</param>
     /// <param name="command">The resolved command descriptor.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="emittedDispatchPaths">The dispatch factory paths already emitted in this collect pass.</param>
+    /// <param name="errors">The error list to append skipped dispatch factory warnings to.</param>
     private static void EmitDispatchFactory(
         ProjectModel model,
         SyncTarget target,
         Record record,
         ReactionDispatchRenderer.ResolvedCommand command,
         List<SyncPlan.SyncedFile> files,
-        HashSet<string> emittedDispatchPaths)
+        HashSet<string> emittedDispatchPaths,
+        List<string> errors)
     {
         if (!TryCrossModuleDispatchHome(
                 model,
@@ -422,15 +476,34 @@ static class ProcessDispatchRenderer
             return;
         }
 
-        var fields = UseCaseMessagesRenderer.InputFieldsOf(record, command.MessageName);
+        var declaration = LocateCommandDeclaration(model, messagesTarget, record, command, files);
+        var (fields, recordStyle) = DispatchFieldsOf(record, command, declaration);
         var typedIdSegment = SyncPlan.TypedIdSegmentOf(SyncPlan.TypedIdsPlacementOf(model, messagesTarget));
+
+        if (declaration is not null
+            && UnreachableParameterTypeOf(model, messagesTarget, record, command, declaration, dispatchPath, files, typedIdSegment) is { Length: > 0 } unreachableType)
+        {
+            var warning = $"Command dispatch factory '{command.MessageName}Dispatch' was skipped because parameter type '{unreachableType}' of '{command.MessageName}' ({command.UseCaseId}) is not reachable from the Contracts project; declare the type in Contracts or Kernel, then run sync again.";
+            errors.Add(warning);
+            SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                target.Kind,
+                command.Module,
+                command.UseCaseId,
+                RelativePathOf(model, dispatchPath),
+                "shape-refused",
+                declaration.FilePath.Length > 0 ? RelativePathOf(model, declaration.FilePath) : null,
+                "shape-gate",
+                warning));
+            return;
+        }
+
         var (tenantIdType, tenantIdNamespace) = TenantIdSpecOf(model, messagesTarget, fields, typedIdSegment);
         var rendered = UseCaseMessagesRenderer.RenderDispatchDotnet(
             command.MessageName,
             fields,
             inputsNamespace,
             messagesTarget.Namespace,
-            command.RecordStyle,
+            recordStyle,
             IsKeyedIdempotency(record),
             typedIdSegment,
             tenantIdType,
@@ -440,7 +513,7 @@ static class ProcessDispatchRenderer
             messagesTarget);
         files.Add(new SyncPlan.SyncedFile(
             dispatchPath,
-            DispatchTextWithCommandUsing(rendered, record, command, inputsNamespace)));
+            DispatchTextWithCommandUsing(rendered, record, command, inputsNamespace, declaration)));
     }
 
     /// <summary>Returns true when an unfiltered full build also runs the <c>use-case-messages</c> collect for this public command, so that collect emits the one factory and this collect must not emit it again at the same path.</summary>
@@ -484,24 +557,50 @@ static class ProcessDispatchRenderer
         record.Ids(RecordFields.Via).Any(id =>
             Identifiers.TrySplit(id, out var prefix, out _, out _) && prefix == RecordTypes.Module);
 
-    /// <summary>Adjusts one rendered dispatch factory so a command declared outside the factory namespace still resolves and keeps a legal visibility.</summary>
+    /// <summary>Adjusts one rendered dispatch factory so a command declared outside the factory namespace still resolves, every using directive the command declaration writes is carried into the factory, and the factory keeps a legal visibility.</summary>
     /// <param name="rendered">The factory text from <see cref="UseCaseMessagesRenderer.RenderDispatchDotnet"/>.</param>
     /// <param name="record">The command use case record.</param>
     /// <param name="command">The resolved command descriptor.</param>
     /// <param name="factoryNamespace">The namespace the factory is declared in.</param>
-    /// <returns>The factory text with the command namespace imported and, for a module-private command, internal visibility.</returns>
+    /// <param name="declaration">The command declaration found in source, or null when none was found.</param>
+    /// <returns>The factory text with the command and declaration usings imported and, for a module-private command, internal visibility.</returns>
     private static string DispatchTextWithCommandUsing(
         string rendered,
         Record record,
         ReactionDispatchRenderer.ResolvedCommand command,
-        string factoryNamespace)
+        string factoryNamespace,
+        CommandDeclaration? declaration)
     {
         var text = rendered;
 
         if (command.InputsNamespace.Length > 0
             && !string.Equals(command.InputsNamespace, factoryNamespace, StringComparison.Ordinal))
         {
-            text = InsertUsingSorted(text, command.InputsNamespace);
+            text = InsertUsingSorted(text, $"using {command.InputsNamespace};");
+        }
+
+        if (declaration is not null)
+        {
+            foreach (var usingNamespace in declaration.UsingNamespaces)
+            {
+                if (!string.Equals(usingNamespace, factoryNamespace, StringComparison.Ordinal))
+                {
+                    text = InsertUsingSorted(text, $"using {usingNamespace};");
+                }
+            }
+
+            var parameterTypes = declaration.ConstructorParameters
+                .Concat(declaration.InitProperties)
+                .Select(parameter => parameter.TypeText)
+                .ToList();
+
+            foreach (var alias in declaration.Aliases)
+            {
+                if (parameterTypes.Any(typeText => TypeTextHoldsToken(typeText, alias.Name)))
+                {
+                    text = InsertUsingSorted(text, $"using {alias.Name} = {alias.Target};");
+                }
+            }
         }
 
         if (!IsPublicCommand(record) && !HasDotSegment(command.InputsNamespace, "Contracts"))
@@ -515,21 +614,25 @@ static class ProcessDispatchRenderer
         return text;
     }
 
-    /// <summary>Inserts one using directive into the sorted using block of one rendered factory file.</summary>
+    /// <summary>Inserts one using directive line into the sorted using block of one rendered factory file, unless the line is already present.</summary>
     /// <param name="rendered">The rendered file text with LF line endings.</param>
-    /// <param name="usingNamespace">The namespace to import.</param>
+    /// <param name="usingLine">The full using directive line to import, ending with a semicolon.</param>
     /// <returns>The file text with the new using in ordinal order among the existing usings.</returns>
-    private static string InsertUsingSorted(string rendered, string usingNamespace)
+    private static string InsertUsingSorted(string rendered, string usingLine)
     {
         var lines = rendered.Split('\n').ToList();
+
+        if (lines.Contains(usingLine, StringComparer.Ordinal))
+        {
+            return rendered;
+        }
+
         var namespaceIndex = lines.FindIndex(line => line.StartsWith("namespace ", StringComparison.Ordinal));
 
         if (namespaceIndex < 0)
         {
             return rendered;
         }
-
-        var usingLine = $"using {usingNamespace};";
         var insertAt = namespaceIndex;
 
         for (var index = 0; index < namespaceIndex; index++)
@@ -556,6 +659,785 @@ static class ProcessDispatchRenderer
 
         lines.Insert(insertAt, usingLine);
         return string.Join("\n", lines);
+    }
+
+    /// <summary>Locates the declaration of one command in source: a hand-written or generated file in a candidate Inputs folder, a file synced in this build, or a model source tree under the module or Contracts folder. Hand-written declarations win, then synced files, then generated files; among those, the first declaration carrying constructor parameters wins, then the first carrying settable properties.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="messagesTarget">The effective use-case-messages target.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="files">The files synced so far in this collect pass.</param>
+    /// <returns>The chosen command declaration, or null when no declaration exists in source.</returns>
+    private static CommandDeclaration? LocateCommandDeclaration(
+        ProjectModel model,
+        SyncTarget messagesTarget,
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        List<SyncPlan.SyncedFile> files)
+    {
+        var candidates = new List<CommandDeclaration>();
+        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, command.Module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+        var segment = AggregateSegmentOf(model, record) ?? "Module";
+        var stem = CommandStemOf(command);
+
+        string[] folders =
+        [
+            SyncPlan.ResolveCaseInsensitivePath(contractsFolder, segment, stem, "Inputs"),
+            Path.Combine(contractsFolder, segment, stem, "Inputs"),
+            Path.Combine(contractsFolder, "Module", stem, "Inputs"),
+            SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment, stem, "Inputs"),
+            Path.Combine(moduleFolder, "Application", "UseCases", segment, stem, "Inputs"),
+            Path.Combine(moduleFolder, "Application", "UseCases", "Module", stem, "Inputs"),
+            Path.Combine(moduleFolder, "Contracts", segment, stem, "Inputs"),
+            Path.Combine(moduleFolder, "Contracts", "Module", stem, "Inputs"),
+        ];
+
+        foreach (var folder in folders.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            AddDiskCandidates(folder, command.MessageName, candidates, seenPaths);
+        }
+
+        foreach (var file in files)
+        {
+            var name = Path.GetFileName(file.AbsolutePath);
+
+            if (!string.Equals(name, command.MessageName + ".cs", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(name, command.MessageName + ".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var full = Path.GetFullPath(file.AbsolutePath);
+
+            if (!seenPaths.Add(full))
+            {
+                continue;
+            }
+
+            var parsed = ParseCommandDeclaration(full, file.Content, command.MessageName, name.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase), 1);
+
+            if (parsed is not null)
+            {
+                candidates.Add(parsed);
+            }
+        }
+
+        var roots = new[] { moduleFolder, contractsFolder }
+            .Select(folder => Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        foreach (var (normalized, tree) in SyncPlan.GetNormalizedSourceTrees(model).SortedEntries)
+        {
+            var name = Path.GetFileName(normalized);
+
+            if ((!string.Equals(name, command.MessageName + ".cs", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(name, command.MessageName + ".generated.cs", StringComparison.OrdinalIgnoreCase))
+                || !roots.Any(root => normalized.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                || SyncPlan.IsDeletedPath(normalized)
+                || !seenPaths.Add(normalized)
+                || tree.GetRoot() is not CompilationUnitSyntax compilationUnit)
+            {
+                continue;
+            }
+
+            var parsed = ParseCommandDeclaration(normalized, compilationUnit, command.MessageName, name.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase), name.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase) ? 2 : 0);
+
+            if (parsed is not null)
+            {
+                candidates.Add(parsed);
+            }
+        }
+
+        if (candidates.Count == 0)
+        {
+            return null;
+        }
+
+        var ordered = candidates
+            .OrderBy(candidate => candidate.Rank)
+            .ThenBy(candidate => candidate.FilePath, StringComparer.Ordinal)
+            .ToList();
+
+        return ordered.FirstOrDefault(candidate => candidate.ConstructorParameters.Count > 0)
+            ?? ordered.FirstOrDefault(candidate => candidate.InitProperties.Count > 0)
+            ?? ordered[0];
+    }
+
+    /// <summary>Appends the hand-written and generated command files of one Inputs folder to the declaration candidates.</summary>
+    /// <param name="folder">The candidate Inputs folder.</param>
+    /// <param name="messageName">The command type name.</param>
+    /// <param name="candidates">The declaration candidates to append to.</param>
+    /// <param name="seenPaths">The declaration file paths already considered.</param>
+    private static void AddDiskCandidates(
+        string folder,
+        string messageName,
+        List<CommandDeclaration> candidates,
+        HashSet<string> seenPaths)
+    {
+        var found = new List<string>();
+
+        foreach (var name in new[] { messageName + ".cs", messageName + ".generated.cs" })
+        {
+            var path = Path.Combine(folder, name);
+
+            if (File.Exists(path))
+            {
+                found.Add(path);
+            }
+        }
+
+        if (Directory.Exists(folder))
+        {
+            try
+            {
+                foreach (var path in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly).OrderBy(path => path, StringComparer.Ordinal))
+                {
+                    var name = Path.GetFileName(path);
+
+                    if ((string.Equals(name, messageName + ".cs", StringComparison.OrdinalIgnoreCase)
+                            || string.Equals(name, messageName + ".generated.cs", StringComparison.OrdinalIgnoreCase))
+                        && !found.Contains(path, StringComparer.OrdinalIgnoreCase))
+                    {
+                        found.Add(path);
+                    }
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // Ignore unreadable folders; the exact-name probes above already ran.
+            }
+        }
+
+        foreach (var file in found.OrderBy(path => path, StringComparer.Ordinal))
+        {
+            var full = Path.GetFullPath(file);
+
+            if (!seenPaths.Add(full) || SyncPlan.IsDeletedPath(full))
+            {
+                continue;
+            }
+
+            string text;
+
+            try
+            {
+                text = File.ReadAllText(full);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            var isGenerated = Path.GetFileName(full).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+            var parsed = ParseCommandDeclaration(full, text, messageName, isGenerated, isGenerated ? 2 : 0);
+
+            if (parsed is not null)
+            {
+                candidates.Add(parsed);
+            }
+        }
+    }
+
+    /// <summary>The PascalCase use case stem of one resolved command, falling back to the message name without its Command suffix.</summary>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <returns>The command stem.</returns>
+    private static string CommandStemOf(ReactionDispatchRenderer.ResolvedCommand command)
+    {
+        if (Identifiers.TrySplit(command.UseCaseId, out _, out _, out var useCaseName) && useCaseName.Length > 0)
+        {
+            return Naming.Pascal(useCaseName);
+        }
+
+        return command.MessageName.EndsWith("Command", StringComparison.Ordinal)
+            ? command.MessageName[..^"Command".Length]
+            : command.MessageName;
+    }
+
+    /// <summary>Parses one command declaration from its file text with Roslyn syntax: its constructor parameters, its settable properties, its using directives, and every type name the file declares.</summary>
+    /// <param name="filePath">The absolute path of the declaring file.</param>
+    /// <param name="text">The declaring file text.</param>
+    /// <param name="messageName">The command type name to find.</param>
+    /// <param name="isGenerated">Whether the declaring file is a generated file.</param>
+    /// <param name="rank">The candidate priority of the file.</param>
+    /// <returns>The parsed declaration, or null when the file declares no such type.</returns>
+    private static CommandDeclaration? ParseCommandDeclaration(
+        string filePath,
+        string text,
+        string messageName,
+        bool isGenerated,
+        int rank) =>
+        ParseCommandDeclaration(filePath, CSharpSyntaxTree.ParseText(text, path: filePath).GetCompilationUnitRoot(), messageName, isGenerated, rank);
+
+    /// <summary>Parses one command declaration from its compilation unit syntax.</summary>
+    /// <param name="filePath">The absolute path of the declaring file.</param>
+    /// <param name="root">The compilation unit of the declaring file.</param>
+    /// <param name="messageName">The command type name to find.</param>
+    /// <param name="isGenerated">Whether the declaring file is a generated file.</param>
+    /// <param name="rank">The candidate priority of the file.</param>
+    /// <returns>The parsed declaration, or null when the file declares no such type.</returns>
+    private static CommandDeclaration? ParseCommandDeclaration(
+        string filePath,
+        CompilationUnitSyntax root,
+        string messageName,
+        bool isGenerated,
+        int rank)
+    {
+        var target = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .Where(declaration => declaration.Parent is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .FirstOrDefault(declaration => string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.Ordinal))
+            ?? root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+                .Where(declaration => declaration.Parent is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .FirstOrDefault(declaration => string.Equals(declaration.Identifier.ValueText, messageName, StringComparison.OrdinalIgnoreCase));
+
+        if (target is null)
+        {
+            return null;
+        }
+
+        var usingNamespaces = new List<string>();
+        var aliases = new List<CommandUsingAlias>();
+
+        foreach (var directive in root.DescendantNodes().OfType<UsingDirectiveSyntax>())
+        {
+            if (directive.Parent is not (CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                || !directive.GlobalKeyword.IsKind(SyntaxKind.None)
+                || !directive.StaticKeyword.IsKind(SyntaxKind.None))
+            {
+                continue;
+            }
+
+            if (directive.Name is not { } directiveName)
+            {
+                continue;
+            }
+
+            if (directive.Alias is not null)
+            {
+                aliases.Add(new CommandUsingAlias(directive.Alias.Name.Identifier.ValueText, directiveName.ToString().Trim()));
+            }
+            else
+            {
+                usingNamespaces.Add(directiveName.ToString().Trim());
+            }
+        }
+
+        var declaredTypeNames = root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .Select(declaration => declaration.Identifier.ValueText)
+            .Where(name => name.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var constructorParameters = ConstructorParametersOf(target);
+        var initProperties = constructorParameters.Count == 0 ? InitPropertiesOf(target) : [];
+
+        return new CommandDeclaration(
+            filePath,
+            isGenerated,
+            rank,
+            constructorParameters,
+            initProperties,
+            usingNamespaces,
+            aliases,
+            declaredTypeNames);
+    }
+
+    /// <summary>Reads the constructor parameters one command declaration actually carries: the widest accessible explicit constructor when it carries parameters, otherwise the record primary constructor parameters.</summary>
+    /// <param name="target">The command type declaration.</param>
+    /// <returns>The constructor parameters in declaration order.</returns>
+    private static List<CommandParameter> ConstructorParametersOf(TypeDeclarationSyntax target)
+    {
+        var explicitConstructors = target.Members.OfType<ConstructorDeclarationSyntax>()
+            .Where(constructor => !constructor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword)))
+            .Where(constructor => !constructor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PrivateKeyword))
+                && !constructor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.ProtectedKeyword)
+                    && !constructor.Modifiers.Any(other => other.IsKind(SyntaxKind.InternalKeyword))))
+            .ToList();
+        var chosen = explicitConstructors
+            .OrderByDescending(constructor => constructor.ParameterList.Parameters.Count)
+            .FirstOrDefault();
+
+        if (chosen is not null && chosen.ParameterList.Parameters.Count > 0)
+        {
+            return ParametersOf(chosen.ParameterList.Parameters);
+        }
+
+        var primary = target switch
+        {
+            RecordDeclarationSyntax record => record.ParameterList?.Parameters,
+            ClassDeclarationSyntax declaration => declaration.ParameterList?.Parameters,
+            _ => null,
+        };
+
+        if (primary is { } primaryParameters && primaryParameters.Count > 0)
+        {
+            return ParametersOf(primaryParameters);
+        }
+
+        return [];
+    }
+
+    /// <summary>Reads the settable properties of one init-properties command declaration in declaration order.</summary>
+    /// <param name="target">The command type declaration.</param>
+    /// <returns>The settable properties in declaration order.</returns>
+    private static List<CommandParameter> InitPropertiesOf(TypeDeclarationSyntax target)
+    {
+        var properties = new List<CommandParameter>();
+
+        foreach (var property in target.Members.OfType<PropertyDeclarationSyntax>())
+        {
+            var hasSetOrInit = property.AccessorList is { Accessors: var accessors }
+                && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration));
+
+            if (property.Identifier.IsMissing
+                || property.ExplicitInterfaceSpecifier is not null
+                || property.ExpressionBody is not null
+                || property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
+                || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+                || !hasSetOrInit
+                || string.Equals(property.Identifier.ValueText, "IdempotencyKey", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            properties.Add(new CommandParameter(NormalizeTypeText(property.Type.ToString()), property.Identifier.ValueText));
+        }
+
+        return properties;
+    }
+
+    /// <summary>Reads the type and name of every parameter of one constructor parameter list.</summary>
+    /// <param name="parameters">The constructor parameter list.</param>
+    /// <returns>The parameters in declaration order, with unnamed parameters left out.</returns>
+    private static List<CommandParameter> ParametersOf(SeparatedSyntaxList<ParameterSyntax> parameters)
+    {
+        var result = new List<CommandParameter>();
+
+        foreach (var parameter in parameters)
+        {
+            if (parameter.Identifier.ValueText.Length == 0 || parameter.Type is null)
+            {
+                continue;
+            }
+
+            result.Add(new CommandParameter(NormalizeTypeText(parameter.Type.ToString()), parameter.Identifier.ValueText));
+        }
+
+        return result;
+    }
+
+    /// <summary>Collapses the whitespace of one type text to single spaces so a copied parameter type renders on one line.</summary>
+    /// <param name="typeText">The type text as the declaration writes it.</param>
+    /// <returns>The normalized type text.</returns>
+    private static string NormalizeTypeText(string typeText) =>
+        string.Join(" ", typeText.ReplaceLineEndings(" ").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    /// <summary>Builds the dispatch factory fields of one command: the constructor parameters its declaration in source actually carries, in declaration order and with their exact types, matched to the record inputs by property name for meaning and identifies; positional construction for a constructor declaration and init construction for an init-properties declaration. Without a declaration in source, the non-derived record inputs decide.</summary>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="declaration">The command declaration found in source, or null when none was found.</param>
+    /// <returns>The dispatch fields and the record style the factory renders with.</returns>
+    private static (List<UseCaseMessagesRenderer.MessageField> Fields, string? RecordStyle) DispatchFieldsOf(
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        CommandDeclaration? declaration)
+    {
+        if (declaration is null)
+        {
+            return (UseCaseMessagesRenderer.InputFieldsOf(record, command.MessageName), command.RecordStyle);
+        }
+
+        var useInit = declaration.ConstructorParameters.Count == 0 && declaration.InitProperties.Count > 0;
+        var parameters = useInit ? declaration.InitProperties : declaration.ConstructorParameters;
+        var byProperty = RecordInputsByProperty(record);
+        var fields = new List<UseCaseMessagesRenderer.MessageField>(parameters.Count);
+
+        foreach (var parameter in parameters)
+        {
+            var matched = byProperty.TryGetValue(ScaffoldNaming.PropertyName(parameter.Name), out var input) ? input : null;
+            fields.Add(new UseCaseMessagesRenderer.MessageField(
+                matched?.Name ?? parameter.Name,
+                matched?.Meaning ?? string.Empty,
+                parameter.TypeText,
+                matched?.Identifies));
+        }
+
+        return (fields, useInit ? "init-properties" : "positional");
+    }
+
+    /// <summary>Indexes every input of one command record by its PascalCase property name, derived inputs included.</summary>
+    /// <param name="record">The command use case record.</param>
+    /// <returns>The inputs by property name.</returns>
+    private static Dictionary<string, ScaffoldPlan.ScaffoldInput> RecordInputsByProperty(Record record)
+    {
+        var byProperty = new Dictionary<string, ScaffoldPlan.ScaffoldInput>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var input in ScaffoldPlan.ReadInputs(record))
+        {
+            byProperty.TryAdd(ScaffoldNaming.PropertyName(input.Name), input);
+        }
+
+        return byProperty;
+    }
+
+    /// <summary>Reads the simple type name tokens of one type text: the last segment of every qualified name, with generic markers, array markers, nullable markers, and parameter modifiers removed.</summary>
+    /// <param name="typeText">The type text as a declaration writes it.</param>
+    /// <returns>The simple type name tokens in text order.</returns>
+    private static List<string> TypeTokensOf(string typeText)
+    {
+        var tokens = new List<string>();
+
+        foreach (var chunk in typeText.Split(['<', '>', '[', ']', '?', ',', '(', ')', '*', '&'], StringSplitOptions.RemoveEmptyEntries))
+        {
+            foreach (var piece in chunk.Split([' ', '\t'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = piece.Trim();
+                var dot = trimmed.LastIndexOf('.');
+                var token = (dot >= 0 ? trimmed[(dot + 1)..] : trimmed).Trim().TrimStart('@');
+
+                if (token.Length > 0 && !IsParameterModifier(token))
+                {
+                    tokens.Add(token);
+                }
+            }
+        }
+
+        return tokens;
+    }
+
+    /// <summary>Whether one type text writes one simple type name as a whole word.</summary>
+    /// <param name="typeText">The type text to search.</param>
+    /// <param name="token">The simple type name.</param>
+    /// <returns>True when the type text holds the name as one token.</returns>
+    private static bool TypeTextHoldsToken(string typeText, string token) =>
+        TypeTokensOf(typeText).Any(candidate => string.Equals(candidate, token, StringComparison.Ordinal));
+
+    /// <summary>Whether one word is a parameter modifier rather than a type name.</summary>
+    /// <param name="token">The word to test.</param>
+    /// <returns>True for <c>params</c>, <c>ref</c>, <c>out</c>, <c>in</c>, and <c>scoped</c>.</returns>
+    private static bool IsParameterModifier(string token) =>
+        token is "params" or "ref" or "out" or "in" or "scoped";
+
+    /// <summary>The consumer-relative path of one absolute file path, with forward slashes.</summary>
+    /// <param name="model">The built project model holding the consumer root.</param>
+    /// <param name="path">The absolute file path.</param>
+    /// <returns>The relative path text, or the path itself when it cannot be made relative.</returns>
+    private static string RelativePathOf(ProjectModel model, string path)
+    {
+        if (path.Length == 0)
+        {
+            return path;
+        }
+
+        try
+        {
+            return Path.GetRelativePath(model.Config.Root, path).Replace('\\', '/');
+        }
+        catch (Exception exception) when (exception is ArgumentException or IOException or NotSupportedException)
+        {
+            return path.Replace('\\', '/');
+        }
+    }
+
+    /// <summary>Reads the first parameter type token of one command declaration that a dispatch factory in a separate Contracts project cannot reach, or null when every parameter type is reachable there. The gate applies only when the command declaration or the factory sits in a separate <c>*.Contracts</c> project; in a single module project every type shares one assembly.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="messagesTarget">The effective use-case-messages target.</param>
+    /// <param name="record">The command use case record.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="declaration">The command declaration found in source.</param>
+    /// <param name="dispatchPath">The generated factory file path.</param>
+    /// <param name="files">The files synced so far in this collect pass.</param>
+    /// <param name="typedIdSegment">The resolved typed-ID namespace segment (<c>Contracts</c> or <c>Domain</c>).</param>
+    /// <returns>The unreachable simple type name, or null.</returns>
+    private static string? UnreachableParameterTypeOf(
+        ProjectModel model,
+        SyncTarget messagesTarget,
+        Record record,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        CommandDeclaration declaration,
+        string dispatchPath,
+        List<SyncPlan.SyncedFile> files,
+        string typedIdSegment)
+    {
+        if (!IsContractsProjectPath(declaration.FilePath) && !IsContractsProjectPath(dispatchPath))
+        {
+            return null;
+        }
+
+        var parameters = declaration.ConstructorParameters.Count > 0 ? declaration.ConstructorParameters : declaration.InitProperties;
+        var byProperty = RecordInputsByProperty(record);
+        var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, command.Module);
+        var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
+
+        foreach (var parameter in parameters)
+        {
+            var matched = byProperty.TryGetValue(ScaffoldNaming.PropertyName(parameter.Name), out var input) ? input : null;
+
+            foreach (var rawToken in TypeTokensOf(parameter.TypeText))
+            {
+                var token = ResolveAliasToken(declaration, rawToken);
+
+                if (!IsReachableFromContracts(model, messagesTarget, command, declaration, matched, token, files, typedIdSegment, moduleFolder, contractsFolder))
+                {
+                    return token;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Resolves one type token through the using aliases of one command declaration to the simple name it aliases.</summary>
+    /// <param name="declaration">The command declaration found in source.</param>
+    /// <param name="token">The simple type name as written.</param>
+    /// <returns>The aliased simple type name, or the token itself when it names no alias.</returns>
+    private static string ResolveAliasToken(CommandDeclaration declaration, string token)
+    {
+        var current = token;
+
+        for (var step = 0; step < 4; step++)
+        {
+            var alias = declaration.Aliases.FirstOrDefault(candidate => string.Equals(candidate.Name, current, StringComparison.Ordinal));
+
+            if (alias is null)
+            {
+                return current;
+            }
+
+            var target = alias.Target.Trim();
+            var dot = target.LastIndexOf('.');
+            current = dot >= 0 ? target[(dot + 1)..] : target;
+        }
+
+        return current;
+    }
+
+    /// <summary>Whether one simple parameter type name resolves from a separate Contracts project: a framework type, the command type, a type its own file declares, a nested part record of the command, the Kernel money value, a Kernel-declared type, a type declared in a Contracts or Kernel project, or a typed identifier the Contracts placement generates.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="messagesTarget">The effective use-case-messages target.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="declaration">The command declaration found in source.</param>
+    /// <param name="matched">The record input matching the parameter, or null.</param>
+    /// <param name="token">The simple type name to resolve.</param>
+    /// <param name="files">The files synced so far in this collect pass.</param>
+    /// <param name="typedIdSegment">The resolved typed-ID namespace segment (<c>Contracts</c> or <c>Domain</c>).</param>
+    /// <param name="moduleFolder">The resolved module project directory of the command module.</param>
+    /// <param name="contractsFolder">The Contracts directory of the command module.</param>
+    /// <returns>True when a Contracts dispatch factory can name the type.</returns>
+    private static bool IsReachableFromContracts(
+        ProjectModel model,
+        SyncTarget messagesTarget,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        CommandDeclaration declaration,
+        ScaffoldPlan.ScaffoldInput? matched,
+        string token,
+        List<SyncPlan.SyncedFile> files,
+        string typedIdSegment,
+        string moduleFolder,
+        string contractsFolder)
+    {
+        if (FrameworkTypeNames.Contains(token)
+            || string.Equals(token, command.MessageName, StringComparison.Ordinal)
+            || declaration.DeclaredTypeNames.Contains(token, StringComparer.Ordinal)
+            || token.StartsWith(command.MessageName, StringComparison.Ordinal)
+            || string.Equals(token, "Money", StringComparison.Ordinal)
+            || PlatformTypeLocator.ResolveKernelTypeNamespace(model, token) is { Length: > 0 })
+        {
+            return true;
+        }
+
+        var declaredPaths = DeclaredPathsOf(model, token, files, moduleFolder, contractsFolder);
+
+        if (declaredPaths.Any(path => IsContractsProjectPath(path) || IsKernelProjectPath(path)))
+        {
+            return true;
+        }
+
+        if (declaredPaths.Count == 0 && DeclaredInContractsNamespace(model, messagesTarget, command, token))
+        {
+            return true;
+        }
+
+        return matched?.Identifies is { Length: > 0 } identifies
+            && string.Equals(ScaffoldNaming.IdType(identifies), token, StringComparison.Ordinal)
+            && string.Equals(typedIdSegment, "Contracts", StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether any module declares one type in a Contracts namespace, by the cached module type index.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="messagesTarget">The effective use-case-messages target.</param>
+    /// <param name="command">The resolved command descriptor.</param>
+    /// <param name="token">The simple type name to find.</param>
+    /// <returns>True when a declared namespace of the type carries a Contracts segment.</returns>
+    private static bool DeclaredInContractsNamespace(
+        ProjectModel model,
+        SyncTarget messagesTarget,
+        ReactionDispatchRenderer.ResolvedCommand command,
+        string token)
+    {
+        var modules = new[] { command.Module }
+            .Concat(model.Records.Select(candidate => candidate.Module).OfType<string>().Where(module => module.Length > 0))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var module in modules)
+        {
+            var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, messagesTarget, module);
+            var namespaceOf = SyncPlan.FindDeclaredTypeNamespace(model, moduleFolder, SyncPlan.ResolveContractsFolder(moduleFolder), token);
+
+            if (namespaceOf is { Length: > 0 } && HasDotSegment(namespaceOf, "Contracts"))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Reads the paths of the files that declare one simple type name, looking at files synced in this build, model source trees, and C# files named for the type under the module, Contracts, Kernel, and configured module roots on disk.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="token">The simple type name to find.</param>
+    /// <param name="files">The files synced so far in this collect pass.</param>
+    /// <param name="moduleFolder">The resolved module project directory of the command module.</param>
+    /// <param name="contractsFolder">The Contracts directory of the command module.</param>
+    /// <returns>The declaring file paths in deterministic order.</returns>
+    private static List<string> DeclaredPathsOf(
+        ProjectModel model,
+        string token,
+        List<SyncPlan.SyncedFile> files,
+        string moduleFolder,
+        string contractsFolder)
+    {
+        var paths = new List<string>();
+
+        void Add(string path)
+        {
+            if (!paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                paths.Add(path);
+            }
+        }
+
+        bool IsTypeFile(string path)
+        {
+            var name = Path.GetFileName(path);
+            return string.Equals(name, token + ".cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, token + ".generated.cs", StringComparison.OrdinalIgnoreCase);
+        }
+
+        foreach (var file in files)
+        {
+            if (IsTypeFile(file.AbsolutePath) && DeclaresType(CSharpSyntaxTree.ParseText(file.Content, path: file.AbsolutePath).GetCompilationUnitRoot(), token))
+            {
+                Add(Path.GetFullPath(file.AbsolutePath));
+            }
+        }
+
+        foreach (var (normalized, tree) in SyncPlan.GetNormalizedSourceTrees(model).SortedEntries)
+        {
+            if (IsTypeFile(normalized)
+                && !SyncPlan.IsDeletedPath(normalized)
+                && tree.GetRoot() is CompilationUnitSyntax compilationUnit
+                && DeclaresType(compilationUnit, token))
+            {
+                Add(normalized);
+            }
+        }
+
+        var roots = new List<string>();
+
+        void AddRoot(string? candidate)
+        {
+            if (!string.IsNullOrWhiteSpace(candidate) && Directory.Exists(candidate))
+            {
+                var full = Path.GetFullPath(candidate);
+
+                if (!roots.Contains(full, StringComparer.OrdinalIgnoreCase))
+                {
+                    roots.Add(full);
+                }
+            }
+        }
+
+        AddRoot(contractsFolder);
+        AddRoot(moduleFolder);
+        AddRoot(model.Config.KernelRoot);
+
+        foreach (var modulesRoot in model.Config.ModulesRoots)
+        {
+            AddRoot(modulesRoot);
+        }
+
+        foreach (var root in roots)
+        {
+            foreach (var file in SourceTree.Files(root, ".cs"))
+            {
+                if (!IsTypeFile(file) || SyncPlan.IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                string text;
+
+                try
+                {
+                    text = File.ReadAllText(file);
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+
+                if (DeclaresType(CSharpSyntaxTree.ParseText(text, path: file).GetCompilationUnitRoot(), token))
+                {
+                    Add(Path.GetFullPath(file));
+                }
+            }
+        }
+
+        return paths;
+    }
+
+    /// <summary>Whether one compilation unit declares one simple type name.</summary>
+    /// <param name="root">The compilation unit to search.</param>
+    /// <param name="token">The simple type name.</param>
+    /// <returns>True when a type declaration in the unit carries the name.</returns>
+    private static bool DeclaresType(CompilationUnitSyntax root, string token) =>
+        root.DescendantNodes().OfType<TypeDeclarationSyntax>()
+            .Any(declaration => string.Equals(declaration.Identifier.ValueText, token, StringComparison.Ordinal));
+
+    /// <summary>Whether one file path sits in a sibling Contracts project: a folder segment that is a dotted owner name with a <c>.Contracts</c> suffix.</summary>
+    /// <param name="path">The file path.</param>
+    /// <returns>True when a path segment names a Contracts project folder.</returns>
+    private static bool IsContractsProjectPath(string path) => HasProjectSuffixSegment(path, ".Contracts");
+
+    /// <summary>Whether one file path sits in a Kernel project: a folder segment that is a dotted owner name with a <c>.Kernel</c> suffix.</summary>
+    /// <param name="path">The file path.</param>
+    /// <returns>True when a path segment names a Kernel project folder.</returns>
+    private static bool IsKernelProjectPath(string path) => HasProjectSuffixSegment(path, ".Kernel");
+
+    /// <summary>Whether one file path holds a folder segment that is a dotted owner name with the given project suffix.</summary>
+    /// <param name="path">The file path.</param>
+    /// <param name="suffix">The project folder suffix, such as <c>.Contracts</c>.</param>
+    /// <returns>True when a path segment names such a project folder.</returns>
+    private static bool HasProjectSuffixSegment(string path, string suffix)
+    {
+        if (path.Length == 0)
+        {
+            return false;
+        }
+
+        foreach (var segment in path.Split(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar))
+        {
+            if (segment.Length > suffix.Length
+                && segment.EndsWith(suffix, StringComparison.Ordinal)
+                && segment[..^suffix.Length].Contains('.'))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Returns true when the dotted namespace contains the exact segment; otherwise false.</summary>

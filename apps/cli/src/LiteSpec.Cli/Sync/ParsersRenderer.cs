@@ -13,7 +13,9 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders inbound message parsers and parsed payload records the use case records
-///     determine: one <c>internal sealed record {UseCase}Parsed</c> and one
+///     determine: one <c>internal sealed record {UseCase}Parsed</c> (kept even when a
+///     hand-written parser suppresses the generated parser, unless the hand-written
+///     code declares <c>{UseCase}Parsed</c> itself) and one
 ///     <c>internal sealed class {UseCase}Parser</c> implementing
 ///     <c>ICommandParser&lt;{Message}, {UseCase}Parsed&gt;</c> or
 ///     <c>IQueryParser&lt;{Message}, {UseCase}Parsed&gt;</c> under
@@ -49,6 +51,7 @@ static class ParsersRenderer
     /// <param name="ClosedSetNamespace">Optional namespace declaring <paramref name="ClosedSetType"/>.</param>
     /// <param name="Optional">Whether the record declares <c>optional: true</c> for this input.</param>
     /// <param name="Source">The declared <c>source</c> binding (<c>body</c>, <c>route</c>, <c>query</c>, <c>session</c>, <c>header</c>, <c>clock</c>, or <c>system</c>), or null when omitted.</param>
+    /// <param name="PreservedIdNamespaces">The import namespaces of a strongly typed identifier preserved from the hand-written message property, or null when <paramref name="TargetType"/> comes from <c>identifies</c>.</param>
     internal sealed record ParserField(
         string Name,
         string PropertyName,
@@ -65,7 +68,8 @@ static class ParsersRenderer
         string? ClosedSetType = null,
         string? ClosedSetNamespace = null,
         bool Optional = false,
-        string? Source = null)
+        string? Source = null,
+        IReadOnlyList<string>? PreservedIdNamespaces = null)
     {
         /// <summary>Gets a value indicating whether server binding already supplies this field typed (<c>source: session</c>, <c>source: clock</c>, or <c>source: system</c>).</summary>
         public bool IsServerBound => Source is "session" or "clock" or "system";
@@ -107,6 +111,22 @@ static class ParsersRenderer
         string? SuppressionTrigger,
         string? ParsedSuppressorPath);
 
+    /// <summary>The namespace and using directives of the file declaring one hand-written message type.</summary>
+    /// <param name="Namespace">The namespace enclosing the type declaration, or null when none wraps it.</param>
+    /// <param name="Usings">The non-alias, non-static using namespaces in scope at the declaration.</param>
+    private sealed record MessageFileImports(string? Namespace, IReadOnlyList<string> Usings);
+
+    /// <summary>Hand-written message property types, declared type namespaces, and declaring-file imports scanned under one module folder pair.</summary>
+    /// <param name="PropertiesByType">Each declared type name mapped to its property name to declared C# type map.</param>
+    /// <param name="NamespacesByType">Each top-level declared type name mapped to the distinct namespaces declaring it, in scan order.</param>
+    /// <param name="ImportsByType">Each top-level declared type name mapped to the imports of its first declaring file.</param>
+    /// <param name="GlobalUsings">The global using namespaces declared in any scanned file.</param>
+    private sealed record MessagePropertiesIndex(
+        Dictionary<string, Dictionary<string, string>> PropertiesByType,
+        Dictionary<string, List<string>> NamespacesByType,
+        Dictionary<string, MessageFileImports> ImportsByType,
+        IReadOnlyList<string> GlobalUsings);
+
     /// <summary>
     ///     Collects generated <c>{UseCase}Parsed.generated.cs</c> and <c>{UseCase}Parser.generated.cs</c>
     ///     files for every command or query use case whose inputs declare closed-set codes,
@@ -128,7 +148,7 @@ static class ParsersRenderer
 
         var sourceTreeLookup = SyncPlan.GetNormalizedSourceTrees(model).Lookup;
         var treesByPath = new Dictionary<string, SyntaxTree>(StringComparer.OrdinalIgnoreCase);
-        var propertiesByModule = new Dictionary<string, Dictionary<string, Dictionary<string, string>>>(StringComparer.OrdinalIgnoreCase);
+        var propertiesByModule = new Dictionary<string, MessagePropertiesIndex>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var record in model.Records
             .Where(candidate => candidate.Type == RecordTypes.UseCase && !candidate.Derived)
@@ -191,21 +211,6 @@ static class ParsersRenderer
                 continue;
             }
 
-            if (inspection.OverridesAll && !SyncPlan.CurrentOptions.BypassSuppression)
-            {
-                RecordAudit(
-                    model,
-                    target.Kind,
-                    module,
-                    record.Id,
-                    Path.Combine(useCaseFolder, $"{parserClassName}.generated.cs"),
-                    "suppressed",
-                    inspection.SuppressorPath ?? Path.Combine(useCaseFolder, $"{parserClassName}.cs"),
-                    inspection.SuppressionTrigger ?? "non-partial-type",
-                    $"Hand-written {parserClassName} suppresses the generated parser.");
-                continue;
-            }
-
             var extraUsings = CollectExtraUsings(model, target, module, fields);
             var spec = new ParserSpec(
                 record.Id,
@@ -220,26 +225,47 @@ static class ParsersRenderer
                 extraUsings);
 
             var parsedPath = Path.Combine(useCaseFolder, $"{parsedTypeName}.generated.cs");
+            var parserPath = Path.Combine(useCaseFolder, $"{parserClassName}.generated.cs");
+            var emitParsed = !inspection.ParsedSuppressed || SyncPlan.CurrentOptions.BypassSuppression;
 
-            if (!inspection.ParsedSuppressed || SyncPlan.CurrentOptions.BypassSuppression)
-            {
-                files.Add(new SyncPlan.SyncedFile(parsedPath, RenderParsedDotnet(spec)));
-            }
-            else
+            if (inspection.OverridesAll && !SyncPlan.CurrentOptions.BypassSuppression)
             {
                 RecordAudit(
                     model,
                     target.Kind,
                     module,
                     record.Id,
-                    parsedPath,
+                    parserPath,
                     "suppressed",
-                    inspection.ParsedSuppressorPath ?? Path.Combine(useCaseFolder, $"{parsedTypeName}.cs"),
-                    "non-partial-type",
-                    $"Hand-written {parsedTypeName} suppresses the generated parsed payload.");
+                    inspection.SuppressorPath ?? Path.Combine(useCaseFolder, $"{parserClassName}.cs"),
+                    inspection.SuppressionTrigger ?? "non-partial-type",
+                    $"Hand-written {parserClassName} suppresses the generated parser.");
+
+                // A hand-written parser still needs its {UseCase}Parsed payload unless
+                // the hand-written code declares that record itself: dropping the
+                // generated payload here would leave the hand-written parser
+                // referencing a type nothing declares.
+                if (emitParsed)
+                {
+                    files.Add(new SyncPlan.SyncedFile(parsedPath, RenderParsedDotnet(spec)));
+                }
+                else
+                {
+                    RecordParsedSuppressedAudit(model, target.Kind, module, record.Id, parsedPath, inspection, parsedTypeName, useCaseFolder);
+                }
+
+                continue;
             }
 
-            var parserPath = Path.Combine(useCaseFolder, $"{parserClassName}.generated.cs");
+            if (emitParsed)
+            {
+                files.Add(new SyncPlan.SyncedFile(parsedPath, RenderParsedDotnet(spec)));
+            }
+            else
+            {
+                RecordParsedSuppressedAudit(model, target.Kind, module, record.Id, parsedPath, inspection, parsedTypeName, useCaseFolder);
+            }
+
             files.Add(new SyncPlan.SyncedFile(parserPath, RenderParserDotnet(spec)));
         }
     }
@@ -260,6 +286,17 @@ static class ParsersRenderer
             if (field.ClosedSetNamespace is { Length: > 0 } closedSetNs)
             {
                 usings.Add(closedSetNs);
+            }
+
+            if (field.PreservedIdNamespaces is not null)
+            {
+                foreach (var preservedNs in field.PreservedIdNamespaces)
+                {
+                    if (preservedNs.Length > 0)
+                    {
+                        usings.Add(preservedNs);
+                    }
+                }
             }
         }
 
@@ -358,6 +395,17 @@ static class ParsersRenderer
             if (field.ClosedSetNamespace is { Length: > 0 } closedSetNs)
             {
                 usings.Add(closedSetNs);
+            }
+
+            if (field.PreservedIdNamespaces is not null)
+            {
+                foreach (var preservedNs in field.PreservedIdNamespaces)
+                {
+                    if (preservedNs.Length > 0)
+                    {
+                        usings.Add(preservedNs);
+                    }
+                }
             }
         }
 
@@ -999,7 +1047,7 @@ static class ParsersRenderer
     /// <param name="fallbackModule">The module name resolved for the use case.</param>
     /// <param name="record">The use case record.</param>
     /// <param name="messageName">The inbound message type name.</param>
-    /// <param name="handWrittenProps">Optional property type map read from a hand-written message file.</param>
+    /// <param name="handWrittenProps">Optional hand-written message index read from the message files on disk.</param>
     /// <returns>The ordered list of resolved parser fields.</returns>
     private static List<ParserField> ReadParserFields(
         ProjectModel model,
@@ -1007,7 +1055,7 @@ static class ParsersRenderer
         string fallbackModule,
         Record record,
         string messageName,
-        Dictionary<string, string>? handWrittenProps)
+        MessagePropertiesIndex? handWrittenProps)
     {
         var fields = new List<ParserField>();
         var takenProps = new HashSet<string>(StringComparer.Ordinal);
@@ -1045,9 +1093,15 @@ static class ParsersRenderer
             var sign = TextOf(node, "sign");
 
             var defaultType = ResolveMessageInputType(node, yamlType, name, messageName, required, identifies, takenNested);
-            var sourceType = handWrittenProps is not null && handWrittenProps.TryGetValue(propName, out var declaredType)
-                ? declaredType
-                : defaultType;
+            var handWrittenMessageProps = handWrittenProps is not null
+                && handWrittenProps.PropertiesByType.TryGetValue(messageName, out var messageProps)
+                    ? messageProps
+                    : null;
+            string? foundHandWrittenType = null;
+            var hasHandWrittenSource = handWrittenMessageProps is not null
+                && handWrittenMessageProps.TryGetValue(propName, out foundHandWrittenType)
+                && foundHandWrittenType is { Length: > 0 };
+            var sourceType = hasHandWrittenSource ? foundHandWrittenType! : defaultType;
 
             var isTypedId = yamlType == "id"
                 && !opaque
@@ -1079,6 +1133,23 @@ static class ParsersRenderer
                 targetType = sourceType;
             }
 
+            // A hand-written message property that already carries a strongly typed
+            // identifier keeps that identifier on {UseCase}Parsed instead of the
+            // parent aggregate identifier from identifies: the generated parser
+            // passes the message property through unchanged, so replacing its type
+            // would not compile. The preserved type keeps the required or optional
+            // nullability the record states for the field.
+            IReadOnlyList<string>? preservedIdNamespaces = null;
+
+            if (isTypedId && closedSetType is null && hasHandWrittenSource && handWrittenProps is not null)
+            {
+                if (ResolvePreservedTypedId(model, handWrittenProps, messageName, sourceType, required) is { } preserved)
+                {
+                    targetType = preserved.TargetType;
+                    preservedIdNamespaces = preserved.Namespaces;
+                }
+            }
+
             var needsParsing = isTypedId
                 || yamlType == "choice"
                 || choices.Count > 0
@@ -1103,7 +1174,8 @@ static class ParsersRenderer
                 closedSetType,
                 closedSetNs,
                 optional,
-                source));
+                source,
+                preservedIdNamespaces));
         }
 
         return fields;
@@ -1284,7 +1356,17 @@ static class ParsersRenderer
 
         foreach (var field in fields)
         {
-            if (field.YamlType == "id" && !string.Equals(ScaffoldNaming.IdType(field.Identifies), "Guid", StringComparison.Ordinal))
+            if (field.PreservedIdNamespaces is not null)
+            {
+                foreach (var preservedNs in field.PreservedIdNamespaces)
+                {
+                    if (preservedNs.Length > 0)
+                    {
+                        usings.Add(preservedNs);
+                    }
+                }
+            }
+            else if (field.YamlType == "id" && !string.Equals(ScaffoldNaming.IdType(field.Identifies), "Guid", StringComparison.Ordinal))
             {
                 var idType = ScaffoldNaming.IdType(field.Identifies);
 
@@ -1333,24 +1415,24 @@ static class ParsersRenderer
     /// <param name="treesByPath">The syntax trees already parsed in this collect pass, by full file path.</param>
     /// <param name="sourceTreeLookup">The model's normalized source trees by full file path.</param>
     /// <param name="propertiesByModule">The hand-written message property indexes built so far in this collect pass, by module and contracts folder pair.</param>
-    /// <returns>A map of property name to declared C# type, or null if no hand-written message was found.</returns>
-    private static Dictionary<string, string>? ReadHandWrittenMessageProperties(
+    /// <returns>The scanned message index when the message type was found, or null if no hand-written message was found.</returns>
+    private static MessagePropertiesIndex? ReadHandWrittenMessageProperties(
         string moduleFolder,
         string? contractsFolder,
         string messageName,
         Dictionary<string, SyntaxTree> treesByPath,
         Dictionary<string, SyntaxTree> sourceTreeLookup,
-        Dictionary<string, Dictionary<string, Dictionary<string, string>>> propertiesByModule)
+        Dictionary<string, MessagePropertiesIndex> propertiesByModule)
     {
         var key = MessagePropertiesCacheKey(moduleFolder, contractsFolder);
 
-        if (!propertiesByModule.TryGetValue(key, out var propertiesByType))
+        if (!propertiesByModule.TryGetValue(key, out var index))
         {
-            propertiesByType = BuildMessagePropertiesIndex(moduleFolder, contractsFolder, treesByPath, sourceTreeLookup);
-            propertiesByModule[key] = propertiesByType;
+            index = BuildMessagePropertiesIndex(moduleFolder, contractsFolder, treesByPath, sourceTreeLookup);
+            propertiesByModule[key] = index;
         }
 
-        return propertiesByType.TryGetValue(messageName, out var props) ? props : null;
+        return index.PropertiesByType.ContainsKey(messageName) ? index : null;
     }
 
     /// <summary>Builds the property index of every type declared in non-generated C# files under the module folder and then the contracts folder, keeping the first declaration of each type name in file-path order.</summary>
@@ -1358,14 +1440,17 @@ static class ParsersRenderer
     /// <param name="contractsFolder">The optional sibling Contracts folder on disk.</param>
     /// <param name="treesByPath">The syntax trees already parsed in this collect pass, by full file path.</param>
     /// <param name="sourceTreeLookup">The model's normalized source trees by full file path.</param>
-    /// <returns>The declared C# types of the folders by type name, case-insensitively, each mapped to its property name to declared C# type map.</returns>
-    private static Dictionary<string, Dictionary<string, string>> BuildMessagePropertiesIndex(
+    /// <returns>The declared C# types of the folders by type name, case-insensitively, each mapped to its property name to declared C# type map, with the declared namespaces and declaring-file imports of every top-level type.</returns>
+    private static MessagePropertiesIndex BuildMessagePropertiesIndex(
         string moduleFolder,
         string? contractsFolder,
         Dictionary<string, SyntaxTree> treesByPath,
         Dictionary<string, SyntaxTree> sourceTreeLookup)
     {
         var propertiesByType = new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        var namespacesByType = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        var importsByType = new Dictionary<string, MessageFileImports>(StringComparer.OrdinalIgnoreCase);
+        var globalUsings = new SortedSet<string>(StringComparer.Ordinal);
         var roots = new List<string>();
         if (Directory.Exists(moduleFolder))
         {
@@ -1406,11 +1491,55 @@ static class ParsersRenderer
                     continue;
                 }
 
-                foreach (var declaration in tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+                var fileRoot = tree.GetRoot();
+
+                if (fileRoot is CompilationUnitSyntax compilationUnit)
+                {
+                    foreach (var directive in compilationUnit.Usings)
+                    {
+                        if (directive.Alias is null
+                            && !directive.GlobalKeyword.IsKind(SyntaxKind.None)
+                            && directive.Name is not null)
+                        {
+                            globalUsings.Add(directive.Name.ToString());
+                        }
+                    }
+                }
+
+                foreach (var declaration in fileRoot.DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     var typeName = declaration.Identifier.ValueText;
 
-                    if (typeName.Length == 0 || propertiesByType.ContainsKey(typeName))
+                    if (typeName.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    if (declaration.Parent is not TypeDeclarationSyntax)
+                    {
+                        var declaredNamespace = NamespaceOfDeclaration(declaration);
+
+                        if (declaredNamespace is { Length: > 0 })
+                        {
+                            if (!namespacesByType.TryGetValue(typeName, out var declaredNamespaces))
+                            {
+                                declaredNamespaces = [];
+                                namespacesByType[typeName] = declaredNamespaces;
+                            }
+
+                            if (!declaredNamespaces.Contains(declaredNamespace, StringComparer.Ordinal))
+                            {
+                                declaredNamespaces.Add(declaredNamespace);
+                            }
+                        }
+
+                        if (!importsByType.ContainsKey(typeName))
+                        {
+                            importsByType[typeName] = new MessageFileImports(declaredNamespace, UsingsOfDeclaration(declaration));
+                        }
+                    }
+
+                    if (propertiesByType.ContainsKey(typeName))
                     {
                         continue;
                     }
@@ -1420,7 +1549,219 @@ static class ParsersRenderer
             }
         }
 
-        return propertiesByType;
+        return new MessagePropertiesIndex(propertiesByType, namespacesByType, importsByType, [.. globalUsings]);
+    }
+
+    /// <summary>The dotted namespace enclosing one type declaration, or null when none wraps it.</summary>
+    /// <param name="declaration">The type declaration to locate.</param>
+    /// <returns>The enclosing namespace text, or null.</returns>
+    private static string? NamespaceOfDeclaration(SyntaxNode declaration)
+    {
+        var parts = declaration.Ancestors()
+            .OfType<BaseNamespaceDeclarationSyntax>()
+            .Select(namespaceNode => namespaceNode.Name.ToString())
+            .Reverse()
+            .Where(name => name.Length > 0)
+            .ToList();
+
+        return parts.Count > 0 ? string.Join('.', parts) : null;
+    }
+
+    /// <summary>Collects the non-alias, non-static, non-global using namespaces in scope at one declaration from its enclosing compilation unit and namespace declarations.</summary>
+    /// <param name="declaration">The declaration whose in-scope usings are read.</param>
+    /// <returns>The distinct using namespace texts in ancestor order.</returns>
+    private static List<string> UsingsOfDeclaration(SyntaxNode declaration)
+    {
+        var usings = new List<string>();
+
+        foreach (var ancestor in declaration.Ancestors())
+        {
+            IEnumerable<UsingDirectiveSyntax>? declared = ancestor switch
+            {
+                CompilationUnitSyntax compilationUnit => compilationUnit.Usings,
+                BaseNamespaceDeclarationSyntax namespaceDeclaration => namespaceDeclaration.Usings,
+                _ => null,
+            };
+
+            if (declared is null)
+            {
+                continue;
+            }
+
+            foreach (var directive in declared)
+            {
+                if (directive.Alias is not null
+                    || !directive.StaticKeyword.IsKind(SyntaxKind.None)
+                    || !directive.GlobalKeyword.IsKind(SyntaxKind.None)
+                    || directive.Name is null)
+                {
+                    continue;
+                }
+
+                var name = directive.Name.ToString();
+
+                if (name.Length > 0 && !usings.Contains(name, StringComparer.Ordinal))
+                {
+                    usings.Add(name);
+                }
+            }
+        }
+
+        return usings;
+    }
+
+    /// <summary>Resolves the preserved target type when a hand-written message property already carries a strongly typed identifier: a simple type name ending in <c>Id</c> that is not a primitive, <c>string</c>, or <c>Guid</c> and matches a declared identifier type reachable through the message file imports, the message file namespace, or the model type locator.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="index">The scanned hand-written message index of the module folder pair.</param>
+    /// <param name="messageName">The inbound message type name.</param>
+    /// <param name="sourceType">The declared C# type of the hand-written message property.</param>
+    /// <param name="required">Whether the record states the input as required, fixing the preserved nullability.</param>
+    /// <returns>The preserved target type text and its import namespaces, or null when the property type is a raw value the parser must convert.</returns>
+    private static (string TargetType, IReadOnlyList<string> Namespaces)? ResolvePreservedTypedId(
+        ProjectModel model,
+        MessagePropertiesIndex index,
+        string messageName,
+        string sourceType,
+        bool required)
+    {
+        var sourceBase = StripNullable(sourceType.Trim()).Replace(" ", "");
+
+        if (sourceBase.Length == 0
+            || sourceBase.Contains('<')
+            || sourceBase.Contains('[')
+            || sourceBase.Contains(']')
+            || sourceBase.Contains('('))
+        {
+            return null;
+        }
+
+        var dot = sourceBase.LastIndexOf('.');
+        var simple = dot >= 0 ? sourceBase[(dot + 1)..] : sourceBase;
+
+        if (simple.Length <= 2
+            || !simple.EndsWith("Id", StringComparison.Ordinal)
+            || simple is "string" or "Guid" or "int" or "long" or "short" or "byte" or "sbyte"
+                or "uint" or "ushort" or "ulong" or "bool" or "decimal" or "double" or "float"
+                or "char" or "object" or "DateTime" or "DateOnly" or "DateTimeOffset" or "TimeSpan")
+        {
+            return null;
+        }
+
+        var suffix = required ? "" : "?";
+        var targetType = sourceBase + suffix;
+
+        // A fully qualified spelling needs no using in {UseCase}Parsed: the
+        // qualification the hand-written message already carries is preserved as is.
+        if (dot >= 0)
+        {
+            return (targetType, []);
+        }
+
+        var imports = index.ImportsByType.TryGetValue(messageName, out var messageImports) ? messageImports : null;
+        var ownNamespace = imports?.Namespace;
+        var importNamespaces = new List<string>();
+
+        if (imports is not null)
+        {
+            importNamespaces.AddRange(imports.Usings);
+        }
+
+        foreach (var globalUsing in index.GlobalUsings)
+        {
+            if (!importNamespaces.Contains(globalUsing, StringComparer.Ordinal))
+            {
+                importNamespaces.Add(globalUsing);
+            }
+        }
+
+        List<string> declaredNamespaces = [];
+
+        if (index.NamespacesByType.TryGetValue(simple, out var declared))
+        {
+            declaredNamespaces = declared;
+        }
+
+        var ownMatches = declaredNamespaces
+            .Where(ns => string.Equals(ns, ownNamespace, StringComparison.Ordinal))
+            .ToList();
+
+        if (ownMatches.Count > 0)
+        {
+            return (targetType, ownMatches);
+        }
+
+        var importMatches = declaredNamespaces
+            .Where(ns => importNamespaces.Contains(ns, StringComparer.Ordinal))
+            .ToList();
+
+        if (importMatches.Count > 0)
+        {
+            return (targetType, [importMatches[0]]);
+        }
+
+        if (declaredNamespaces.Count == 1)
+        {
+            return (targetType, declaredNamespaces);
+        }
+
+        if (PlatformTypeLocator.ResolveAnyTypeNamespace(model, simple) is { Length: > 0 } locatedNamespace)
+        {
+            return (targetType, [locatedNamespace]);
+        }
+
+        // No scanned declaration and no located type: the identifier can only reach
+        // {UseCase}Parsed through the namespaces the message file itself imports.
+        var fallbackNamespaces = new List<string>();
+
+        if (ownNamespace is { Length: > 0 })
+        {
+            fallbackNamespaces.Add(ownNamespace);
+        }
+
+        foreach (var ns in importNamespaces)
+        {
+            if (ns.StartsWith("System", StringComparison.Ordinal)
+                || ns.Contains("LiteBus", StringComparison.Ordinal)
+                || fallbackNamespaces.Contains(ns, StringComparer.Ordinal))
+            {
+                continue;
+            }
+
+            fallbackNamespaces.Add(ns);
+        }
+
+        return fallbackNamespaces.Count > 0 ? (targetType, fallbackNamespaces) : null;
+    }
+
+    /// <summary>Records the audit entry for a generated parsed payload suppressed by a hand-written <c>{UseCase}Parsed</c> declaration.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="kind">The sync target kind.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <param name="recordId">The source record identifier.</param>
+    /// <param name="parsedPath">The absolute generated parsed payload path.</param>
+    /// <param name="inspection">The hand-written parser inspection of the use-case folder.</param>
+    /// <param name="parsedTypeName">The generated parsed payload record name.</param>
+    /// <param name="useCaseFolder">The absolute use-case folder path.</param>
+    private static void RecordParsedSuppressedAudit(
+        ProjectModel model,
+        string kind,
+        string module,
+        string recordId,
+        string parsedPath,
+        FolderInspection inspection,
+        string parsedTypeName,
+        string useCaseFolder)
+    {
+        RecordAudit(
+            model,
+            kind,
+            module,
+            recordId,
+            parsedPath,
+            "suppressed",
+            inspection.ParsedSuppressorPath ?? Path.Combine(useCaseFolder, $"{parsedTypeName}.cs"),
+            "non-partial-type",
+            $"Hand-written {parsedTypeName} suppresses the generated parsed payload.");
     }
 
     /// <summary>Extracts the declared property and primary-constructor parameter C# types of one type declaration.</summary>

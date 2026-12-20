@@ -33,9 +33,9 @@ static class DomainExceptionsRenderer
         public IReadOnlyList<ExceptionParameter> ParameterList => Parameters ?? [];
     }
 
-    /// <summary>One value a parameterized domain exception constructor takes: its parameter name as the refusal writes it, the C# type it renders as, and what the value says.</summary>
+    /// <summary>One value a parameterized domain exception constructor takes: its parameter name as the refusal writes it, the C# type it renders as (suffixed with <c>?</c> when the refusal marks the value optional), and what the value says.</summary>
     /// <param name="Name">The parameter name, a C# identifier the refusal meaning names as <c>{name}</c>.</param>
-    /// <param name="CSharpType">The C# type the parameter renders as, such as string or Guid.</param>
+    /// <param name="CSharpType">The C# type the parameter renders as, such as string or Guid, or the nullable form such as string? or Guid? when the value is optional.</param>
     /// <param name="Meaning">What the value says, from the refusal.</param>
     public sealed record ExceptionParameter(string Name, string CSharpType, string Meaning);
 
@@ -43,7 +43,9 @@ static class DomainExceptionsRenderer
     ///     Renders one exception as C#: an internal sealed class deriving from the
     ///     kernel DomainException the Kernel.Domain using imports, marked with the rule it
     ///     implements, whose constructors pass the refusal meaning to the base and which
-    ///     carries its refusal code as a direct override.
+    ///     carries its refusal code as a direct override. The parameterless constructor
+    ///     initializes every non-nullable reference property it declares, so it never
+    ///     leaves one unassigned under nullable reference types.
     /// </summary>
     /// <param name="shell">The exception to render.</param>
     /// <param name="namespace">The C# namespace of the synced class.</param>
@@ -53,7 +55,7 @@ static class DomainExceptionsRenderer
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal) { root + ".Kernel.Domain" };
 
-        if (shell.ParameterList.Any(parameter => parameter.CSharpType is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeSpan" or "DateTime"))
+        if (shell.ParameterList.Any(parameter => BaseTypeOf(parameter.CSharpType) is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeSpan" or "DateTime" or "byte[]"))
         {
             usings.Add("System");
         }
@@ -91,6 +93,15 @@ static class DomainExceptionsRenderer
         lines.Add($"    public {shell.ClassName}()");
         lines.Add(BaseCall($"\"{escapedMeaning}\""));
         lines.Add("    {");
+
+        foreach (var parameter in shell.ParameterList)
+        {
+            if (ParameterlessInitOf(parameter.CSharpType) is { } init)
+            {
+                lines.Add($"        this.{SyncNaming.SanitizeConstName(parameter.Name)} = {init};");
+            }
+        }
+
         lines.Add("    }");
 
         if (shell.ParameterList.Count > 0)
@@ -127,6 +138,31 @@ static class DomainExceptionsRenderer
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The type text without a trailing nullable suffix, such as Guid for Guid?.</summary>
+    /// <param name="csharpType">The C# type text as rendered.</param>
+    /// <returns>The type text without the nullable suffix.</returns>
+    private static string BaseTypeOf(string csharpType) =>
+        csharpType.EndsWith('?') ? csharpType[..^1] : csharpType;
+
+    /// <summary>The initialization expression the parameterless constructor stores in one property: the empty value for a required string or byte array, the suppressed default for any other non-nullable reference type, and nothing when the type already defaults cleanly (a nullable type or a value type).</summary>
+    /// <param name="csharpType">The C# type text of the property.</param>
+    /// <returns>The initialization expression text, or null when no initialization is needed.</returns>
+    private static string? ParameterlessInitOf(string csharpType)
+    {
+        if (csharpType.EndsWith('?'))
+        {
+            return null;
+        }
+
+        return csharpType switch
+        {
+            "string" => "string.Empty",
+            "byte[]" => "Array.Empty<byte>()",
+            "bool" or "byte" or "sbyte" or "short" or "ushort" or "int" or "uint" or "long" or "ulong" or "float" or "double" or "decimal" or "char" or "Guid" or "DateTime" or "DateTimeOffset" or "DateOnly" or "TimeSpan" => null,
+            _ => "default!",
+        };
     }
 
     /// <summary>The base-call message expression of a parameterized constructor: the refusal meaning with each declared <c>{name}</c> placeholder replaced by its parameter and <c>{{</c> or <c>}}</c> escapes read as literal braces, as one escaped string concatenation.</summary>
@@ -195,7 +231,7 @@ static class DomainExceptionsRenderer
             return [];
         }
 
-        var fieldTypes = FieldTypesOf(entry);
+        var fieldTypes = FieldTypesOf(entry, out var optionalNames);
         var parameters = new List<ExceptionParameter>();
 
         foreach (var parameter in entry.Parameters)
@@ -206,6 +242,12 @@ static class DomainExceptionsRenderer
             }
 
             var type = fieldTypes.TryGetValue(parameter.Name, out var fieldType) ? fieldType : "string";
+
+            if (optionalNames.Contains(parameter.Name) && !type.EndsWith('?'))
+            {
+                type += "?";
+            }
+
             parameters.Add(new ExceptionParameter(parameter.Name, type, parameter.Meaning));
         }
 
@@ -233,12 +275,14 @@ static class DomainExceptionsRenderer
         return true;
     }
 
-    /// <summary>The typed refusal fields of one refusal entry as C# types by field name, read from its refusal set file when that file is on disk; empty when no file states them.</summary>
+    /// <summary>The typed refusal fields of one refusal entry as C# types by field name, and the names it marks optional, read from its refusal set file when that file is on disk; empty when no file states them. A field or parameter is optional when it states <c>optional: true</c> or <c>required: false</c>, or when its field type ends with <c>?</c>.</summary>
     /// <param name="entry">The declared refusal entry.</param>
+    /// <param name="optionalNames">The field and parameter names the refusal entry marks optional.</param>
     /// <returns>The field C# type by field name.</returns>
-    private static Dictionary<string, string> FieldTypesOf(RefusalEntry entry)
+    private static Dictionary<string, string> FieldTypesOf(RefusalEntry entry, out HashSet<string> optionalNames)
     {
         var types = new Dictionary<string, string>(StringComparer.Ordinal);
+        optionalNames = new HashSet<string>(StringComparer.Ordinal);
 
         if (entry.File is not { Length: > 0 } file || !File.Exists(file))
         {
@@ -275,25 +319,49 @@ static class DomainExceptionsRenderer
                 continue;
             }
 
-            if (!item.TryGetProperty(RecordFields.Fields, out var fields) || fields.Kind != JsonKind.Array)
+            if (item.TryGetProperty(RecordFields.Fields, out var fields) && fields.Kind == JsonKind.Array)
             {
-                continue;
+                foreach (var field in fields.Items)
+                {
+                    var fieldName = field.TryGetProperty(RecordFields.Name, out var nameNode) ? nameNode.GetString() ?? "" : "";
+                    var fieldType = field.TryGetProperty(RecordFields.Type, out var typeNode) ? typeNode.GetString() ?? "" : "";
+                    var nullableType = fieldType.EndsWith('?');
+
+                    if (fieldName.Length > 0)
+                    {
+                        types.TryAdd(fieldName, ContractTypeOf(nullableType ? fieldType[..^1] : fieldType));
+
+                        if (nullableType || IsOptional(field))
+                        {
+                            optionalNames.Add(fieldName);
+                        }
+                    }
+                }
             }
 
-            foreach (var field in fields.Items)
+            if (item.TryGetProperty(RecordFields.Parameters, out var declared) && declared.Kind == JsonKind.Array)
             {
-                var fieldName = field.TryGetProperty(RecordFields.Name, out var nameNode) ? nameNode.GetString() ?? "" : "";
-                var fieldType = field.TryGetProperty(RecordFields.Type, out var typeNode) ? typeNode.GetString() ?? "" : "";
-
-                if (fieldName.Length > 0)
+                foreach (var declaredParameter in declared.Items)
                 {
-                    types.TryAdd(fieldName, ContractTypeOf(fieldType));
+                    var parameterName = declaredParameter.TryGetProperty(RecordFields.Name, out var nameNode) ? nameNode.GetString() ?? "" : "";
+
+                    if (parameterName.Length > 0 && IsOptional(declaredParameter))
+                    {
+                        optionalNames.Add(parameterName);
+                    }
                 }
             }
         }
 
         return types;
     }
+
+    /// <summary>Whether one refusal field or parameter node marks its value optional: it states <c>optional: true</c> or <c>required: false</c>.</summary>
+    /// <param name="node">The field or parameter node as written.</param>
+    /// <returns>True when the node marks its value optional; otherwise false.</returns>
+    private static bool IsOptional(JsonText node) =>
+        (node.TryGetProperty(RecordFields.Optional, out var optional) && optional.Kind == JsonKind.True)
+        || (node.TryGetProperty(RecordFields.Required, out var required) && required.Kind == JsonKind.False);
 
     /// <summary>The C# type of one refusal field contract type: one fixed type per scalar type, string for every other shape.</summary>
     /// <param name="contractType">The contract type as the refusal field writes it.</param>

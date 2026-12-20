@@ -75,6 +75,22 @@ public sealed class ParsersRendererPrecisionTests
         }
         """;
 
+    private const string LibraryParsersSyncYaml = """
+        sync:
+        - kind: typed-ids
+          stack: dotnet
+          path: apps/api/src/Modules/Library.{Module}
+          namespace: Library.{Module}
+        - kind: use-case-messages
+          stack: dotnet
+          path: apps/api/src/Modules/Library.{Module}
+          namespace: Library.{Module}
+        - kind: parsers
+          stack: dotnet
+          path: apps/api/src/Modules/Library.{Module}
+          namespace: Library.{Module}
+        """;
+
     /// <summary>An optional choice input left blank stays valid; only a present value outside the choice set fails.</summary>
     [Fact]
     public void OptionalChoiceFieldAllowsBlankValue()
@@ -294,6 +310,179 @@ public sealed class ParsersRendererPrecisionTests
         Assert.DoesNotContain("message.Category is not null", parserFile.Content);
     }
 
+    /// <summary>A hand-written message property that already carries a strongly typed identifier keeps that identifier on <c>{UseCase}Parsed</c> with the using namespace of the message file instead of the parent aggregate identifier from <c>identifies</c>, and the generated parser compiles and runs against it.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task HandWrittenTypedIdPropertyIsPreservedInParsedFile()
+    {
+        using var temp = PrepareLibraryFixture(LibraryParsersSyncYaml);
+        var moduleFolder = LibraryModuleFolder(temp.Path);
+
+        const string loanCopyIdSource = """
+            #nullable enable
+            using System;
+
+            namespace Library.Lending.Domain.Loans.Identifiers;
+
+            /// <summary>Loan copy identifier.</summary>
+            /// <param name="Value">Raw GUID value.</param>
+            public readonly record struct LoanCopyId(Guid Value)
+            {
+                /// <summary>Creates a new identifier.</summary>
+                /// <returns>The created identifier.</returns>
+                public static LoanCopyId New() => new(Guid.CreateVersion7());
+            }
+            """;
+
+        const string commandSource = """
+            #nullable enable
+            using Library.Lending.Domain.Loans.Identifiers;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs;
+
+            internal sealed record PlaceLoanHoldCommand(LoanCopyId Copy) : ICommand;
+            """;
+
+        var identifiersFolder = Path.Combine(moduleFolder, "Domain", "Loans", "Identifiers");
+        Directory.CreateDirectory(identifiersFolder);
+        File.WriteAllText(Path.Combine(identifiersFolder, "LoanCopyId.cs"), loanCopyIdSource);
+
+        var inputsFolder = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "PlaceLoanHold", "Inputs");
+        Directory.CreateDirectory(inputsFolder);
+        File.WriteAllText(Path.Combine(inputsFolder, "PlaceLoanHoldCommand.cs"), commandSource);
+
+        var model = PlaceLoanHoldModel(temp.Path);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+
+        Assert.Empty(plan.Errors);
+        var parsedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParsed.generated.cs", StringComparison.Ordinal));
+        var parserFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParser.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", parsedFile.Content);
+        Assert.Contains("LoanCopyId Copy", parsedFile.Content);
+        Assert.DoesNotContain("LoanId Copy", parsedFile.Content);
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            loanCopyIdSource,
+            commandSource,
+            parsedFile.Content,
+            parserFile.Content);
+
+        var commandType = assembly.GetType("Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs.PlaceLoanHoldCommand")!;
+        var loanCopyIdType = assembly.GetType("Library.Lending.Domain.Loans.Identifiers.LoanCopyId")!;
+        var parserType = assembly.GetType("Library.Lending.Application.UseCases.Loans.PlaceLoanHold.PlaceLoanHoldParser")!;
+        var parser = Activator.CreateInstance(parserType)!;
+        var validCopy = loanCopyIdType.GetMethod("New")!.Invoke(null, null)!;
+        var defaultCopy = Activator.CreateInstance(loanCopyIdType)!;
+
+        var validOutcome = await InvokeParseAsync(parser, Activator.CreateInstance(commandType, validCopy)!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal(validCopy, validOutcome.ParsedValue!.GetType().GetProperty("Copy")!.GetValue(validOutcome.ParsedValue));
+
+        var defaultOutcome = await InvokeParseAsync(parser, Activator.CreateInstance(commandType, defaultCopy)!);
+        Assert.False(defaultOutcome.IsValid);
+        Assert.Contains(defaultOutcome.Failures, failure => failure.Contains("required", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written parser file that does not declare <c>{UseCase}Parsed</c> suppresses only the generated parser: the generated parsed payload is still emitted and the hand-written parser compiles against it.</summary>
+    [Fact]
+    public void HandWrittenParserWithoutParsedDeclarationStillEmitsParsedFile()
+    {
+        using var temp = PrepareLibraryFixture(LibraryParsersSyncYaml);
+        var useCaseFolder = Path.Combine(LibraryModuleFolder(temp.Path), "Application", "UseCases", "Loans", "PlaceLoanHold");
+        Directory.CreateDirectory(useCaseFolder);
+
+        const string handWrittenParserSource = """
+            #nullable enable
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs;
+            using LiteBus.Commands.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold;
+
+            internal sealed class PlaceLoanHoldParser : ICommandParser<PlaceLoanHoldCommand, PlaceLoanHoldParsed>
+            {
+                public Task<ParseResult<PlaceLoanHoldParsed>> ParseAsync(PlaceLoanHoldCommand message, CancellationToken cancellationToken = default) =>
+                    throw new System.NotImplementedException();
+            }
+            """;
+        File.WriteAllText(Path.Combine(useCaseFolder, "PlaceLoanHoldParser.cs"), handWrittenParserSource);
+
+        var model = PlaceLoanHoldModel(temp.Path);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+
+        Assert.Empty(plan.Errors);
+        var parsedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParsed.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParser.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("LoanId Copy", parsedFile.Content);
+
+        var loanIdNamespace = parsedFile.Content
+            .Split('\n')
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith("using ", StringComparison.Ordinal) && line.EndsWith("Identifiers;", StringComparison.Ordinal))
+            .Select(line => line["using ".Length..^1])
+            .Single();
+
+        var loanIdSource =
+            "#nullable enable\nusing System;\n\nnamespace " + loanIdNamespace + ";\n\n" +
+            "internal readonly record struct LoanId(Guid Value);\n";
+        var commandSource =
+            "#nullable enable\nusing " + loanIdNamespace + ";\nusing LiteBus.Commands.Abstractions;\n\n" +
+            "namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs;\n\n" +
+            "internal sealed record PlaceLoanHoldCommand(LoanId Copy) : ICommand;\n";
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            loanIdSource,
+            commandSource,
+            parsedFile.Content,
+            handWrittenParserSource);
+
+        Assert.NotNull(assembly.GetType("Library.Lending.Application.UseCases.Loans.PlaceLoanHold.PlaceLoanHoldParsed"));
+    }
+
+    /// <summary>A hand-written parser file that also declares <c>{UseCase}Parsed</c> suppresses both generated files.</summary>
+    [Fact]
+    public void HandWrittenParserDeclaringParsedSuppressesBothGeneratedFiles()
+    {
+        using var temp = PrepareLibraryFixture(LibraryParsersSyncYaml);
+        var useCaseFolder = Path.Combine(LibraryModuleFolder(temp.Path), "Application", "UseCases", "Loans", "PlaceLoanHold");
+        Directory.CreateDirectory(useCaseFolder);
+        File.WriteAllText(
+            Path.Combine(useCaseFolder, "PlaceLoanHoldParser.cs"),
+            """
+            #nullable enable
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.PlaceLoanHold.Inputs;
+            using LiteBus.Commands.Abstractions;
+            using LiteBus.Messaging.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.PlaceLoanHold;
+
+            internal sealed class PlaceLoanHoldParser : ICommandParser<PlaceLoanHoldCommand, PlaceLoanHoldParsed>
+            {
+                public Task<ParseResult<PlaceLoanHoldParsed>> ParseAsync(PlaceLoanHoldCommand message, CancellationToken cancellationToken = default) =>
+                    throw new System.NotImplementedException();
+            }
+
+            internal sealed record PlaceLoanHoldParsed(LoanId Copy);
+            """);
+
+        var model = PlaceLoanHoldModel(temp.Path);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "parsers"));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParsed.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("PlaceLoanHoldParser.generated.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>The generated parser compiles and accepts a blank optional choice plus a default session value, and still refuses a present value outside the choice set.</summary>
     /// <returns>A task that completes when the assertions finish.</returns>
     [Fact]
@@ -432,6 +621,46 @@ public sealed class ParsersRendererPrecisionTests
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Claimwick.Kernel"));
         File.AppendAllText(projectFile, "\n" + syncYaml.TrimEnd() + "\n");
         return temp;
+    }
+
+    private static TempFolder PrepareLibraryFixture(string syncYaml)
+    {
+        var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            "\n" + syncYaml.TrimEnd() + "\n");
+        return temp;
+    }
+
+    /// <summary>The Library.Lending module folder of one prepared fixture.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <returns>The absolute module folder path.</returns>
+    private static string LibraryModuleFolder(string root) =>
+        Path.Combine(root, "apps", "api", "src", "Modules", "Library.Lending");
+
+    /// <summary>Builds the model holding the loan aggregate and the place-loan-hold command whose copy input identifies the loan.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <returns>The built model.</returns>
+    private static ProjectModel PlaceLoanHoldModel(string root)
+    {
+        var loanAgg = AggregateRecord(root, "aggregate/lending.loan", "lending");
+        var placeLoanHold = UseCaseRecord(
+            root,
+            "use-case/lending.place-loan-hold",
+            "lending",
+            """
+            {
+              "title": "Place Loan Hold",
+              "kind": "command",
+              "writes": ["aggregate/lending.loan"],
+              "inputs": [
+                {"name": "copy", "meaning": "The copy to hold.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "origin": "caller", "classification": "internal"}
+              ]
+            }
+            """,
+            "loans");
+
+        return TestModel.Model(TestModel.Config(root), loanAgg, placeLoanHold);
     }
 
     private static Record AggregateRecord(string root, string id, string module)

@@ -268,14 +268,14 @@ static class DomainEventsRenderer
             : "string";
     }
 
-    /// <summary>Appends a nullable suffix when the node marks <c>required: false</c> and the type text does not already end with one.</summary>
+    /// <summary>Appends a nullable suffix when the node marks the field optional with <c>optional: true</c> or <c>required: false</c> and the type text does not already end with one.</summary>
     /// <param name="node">The field or item node as written.</param>
     /// <param name="csharpType">The rendered C# type text.</param>
     /// <returns>The rendered type text, nullable when marked optional.</returns>
     private static string WithOptionalNullable(JsonElement node, string csharpType) =>
-        node.TryGetProperty(RecordFields.Required, out var required)
-        && required.ValueKind == JsonValueKind.False
-        && !csharpType.EndsWith('?')
+        !csharpType.EndsWith('?')
+        && ((node.TryGetProperty(RecordFields.Optional, out var optional) && optional.ValueKind == JsonValueKind.True)
+            || (node.TryGetProperty(RecordFields.Required, out var required) && required.ValueKind == JsonValueKind.False))
             ? csharpType + "?"
             : csharpType;
 
