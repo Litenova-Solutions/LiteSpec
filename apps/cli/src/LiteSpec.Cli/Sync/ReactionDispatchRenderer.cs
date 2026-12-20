@@ -643,6 +643,14 @@ static class ReactionDispatchRenderer
                 continue;
             }
 
+            // recurring-command and fan-out-worker jobs are owned by RecurringJobsRenderer.
+            if (job.Raw.TryGetProperty("kind", out var jobKindNode)
+                && jobKindNode.ValueKind == JsonValueKind.String
+                && jobKindNode.GetString() is "recurring-command" or "fan-out-worker")
+            {
+                continue;
+            }
+
             if (!TryReadJobSpec(model, target, job, module, name, out var spec, errors) || spec is null)
             {
                 continue;
@@ -740,6 +748,41 @@ static class ReactionDispatchRenderer
             if (effect.Refusal is { } refusal)
             {
                 usings.Add(refusal.Command.InputsNamespace);
+            }
+        }
+
+        foreach (var effect in spec.Effects)
+        {
+            foreach (var dispatch in new MappedDispatch?[] { effect.Primary, effect.Refusal })
+            {
+                if (dispatch is null)
+                {
+                    continue;
+                }
+
+                if (dispatch.ArgumentExpressions.Any(expression => expression.Contains("Guid.Parse(", StringComparison.Ordinal)))
+                {
+                    usings.Add("System");
+                }
+
+                for (var index = 0; index < dispatch.ArgumentExpressions.Count && index < dispatch.Command.Inputs.Count; index++)
+                {
+                    var dispatchInput = dispatch.Command.Inputs[index];
+
+                    if (dispatchInput.Type != "id"
+                        || !dispatch.ArgumentExpressions[index].Contains(".From(Guid.Parse(", StringComparison.Ordinal)
+                        || ScaffoldNaming.IdType(dispatchInput.Identifies) == "Guid"
+                        || dispatchInput.Identifies is not { Length: > 0 } identifies
+                        || !Identifiers.TrySplit(identifies, out _, out var identifiesModule, out var identifiesName)
+                        || identifiesName.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    var module = identifiesModule is { Length: > 0 } ? identifiesModule : spec.Module;
+                    var ownerNamespace = $"{spec.RootNamespace}.{SyncNaming.ModulePascal(module)}";
+                    usings.Add(SyncPlan.TypedIdUsingNamespaceOf(null, null, module, identifiesName, "Domain", ownerNamespace));
+                }
             }
         }
 
@@ -1185,9 +1228,8 @@ static class ReactionDispatchRenderer
         var bare = Naming.StripFragment(rawTriggerId);
 
         if (!Identifiers.TrySplit(bare, out var kind, out var home, out var eventName)
-            || home is null
             || eventName.Length == 0
-            || (kind is not ("module-event" or "domain-event") && (!allowIntegration || kind != "integration-event")))
+            || (kind == RecordTypes.IntegrationEvent ? !allowIntegration : (home is null || kind is not ("module-event" or "domain-event"))))
         {
             error = $"Record '{ownerId}' trigger '{rawTriggerId}' names no valid event identifier.";
             return false;
@@ -1206,24 +1248,24 @@ static class ReactionDispatchRenderer
             return false;
         }
 
-        var factStem = eventName.StartsWith(home + "-", StringComparison.OrdinalIgnoreCase)
+        var factStem = home is null || eventName.StartsWith(home + "-", StringComparison.OrdinalIgnoreCase)
             ? eventName
             : home + "-" + eventName;
         var factFolder = "On" + Naming.Pascal(factStem);
 
         if (kind == RecordTypes.DomainEvent)
         {
-            var domainModule = ResolveDomainEventModule(model, trigger, home);
+            var domainModule = ResolveDomainEventModule(model, trigger, home!);
             var domainTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "domain-events" && item.Stack == "dotnet")
                 ?? target;
             var domainModuleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, domainTarget, domainModule);
             var fallbackNamespace = ResolveDomainModuleNamespace(model, target, domainModule)
-                + ".Domain." + Naming.PluralPascal(home) + ".Events";
+                + ".Domain." + Naming.PluralPascal(home!) + ".Events";
             var (eventType, eventNamespace) = SyncPlan.ResolveDomainEventType(
                 model,
                 domainModuleFolder,
                 bare,
-                home,
+                home!,
                 eventName,
                 fallbackNamespace);
             var fields = ReadTriggerObjectFields(trigger.Objects(RecordFields.Fields));
@@ -1260,7 +1302,7 @@ static class ReactionDispatchRenderer
                 return false;
             }
 
-            var module = trigger.Module ?? home;
+            var module = trigger.Module ?? home!;
             var plural = Naming.PluralPascal(aggregate);
             var eventNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module) + $".Contracts.{plural}.Events";
             var eventType = SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(domainEventName) + "ModuleEvent";
@@ -1299,6 +1341,7 @@ static class ReactionDispatchRenderer
         // Integration event
         var integrationTranslates = trigger.Field(RecordFields.Translates);
         string? integrationAggregate = null;
+        string? translatedModule = null;
 
         if (integrationTranslates is { Length: > 0 }
             && Identifiers.TrySplit(Naming.StripFragment(integrationTranslates), out var intKind, out var intAgg, out _)
@@ -1306,9 +1349,13 @@ static class ReactionDispatchRenderer
             && intAgg is { Length: > 0 })
         {
             integrationAggregate = intAgg;
+            if (model.ById.TryGetValue(Naming.StripFragment(integrationTranslates), out var translatedDomain))
+            {
+                translatedModule = ResolveDomainEventModule(model, translatedDomain, intAgg);
+            }
         }
 
-        var intModule = trigger.Module ?? home;
+        var intModule = trigger.Module ?? home ?? translatedModule ?? "";
         var intPlural = Naming.PluralPascal(integrationAggregate ?? eventName);
         var intNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, intModule) + $".Contracts.{intPlural}.Events";
         var intType = SyncNaming.ModulePascal(eventName) + "IntegrationEvent";
@@ -3023,12 +3070,20 @@ static class ReactionDispatchRenderer
         foreach (var input in command.Inputs)
         {
             string? matchedExpr = null;
+            TriggerField? sourceField = null;
 
             if (fromMap.TryGetValue(input.Name, out var mappedPath))
             {
                 if (TryResolveFieldAccess("@event", mappedPath, fieldLookup, out var mappedAccessor))
                 {
                     matchedExpr = mappedAccessor;
+
+                    var mappedParts = mappedPath.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+                    if (mappedParts.Length == 1 && fieldLookup.TryGetValue(mappedParts[0], out var mappedField))
+                    {
+                        sourceField = mappedField;
+                    }
                 }
                 else
                 {
@@ -3039,6 +3094,7 @@ static class ReactionDispatchRenderer
             else if (fieldLookup.TryGetValue(input.Name, out var directField))
             {
                 matchedExpr = $"@event.{directField.PropertyName}";
+                sourceField = directField;
             }
             else if (isRefusal && IsRefusalCodeInput(input.Name))
             {
@@ -3058,6 +3114,11 @@ static class ReactionDispatchRenderer
             if (matchedExpr is not null && tenantExpr is null && IsTenantField(input.Name, input.Identifies))
             {
                 tenantExpr = WrapAsStringExpression(matchedExpr, input.Type == "text");
+            }
+
+            if (matchedExpr is not null && sourceField is not null)
+            {
+                matchedExpr = ConvertEventFieldExpression(matchedExpr, sourceField, input);
             }
 
             args.Add(matchedExpr ?? "default");
@@ -3510,6 +3571,25 @@ static class ReactionDispatchRenderer
 
         var text = SyncPlan.EntryText(valueNode, RecordFields.Default);
         return text.Length > 0 ? text : null;
+    }
+
+    /// <summary>Converts a mapped trigger-field expression to the type a command input carries when a text event field feeds an id input: <c>Guid.Parse</c> for a plain <c>Guid</c> input and <c>{IdType}.From(Guid.Parse(...))</c> for a typed identifier input, guarded by a null-or-whitespace check yielding null when the input is optional.</summary>
+    /// <param name="accessor">The C# event field access expression.</param>
+    /// <param name="sourceField">The trigger field the accessor reads.</param>
+    /// <param name="input">The command input the accessor feeds.</param>
+    /// <returns>The converted C# expression, or <paramref name="accessor"/> unchanged when no conversion applies.</returns>
+    private static string ConvertEventFieldExpression(string accessor, TriggerField sourceField, ScaffoldPlan.ScaffoldInput input)
+    {
+        if (input.Type != "id" || sourceField.Type is not ("text" or "email" or "choice" or ""))
+        {
+            return accessor;
+        }
+
+        var idType = ScaffoldNaming.IdType(input.Identifies);
+        var parseArgument = sourceField.Required ? accessor : accessor + "!";
+        var core = idType == "Guid" ? $"Guid.Parse({parseArgument})" : $"{idType}.From(Guid.Parse({parseArgument}))";
+
+        return input.Required ? core : $"string.IsNullOrWhiteSpace({accessor}) ? null : {core}";
     }
 
     /// <summary>Wraps a C# expression as a string expression unless it is already a text field.</summary>

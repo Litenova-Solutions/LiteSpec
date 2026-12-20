@@ -119,6 +119,7 @@ static class ContractEventsRenderer
     /// <param name="DomainEventNamespace">The namespace the translated domain event lives in, or null.</param>
     /// <param name="TranslatedFields">The raw field names the From factory copies from the translated domain event, in field order; empty renders no factory.</param>
     /// <param name="IsIntegrationEvent">Whether the contract event is an integration event leaving the bounded context, or a module event staying inside it.</param>
+    /// <param name="TranslatedDomainFields">The typed fields of the translated domain event the From factory reads, or null when the caller states none; a text contract field translated from an identifier domain field reads as identifier text.</param>
     public sealed record ContractEvent(
         string RecordId,
         string TypeName,
@@ -130,7 +131,8 @@ static class ContractEventsRenderer
         string? DomainEventType,
         string? DomainEventNamespace,
         IReadOnlyList<string> TranslatedFields,
-        bool IsIntegrationEvent = false);
+        bool IsIntegrationEvent = false,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField>? TranslatedDomainFields = null);
 
     /// <summary>
     ///     Renders one contract event as C#: a public sealed non-partial record under its
@@ -517,7 +519,7 @@ static class ContractEventsRenderer
         return constants;
     }
 
-    /// <summary>Adds the deterministic From factory of a translated contract event: it turns away a null domain event and copies every translated field by name, reading a translated money field of an integration event as its amount and currency pair.</summary>
+    /// <summary>Adds the deterministic From factory of a translated contract event: it turns away a null domain event and copies every translated field by name, reading a translated money field of an integration event as its amount and currency pair and a translated identifier field of a text contract field as its identifier text.</summary>
     /// <param name="lines">The output lines to append the factory to.</param>
     /// <param name="contractEvent">The contract event being rendered, with its declared fields.</param>
     private static void AddFromFactoryOf(List<string> lines, ContractEvent contractEvent)
@@ -554,6 +556,10 @@ static class ContractEventsRenderer
                 arguments.Add($"domainEvent.{member}{access}Amount");
                 arguments.Add($"domainEvent.{member}{access}Currency");
             }
+            else if (IdentifierToTextArgumentOf(contractEvent, field, member, typeText) is { } identifierText)
+            {
+                arguments.Add(identifierText);
+            }
             else
             {
                 arguments.Add($"domainEvent.{member}");
@@ -577,6 +583,92 @@ static class ContractEventsRenderer
         }
 
         lines.Add("    }");
+    }
+
+    /// <summary>The From-factory argument reading one translated field whose contract field type is text: a plain identifier source field reads through its text conversion, a typed identifier source field through its value text, and a nullable source field through conditional access; every other field copies plainly and reads no argument here. When the caller states no translated domain fields, an identifier-named text field reads through its text conversion with conditional access when the contract field is nullable.</summary>
+    /// <param name="contractEvent">The contract event being rendered, with its translated domain fields when stated.</param>
+    /// <param name="field">The translated field name as written.</param>
+    /// <param name="member">The member name read on the domain event.</param>
+    /// <param name="targetTypeText">The declared contract field type as written, or an empty string when no contract field declares it.</param>
+    /// <returns>The identifier-text argument, or null when the field copies plainly.</returns>
+    private static string? IdentifierToTextArgumentOf(
+        ContractEvent contractEvent,
+        string field,
+        string member,
+        string targetTypeText)
+    {
+        if (!IsTextType(targetTypeText))
+        {
+            return null;
+        }
+
+        if (contractEvent.TranslatedDomainFields is { } domainFields)
+        {
+            var source = domainFields.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, field, StringComparison.Ordinal)
+                || string.Equals(Naming.Pascal(candidate.Name), Naming.Pascal(field), StringComparison.Ordinal));
+
+            if (source is null)
+            {
+                return null;
+            }
+
+            var sourceType = source.CSharpType.Trim();
+            var access = sourceType.EndsWith('?') ? "?." : ".";
+            var simpleName = BaseTypeNameOf(sourceType);
+
+            if (string.Equals(simpleName, "Guid", StringComparison.Ordinal))
+            {
+                return $"domainEvent.{member}{access}ToString()";
+            }
+
+            if (IsTypedIdentifierTypeName(simpleName))
+            {
+                return $"domainEvent.{member}{access}Value.ToString()";
+            }
+
+            return null;
+        }
+
+        if (member.EndsWith("Id", StringComparison.Ordinal))
+        {
+            var access = targetTypeText.EndsWith('?') ? "?." : ".";
+
+            return $"domainEvent.{member}{access}ToString()";
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether one declared type text names the text type, nullable or qualified or not.</summary>
+    /// <param name="typeText">The declared type as written.</param>
+    /// <returns>True when the type is the text type.</returns>
+    private static bool IsTextType(string typeText)
+    {
+        var simpleName = BaseTypeNameOf(typeText);
+
+        return string.Equals(simpleName, "string", StringComparison.Ordinal)
+            || string.Equals(simpleName, "String", StringComparison.Ordinal);
+    }
+
+    /// <summary>Whether one simple type name names a typed identifier: a name ending in Id, never a collection or generic type. The plain identifier type never qualifies because it names no typed identifier.</summary>
+    /// <param name="simpleName">The simple type name under test.</param>
+    /// <returns>True when the type names a typed identifier carrying a value.</returns>
+    private static bool IsTypedIdentifierTypeName(string simpleName) =>
+        simpleName.EndsWith("Id", StringComparison.Ordinal)
+        && !string.Equals(simpleName, "Guid", StringComparison.Ordinal)
+        && !simpleName.Contains('<')
+        && !simpleName.Contains('[');
+
+    /// <summary>The simple name of one declared type text: its nullable marker and namespace dropped.</summary>
+    /// <param name="typeText">The declared type as written.</param>
+    /// <returns>The simple type name.</returns>
+    private static string BaseTypeNameOf(string typeText)
+    {
+        var trimmed = typeText.Trim().TrimEnd('?').Trim();
+        var dot = trimmed.LastIndexOf('.');
+
+        return dot >= 0 ? trimmed[(dot + 1)..] : trimmed;
     }
 
     /// <summary>
@@ -1129,7 +1221,8 @@ static partial class SyncPlan
                 !separateContracts && translated.Count > 0 ? domainEventType : null,
                 !separateContracts && translated.Count > 0 ? domainEventNamespace : null,
                 separateContracts ? [] : translated,
-                IsIntegrationEvent: false);
+                IsIntegrationEvent: false,
+                TranslatedDomainFields: domainFields);
 
             if (!ContractEventsRenderer.RegisterWireName(
                     emittedWireNames,
@@ -1228,7 +1321,8 @@ static partial class SyncPlan
                 !separateContracts && translated.Count > 0 ? domainEventType : null,
                 !separateContracts && translated.Count > 0 ? domainEventNamespace : null,
                 separateContracts ? [] : translated,
-                IsIntegrationEvent: true);
+                IsIntegrationEvent: true,
+                TranslatedDomainFields: domainFields);
 
             if (!ContractEventsRenderer.RegisterWireName(
                     emittedWireNames,

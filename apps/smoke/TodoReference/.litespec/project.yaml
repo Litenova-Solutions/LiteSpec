@@ -1,0 +1,43 @@
+# yaml-language-server: $schema=https://litespec.dev/7.0.0/schemas/litespec-project.schema.yaml
+schemaVersion: 2
+project:
+  name: TodoReference
+size: small
+shape: server
+stacks:
+- dotnet
+- svelte
+layers:
+  intent: litespec
+  behavior: litespec
+  implementation: litespec
+  proof: litespec
+reviewedLiteSpecVersion: 7.0.0
+paths:
+  docs: .litespec
+  behaviorDocs: .litespec/behavior
+  glossary: .litespec/glossary.yaml
+  testRoots:
+  - apps/api/tests
+stackConfig:
+  dotnet:
+    modules: apps/api/src/Modules/*
+    kernel: apps/api/src/TodoReference.Kernel
+    platform: apps/api/src/TodoReference.Platform
+    webapi:
+    - apps/api/src/Hosts/TodoReference.WebApi
+    persistence:
+      provider: postgresql
+      orm: marten
+frontends:
+- name: web
+  path: apps/web
+  platform: svelte
+  entryPoint: entry-point/todo-web
+  client:
+    contract: apps/web/src/lib/api/openapi.json
+    generated: apps/web/src/lib/api/generated
+  ui:
+    profile: application-balanced
+    globalCss: apps/web/src/app.css
+selectedExtensions: []

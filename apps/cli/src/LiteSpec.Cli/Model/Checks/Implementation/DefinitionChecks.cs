@@ -1451,7 +1451,9 @@ internal static class DefinitionChecks
             return;
         }
 
-        if (IdempotencyKeyOf(record) is { } key && !keyed.Any(node => DeclaresKey(node, key)))
+        if (IdempotencyKeyOf(record) is { } key
+            && !keyed.Any(node => DeclaresKey(node, key))
+            && !(KeyReferencesMissingInputOf(record, key) && keyed.Any(IsKeyedByContext)))
         {
             findings.Add(new Finding(
                 "definition-drift",
@@ -1619,6 +1621,134 @@ internal static class DefinitionChecks
         }
 
         return string.Empty;
+    }
+
+    /// <summary>Whether one keyed declaration node is a KeyedByContext invocation, which keys by the caller-supplied context instead of a selector over the message.</summary>
+    /// <param name="node">The keyed declaration syntax node.</param>
+    /// <returns>True when the node invokes KeyedByContext; otherwise false.</returns>
+    private static bool IsKeyedByContext(SyntaxNode node) =>
+        node is InvocationExpressionSyntax invocation && InvocationName(invocation) == "KeyedByContext";
+
+    /// <summary>Whether the record's idempotency key names an input the message does not carry, such as a derived server-only input, so the declaration keys by context: the record declares inputs to check against, and a placeholder root names no carried top-level non-derived input. Mirrors the pipeline definitions renderer's missing-input condition over its message input names.</summary>
+    /// <param name="record">The use case record holding inputs and idempotency.</param>
+    /// <param name="key">The key template the record states.</param>
+    /// <returns>True when a placeholder root names no carried input; otherwise false.</returns>
+    private static bool KeyReferencesMissingInputOf(Record record, string key)
+    {
+        if (key.Length == 0 || DeclaredInputNamesOf(record).Count == 0)
+        {
+            return false;
+        }
+
+        var messageInputs = MessageInputNamesOf(record);
+
+        foreach (var placeholder in RawPlaceholderNamesOf(key))
+        {
+            if (!messageInputs.Contains(Naming.Pascal(placeholder.Split('.')[0])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The input member names the record declares, in PascalCase.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The declared input member names.</returns>
+    private static HashSet<string> DeclaredInputNamesOf(Record record)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in record.Objects(RecordFields.Inputs))
+        {
+            if (InputNameOf(entry) is { Length: > 0 } name)
+            {
+                names.Add(Naming.Pascal(name));
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The input member names the message record carries, in PascalCase: every top-level declared input except a derived server-only input.</summary>
+    /// <param name="record">The use case record.</param>
+    /// <returns>The input member names on the message record.</returns>
+    private static HashSet<string> MessageInputNamesOf(Record record)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in record.Objects(RecordFields.Inputs))
+        {
+            if (InputNameOf(entry) is { } name
+                && IsTopLevelFieldName(name)
+                && !string.Equals(InputOriginOf(entry), "derived", StringComparison.Ordinal))
+            {
+                names.Add(Naming.Pascal(name));
+            }
+        }
+
+        return names;
+    }
+
+    /// <summary>The name one input entry states, or null when it states none as a string.</summary>
+    /// <param name="entry">The input entry.</param>
+    /// <returns>The input name as written, or null.</returns>
+    private static string? InputNameOf(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(RecordFields.Name, out var name)
+        && name.ValueKind == JsonValueKind.String
+            ? name.GetString()
+            : null;
+
+    /// <summary>The origin one input entry states, or null when it states none as a string.</summary>
+    /// <param name="entry">The input entry.</param>
+    /// <returns>The origin as written, or null.</returns>
+    private static string? InputOriginOf(JsonElement entry) =>
+        entry.ValueKind == JsonValueKind.Object
+        && entry.TryGetProperty(RecordFields.Origin, out var origin)
+        && origin.ValueKind == JsonValueKind.String
+            ? origin.GetString()
+            : null;
+
+    /// <summary>Whether one input name is a top-level property name rather than a flattened child-field entry containing bracket or dot notation.</summary>
+    /// <param name="name">The input name as written.</param>
+    /// <returns>True when the name is non-empty and names no bracket or dot notation path.</returns>
+    private static bool IsTopLevelFieldName(string name) =>
+        name.Length > 0
+        && !name.Contains('[', StringComparison.Ordinal)
+        && !name.Contains(']', StringComparison.Ordinal)
+        && !name.Contains('.', StringComparison.Ordinal);
+
+    /// <summary>The raw placeholder names of one key template, in order, as written inside the braces.</summary>
+    /// <param name="key">The key template the record states.</param>
+    /// <returns>The placeholder names as written.</returns>
+    private static List<string> RawPlaceholderNamesOf(string key)
+    {
+        var names = new List<string>();
+        var index = 0;
+
+        while (index < key.Length)
+        {
+            var open = key.IndexOf('{', index);
+
+            if (open < 0)
+            {
+                break;
+            }
+
+            var close = key.IndexOf('}', open + 1);
+
+            if (close < 0)
+            {
+                break;
+            }
+
+            names.Add(key[(open + 1)..close]);
+            index = close + 1;
+        }
+
+        return names;
     }
 
     /// <summary>Whether the handler adds the audit target it learns while running through the audit scope.</summary>

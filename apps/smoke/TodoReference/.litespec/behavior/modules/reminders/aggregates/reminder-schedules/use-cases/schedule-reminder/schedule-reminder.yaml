@@ -1,0 +1,65 @@
+type: use-case
+id: use-case/reminders.schedule-reminder
+title: Schedule Reminder
+summary: Schedules a reminder for a todo item and reads the public todo summary across module boundaries.
+kind: command
+access:
+  grant: system
+  orSystem: true
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+inputs:
+- name: reminderScheduleId
+  meaning: The new reminder schedule identifier.
+  type: id
+  identifies: aggregate/reminders.reminder-schedule
+  required: true
+  origin: derived
+  classification: internal
+- name: todoItemId
+  meaning: The todo item identifier from the Tasks integration event.
+  type: id
+  required: true
+  origin: caller
+  classification: internal
+- name: remindAt
+  meaning: The scheduled UTC reminder timestamp.
+  type: date-time
+  required: true
+  origin: caller
+  classification: internal
+outputs:
+- name: reminderScheduleId
+  meaning: The created reminder schedule identifier.
+  type: id
+  identifies: aggregate/reminders.reminder-schedule
+- name: state
+  meaning: The Pending state code.
+  type: text
+writes:
+- aggregate/reminders.reminder-schedule
+idempotency:
+  mode: key
+  key: reminder-{todoItemId}
+  scope: global
+  replay: returns-first-result
+audit:
+  level: required
+  category: data-mutation
+  target:
+    from: outputs
+    field: reminderScheduleId
+  targetKind: aggregate/reminders.reminder-schedule
+results:
+- id: result/schedule-reminder.scheduled
+  title: Scheduled
+  outcome: success
+  meaning: The reminder schedule was created.
+scenarios:
+- id: scenario/schedule-reminder.scheduling-a-reminder-succeeds
+  title: Scheduling a Reminder Succeeds
+  given: A TodoItemAdded integration event arrives.
+  when: Reminders schedules a reminder for the todo item.
+  then: The reminder schedule is stored in Pending state.
+  result: result/schedule-reminder.scheduled
+  exercises: []

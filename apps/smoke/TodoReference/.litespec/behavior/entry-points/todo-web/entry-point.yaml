@@ -1,0 +1,7 @@
+type: entry-point
+id: entry-point/todo-web
+title: Todo Web
+summary: Browser entry point for the TodoReference smoke suite.
+kind: web
+audience: Workspace Member
+routeBase: /

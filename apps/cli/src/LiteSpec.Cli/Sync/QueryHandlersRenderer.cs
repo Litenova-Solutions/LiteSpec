@@ -37,8 +37,7 @@ namespace LiteSpec.Cli.Sync;
 ///     empty <c>in</c>-lists. A simple declarative handler is sealed and non-partial; only a use
 ///     case whose record sets <c>customHandler: true</c> generates a partial handler declaring
 ///     <c>private partial Task&lt;{Result}&gt; ExecuteAsync(...)</c>, implemented in the hand-written companion.
-///     A hand-written handler in the
-///     use-case subtree suppresses generation unless the build bypasses suppression; every
+///     A hand-written handler anywhere under the Application UseCases subtree suppresses generation unless the build bypasses suppression; every
 ///     outcome records an audit entry when an audit sink is attached. Unsupported shapes
 ///     refuse with a sync error and write no file for that query.
 /// </summary>
@@ -267,9 +266,11 @@ static class QueryHandlersRenderer
     /// <summary>
     ///     Collects one generated handler file per supported query use case under
     ///     <c>Application/UseCases/{Aggregates|Module}/{Stem}/{Message}Handler.generated.cs</c>.
-    ///     A hand-written handler in the use-case subtree suppresses generation silently. An
-    ///     unsupported shape, dialect, source or mapping refuses with a sync error and writes no
-    ///     file for that query; sibling queries still render.
+    ///     A hand-written handler for the query message anywhere under the Application UseCases
+    ///     subtree suppresses generation silently, and a hand-written custom handler companion
+    ///     absorbs an unmapped filter input as a non-blocking warning. An unsupported shape,
+    ///     dialect, source or mapping otherwise refuses with a sync error and writes no file
+    ///     for that query; sibling queries still render.
     /// </summary>
     /// <param name="model">The built project model holding the use-case records.</param>
     /// <param name="target">The validated <c>query-handlers</c> sync target.</param>
@@ -350,8 +351,13 @@ static class QueryHandlersRenderer
             var moduleFolder = SyncPlan.ResolveDotnetFolder(model.Config.Root, target, module);
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", layerSegment, stem);
+            var useCasesFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases");
             var modulePascal = SyncNaming.ModulePascal(module);
-            var inspection = InspectUseCaseFolder(useCaseFolder, handlerName, messageName, modulePascal);
+
+            // A hand-written handler may stand anywhere under the Application UseCases
+            // subtree, including a shared handler file at its root, so the inspection
+            // scans that subtree and matches by handler and message name.
+            var inspection = InspectUseCaseFolder(useCasesFolder, handlerName, messageName, modulePascal);
             var targetPath = Path.Combine(useCaseFolder, handlerName + ".generated.cs");
             var targetRelative = RelativePathOf(model.Config.Root, targetPath);
 
@@ -472,7 +478,21 @@ static class QueryHandlersRenderer
                     null,
                     "shape-gate",
                     error));
-                (isWarning ? shapeWarnings : errors).Add(error!);
+
+                // A hand-written custom handler companion owns the query, including
+                // filter inputs the generated shape cannot map to a source member,
+                // such as a minimum-value range filter. Generation is skipped for
+                // this query and the refusal stays a non-blocking warning, so sync
+                // exits cleanly instead of failing on the unmapped input.
+                var absorbedByHandWrittenHandler = !isWarning
+                    && customHandler
+                    && inspection.HasCustomExecute
+                    && !inspection.HasHardSuppressor
+                    && !SyncPlan.CurrentOptions.BypassSuppression
+                    && error is not null
+                    && error.Contains("input '", StringComparison.Ordinal)
+                    && error.Contains("maps to no member of its source", StringComparison.Ordinal);
+                (isWarning || absorbedByHandWrittenHandler ? shapeWarnings : errors).Add(error!);
                 continue;
             }
 
@@ -2060,13 +2080,13 @@ static class QueryHandlersRenderer
     }
 
     /// <summary>
-    ///     Inspects the non-generated C# files of the use-case subtree with Roslyn: a non-partial
+    ///     Inspects the non-generated C# files of the Application UseCases subtree with Roslyn: a non-partial
     ///     handler type, a partial handler defining <c>HandleAsync</c>, or any type implementing
     ///     <c>IQueryHandler</c> for this message suppresses generation; a partial companion
     ///     defining <c>ExecuteAsync</c> with a body marks the custom handler companion present;
     ///     any type implementing <c>IParsedMessage</c> marks the query parser-backed.
     /// </summary>
-    /// <param name="useCaseFolder">The Application use-case folder of the query.</param>
+    /// <param name="useCaseFolder">The Application UseCases folder subtree to inspect.</param>
     /// <param name="handlerName">The handler class name.</param>
     /// <param name="messageName">The query message type name.</param>
     /// <param name="modulePascal">The PascalCase module name used to recognize module-scoped query session ports.</param>

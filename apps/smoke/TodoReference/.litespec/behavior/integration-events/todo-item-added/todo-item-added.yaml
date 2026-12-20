@@ -1,0 +1,26 @@
+type: integration-event
+id: integration-event/todo-item-added
+title: Todo Item Added
+summary: Outbound integration event published with primitive fields when a todo item is added.
+direction: send
+eventType: todo-reference.tasks.todo-item-added.v1
+source: /modules/tasks
+subject: todo-items/{todoItemId}
+fields:
+- name: todoItemId
+  type: text
+  meaning: The added todo item identifier serialized as UUID string.
+- name: todoListId
+  type: text
+  meaning: The parent todo list identifier serialized as UUID string.
+- name: title
+  type: text
+  meaning: The todo item title.
+- name: priority
+  type: integer
+  meaning: The numeric priority from 1 to 5.
+- name: occurredAt
+  type: date-time
+  meaning: The UTC timestamp when the item was added.
+translates: domain-event/todo-item.todo-item-added
+visibility: integration

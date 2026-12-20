@@ -1,0 +1,26 @@
+type: aggregate
+id: aggregate/reminders.reminder-schedule
+title: Reminder Schedule
+summary: A scheduled reminder linked to a todo item in the Tasks module.
+states:
+- name: Pending
+  meaning: The reminder is queued for delivery.
+- name: Sent
+  meaning: The reminder has been dispatched.
+transitions:
+- from: "-"
+  to: Pending
+  movedBy: use-case/reminders.schedule-reminder
+- from: Pending
+  to: Sent
+  movedBy: use-case/reminders.send-due-reminders
+data:
+- name: todoItemId
+  meaning: The todo item identifier referenced by the reminder.
+  classification: internal
+- name: remindAt
+  meaning: The scheduled UTC delivery timestamp.
+  classification: internal
+- name: state
+  meaning: The lifecycle state of the reminder schedule.
+  classification: internal

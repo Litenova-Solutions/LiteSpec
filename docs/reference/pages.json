@@ -1661,7 +1661,7 @@
       "path": "analyzers/rules/ls5018",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS5018: Code Disagrees With Synced Model Bridge",
+      "title": "LS5018: Code Disagrees with Synced Model Bridge",
       "intent": "",
       "sections": [
         "Reference",
@@ -2333,6 +2333,19 @@
       "style": "how-to",
       "area": "guide",
       "title": "Install the CLI",
+      "intent": "",
+      "sections": [
+        "Prerequisites",
+        "Procedure",
+        "Check"
+      ]
+    },
+    {
+      "file": "docs/guide/smoke-testing.md",
+      "path": "guide/smoke-testing",
+      "style": "how-to",
+      "area": "guide",
+      "title": "Smoke Testing",
       "intent": "",
       "sections": [
         "Prerequisites",

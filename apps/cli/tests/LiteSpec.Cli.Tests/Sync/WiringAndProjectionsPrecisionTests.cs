@@ -39,20 +39,119 @@ public sealed class WiringAndProjectionsPrecisionTests
         }
     }
 
-    /// <summary>Outbox wiring keeps its outbox, LiteBus, recurring job, and producer verification responsibilities after refusal delegation.</summary>
+    /// <summary>Module wiring owns the LiteBus configuration extension and its command contracts, while outbox wiring keeps the outbox configuration, recurring jobs, and producer verification.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void OutboxWiringKeepsOutboxAndLiteBusResponsibilities()
     {
-        var (_, outboxText) = RenderTasksWiring();
+        var (moduleText, outboxText) = RenderTasksWiring();
 
         Assert.Contains("public static class TasksOutboxWiring", outboxText);
         Assert.Contains("public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)", outboxText);
-        Assert.Contains("commands.Contracts.Register<AddTodoItemCommand>(\"tasks.add-todo-item\", 1);", outboxText);
-        Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", outboxText);
-        Assert.Contains("liteBus.AddOutbox(ConfigureGeneratedOutbox);", outboxText);
+        Assert.Contains("commands.Contracts.Register<AddTodoItemCommand>(\"tasks.add-todo-item\", 1);", moduleText);
+        Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", moduleText);
+        Assert.DoesNotContain("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", outboxText);
+        Assert.Contains("liteBus.AddOutbox(ConfigureGeneratedOutbox);", moduleText);
         Assert.Contains("public static void AddRecurringJobs(CommandModuleBuilder commands)", outboxText);
         Assert.Contains("public static void VerifyEventProducers(ICompositionModel composition)", outboxText);
+    }
+
+    /// <summary>Module wiring and outbox wiring compiled together declare each extension method exactly once, on the module wiring class, with no duplicate on the outbox wiring class.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleAndOutboxWiringDeclareEachExtensionMethodExactlyOnce()
+    {
+        var (moduleText, outboxText) = RenderTasksWiring();
+        var combined = moduleText + outboxText;
+
+        foreach (var signature in new[]
+        {
+            "public static IServiceCollection AddTasksGeneratedServices(this IServiceCollection services)",
+            "public static IServiceCollection AddGeneratedServices(this IServiceCollection services)",
+            "public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)",
+            "public static IServiceCollection AddTasksMessageContracts(this IServiceCollection services)",
+        })
+        {
+            Assert.Equal(1, CountOccurrences(combined, signature));
+            Assert.Contains(signature, moduleText);
+            Assert.DoesNotContain(signature, outboxText);
+        }
+
+        Assert.Contains("public sealed record RefusalProblemEntry", moduleText);
+        Assert.DoesNotContain("public sealed record RefusalProblemEntry", outboxText);
+        Assert.Contains("public sealed record ReactionFailurePolicyEntry", moduleText);
+        Assert.DoesNotContain("public sealed record ReactionFailurePolicyEntry", outboxText);
+        Assert.Contains("public sealed record OutboxHarvestEntry", outboxText);
+        Assert.Contains("public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)", outboxText);
+    }
+
+    /// <summary>A recurring-command job is registered by AddRecurringJobs through its generated registration type, with the job namespace imported and no duplicate options method.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecurringCommandJobIsRegisteredThroughAddRecurringJobs()
+    {
+        var spec = new ModuleWiringRenderer.LiteBusWiringSpec(
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            [
+                new ModuleWiringRenderer.RecurringJobEntry(
+                    "job/tasks.send-due-reminders",
+                    "SendDueReminders",
+                    "Library.Tasks.Application.Jobs.SendDueReminders",
+                    IntervalTicks: TimeSpan.FromMinutes(5).Ticks,
+                    Kind: "recurring-command"),
+            ],
+            []);
+        var uses = new List<ModuleWiringRenderer.WiredUseCase>
+        {
+            new("use-case/tasks.send-due-reminders", "command"),
+        };
+        var services = new ModuleWiringRenderer.GeneratedServices([], [], [], []);
+
+        var moduleText = ModuleWiringRenderer.RenderDotnet("tasks", [], uses, "Library.Tasks", services, spec);
+        var outboxText = ModuleWiringRenderer.RenderWiringClass(
+            "tasks",
+            "TasksOutboxWiring",
+            emitGeneratedCodeAttribute: true,
+            [],
+            uses,
+            "Library.Tasks",
+            services,
+            spec,
+            isOutboxWiring: true);
+
+        Assert.Contains("using Library.Tasks.Application.Jobs.SendDueReminders;", moduleText);
+        Assert.Contains("SendDueRemindersRecurringRegistration.Register(commands);", moduleText);
+        Assert.Equal(1, CountOccurrences(moduleText, "SendDueRemindersRecurringRegistration.Register(commands);"));
+        Assert.Contains("SendDueRemindersRecurringRegistration.Register(commands);", outboxText);
+        Assert.DoesNotContain("ConfigureSendDueRemindersOptions", moduleText);
+        Assert.DoesNotContain("ConfigureSendDueRemindersOptions", outboxText);
+    }
+
+    /// <summary>Module wiring rendered without a LiteBus specification delegates the outbox configuration and recurring jobs to the outbox wiring class instead of emitting an empty body.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleWiringWithoutLiteBusSpecificationDelegatesOutboxAndRecurringJobsToOutboxWiring()
+    {
+        var services = new ModuleWiringRenderer.GeneratedServices(
+            [],
+            [],
+            [new ModuleWiringRenderer.OutboxHarvestEntry("Library.Tasks.Domain.TodoLists.TodoList")],
+            []);
+        var uses = new List<ModuleWiringRenderer.WiredUseCase>
+        {
+            new("use-case/tasks.add-todo-item", "command"),
+        };
+
+        var moduleText = ModuleWiringRenderer.RenderDotnet("tasks", [], uses, "Library.Tasks", services);
+
+        Assert.Contains("TasksOutboxWiring.ConfigureGeneratedOutbox(outbox);", moduleText);
+        Assert.Contains("TasksOutboxWiring.AddRecurringJobs(commands);", moduleText);
+        Assert.DoesNotContain("outbox.HarvestDomainEvents<", moduleText);
     }
 
     /// <summary>A summary store configuration registers its summary document through ConfigureGeneratedProjections, which Configure invokes, while a non-summary configuration carries no projection method.</summary>
@@ -125,6 +224,8 @@ public sealed class WiringAndProjectionsPrecisionTests
         Assert.Contains("public static class RemindersOutboxWiring", bare);
         Assert.Contains("public static void ContributeGeneratedRefusals(IRefusalWriter refusals)", bare);
         Assert.Contains("public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)", bare);
+        Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", bare);
+        Assert.Contains("public static IServiceCollection AddGeneratedServices(this IServiceCollection services)", bare);
         Assert.DoesNotContain("RemindersModuleWiring.", bare);
         Assert.DoesNotContain("refusals.Map(", bare);
         Assert.DoesNotContain("catalog.Replace(", bare);
@@ -136,6 +237,8 @@ public sealed class WiringAndProjectionsPrecisionTests
 
         Assert.Contains("RemindersModuleWiring.ContributeGeneratedRefusals(refusals);", withUseCase);
         Assert.Contains("RemindersModuleWiring.ContributeGeneratedRefusalProblems(catalog);", withUseCase);
+        Assert.DoesNotContain("ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", withUseCase);
+        Assert.DoesNotContain("AddGeneratedServices(this IServiceCollection services)", withUseCase);
     }
 
     /// <summary>An unsubscribed module event is not staged, so no translator is generated for its domain event.</summary>

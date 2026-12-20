@@ -160,9 +160,7 @@ public static class HealthModuleWiring
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        outbox.HarvestDomainEvents<HealthCheck>(
-            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
-            aggregate => aggregate.DrainDomainEvents());
+        HealthOutboxWiring.ConfigureGeneratedOutbox(outbox);
     }
 
     /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
@@ -200,6 +198,7 @@ public static class HealthModuleWiring
     public static void AddRecurringJobs(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
+        HealthOutboxWiring.AddRecurringJobs(commands);
     }
 
     /// <summary>Asserts at host composition startup that every registered reaction handler's subscribed event in this module has a registered producer or outbound outbox decision in the composed host.</summary>

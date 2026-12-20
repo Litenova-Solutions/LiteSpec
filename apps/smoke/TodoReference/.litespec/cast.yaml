@@ -1,0 +1,13 @@
+type: cast
+id: cast/todo-reference
+title: Todo Reference Cast
+summary: Actors used in smoke scenarios.
+people:
+- id: person/alex
+  name: Alex
+  role: Workspace Member
+  meaning: A signed-in member managing todo lists and items.
+- id: person/guest
+  name: Guest
+  role: Public Viewer
+  meaning: An anonymous viewer reading public todo summaries.

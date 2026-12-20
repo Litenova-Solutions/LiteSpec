@@ -18,7 +18,6 @@ using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
-using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Events;
 using __NAMESPACE__.Health.Infrastructure.CheckInSender;
@@ -31,79 +30,10 @@ namespace __NAMESPACE__.Health;
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class HealthOutboxWiring
 {
-    /// <summary>One message contract the module publishes, for the generated registration helper.</summary>
-    /// <param name="UseCaseId">The use case identifier.</param>
-    /// <param name="Kind">The use case kind: command or query.</param>
-    public sealed record MessageContract(string UseCaseId, string Kind);
-
     /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>
     /// <param name="AggregateName">The harvested aggregate type name.</param>
     public sealed record OutboxHarvestEntry(string AggregateName);
 
-    /// <summary>One refusal problem catalog entry the module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>
-    /// <param name="Code">The refusal code.</param>
-    /// <param name="Status">The HTTP status the refusal answers with.</param>
-    /// <param name="Meaning">What the refusal says to the caller.</param>
-    /// <param name="Owner">The module name that declares the refusal.</param>
-    public sealed record RefusalProblemEntry(string Code, int Status, string Meaning, string Owner);
-
-    /// <summary>One declared failure policy for a reaction or recurring job.</summary>
-    /// <param name="RecordId">The reaction or job identifier.</param>
-    /// <param name="SourceKind">The record kind: reaction or job.</param>
-    /// <param name="Mode">The failure mode: retry, skip-and-log, or discard.</param>
-    /// <param name="MaxAttempts">The maximum delivery attempts when retrying.</param>
-    /// <param name="InitialDelay">The initial retry delay, or null.</param>
-    /// <param name="MaxDelay">The maximum retry delay, or null.</param>
-    /// <param name="Backoff">The retry backoff shape, or null.</param>
-    /// <param name="IfExhausted">The exhaustion policy, or null.</param>
-    /// <param name="DeadLetterAfter">The dead-letter window, or null.</param>
-    /// <param name="DeadLetterAction">The operator dead-letter action, or null.</param>
-    /// <param name="SurfacesIn">The entry point surfacing dead-lettered items, or null.</param>
-    /// <param name="Runbook">The runbook identifier for exhausted failures, or null.</param>
-    public sealed record ReactionFailurePolicyEntry(
-        string RecordId,
-        string SourceKind,
-        string Mode,
-        int? MaxAttempts,
-        TimeSpan? InitialDelay,
-        TimeSpan? MaxDelay,
-        string? Backoff,
-        string? IfExhausted,
-        TimeSpan? DeadLetterAfter,
-        string? DeadLetterAction,
-        string? SurfacesIn,
-        string? Runbook);
-
-    /// <summary>One declared recurring job registration summary.</summary>
-    /// <param name="JobId">The job identifier.</param>
-    /// <param name="Interval">The repeat interval, or null.</param>
-    /// <param name="Cron">The cron expression, or null.</param>
-    /// <param name="TimeZone">The IANA time zone identifier, or null.</param>
-    /// <param name="RunAtStartup">Whether the job runs at startup.</param>
-    /// <param name="LeaseName">The distributed lease name, or null.</param>
-    /// <param name="LeaseDuration">The distributed lease duration, or null.</param>
-    public sealed record RecurringJobPolicyEntry(
-        string JobId,
-        TimeSpan? Interval,
-        string? Cron,
-        string? TimeZone,
-        bool RunAtStartup,
-        string? LeaseName,
-        TimeSpan? LeaseDuration);
-
-    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
-    public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["health.check-in-unknown"] = HealthRefusalCodes.CheckInUnknown,
-    };
-
-    /// <summary>Every message contract the module publishes, in identifier order.</summary>
-    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>
-    {
-        new MessageContract("use-case/health.list-check-ins", "query"),
-        new MessageContract("use-case/health.read-check-in", "query"),
-        new MessageContract("use-case/health.record-check-in", "command"),
-    };
 
     /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>
     public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>
@@ -111,21 +41,6 @@ public static class HealthOutboxWiring
         new OutboxHarvestEntry("__NAMESPACE__.Health.Domain.HealthChecks.HealthCheck"),
     };
 
-    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>
-    public static readonly IReadOnlyList<RefusalProblemEntry> RefusalProblemCatalog = new List<RefusalProblemEntry>
-    {
-        new RefusalProblemEntry("health.check-in-unknown", 404, "The check-in the caller named is unknown.", "health"),
-    };
-
-    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>
-    {
-    };
-
-    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<RecurringJobPolicyEntry> RecurringJobPolicies = new List<RecurringJobPolicyEntry>
-    {
-    };
 
     /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>
     private static readonly IReadOnlySet<string> InboundEventTypes = new HashSet<string>(StringComparer.Ordinal)
@@ -137,10 +52,7 @@ public static class HealthOutboxWiring
     public static void AddHealthRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
     {
         ArgumentNullException.ThrowIfNull(registry);
-        foreach (var entry in RefusalMap)
-        {
-            registry[entry.Key] = entry.Value;
-        }
+        HealthModuleWiring.AddHealthRefusalMap(registry);
     }
 
     /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>
@@ -148,7 +60,7 @@ public static class HealthOutboxWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        refusals.Map(HealthRefusalCodes.CheckInUnknown, RefusalKind.NotFound, "The check-in the caller named is unknown.", retryable: false, owner: "health");
+        HealthModuleWiring.ContributeGeneratedRefusals(refusals);
     }
 
     /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
@@ -156,7 +68,7 @@ public static class HealthOutboxWiring
     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        catalog.Replace(HealthRefusalCodes.CheckInUnknown, 404, "The check-in the caller named is unknown.", "health");
+        HealthModuleWiring.ContributeGeneratedRefusalProblems(catalog);
     }
 
     /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
@@ -168,37 +80,6 @@ public static class HealthOutboxWiring
             aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
             aggregate => aggregate.DrainDomainEvents());
         outbox.IgnoreDomainEvent<HealthCheckCheckInRecordedDomainEvent>();
-    }
-
-    /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
-    /// <param name="liteBus">The LiteBus builder.</param>
-    /// <returns>The LiteBus builder.</returns>
-    public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)
-    {
-        ArgumentNullException.ThrowIfNull(liteBus);
-
-        liteBus.AddMessaging(messaging =>
-        {
-            ContributeGeneratedRefusals(messaging.Refusals);
-            messaging.ValidateComposition(VerifyEventProducers);
-        });
-        liteBus.AddCommands(commands =>
-        {
-            commands.RegisterFromAssembly(typeof(HealthOutboxWiring).Assembly);
-            commands.Contracts.Register<RecordCheckInCommand>("health.record-check-in", 1);
-            AddRecurringJobs(commands);
-        });
-        liteBus.AddQueries(queries =>
-        {
-            queries.RegisterFromAssembly(typeof(HealthOutboxWiring).Assembly);
-        });
-        liteBus.AddEvents(events =>
-        {
-            events.RegisterFromAssembly(typeof(HealthOutboxWiring).Assembly);
-        });
-        liteBus.AddOutbox(ConfigureGeneratedOutbox);
-
-        return liteBus;
     }
 
     /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>
@@ -325,43 +206,4 @@ public static class HealthOutboxWiring
         }
     }
 
-    /// <summary>Registers the module message contracts, so the module root keeps only DI and options wiring.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddHealthMessageContracts(this IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        foreach (var contract in MessageContracts)
-        {
-            services.AddSingleton(contract);
-        }
-
-        return services;
-    }
-
-    /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model readers, domain services, and translators, its marked options validated on start, and its outbox harvest and refusal problem catalog entries.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddHealthGeneratedServices(this IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<ICheckInSender, CheckInSenderAdapter>();
-        services.AddScoped<IHealthCheckRepository, MartenHealthCheckRepository>();
-        foreach (var entry in OutboxHarvestEntries)
-        {
-            services.AddSingleton(entry);
-        }
-        foreach (var entry in RefusalProblemCatalog)
-        {
-            services.AddSingleton(entry);
-        }
-        AddHealthMessageContracts(services);
-
-        return services;
-    }
-
-    /// <summary>Composable helper registering every generated service of the module, called by the generated module entry type.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddHealthGeneratedServices(services);
 }

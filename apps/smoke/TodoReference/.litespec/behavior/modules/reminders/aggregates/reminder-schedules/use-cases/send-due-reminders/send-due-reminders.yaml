@@ -1,0 +1,49 @@
+type: use-case
+id: use-case/reminders.send-due-reminders
+title: Send Due Reminders
+summary: Dispatches due pending reminders under a single-instance recurring command pass with positive hold duration.
+kind: command
+access:
+  grant: system
+  orSystem: true
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+inputs:
+- name: asOf
+  meaning: The UTC reference timestamp from the host clock.
+  type: date-time
+  required: true
+  origin: derived
+  source: clock
+  classification: internal
+outputs:
+- name: sentCount
+  meaning: Number of due reminders marked Sent.
+  type: integer
+writes:
+- aggregate/reminders.reminder-schedule
+consistency:
+  holdDuration: PT5M
+idempotency:
+  mode: state
+  recognizedBy: each reminder already being in Sent state
+audit:
+  level: required
+  category: data-mutation
+  target:
+    from: outputs
+    field: sentCount
+  targetKind: aggregate/reminders.reminder-schedule
+results:
+- id: result/send-due-reminders.sent
+  title: Sent
+  outcome: success
+  meaning: Due reminders were dispatched.
+scenarios:
+- id: scenario/send-due-reminders.sending-due-reminders-succeeds
+  title: Sending Due Reminders Succeeds
+  given: A Pending reminder is due.
+  when: The SendDueReminders recurring job executes.
+  then: The reminder transitions to Sent.
+  result: result/send-due-reminders.sent
+  exercises: []

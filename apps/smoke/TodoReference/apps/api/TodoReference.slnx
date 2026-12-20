@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/TodoReference.Kernel/TodoReference.Kernel.csproj" />
+    <Project Path="src/TodoReference.Platform/TodoReference.Platform.csproj" />
+    <Project Path="src/Modules/TodoReference.Tasks/TodoReference.Tasks.csproj" />
+    <Project Path="src/Modules/TodoReference.Reminders/TodoReference.Reminders.csproj" />
+    <Project Path="src/Hosts/TodoReference.WebApi/TodoReference.WebApi.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/TodoReference.SmokeTests/TodoReference.SmokeTests.csproj" />
+  </Folder>
+</Solution>

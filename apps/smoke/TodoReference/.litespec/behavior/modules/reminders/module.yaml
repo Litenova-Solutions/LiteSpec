@@ -1,0 +1,12 @@
+type: module
+id: module/reminders
+title: Reminders
+summary: Reminders schedules and dispatches due reminders across module boundaries.
+dependsOn:
+- module/tasks
+covers:
+- Reacting to integration events from Tasks to schedule reminders.
+- Sending due reminders through a single-instance recurring command job.
+- Syncing the reminder inbox through a fan-out worker background service.
+excludes:
+- Owning todo lists or todo items, which belongs to Tasks.

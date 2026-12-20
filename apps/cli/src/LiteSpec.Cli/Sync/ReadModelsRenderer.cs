@@ -10,8 +10,9 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the read model the records declare: one flat sealed record per
-///     read model, internal in the module's ReadModels folder and public when
-///     emitted into a separate Contracts project, carrying the typed fields its
+///     read model, public in the module's ReadModels folder when a keyed
+///     cross-module reader exposes it and when emitted into a separate
+///     Contracts project, internal otherwise, carrying the typed fields its
 ///     record states, with the typed identifier of the aggregate it is keyed by
 ///     as its identity when no declared field already carries that identity, one
 ///     composite key struct when the record keys the model by a tuple of fields,
@@ -47,10 +48,11 @@ static class ReadModelsRenderer
 
     /// <summary>
     ///     Renders one read model as C#: the composite key struct when the record keys
-    ///     the model by a tuple, then an internal sealed record with one
-    ///     positional parameter per declared field in record order, the keyed
-    ///     aggregate's typed identifier first when no declared field already carries
-    ///     it, the composite key as <c>Id</c> first on a tuple-keyed model, and a
+    ///     the model by a tuple, then a sealed record with one positional parameter
+    ///     per declared field in record order, public when the model is keyed because
+    ///     its cross-module reader interface is public and internal otherwise, the
+    ///     keyed aggregate's typed identifier first when no declared field already
+    ///     carries it, the composite key as <c>Id</c> first on a tuple-keyed model, and a
     ///     <c>Version</c> parameter last when the dialect requires one. With
     ///     <see cref="ReadModel.UseClassStyle" /> the document renders as a sealed
     ///     class with one private-set property per parameter and a
@@ -62,7 +64,7 @@ static class ReadModelsRenderer
     /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
     /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
     /// <param name="target">Optional sync target resolving typed identifier placement.</param>
-    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project.</param>
+    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project; a keyed model is public regardless, because its reader interface is public.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(
         ReadModel model,
@@ -72,8 +74,15 @@ static class ReadModelsRenderer
         bool isPublic = false)
     {
         var pascal = SyncNaming.ModulePascal(model.Name);
+        // A keyed model is returned by the public cross-module reader interface
+        // in the Contracts namespace, so the document, its composite key struct,
+        // and its nested records must be public too. An internal document behind
+        // a public interface does not compile (CS0050). An unkeyed model gets no
+        // reader, so it stays internal unless a Contracts placement applies.
         var emitPublic = isPublic
             || @namespace.Contains(".Contracts.", StringComparison.Ordinal)
+            || model.KeyType is not null
+            || model.KeyFields.Count > 0
             || (projectModel is not null
                 && Identifiers.TrySplit(model.RecordId, out _, out var home, out var rmName)
                 && SyncPlan.HasSeparateContractsProject(projectModel, home ?? rmName));

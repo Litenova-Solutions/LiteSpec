@@ -33,3 +33,4 @@ To find where a record file lives, look it up in [Record Folders](../reference/f
 - [Write a Research Record](write-a-research-record.md): write one question's findings, each tied to its source and marked as stated or inferred.
 - [Build an Audit Trail](audit-trail.md): implement the audit extension on the .NET LiteBus pipeline, step by step.
 - [Add a Stack or an Extension](add-a-stack-or-extension.md): add a stack folder or an extension page to the release manifest.
+- [Smoke Testing](smoke-testing.md): run the Slim Todo Reference App smoke lane, which checks the generated files, builds the backend, runs the smoke tests, and checks the frontend types strictly.

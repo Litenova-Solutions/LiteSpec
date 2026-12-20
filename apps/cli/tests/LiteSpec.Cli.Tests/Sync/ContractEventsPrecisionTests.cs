@@ -5,7 +5,7 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves contract events refuse duplicate wire names and render primitive money pairs on integration events.</summary>
+/// <summary>Proves contract events refuse duplicate wire names, render primitive money pairs on integration events, and convert translated identifier fields declared as text to identifier text in the From factory.</summary>
 public sealed class ContractEventsPrecisionTests
 {
     /// <summary>An integration event money field renders as a decimal amount and a string currency code pair, with no domain money type or Kernel Values using.</summary>
@@ -318,4 +318,125 @@ public sealed class ContractEventsPrecisionTests
         Assert.DoesNotContain("Money", file.Content);
         Assert.DoesNotContain("Kernel.Values", file.Content);
     }
+
+    /// <summary>The From factory of an integration event reads a text field translated from a typed identifier domain field through its value text.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventFromFactoryConvertsTypedIdentifierFieldDeclaredAsText()
+    {
+        var text = RenderTextTranslation("string", "LoanId");
+
+        Assert.Contains("    string LoanId) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId.Value.ToString());", text);
+        Assert.DoesNotContain("domainEvent.LoanId,", text);
+        Assert.DoesNotContain("domainEvent.LoanId)", text);
+    }
+
+    /// <summary>The From factory of an integration event reads a text field translated from a plain identifier domain field through its text conversion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventFromFactoryConvertsGuidFieldDeclaredAsText()
+    {
+        var text = RenderTextTranslation("string", "Guid");
+
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId.ToString());", text);
+        Assert.DoesNotContain(".Value.ToString()", text);
+        Assert.DoesNotContain("domainEvent.LoanId,", text);
+    }
+
+    /// <summary>The From factory of an integration event reads a nullable text field translated from a nullable plain identifier domain field through conditional access.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventNullableGuidFromFactoryUsesConditionalAccess()
+    {
+        var text = RenderTextTranslation("string?", "Guid?");
+
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId?.ToString());", text);
+        Assert.DoesNotContain("domainEvent.LoanId.ToString()", text);
+    }
+
+    /// <summary>The From factory of an integration event reads a nullable text field translated from a nullable typed identifier domain field through conditional access to its value text.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventNullableTypedIdentifierFromFactoryUsesConditionalAccess()
+    {
+        var text = RenderTextTranslation("string?", "LoanId?");
+
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId?.Value.ToString());", text);
+    }
+
+    /// <summary>The From factory of an integration event copies a text field translated from a text domain field plainly, with no text conversion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventFromFactoryCopiesTextFieldTranslatedFromTextPlainly()
+    {
+        var text = RenderTextTranslation("string", "string");
+
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId);", text);
+        Assert.DoesNotContain("domainEvent.LoanId.ToString()", text);
+        Assert.DoesNotContain("domainEvent.LoanId.Value", text);
+    }
+
+    /// <summary>The From factory of an integration event without stated domain fields reads an identifier-named text field through its text conversion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventFromFactoryConvertsIdentifierNamedTextFieldWithoutDomainFields()
+    {
+        var text = RenderTextTranslation("string", null);
+
+        Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId.ToString());", text);
+    }
+
+    /// <summary>The sync plan From factory of an integration event converts translated identifier fields declared as text to identifier text, for a typed identifier source and a plain identifier source, and copies a text field plainly.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanIntegrationEventFromFactoryConvertsIdentifierFieldsDeclaredAsText()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "meaning": "A copy was lent to a reader.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "ownerId", "type": "id", "identifies": "actor/owner"}, {"name": "note", "type": "text"}]}""");
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "summary": "A copy was lent to a reader, published to other contexts.", "direction": "send", "eventType": "loan.borrowed", "source": "/lending/loans", "subject": "loans", "fields": [{"name": "loanId", "meaning": "The loan.", "classification": "business", "type": "text"}, {"name": "ownerId", "meaning": "The owner.", "classification": "business", "type": "text"}, {"name": "note", "meaning": "The note.", "classification": "business", "type": "text"}], "via": "entry-point/library-app", "compatibility": "v1", "translates": "domain-event/loan.loan-borrowed"}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, integrationEvent);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "contract-events"));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.Contains("    string LoanId,\n    string OwnerId,\n    string Note) : IEvent, IIntegrationEvent\n", file.Content);
+        Assert.Contains("            domainEvent.LoanId.Value.ToString(),\n            domainEvent.OwnerId.ToString(),\n            domainEvent.Note);", file.Content);
+        Assert.DoesNotContain("domainEvent.LoanId,", file.Content);
+        Assert.DoesNotContain("domainEvent.OwnerId,", file.Content);
+    }
+
+    /// <summary>One rendered integration contract event carrying one loanId field of the given contract type translated from one domain field of the given type, or from no stated domain field when the source type is null.</summary>
+    /// <param name="targetType">The contract field type as written.</param>
+    /// <param name="sourceType">The translated domain field type as written, or null for none stated.</param>
+    /// <returns>The rendered contract event file text.</returns>
+    private static string RenderTextTranslation(string targetType, string? sourceType) =>
+        ContractEventsRenderer.RenderDotnet(
+            new ContractEventsRenderer.ContractEvent(
+                "integration-event/lending.loan-borrowed",
+                "LoanBorrowedIntegrationEvent",
+                "A copy was lent to a reader, published to other contexts.",
+                [
+                    new DomainEventsRenderer.DomainEventField("loanId", targetType),
+                ],
+                EventType: "loan.borrowed",
+                Source: "/lending/loans",
+                Subject: null,
+                DomainEventType: "LoanBorrowedDomainEvent",
+                DomainEventNamespace: "Library.Lending.Domain.Loans.Events",
+                TranslatedFields: ["loanId"],
+                IsIntegrationEvent: true,
+                TranslatedDomainFields: sourceType is null
+                    ? null
+                    : new DomainEventsRenderer.DomainEventField[] { new("loanId", sourceType) }),
+            "Library.Lending.Contracts.Loans.Events");
 }

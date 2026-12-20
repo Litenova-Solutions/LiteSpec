@@ -1,0 +1,10 @@
+type: product
+id: product/todo-reference
+title: Todo Reference
+summary: A strictly bounded two-module todo and reminder reference application for end-to-end LiteSpec factory verification.
+vision: Verify closed-world YAML modeling, enterprise code generation, Roslyn analyzers, OpenAPI schema export, runtime HTTP/outbox/job execution, and strict TypeScript compilation in one slim smoke suite.
+audiences:
+- name: Workspace Member
+  meaning: A signed-in user managing todo lists and todo items.
+- name: Public Viewer
+  meaning: An unauthenticated or system caller reading a public todo summary.

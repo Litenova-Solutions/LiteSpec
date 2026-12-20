@@ -1,0 +1,80 @@
+type: use-case
+id: use-case/tasks.create-todo-list
+title: Create Todo List
+summary: Creates a new todo list for the signed-in account with conflict idempotency, recent sign-in enforcement, and a runtime audit reason.
+kind: command
+access:
+  grant: signed-in
+  recentSignInWindow: PT15M
+  tenant: none
+  tenantReason: TodoReference is a single-tenant smoke application.
+via:
+- entry-point/todo-web
+http:
+  method: POST
+  route: /api/tasks/todo-lists
+  created: /api/tasks/todo-lists/{todoListId}
+inputs:
+- name: todoListId
+  meaning: The client-supplied or generated todo list identifier.
+  type: id
+  identifies: aggregate/tasks.todo-list
+  required: true
+  origin: caller
+  classification: internal
+- name: actingAccountId
+  meaning: The authenticated caller account resolved from the HTTP session.
+  type: id
+  required: true
+  origin: derived
+  source: session
+  classification: internal
+- name: title
+  meaning: The display title of the todo list.
+  type: text
+  required: true
+  minLength: 1
+  maxLength: 120
+  origin: caller
+  classification: internal
+outputs:
+- name: todoListId
+  meaning: The created todo list identifier.
+  type: id
+  identifies: aggregate/tasks.todo-list
+- name: state
+  meaning: The active state code of the new todo list.
+  type: text
+writes:
+- aggregate/tasks.todo-list
+idempotency:
+  mode: create-conflict
+  key: "{todoListId}"
+  scope: global
+audit:
+  level: required
+  category: data-mutation
+  target:
+    from: outputs
+    field: todoListId
+  targetKind: aggregate/tasks.todo-list
+  reasonSource: runtime
+results:
+- id: result/create-todo-list.created
+  title: Created
+  outcome: success
+  meaning: The todo list was created.
+- id: result/create-todo-list.already-exists
+  title: Already Exists
+  outcome: refusal
+  code: tasks.todo-list-already-exists
+  status: 409
+  meaning: A todo list with this identifier already exists.
+scenarios:
+- id: scenario/create-todo-list.creating-a-list-succeeds
+  title: Creating a Todo List Succeeds
+  given: Alex is signed in recently.
+  when: Alex creates a todo list named Weekend Errands.
+  then: The todo list is stored in Active state.
+  result: result/create-todo-list.created
+  exercises: []

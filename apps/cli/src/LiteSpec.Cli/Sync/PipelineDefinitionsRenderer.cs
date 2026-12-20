@@ -1954,6 +1954,26 @@ static class PipelineDefinitionsRenderer
         return names;
     }
 
+    /// <summary>The input member names the message record carries, in PascalCase: every top-level declared input except a derived server-only input, which the server mints instead of the caller, mirroring the message fields the use-case-messages sync renders.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The input member names on the message record.</returns>
+    private static HashSet<string> MessageInputNamesOf(Record useCase)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in useCase.Objects(RecordFields.Inputs))
+        {
+            if (TextOf(entry, RecordFields.Name) is { Length: > 0 } name
+                && SyncPlan.IsTopLevelFieldName(name)
+                && !string.Equals(TextOf(entry, RecordFields.Origin), "derived", StringComparison.Ordinal))
+            {
+                names.Add(Naming.Pascal(name));
+            }
+        }
+
+        return names;
+    }
+
     /// <summary>The declared type of one input member in PascalCase, or null when the record declares no such input or states no type for it.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="member">The input member name in PascalCase.</param>
@@ -2540,7 +2560,7 @@ static class PipelineDefinitionsRenderer
         return lines;
     }
 
-    /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position, its stated release condition, and its non-default scope, or the exemption of a state, none, create-conflict or state-exempt mode.</summary>
+    /// <summary>The idempotency declaration of a command: the keyed declaration with its replay position, its stated release condition, and its non-default scope, the context-keyed declaration when the stated key names an input the command does not carry, or the exemption of a state, none, create-conflict or state-exempt mode.</summary>
     /// <param name="useCase">The use case record.</param>
     /// <param name="message">The message type name.</param>
     /// <param name="idempotency">The idempotency object, or null when the record states none.</param>
@@ -2566,7 +2586,12 @@ static class PipelineDefinitionsRenderer
                 "LiteBus 8.2.0 requires ReplayResult = true for a command that returns a result. Change the record's replay to returns-first-result or acts-again, or remove its outputs.");
         }
 
-        var declaration = $"IdempotencyDeclaration.KeyedBy<{message}>({KeySelector(TextOf(idempotency, "key"), DeclaredInputNames(useCase))})";
+        var key = TextOf(idempotency, "key");
+        var declaredInputs = DeclaredInputNames(useCase);
+        var messageInputs = MessageInputNamesOf(useCase);
+        var declaration = KeyReferencesMissingInput(key, declaredInputs.Count > 0, messageInputs)
+            ? "IdempotencyDeclaration.KeyedByContext()"
+            : $"IdempotencyDeclaration.KeyedBy<{message}>({KeySelector(key, messageInputs, declaredInputs.Count > 0)})";
         var releaseWhen = ReleaseWhenOf(idempotency);
         string? replayPart = null;
 
@@ -2680,17 +2705,40 @@ static class PipelineDefinitionsRenderer
         return message + "Result";
     }
 
-    /// <summary>The key lambda of a keyed idempotency: the key template with each placeholder read from the command, a placeholder naming no declared input staying literal when the record declares inputs.</summary>
+    /// <summary>Whether one key template names an input the message record does not carry, such as a derived server-only input, so no selector can read it from the command and the declaration keys by the caller-supplied context key instead.</summary>
     /// <param name="key">The key template the record states, or null.</param>
-    /// <param name="declaredInputs">The declared input member names of the valid command, in PascalCase.</param>
+    /// <param name="validate">Whether the record declares inputs to check the placeholders against; a record with none leaves the stated key trusted as written.</param>
+    /// <param name="messageInputs">The input member names on the message record, in PascalCase.</param>
+    /// <returns>True when a placeholder root names no carried input.</returns>
+    private static bool KeyReferencesMissingInput(string? key, bool validate, HashSet<string> messageInputs)
+    {
+        if (!validate || string.IsNullOrEmpty(key))
+        {
+            return false;
+        }
+
+        foreach (var placeholder in PlaceholderNames(key, out _))
+        {
+            if (!messageInputs.Contains(Naming.Pascal(placeholder.Split('.')[0])))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The key lambda of a keyed idempotency: the key template with each placeholder read from the command, a placeholder naming no carried input staying literal when the record declares inputs.</summary>
+    /// <param name="key">The key template the record states, or null.</param>
+    /// <param name="messageInputs">The input member names on the message record, in PascalCase.</param>
+    /// <param name="validate">Whether the record declares inputs to check the placeholders against; a record with none leaves the stated key trusted as written.</param>
     /// <returns>The key selector expression.</returns>
-    private static string KeySelector(string? key, HashSet<string> declaredInputs)
+    private static string KeySelector(string? key, HashSet<string> messageInputs, bool validate = false)
     {
         var template = SyncNaming.EscapeLiteral(key ?? string.Empty);
         var names = new List<string>();
         var builder = new StringBuilder();
         var index = 0;
-        var validate = declaredInputs.Count > 0;
 
         while (index < template.Length)
         {
@@ -2716,7 +2764,7 @@ static class PipelineDefinitionsRenderer
 
             var rootProperty = property.Split('.')[0];
 
-            if (validate && !declaredInputs.Contains(rootProperty))
+            if (validate && !messageInputs.Contains(rootProperty))
             {
                 builder.Append("{{");
                 builder.Append(placeholder);

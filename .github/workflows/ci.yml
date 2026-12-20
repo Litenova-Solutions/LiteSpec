@@ -19,7 +19,9 @@ name: CI
 # from the packages on each operating system, both the way a consumer does. The playwright
 # contracts job runs the page contracts on every pull request, and the playwright stress job
 # runs the component stress suite in four parallel shards on pull requests that change the
-# UI Registry or its preview, and on the daily schedule.
+# UI Registry or its preview, and on the daily schedule. The todo-smoke job builds the CLI and
+# the analyzers, then runs the Slim Todo Reference App smoke lane, so a generator or analyzer
+# break fails the change that introduced it.
 #
 # The native, release-assets, distros and tool jobs run their full platform
 # matrices only on release branches, version tags, the daily schedule and
@@ -123,6 +125,39 @@ jobs:
           mapfile -t filters < <(.github/scripts/test-shard.sh ${{ matrix.shard }} 10)
           echo "Shard ${{ matrix.shard }} runs $(( ${#filters[@]} / 2 )) test classes."
           dotnet test --solution LiteSpec.slnx --configuration ${{ inputs.configuration }} --no-build --ignore-exit-code 8 "${filters[@]}"
+
+  # Builds the CLI and the analyzers, installs the workspace dependencies that hold a
+  # repository-local TypeScript compiler, then runs the Slim Todo Reference App smoke lane.
+  # The build uses the default configuration because the smoke script reads the compiled CLI
+  # with --no-build and builds and tests the smoke app in that same configuration.
+  todo-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    needs: web-assets
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up the .NET SDK
+        uses: ./.github/actions/setup-sdk
+
+      - name: Set up Node.js and pnpm
+        uses: ./.github/actions/setup-node
+
+      - name: Fetch the frontend reader and the book client
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-assets
+          path: apps/cli
+
+      - name: Install the workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the CLI and the analyzers
+        run: dotnet build LiteSpec.slnx
+
+      - name: Run the Slim Todo Reference App smoke lane
+        run: bash apps/smoke/TodoReference/run-smoke.sh
 
   # Checks the standard itself: the provision index, the repository validation and whitespace.
   standards:

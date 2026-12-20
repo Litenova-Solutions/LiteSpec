@@ -13,5 +13,5 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.D
 internal sealed class RecordCheckInCommandIdempotencyDefinition : IIdempotencyDefinition<RecordCheckInCommand>
 {
     /// <summary>Gets the idempotency the pipeline enforces for the message.</summary>
-    public IdempotencyDeclaration Idempotency => IdempotencyDeclaration.KeyedBy<RecordCheckInCommand>(static command => command.CheckInId.ToString()) with { ReplayResult = true };
+    public IdempotencyDeclaration Idempotency => IdempotencyDeclaration.KeyedByContext() with { ReplayResult = true };
 }

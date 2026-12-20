@@ -24,11 +24,14 @@ namespace LiteSpec.Cli.Sync;
 ///     delegating to <see cref="ContractEventsRenderer"/>'s <c>From</c> factory while
 ///     preserving domain-event or deterministic message identities across retries, plus
 ///     one sealed generated <c>Generated/OutboxWiring.generated.cs</c> per module
-///     carrying <c>ConfigureGeneratedOutbox</c>, <c>ConfigureGeneratedLiteBus</c>,
-///     <c>AddRecurringJobs</c>, <c>AddGeneratedServices</c>, and <c>VerifyEventProducers</c>,
-///     and delegating refusal contribution to the module wiring class of the same
-///     module when that class is generated, which alone registers the refusal map
-///     and the refusal problem catalog.
+///     carrying <c>ConfigureGeneratedOutbox</c>, <c>AddRecurringJobs</c>, and
+///     <c>VerifyEventProducers</c>, and delegating refusal contribution to the module
+///     wiring class of the same module when that class is generated, which alone
+///     registers the refusal map, the refusal problem catalog, and the module
+///     extension methods (<c>Add{Module}GeneratedServices</c>,
+///     <c>AddGeneratedServices</c>, <c>ConfigureGeneratedLiteBus</c>, and
+///     <c>Add{Module}MessageContracts</c>); a module with no module wiring class
+///     keeps those extension methods on its outbox class as the standalone owner.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class OutboxWiringRenderer
@@ -1042,7 +1045,7 @@ static class OutboxWiringRenderer
         return policies;
     }
 
-    /// <summary>Reads scheduled recurring job configurations for one module.</summary>
+    /// <summary>Reads scheduled and recurring-command job configurations for one module.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>outbox-wiring</c> sync target.</param>
     /// <param name="module">The owning module name.</param>
@@ -1065,9 +1068,10 @@ static class OutboxWiringRenderer
                 continue;
             }
 
-            var kind = job.Field(RecordFields.Kind) ?? "scheduled";
+            var kind = (job.Field(RecordFields.Kind) ?? "scheduled").Trim();
 
-            if (!string.Equals(kind, "scheduled", StringComparison.Ordinal))
+            if (!string.Equals(kind, "scheduled", StringComparison.Ordinal)
+                && !string.Equals(kind, "recurring-command", StringComparison.Ordinal))
             {
                 continue;
             }
@@ -1080,9 +1084,22 @@ static class OutboxWiringRenderer
             var runAtStartup = false;
             string? tzLiteral = null;
 
+            JsonElement? scheduleNode = null;
+
             if (job.Raw.ValueKind == JsonValueKind.Object
-                && job.Raw.TryGetProperty(RecordFields.Schedule, out var schedule)
-                && schedule.ValueKind == JsonValueKind.Object)
+                && job.Raw.TryGetProperty(RecordFields.Schedule, out var scheduleProperty)
+                && scheduleProperty.ValueKind == JsonValueKind.Object)
+            {
+                scheduleNode = scheduleProperty;
+            }
+            else if (job.Raw.ValueKind == JsonValueKind.Object
+                && job.Raw.TryGetProperty("cadence", out var cadenceProperty)
+                && cadenceProperty.ValueKind == JsonValueKind.Object)
+            {
+                scheduleNode = cadenceProperty;
+            }
+
+            if (scheduleNode is { } schedule)
             {
                 var everyRaw = SyncPlan.EntryText(schedule, RecordFields.Every);
 
@@ -1129,6 +1146,28 @@ static class OutboxWiringRenderer
                             tzLiteral = tzDefault.GetString();
                         }
                     }
+                }
+            }
+
+            if (scheduleNode is null
+                && job.Raw.ValueKind == JsonValueKind.Object
+                && job.Raw.TryGetProperty("cadence", out var cadenceNode)
+                && cadenceNode.ValueKind == JsonValueKind.String
+                && cadenceNode.GetString() is { Length: > 0 } cadenceText)
+            {
+                var cadenceValue = cadenceText.Trim();
+
+                if (ReactionDispatchRenderer.TryParseIsoDuration(cadenceValue, out var parsedCadence))
+                {
+                    intervalTicks = parsedCadence.Ticks;
+                }
+                else if (string.Equals(cadenceValue, "startup", StringComparison.OrdinalIgnoreCase))
+                {
+                    runAtStartup = true;
+                }
+                else
+                {
+                    cron = cadenceValue;
                 }
             }
 
@@ -1207,7 +1246,8 @@ static class OutboxWiringRenderer
                 primaryCommandType,
                 primaryCommandNs,
                 canInstantiate,
-                errorBackoffTicks));
+                errorBackoffTicks,
+                kind));
         }
 
         return jobs;

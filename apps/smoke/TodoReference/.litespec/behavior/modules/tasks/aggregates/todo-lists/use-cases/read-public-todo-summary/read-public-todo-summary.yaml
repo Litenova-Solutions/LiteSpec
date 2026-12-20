@@ -1,0 +1,59 @@
+type: use-case
+id: use-case/tasks.read-public-todo-summary
+title: Read Public Todo Summary
+summary: Reads a tenantless public summary of a todo list for anonymous viewers or system callers.
+kind: query
+access:
+  grant: public
+  orSystem: true
+  tenant: none
+  tenantReason: Public todo summaries are shared outside tenant boundaries.
+via:
+- entry-point/todo-web
+http:
+  method: GET
+  route: /api/public/todo-lists/{todoListId}/summary
+inputs:
+- name: todoListId
+  meaning: The public todo list identifier.
+  type: id
+  identifies: aggregate/tasks.todo-list
+  required: true
+  origin: caller
+  classification: internal
+outputs:
+  include:
+    summary:
+      fields:
+      - name: todoListId
+        meaning: The summarized todo list identifier.
+        type: id
+        identifies: aggregate/tasks.todo-list
+      - name: title
+        meaning: The todo list title.
+        type: text
+      - name: totalItems
+        meaning: Count of todo items in the list.
+        type: integer
+      classification: internal
+      reads:
+      - read-model/tasks.todo-list-summary
+      freshness:
+        mode: immediate
+paging:
+  mode: none
+reads:
+- read-model/tasks.todo-list-summary
+results:
+- id: result/read-public-todo-summary.read
+  title: Read
+  outcome: success
+  meaning: The public todo summary was returned.
+scenarios:
+- id: scenario/read-public-todo-summary.guest-reads-public-summary
+  title: Guest Reads Public Todo Summary
+  given: A todo list summary exists.
+  when: Guest requests the public todo summary.
+  then: The summary returns the list title and total item count.
+  result: result/read-public-todo-summary.read
+  exercises: []

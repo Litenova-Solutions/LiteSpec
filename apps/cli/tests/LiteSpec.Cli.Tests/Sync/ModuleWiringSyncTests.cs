@@ -143,8 +143,9 @@ public sealed class ModuleWiringSyncTests
 
     /// <summary>
     ///     Outbox wiring generates IDomainEventTranslator classes delegating to ContractEventsRenderer's From(...)
-    ///     factory while preserving domain-event / outbox message IDs across retries, plus ConfigureGeneratedOutbox,
-    ///     ContributeGeneratedRefusals, ContributeGeneratedRefusalProblems, ConfigureGeneratedLiteBus, and AddRecurringJobs.
+    ///     factory while preserving domain-event / outbox message IDs across retries, plus ConfigureGeneratedOutbox;
+    ///     module wiring owns ConfigureGeneratedLiteBus, the generated services registration and the refusal
+    ///     registration the outbox helpers delegate to, while AddRecurringJobs registers jobs from outbox wiring.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -175,6 +176,10 @@ public sealed class ModuleWiringSyncTests
         var wiringFile = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal));
         var wiring = wiringFile.Content;
 
+        var modulePlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+        Assert.Empty(modulePlan.Errors);
+        var moduleWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+
         Assert.Contains("public static class SpendingOutboxWiring", wiring);
         Assert.Contains("outbox.HarvestDomainEvents<Claimwick.Spending.Domain.Expenses.Expense>(", wiring);
         Assert.Contains("outbox.IgnoreDomainEvent<ExpenseArchivedDomainEvent>();", wiring);
@@ -190,20 +195,38 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("SpendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);", wiring);
         Assert.DoesNotContain("refusals.Map(", wiring);
         Assert.DoesNotContain("catalog.Replace(", wiring);
-        Assert.Contains("liteBus.AddCommands(commands =>", wiring);
-        Assert.Contains("commands.Contracts.Register<SubmitExpenseCommand>(\"spending.submit-expense\", 1);", wiring);
-        Assert.Contains("AddRecurringJobs(commands);", wiring);
-        Assert.Contains("liteBus.AddQueries(queries =>", wiring);
-        Assert.Contains("liteBus.AddEvents(events =>", wiring);
-        Assert.Contains("events.Contracts.Register<ExpenseSubmittedIntegrationEvent>(\"spending.expense-submitted\", 1);", wiring);
-        Assert.Contains("liteBus.AddOutbox(ConfigureGeneratedOutbox);", wiring);
         Assert.Contains("options.Schedule = CronSchedules.FromExpression(\"0 2 * * *\", TimeZoneInfo.FindSystemTimeZoneById(\"UTC\"));", wiring);
         Assert.Contains("options.RequireLease = true;", wiring);
         Assert.Contains("options.LeaseName = \"spending.sweep-overdue\";", wiring);
         Assert.Contains("options.ErrorBackoff = TimeSpan.FromSeconds(15);", wiring);
-        Assert.Contains("services.AddScoped<IDomainEventTranslator<ExpenseSubmittedDomainEvent>, ExpenseSubmittedTranslator>();", wiring);
-        Assert.Contains("public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddSpendingGeneratedServices(services);", wiring);
-        Assert.Contains("new ReactionFailurePolicyEntry(\"reaction/spending.notify-approver\", \"reaction\", \"retry\", 5, TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(10), \"exponential\", \"dead-letter\", TimeSpan.FromDays(1), \"Notify finance operations.\", \"entry-point/finance-ops\", null)", wiring);
+        Assert.Contains("public static void AddRecurringJobs(CommandModuleBuilder commands)", wiring);
+        Assert.Contains("public static void VerifyEventProducers(ICompositionModel composition)", wiring);
+        Assert.DoesNotContain("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", wiring);
+        Assert.DoesNotContain("liteBus.AddCommands(", wiring);
+        Assert.DoesNotContain("commands.Contracts.Register<", wiring);
+        Assert.DoesNotContain("events.Contracts.Register<", wiring);
+        Assert.DoesNotContain("services.AddScoped<IDomainEventTranslator<", wiring);
+        Assert.DoesNotContain("AddSpendingGeneratedServices", wiring);
+        Assert.DoesNotContain("new ReactionFailurePolicyEntry(", wiring);
+
+        Assert.Contains("public static class SpendingModuleWiring", moduleWiring);
+        Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", moduleWiring);
+        Assert.Contains("liteBus.AddCommands(commands =>", moduleWiring);
+        Assert.Contains("commands.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
+        Assert.Contains("new MessageContract(\"use-case/spending.submit-expense\", \"command\"),", moduleWiring);
+        Assert.Contains("AddRecurringJobs(commands);", moduleWiring);
+        Assert.Contains("liteBus.AddQueries(queries =>", moduleWiring);
+        Assert.Contains("liteBus.AddEvents(events =>", moduleWiring);
+        Assert.Contains("events.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
+        Assert.Contains("liteBus.AddOutbox(ConfigureGeneratedOutbox);", moduleWiring);
+        Assert.Contains("SpendingOutboxWiring.ConfigureGeneratedOutbox(outbox);", moduleWiring);
+        Assert.Contains("SpendingOutboxWiring.AddRecurringJobs(commands);", moduleWiring);
+        Assert.Contains("public static IServiceCollection AddSpendingGeneratedServices(this IServiceCollection services)", moduleWiring);
+        Assert.Contains("public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddSpendingGeneratedServices(services);", moduleWiring);
+        Assert.Contains("public sealed record ReactionFailurePolicyEntry(", moduleWiring);
+        Assert.Contains("refusals.Map(SpendingRefusalCodes.BudgetExceeded, RefusalKind.Conflict, \"The expense exceeds the category budget.\", retryable: false, owner: \"spending\");", moduleWiring);
+        Assert.Contains("catalog.Replace(SpendingRefusalCodes.BudgetExceeded, 409, \"The expense exceeds the category budget.\", \"spending\");", moduleWiring);
+        Assert.Contains("new RefusalProblemEntry(\"spending.budget-exceeded\", 409, \"The expense exceeds the category budget.\", \"spending\"),", moduleWiring);
     }
 
     /// <summary>The generated module entry type is a public partial class implementing IModule by delegating to the wiring helpers, declares the ConfigureCustomAdapters hook, and calls each store configuration under the marten binding.</summary>
@@ -1398,8 +1421,9 @@ public sealed class ModuleWiringSyncTests
     }
 
     /// <summary>
-    ///     OutboxWiringRenderer prefers the actual declared namespace of a hand-written command message
-    ///     and skips registering command contracts and usings when no hand-written or generated message exists.
+    ///     Command registration sits on module wiring by assembly registration: neither wiring file references the
+    ///     default Inputs namespace for a hand-written command declared under a custom namespace, and a use case
+    ///     with no hand-written or generated message type registers no command type.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -1438,11 +1462,26 @@ public sealed class ModuleWiringSyncTests
 
         Assert.Empty(errors);
         var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
-        Assert.Contains("using Claimwick.Spending.Application.CustomCommands;", wiring);
+
+        var modulePlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
+        Assert.Empty(modulePlan.Errors);
+        var moduleWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+
+        Assert.Contains("public static class SpendingOutboxWiring", wiring);
         Assert.DoesNotContain("SubmitExpense.Inputs", wiring);
-        Assert.Contains("commands.Contracts.Register<SubmitExpenseCommand>(\"spending.submit-expense\", 1);", wiring);
         Assert.DoesNotContain("GhostActionCommand", wiring);
         Assert.DoesNotContain("GhostAction.Inputs", wiring);
+        Assert.DoesNotContain("commands.Contracts.Register<", wiring);
+        Assert.DoesNotContain("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", wiring);
+
+        Assert.Contains("public static class SpendingModuleWiring", moduleWiring);
+        Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", moduleWiring);
+        Assert.Contains("commands.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
+        Assert.Contains("new MessageContract(\"use-case/spending.submit-expense\", \"command\"),", moduleWiring);
+        Assert.DoesNotContain("SubmitExpense.Inputs", moduleWiring);
+        Assert.DoesNotContain("SubmitExpenseCommand", moduleWiring);
+        Assert.DoesNotContain("GhostActionCommand", moduleWiring);
+        Assert.DoesNotContain("GhostAction.Inputs", moduleWiring);
     }
 
     /// <summary>
@@ -1569,8 +1608,9 @@ public sealed class ModuleWiringSyncTests
 
     /// <summary>
     ///     When hand-written contract events carry <c>[MessageContract]</c> under custom class names and namespaces,
-    ///     the generated contract-event files are still emitted for every record, while OutboxWiringRenderer registers
-    ///     and translates using the hand-written types and the combined sources compile cleanly.
+    ///     the generated contract-event files are still emitted for every record, while outbox wiring registers the
+    ///     hand-written types on the outbox contracts and translates using them, module wiring registers them by
+    ///     assembly, and the combined sources compile cleanly.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -1668,17 +1708,24 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains(contractPlan.Files, f => f.AbsolutePath.EndsWith("WebhookReceivedIntegrationEvent.generated.cs", StringComparison.Ordinal));
 
         var wiring = Assert.Single(outboxPlan.Files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var moduleWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Contracts.Custom;", wiring);
         Assert.Contains("outbox.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
-        Assert.Contains("events.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
         Assert.Contains("outbox.Contracts.Register<SubmittedExpenseInternalNotice>(\"spending.expense-submitted.module\", 1);", wiring);
-        Assert.Contains("events.Contracts.Register<SubmittedExpenseInternalNotice>(\"spending.expense-submitted.module\", 1);", wiring);
         Assert.Contains("outbox.Contracts.Register<AccountingWebhookArrived>(\"spending.webhook-received\", 1);", wiring);
-        Assert.Contains("events.Contracts.Register<AccountingWebhookArrived>(\"spending.webhook-received\", 1);", wiring);
         Assert.Contains("\"Claimwick.Spending.Contracts.Custom.AccountingWebhookArrived\",", wiring);
         Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", wiring);
         Assert.DoesNotContain("ExpenseSubmittedModuleEvent", wiring);
         Assert.DoesNotContain("WebhookReceivedIntegrationEvent", wiring);
+        Assert.DoesNotContain("events.Contracts.Register<", wiring);
+        Assert.DoesNotContain("commands.Contracts.Register<", wiring);
+        Assert.Contains("public static class SpendingModuleWiring", moduleWiring);
+        Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", moduleWiring);
+        Assert.Contains("events.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
+        Assert.Contains("commands.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
+        Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", moduleWiring);
+        Assert.DoesNotContain("ExpenseSubmittedModuleEvent", moduleWiring);
+        Assert.DoesNotContain("WebhookReceivedIntegrationEvent", moduleWiring);
 
         var translator = Assert.Single(outboxPlan.Files, f => f.AbsolutePath.EndsWith("ExpenseSubmittedTranslator.generated.cs", StringComparison.Ordinal)).Content;
         Assert.Contains("using Claimwick.Spending.Contracts.Custom;", translator);

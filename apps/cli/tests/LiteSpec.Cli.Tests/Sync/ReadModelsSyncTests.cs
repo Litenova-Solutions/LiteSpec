@@ -9,7 +9,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one flat read-model document per read-model record.</summary>
 public sealed class ReadModelsSyncTests
 {
-    /// <summary>A read model keyed by an aggregate renders as an internal sealed record carrying its declared fields, with no repeated identity parameter.</summary>
+    /// <summary>A read model keyed by an aggregate renders as a public sealed record carrying its declared fields, with no repeated identity parameter.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ReadModelRendersAsAFlatRecordWithItsDeclaredFields()
@@ -33,7 +33,7 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", text);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", text);
         Assert.Contains(
-            "internal sealed record ReimbursedLoan(\n"
+            "public sealed record ReimbursedLoan(\n"
             + "    LoanId LoanId,\n"
             + "    Money Amount);\n",
             text);
@@ -66,10 +66,10 @@ public sealed class ReadModelsSyncTests
         var second = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ShelfCounts");
 
         Assert.Equal(first, second);
-        Assert.Contains("internal readonly record struct ShelfCountKey(", first);
+        Assert.Contains("public readonly record struct ShelfCountKey(", first);
         Assert.Contains("    string ShelfLabel);", first);
         Assert.Contains(
-            "internal sealed record ShelfCount(\n"
+            "public sealed record ShelfCount(\n"
             + "    ShelfCountKey Id,\n"
             + "    string ShelfLabel,\n"
             + "    int CopyCount);\n",
@@ -96,7 +96,7 @@ public sealed class ReadModelsSyncTests
             Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoan.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
-        Assert.Contains("internal sealed record ReimbursedLoan(", file.Content);
+        Assert.Contains("public sealed record ReimbursedLoan(", file.Content);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", file.Content);
     }
 
@@ -254,7 +254,7 @@ public sealed class ReadModelsSyncTests
             "Library.Lending.ReadModels.ReimbursedLoans");
 
         Assert.Contains(
-            "internal sealed record ReimbursedLoan(\n"
+            "public sealed record ReimbursedLoan(\n"
             + "    LoanId LoanId,\n"
             + "    Money Amount,\n"
             + "    int Version);\n",
@@ -283,10 +283,10 @@ public sealed class ReadModelsSyncTests
                 UseClassStyle: true),
             "Library.Lending.ReadModels.ReimbursedLoans");
 
-        Assert.Contains("internal sealed class ReimbursedLoan\n{", text);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
         Assert.DoesNotContain("partial class ReimbursedLoan", text);
-        Assert.Contains("internal ReimbursedLoan(\n        LoanId loanId,\n        Money amount,\n        int version)", text);
-        Assert.Contains("    internal void ApplyUpdate(\n        LoanId loanId,\n        Money amount,\n        int version)", text);
+        Assert.Contains("public ReimbursedLoan(\n        LoanId loanId,\n        Money amount,\n        int version)", text);
+        Assert.Contains("    public void ApplyUpdate(\n        LoanId loanId,\n        Money amount,\n        int version)", text);
         Assert.Contains("        LoanId = loanId;", text);
         Assert.Contains("    public LoanId LoanId { get; private set; }", text);
         Assert.Contains("    public Money Amount { get; private set; }", text);
@@ -312,7 +312,7 @@ public sealed class ReadModelsSyncTests
         var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
 
         var file = Assert.Single(plan.Files);
-        Assert.Contains("internal sealed class ReimbursedLoan", file.Content);
+        Assert.Contains("public sealed class ReimbursedLoan", file.Content);
         Assert.Contains("public int Version { get; private set; }", file.Content);
         Assert.DoesNotContain("record ReimbursedLoan(", file.Content);
     }

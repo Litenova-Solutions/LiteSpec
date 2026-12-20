@@ -23,14 +23,14 @@ namespace Library.Lending;
 /// <summary>The generated wiring of the lending module: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
 public static class LendingModuleWiring
 {
+    /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>
+    /// <param name="AggregateName">The harvested aggregate type name.</param>
+    public sealed record OutboxHarvestEntry(string AggregateName);
+
     /// <summary>One message contract the module publishes, for the generated registration helper.</summary>
     /// <param name="UseCaseId">The use case identifier.</param>
     /// <param name="Kind">The use case kind: command or query.</param>
     public sealed record MessageContract(string UseCaseId, string Kind);
-
-    /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>
-    /// <param name="AggregateName">The harvested aggregate type name.</param>
-    public sealed record OutboxHarvestEntry(string AggregateName);
 
     /// <summary>One refusal problem catalog entry the module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>
     /// <param name="Code">The refusal code.</param>
@@ -187,15 +187,7 @@ public static class LendingModuleWiring
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        outbox.HarvestDomainEvents<Copy>(
-            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
-            aggregate => aggregate.DrainDomainEvents());
-        outbox.HarvestDomainEvents<Hold>(
-            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
-            aggregate => aggregate.DrainDomainEvents());
-        outbox.HarvestDomainEvents<Loan>(
-            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
-            aggregate => aggregate.DrainDomainEvents());
+        LendingOutboxWiring.ConfigureGeneratedOutbox(outbox);
     }
 
     /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
@@ -233,6 +225,7 @@ public static class LendingModuleWiring
     public static void AddRecurringJobs(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
+        LendingOutboxWiring.AddRecurringJobs(commands);
     }
 
     /// <summary>Asserts at host composition startup that every registered reaction handler's subscribed event in this module has a registered producer or outbound outbox decision in the composed host.</summary>

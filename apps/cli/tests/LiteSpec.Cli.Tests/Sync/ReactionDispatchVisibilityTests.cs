@@ -522,6 +522,201 @@ public sealed class ReactionDispatchVisibilityTests
         Assert.Contains("outbox.TranslateDomainEvent<LoanLoanBorrowedDomainEvent, LoanLoanBorrowedTranslator>();", wiring.Content);
     }
 
+    /// <summary>A recurring-command job emits no schedule or job dispatch files under reaction-dispatch, because the recurring-jobs renderer owns that kind.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RecurringCommandJobIsSkippedByReactionDispatch()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ExtendLoanCommand(temp.Path),
+            Job(temp.Path, "expire-stale-loans", "Expire Stale Loans", "recurring-command"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+    }
+
+    /// <summary>A fan-out-worker job emits no schedule or job dispatch files under reaction-dispatch, because the recurring-jobs renderer owns that kind.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FanOutWorkerJobIsSkippedByReactionDispatch()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ExtendLoanCommand(temp.Path),
+            Job(temp.Path, "expire-stale-loans", "Expire Stale Loans", "fan-out-worker"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        Assert.Empty(plan.Files);
+    }
+
+    /// <summary>A scheduled job still emits its schedule and job dispatch files under reaction-dispatch, so the recurring-command and fan-out-worker skip stays specific to those kinds.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScheduledJobStillEmitsScheduleAndJobFilesInReactionDispatch()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            ExtendLoanCommand(temp.Path),
+            Job(temp.Path, "expire-stale-loans", "Expire Stale Loans", "scheduled"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        var schedule = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireStaleLoansSchedule.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("class ExpireStaleLoansSchedule", schedule.Content);
+        var jobFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExpireStaleLoansJob.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("class ExpireStaleLoansJob", jobFile.Content);
+        Assert.Contains("RunBatchAsync", jobFile.Content);
+    }
+
+    /// <summary>Trigger resolution succeeds for a home-less integration event and resolves the publisher module from the domain event it translates.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HomeLessIntegrationEventTriggerResolvesPublisherModuleFromTranslates()
+    {
+        using var temp = TestCli.Temp("sync");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            DomainBorrowedEvent(temp.Path),
+            HomeLessIntegrationBorrowedEvent(temp.Path));
+
+        var resolved = ResolveTrigger(model, "integration-event/loan-borrowed");
+
+        Assert.Equal("integration", resolved.Visibility);
+        Assert.Equal("integration-event", resolved.EventRecordType);
+        Assert.Equal("LoanBorrowedIntegrationEvent", resolved.EventType);
+        Assert.Contains("Lending", resolved.EventNamespace);
+        Assert.EndsWith(".Contracts.Loans.Events", resolved.EventNamespace, StringComparison.Ordinal);
+        Assert.Contains(resolved.Fields, field => field.Name == "extensionDays");
+    }
+
+    /// <summary>A reaction triggered by a home-less integration event generates a handler subscribed to the typed integration contract event.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HomeLessIntegrationEventReactionGeneratesIntegrationEventHandler()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            DomainBorrowedEvent(temp.Path),
+            HomeLessIntegrationBorrowedEvent(temp.Path),
+            ExtendLoanCommand(temp.Path),
+            Reaction(
+                temp.Path,
+                "reaction/lending.extend-on-integration-event",
+                "integration-event/loan-borrowed",
+                "Extend On Integration Event"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files);
+        Assert.Contains("IEventHandler<LoanBorrowedIntegrationEvent>", generated.Content);
+        Assert.DoesNotContain("ModuleEvent", generated.Content);
+    }
+
+    /// <summary>A text integration event field feeding a plain Guid command input emits a Guid.Parse conversion of the event property.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TextIntegrationEventFieldMapsToGuidCommandInputViaGuidParse()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            DomainBorrowedEvent(temp.Path),
+            TextLoanIntegrationEvent(temp.Path),
+            GuidLoanCommand(temp.Path, loanIdRequired: true),
+            Reaction(
+                temp.Path,
+                "reaction/lending.extend-on-integration-event",
+                "integration-event/lending.loan-borrowed",
+                "Extend On Integration Event"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files);
+        Assert.Contains("Guid.Parse(@event.LoanId)", generated.Content);
+        Assert.Contains("using System;", generated.Content);
+    }
+
+    /// <summary>A text integration event field feeding a typed identifier command input emits the typed identifier factory over a Guid.Parse conversion, importing the identifier namespace.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TextIntegrationEventFieldMapsToTypedIdCommandInputViaFromGuidParse()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            DomainBorrowedEvent(temp.Path),
+            TextLoanIntegrationEvent(temp.Path),
+            ExtendLoanCommand(temp.Path),
+            Reaction(
+                temp.Path,
+                "reaction/lending.extend-on-integration-event",
+                "integration-event/lending.loan-borrowed",
+                "Extend On Integration Event"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files);
+        Assert.Contains("LoanId.From(Guid.Parse(@event.LoanId))", generated.Content);
+        Assert.Contains("using System;", generated.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", generated.Content);
+    }
+
+    /// <summary>A text integration event field feeding an optional Guid command input emits a null-or-whitespace guard yielding null before the Guid.Parse conversion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TextIntegrationEventFieldMapsToOptionalGuidCommandInputWithNullGuard()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        EnableReactionDispatchSync(temp.Path);
+
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregateRecord(temp.Path),
+            DomainBorrowedEvent(temp.Path),
+            TextLoanIntegrationEvent(temp.Path),
+            GuidLoanCommand(temp.Path, loanIdRequired: false),
+            Reaction(
+                temp.Path,
+                "reaction/lending.extend-on-integration-event",
+                "integration-event/lending.loan-borrowed",
+                "Extend On Integration Event"));
+
+        var plan = BuildPlan(model);
+
+        Assert.Empty(plan.Errors);
+        var generated = Assert.Single(plan.Files);
+        Assert.Contains("string.IsNullOrWhiteSpace(@event.LoanId) ? null : Guid.Parse(@event.LoanId)", generated.Content);
+    }
+
     /// <summary>Adds one lending refusal entry, so the lending module counts as a wiring module the way a refusals.yaml entry makes it one in a built model; the hand-built records carry no module folder.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="root">The fixture root folder.</param>
@@ -664,6 +859,28 @@ public sealed class ReactionDispatchVisibilityTests
             }
             """);
 
+    /// <summary>The loan borrowed integration event record with no home segment in its identifier, translating the loan borrowed domain event.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <returns>The home-less integration event record.</returns>
+    private static Record HomeLessIntegrationBorrowedEvent(string root) =>
+        TestModel.Record(
+            "integration-event",
+            "integration-event/loan-borrowed",
+            Path.Combine(root, ".litespec", "behavior", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan Borrowed Integration Event",
+              "visibility": "integration",
+              "direction": "send",
+              "translates": "domain-event/loan.loan-borrowed",
+              "fields": [
+                {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true},
+                {"name": "tenantId", "type": "id", "identifies": "aggregate/tenancy.tenant", "required": true},
+                {"name": "extensionDays", "type": "integer", "required": true}
+              ]
+            }
+            """);
+
     /// <summary>The loan borrowed module event record carrying only fields the domain event carries, so translator generation matches every field.</summary>
     /// <param name="root">The fixture root folder.</param>
     /// <returns>The module event record.</returns>
@@ -724,6 +941,62 @@ public sealed class ReactionDispatchVisibilityTests
               ]
             }
             """);
+
+    /// <summary>The loan borrowed integration event record carrying its loan identifier as text, as integration contracts do.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <returns>The integration event record.</returns>
+    private static Record TextLoanIntegrationEvent(string root) =>
+        TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan Borrowed Integration Event",
+              "visibility": "integration",
+              "direction": "send",
+              "translates": "domain-event/loan.loan-borrowed",
+              "fields": [
+                {"name": "loanId", "type": "text", "required": true},
+                {"name": "tenantId", "type": "id", "identifies": "aggregate/tenancy.tenant", "required": true},
+                {"name": "extensionDays", "type": "integer", "required": true}
+              ]
+            }
+            """);
+
+    /// <summary>The extend loan command use case record whose loan identifier input is a plain Guid with one declared requiredness.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="loanIdRequired">Whether the loan identifier input is required.</param>
+    /// <returns>The command use case record.</returns>
+    private static Record GuidLoanCommand(string root, bool loanIdRequired) =>
+        TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            $$"""
+            {
+              "title": "Extend Loan",
+              "kind": "command",
+              "access": {"grant": "permission/borrow-copy", "tenant": "own"},
+              "inputs": [
+                {"name": "loanId", "type": "id", "required": {{(loanIdRequired ? "true" : "false")}}, "origin": "caller", "meaning": "Loan."},
+                {"name": "days", "type": "integer", "required": true, "origin": "caller", "meaning": "Days."}
+              ]
+            }
+            """);
+
+    /// <summary>One lending job record of one declared kind, dispatching the extend loan command on a five minute schedule.</summary>
+    /// <param name="root">The fixture root folder.</param>
+    /// <param name="name">The job name segment.</param>
+    /// <param name="title">The job title.</param>
+    /// <param name="kind">The declared job kind.</param>
+    /// <returns>The job record.</returns>
+    private static Record Job(string root, string name, string title, string kind) =>
+        TestModel.Record(
+            "job",
+            $"job/lending.{name}",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "jobs", name, $"{name}.yaml"),
+            $$$"""{"title": "{{{title}}}", "kind": "{{{kind}}}", "batchSize": 25, "schedule": {"every": "PT5M"}, "effects": [{"runs": "use-case/lending.extend-loan"}]}""");
 
     /// <summary>One reaction record dispatching the extend loan command from one trigger.</summary>
     /// <param name="root">The fixture root folder.</param>

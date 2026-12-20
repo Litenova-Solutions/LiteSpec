@@ -1,0 +1,11 @@
+type: module
+id: module/tasks
+title: Tasks
+summary: Tasks owns todo lists, todo items, and public task summaries.
+dependsOn: []
+covers:
+- Creating todo lists with session-derived actor identity, create-conflict idempotency, recent sign-in checks, and runtime audit reasons.
+- Adding, listing, and completing todo items with numeric bounds, optional collections, state-carried timestamps, and integration events.
+- Reading public todo summaries without tenant isolation.
+excludes:
+- Scheduling or dispatching reminders, which belongs to Reminders.

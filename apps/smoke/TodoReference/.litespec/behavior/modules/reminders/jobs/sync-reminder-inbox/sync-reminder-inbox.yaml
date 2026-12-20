@@ -1,0 +1,34 @@
+type: job
+id: job/reminders.sync-reminder-inbox
+title: Sync Reminder Inbox
+summary: Fan-out background worker sweeping the reminder inbox using generated schedule constants.
+kind: fan-out-worker
+schedule:
+  every: PT1M
+  timeZone: UTC
+effects:
+- runs: use-case/reminders.sync-reminder-inbox
+outcomes:
+- name: completed
+  meaning: Every pending inbox batch was swept.
+- name: nothing-selected
+  meaning: No inbox batch was queued.
+- name: failed
+  meaning: Sweep failed after retries.
+- name: retry-scheduled
+  meaning: Sweep will retry on the next tick.
+onFailure:
+  mode: retry
+  retry:
+    maxAttempts: 3
+    initialDelay: PT30S
+    maxDelay: PT5M
+    backoff: exponential
+  ifExhausted: dead-letter
+  deadLetter:
+    after: P1D
+    action: Inspect failed batches and replay.
+  surfacesIn: entry-point/todo-web
+idempotency:
+  mode: state
+  recognizedBy: each batch already being acknowledged

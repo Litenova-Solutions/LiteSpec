@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Marten" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="LiteBus.Auditing" />
+    <PackageReference Include="LiteBus.Auditing.Abstractions" />
+    <PackageReference Include="LiteBus.Commands" />
+    <PackageReference Include="LiteBus.Commands.Recurring" />
+    <PackageReference Include="LiteBus.Events" />
+    <PackageReference Include="LiteBus.Extensions.AspNetCore" />
+    <PackageReference Include="LiteBus.Extensions.Microsoft.DependencyInjection" />
+    <PackageReference Include="LiteBus.Messaging" />
+    <PackageReference Include="LiteBus.Outbox" />
+    <PackageReference Include="LiteBus.Outbox.Abstractions" />
+    <PackageReference Include="LiteBus.Outbox.Dispatch.InProcess" />
+    <PackageReference Include="LiteBus.Outbox.Storage.InMemory" />
+    <PackageReference Include="LiteBus.Queries" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TodoReference.Kernel/TodoReference.Kernel.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="TodoReference.WebApi" />
+    <InternalsVisibleTo Include="TodoReference.SmokeTests" />
+  </ItemGroup>
+</Project>

@@ -434,6 +434,57 @@ public sealed class PipelineDefinitionsFidelityTests
         Assert.Contains("on a result-producing command cannot be declared", error.Message);
     }
 
+    /// <summary>A keyed idempotency whose key names a derived input the command does not carry renders the context-keyed declaration and never reads the missing property, a mixed key over carried and derived inputs renders the context-keyed declaration, and a key over supplied inputs beside a derived input keeps its selector.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void KeyedIdempotencyWithDerivedInputRendersContextKey()
+    {
+        using var temp = TestCli.Temp("sync");
+        var inputs = """[{"name": "todoListId", "meaning": "The todo list.", "type": "TodoListId", "origin": "caller"}, {"name": "todoItemId", "meaning": "The todo item.", "type": "TodoItemId", "origin": "derived"}, {"name": "title", "meaning": "The title.", "type": "string", "origin": "caller"}]""";
+        var derivedOnlyInputs = """[{"name": "todoItemId", "meaning": "The todo item.", "type": "TodoItemId", "origin": "derived"}]""";
+
+        var derivedKey = UseCase(
+            "use-case/tasks.add-todo-item",
+            Path.Combine(temp.Path, "derived-key.yaml"),
+            "{\"title\": \"Add Todo Item\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/manage-tasks\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"idempotency\": {\"mode\": \"key\", \"key\": \"{todoItemId}\", \"replay\": true}}");
+        var mixedKey = UseCase(
+            "use-case/tasks.add-todo-item",
+            Path.Combine(temp.Path, "mixed-key.yaml"),
+            "{\"title\": \"Add Todo Item\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/manage-tasks\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"idempotency\": {\"mode\": \"key\", \"key\": \"{todoListId}:{todoItemId}\", \"replay\": true}}");
+        var derivedOnlyKey = UseCase(
+            "use-case/tasks.add-todo-item",
+            Path.Combine(temp.Path, "derived-only-key.yaml"),
+            "{\"title\": \"Add Todo Item\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/manage-tasks\", \"tenant\": \"own\"}, \"inputs\": " + derivedOnlyInputs + ", \"idempotency\": {\"mode\": \"key\", \"key\": \"{todoItemId}\", \"replay\": true}}");
+        var callerKey = UseCase(
+            "use-case/tasks.add-todo-item",
+            Path.Combine(temp.Path, "caller-key.yaml"),
+            "{\"title\": \"Add Todo Item\", \"kind\": \"command\", \"access\": {\"grant\": \"permission/manage-tasks\", \"tenant\": \"own\"}, \"inputs\": " + inputs + ", \"idempotency\": {\"mode\": \"key\", \"key\": \"{title}\", \"replay\": true}}");
+
+        var derivedText = Render(derivedKey, "AddTodoItemCommand");
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedByContext() with { ReplayResult = true }",
+            derivedText);
+        Assert.DoesNotContain("command.TodoItemId", derivedText);
+        Assert.DoesNotContain("IdempotencyDeclaration.KeyedBy<AddTodoItemCommand>", derivedText);
+
+        var mixedText = Render(mixedKey, "AddTodoItemCommand");
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedByContext() with { ReplayResult = true }",
+            mixedText);
+        Assert.DoesNotContain("command.TodoItemId", mixedText);
+        Assert.DoesNotContain("command.TodoListId", mixedText);
+
+        var derivedOnlyText = Render(derivedOnlyKey, "AddTodoItemCommand");
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedByContext() with { ReplayResult = true }",
+            derivedOnlyText);
+        Assert.DoesNotContain("command.TodoItemId", derivedOnlyText);
+
+        Assert.Contains(
+            "IdempotencyDeclaration.KeyedBy<AddTodoItemCommand>(static command => command.Title.ToString()) with { ReplayResult = true }",
+            Render(callerKey, "AddTodoItemCommand"));
+    }
+
     /// <summary>A zero or negative stated hold patience never renders: each zero form falls through to the thirty-second default, and no rendered hold names a zero duration.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

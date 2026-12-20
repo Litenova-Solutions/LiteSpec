@@ -154,6 +154,7 @@ static class ModuleWiringRenderer
     /// <param name="PrimaryCommandNamespace">The namespace of <paramref name="PrimaryCommandType"/>, or null.</param>
     /// <param name="CanInstantiateCommand">Whether <paramref name="PrimaryCommandType"/> can be constructed directly with no required caller inputs.</param>
     /// <param name="ErrorBackoffTicks">Optional initial error backoff duration in ticks from <c>onFailure.retry.initialDelay</c>.</param>
+    /// <param name="Kind">The job kind as written: <c>scheduled</c> or <c>recurring-command</c>.</param>
     public sealed record RecurringJobEntry(
         string JobId,
         string Folder,
@@ -168,7 +169,8 @@ static class ModuleWiringRenderer
         string? PrimaryCommandType = null,
         string? PrimaryCommandNamespace = null,
         bool CanInstantiateCommand = false,
-        long? ErrorBackoffTicks = null);
+        long? ErrorBackoffTicks = null,
+        string Kind = "scheduled");
 
     /// <summary>Record-derived LiteBus, outbox, refusal, failure-policy, recurring-job and producer-check configuration for one module.</summary>
     /// <param name="OutboxDecisions">The outbox domain event decisions for the module.</param>
@@ -406,15 +408,21 @@ static class ModuleWiringRenderer
     }
 
     /// <summary>
-    ///     Renders a module wiring or outbox wiring class sharing the same composable
-    ///     LiteBus, outbox, recurring-job, producer-verification and DI helpers.
-    ///     Refusal registration has one owner: the module wiring class emits the refusal
-    ///     map, the refusal problem catalog, and every refusal registration line, while
-    ///     the outbox wiring class emits no refusal registration line and delegates its
-    ///     contribution helpers to the module wiring class of the same module only when
-    ///     that class is generated (the module holds refusals or use cases); a module
-    ///     holding neither generates no module wiring class, so its outbox refusal
-    ///     helpers register nothing instead of referencing a type that is never generated.
+    ///     Renders a module wiring or outbox wiring class. The module wiring class owns
+    ///     the extension methods (<c>Add{Module}GeneratedServices</c>, <c>AddGeneratedServices</c>,
+    ///     <c>ConfigureGeneratedLiteBus</c>, <c>Add{Module}MessageContracts</c>), the refusal
+    ///     problem entry and the failure policy entries, and delegates
+    ///     <c>ConfigureGeneratedOutbox</c> and <c>AddRecurringJobs</c> to the outbox wiring
+    ///     class when no LiteBus specification was supplied, because the outbox wiring
+    ///     carries the record-derived outbox decisions and recurring jobs. The outbox
+    ///     wiring class owns only the outbox harvest entry, <c>ConfigureGeneratedOutbox</c>
+    ///     and the producer verification helper, and emits no duplicate extension method
+    ///     when the module wiring class of the same module is generated (the module holds
+    ///     refusals or use cases); a module holding neither generates no module wiring
+    ///     class, so its outbox class keeps the extension methods as the standalone owner
+    ///     instead of omitting them. Refusal registration likewise has one owner: the
+    ///     outbox class delegates its refusal helpers to the module wiring class only
+    ///     when that class is generated.
     ///     The class is a sealed generated static class: no hand-written companion and no
     ///     partial hook may sit beside it.
     /// </summary>
@@ -477,8 +485,10 @@ static class ModuleWiringRenderer
             .ToList();
         // The sync plan emits the module wiring class only for a module holding refusals or use cases, so outbox wiring delegates to it only then; otherwise its refusal helpers register nothing.
         var delegateRefusalsToModuleWiring = isOutboxWiring && (orderedRefusals.Count > 0 || orderedContracts.Count > 0);
+        var outboxStripsModuleMembers = delegateRefusalsToModuleWiring;
+        var delegateToOutboxWiring = !isOutboxWiring && liteBus is null;
 
-        var usings = CollectUsings(@namespace, services, liteBus, orderedJobs, emitGeneratedCodeAttribute);
+        var usings = CollectUsings(@namespace, services, liteBus, orderedJobs, emitGeneratedCodeAttribute, includeModuleExtensionUsings: !outboxStripsModuleMembers);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -507,16 +517,22 @@ static class ModuleWiringRenderer
         lines.AddRange([
             $"public static class {className}",
             "{",
-            "    /// <summary>One message contract the module publishes, for the generated registration helper.</summary>",
-            "    /// <param name=\"UseCaseId\">The use case identifier.</param>",
-            "    /// <param name=\"Kind\">The use case kind: command or query.</param>",
-            "    public sealed record MessageContract(string UseCaseId, string Kind);",
-            "",
             "    /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>",
             "    /// <param name=\"AggregateName\">The harvested aggregate type name.</param>",
             "    public sealed record OutboxHarvestEntry(string AggregateName);",
             "",
         ]);
+
+        if (!outboxStripsModuleMembers)
+        {
+            lines.AddRange([
+            "    /// <summary>One message contract the module publishes, for the generated registration helper.</summary>",
+            "    /// <param name=\"UseCaseId\">The use case identifier.</param>",
+            "    /// <param name=\"Kind\">The use case kind: command or query.</param>",
+            "    public sealed record MessageContract(string UseCaseId, string Kind);",
+            "",
+            ]);
+        }
 
         if (!isOutboxWiring)
         {
@@ -531,7 +547,9 @@ static class ModuleWiringRenderer
             ]);
         }
 
-        lines.AddRange([
+        if (!outboxStripsModuleMembers)
+        {
+            lines.AddRange([
             "    /// <summary>One declared failure policy for a reaction or recurring job.</summary>",
             "    /// <param name=\"RecordId\">The reaction or job identifier.</param>",
             "    /// <param name=\"SourceKind\">The record kind: reaction or job.</param>",
@@ -576,7 +594,8 @@ static class ModuleWiringRenderer
             "        string? LeaseName,",
             "        TimeSpan? LeaseDuration);",
             "",
-        ]);
+            ]);
+        }
 
         if (!isOutboxWiring)
         {
@@ -598,17 +617,22 @@ static class ModuleWiringRenderer
         }
 
         lines.Add("");
-        lines.Add("    /// <summary>Every message contract the module publishes, in identifier order.</summary>");
-        lines.Add("    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>");
-        lines.Add("    {");
 
-        foreach (var useCase in orderedContracts)
+        if (!outboxStripsModuleMembers)
         {
-            lines.Add($"        new MessageContract(\"{SyncNaming.EscapeLiteral(useCase.UseCaseId)}\", \"{SyncNaming.EscapeLiteral(useCase.Kind)}\"),");
+            lines.Add("    /// <summary>Every message contract the module publishes, in identifier order.</summary>");
+            lines.Add("    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>");
+            lines.Add("    {");
+
+            foreach (var useCase in orderedContracts)
+            {
+                lines.Add($"        new MessageContract(\"{SyncNaming.EscapeLiteral(useCase.UseCaseId)}\", \"{SyncNaming.EscapeLiteral(useCase.Kind)}\"),");
+            }
+
+            lines.Add("    };");
+            lines.Add("");
         }
 
-        lines.Add("    };");
-        lines.Add("");
         lines.Add("    /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>");
         lines.Add("    public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>");
         lines.Add("    {");
@@ -635,28 +659,33 @@ static class ModuleWiringRenderer
         }
 
         lines.Add("");
-        lines.Add("    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>");
-        lines.Add("    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>");
-        lines.Add("    {");
 
-        foreach (var policy in orderedPolicies)
+        if (!outboxStripsModuleMembers)
         {
-            lines.Add(FormatFailurePolicyEntry(policy));
+            lines.Add("    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>");
+            lines.Add("    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>");
+            lines.Add("    {");
+
+            foreach (var policy in orderedPolicies)
+            {
+                lines.Add(FormatFailurePolicyEntry(policy));
+            }
+
+            lines.Add("    };");
+            lines.Add("");
+            lines.Add("    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>");
+            lines.Add("    public static readonly IReadOnlyList<RecurringJobPolicyEntry> RecurringJobPolicies = new List<RecurringJobPolicyEntry>");
+            lines.Add("    {");
+
+            foreach (var job in orderedJobs)
+            {
+                lines.Add(FormatRecurringJobPolicyEntry(job));
+            }
+
+            lines.Add("    };");
+            lines.Add("");
         }
 
-        lines.Add("    };");
-        lines.Add("");
-        lines.Add("    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>");
-        lines.Add("    public static readonly IReadOnlyList<RecurringJobPolicyEntry> RecurringJobPolicies = new List<RecurringJobPolicyEntry>");
-        lines.Add("    {");
-
-        foreach (var job in orderedJobs)
-        {
-            lines.Add(FormatRecurringJobPolicyEntry(job));
-        }
-
-        lines.Add("    };");
-        lines.Add("");
         lines.Add("    /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>");
         lines.Add("    private static readonly IReadOnlySet<string> InboundEventTypes = new HashSet<string>(StringComparer.Ordinal)");
         lines.Add("    {");
@@ -740,38 +769,49 @@ static class ModuleWiringRenderer
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(outbox);");
 
-        foreach (var harvest in orderedHarvest)
+        if (delegateToOutboxWiring)
         {
-            lines.Add($"        outbox.HarvestDomainEvents<{harvest.AggregateName}>(");
-            lines.Add("            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),");
-            lines.Add("            aggregate => aggregate.DrainDomainEvents());");
+            lines.Add($"        {name}OutboxWiring.ConfigureGeneratedOutbox(outbox);");
         }
-
-        foreach (var decision in orderedDecisions)
+        else
         {
-            switch (decision.DecisionKind)
+            foreach (var harvest in orderedHarvest)
             {
-                case "ignore":
-                    lines.Add($"        outbox.IgnoreDomainEvent<{decision.DomainEventType}>();");
-                    break;
-                case "translate" when decision.TranslatorTypeName is { Length: > 0 } translator:
-                    lines.Add($"        outbox.TranslateDomainEvent<{decision.DomainEventType}, {translator}>();");
-                    break;
-                case "stage":
-                    lines.Add($"        outbox.StageDomainEvent<{decision.DomainEventType}>();");
-                    break;
+                lines.Add($"        outbox.HarvestDomainEvents<{harvest.AggregateName}>(");
+                lines.Add("            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),");
+                lines.Add("            aggregate => aggregate.DrainDomainEvents());");
             }
+
+            foreach (var decision in orderedDecisions)
+            {
+                switch (decision.DecisionKind)
+                {
+                    case "ignore":
+                        lines.Add($"        outbox.IgnoreDomainEvent<{decision.DomainEventType}>();");
+                        break;
+                    case "translate" when decision.TranslatorTypeName is { Length: > 0 } translator:
+                        lines.Add($"        outbox.TranslateDomainEvent<{decision.DomainEventType}, {translator}>();");
+                        break;
+                    case "stage":
+                        lines.Add($"        outbox.StageDomainEvent<{decision.DomainEventType}>();");
+                        break;
+                }
+            }
+
+            foreach (var contractEvent in orderedContractEvents)
+            {
+                lines.Add(
+                    $"        outbox.Contracts.Register<{contractEvent.EventType}>(\"{SyncNaming.EscapeLiteral(contractEvent.ContractName)}\", {contractEvent.Version.ToString(CultureInfo.InvariantCulture)});");
+            }
+
+            AppendOutboxFailurePolicies(lines, orderedPolicies);
         }
 
-        foreach (var contractEvent in orderedContractEvents)
-        {
-            lines.Add(
-                $"        outbox.Contracts.Register<{contractEvent.EventType}>(\"{SyncNaming.EscapeLiteral(contractEvent.ContractName)}\", {contractEvent.Version.ToString(CultureInfo.InvariantCulture)});");
-        }
-
-        AppendOutboxFailurePolicies(lines, orderedPolicies);
         lines.Add("    }");
         lines.Add("");
+
+        if (!outboxStripsModuleMembers)
+        {
         lines.Add("    /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>");
         lines.Add("    /// <param name=\"liteBus\">The LiteBus builder.</param>");
         lines.Add("    /// <returns>The LiteBus builder.</returns>");
@@ -816,17 +856,31 @@ static class ModuleWiringRenderer
         lines.Add("        return liteBus;");
         lines.Add("    }");
         lines.Add("");
+        }
+
         lines.Add("    /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>");
         lines.Add("    /// <param name=\"commands\">The command module builder.</param>");
         lines.Add("    public static void AddRecurringJobs(CommandModuleBuilder commands)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(commands);");
-        AppendRecurringJobsBody(lines, orderedJobs);
+
+        if (delegateToOutboxWiring)
+        {
+            lines.Add($"        {name}OutboxWiring.AddRecurringJobs(commands);");
+        }
+        else
+        {
+            AppendRecurringJobsBody(lines, orderedJobs);
+        }
+
         lines.Add("    }");
         lines.Add("");
 
         AppendVerifyEventProducers(lines, className);
         lines.Add("");
+
+        if (!outboxStripsModuleMembers)
+        {
         lines.Add("    /// <summary>Registers the module message contracts, so the module root keeps only DI and options wiring.</summary>");
         lines.Add("    /// <param name=\"services\">The service collection.</param>");
         lines.Add("    /// <returns>The service collection.</returns>");
@@ -888,6 +942,8 @@ static class ModuleWiringRenderer
         lines.Add("    /// <param name=\"services\">The service collection.</param>");
         lines.Add("    /// <returns>The service collection.</returns>");
         lines.Add($"    public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => Add{name}GeneratedServices(services);");
+        }
+
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
@@ -921,13 +977,15 @@ static class ModuleWiringRenderer
     /// <param name="liteBus">The optional LiteBus wiring specification.</param>
     /// <param name="orderedJobs">The ordered recurring job entries.</param>
     /// <param name="emitGeneratedCodeAttribute">Whether <c>[GeneratedCode]</c> is emitted.</param>
+    /// <param name="includeModuleExtensionUsings">Whether the class emits the module-owned extension methods whose command contract and translator types need their namespaces.</param>
     /// <returns>The distinct, sorted using namespaces.</returns>
     private static List<string> CollectUsings(
         string @namespace,
         GeneratedServices services,
         LiteBusWiringSpec? liteBus,
         List<RecurringJobEntry> orderedJobs,
-        bool emitGeneratedCodeAttribute)
+        bool emitGeneratedCodeAttribute,
+        bool includeModuleExtensionUsings = true)
     {
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
@@ -986,19 +1044,27 @@ static class ModuleWiringRenderer
                 AddOptionalNamespace(usings, contractEvent.Namespace);
             }
 
-            foreach (var commandContract in liteBus.CommandContracts)
+            if (includeModuleExtensionUsings)
             {
-                AddOptionalNamespace(usings, commandContract.Namespace);
-            }
+                foreach (var commandContract in liteBus.CommandContracts)
+                {
+                    AddOptionalNamespace(usings, commandContract.Namespace);
+                }
 
-            foreach (var translator in liteBus.Translators)
-            {
-                AddOptionalNamespace(usings, translator.DomainEventNamespace);
-                AddOptionalNamespace(usings, translator.TranslatorNamespace);
+                foreach (var translator in liteBus.Translators)
+                {
+                    AddOptionalNamespace(usings, translator.DomainEventNamespace);
+                    AddOptionalNamespace(usings, translator.TranslatorNamespace);
+                }
             }
 
             foreach (var job in orderedJobs)
             {
+                if (string.Equals(job.Kind, "recurring-command", StringComparison.Ordinal))
+                {
+                    AddOptionalNamespace(usings, job.JobNamespace);
+                }
+
                 if (job.BatchSourceType is { Length: > 0 })
                 {
                     AddOptionalNamespace(usings, job.JobNamespace);
@@ -1160,7 +1226,7 @@ static class ModuleWiringRenderer
         lines.Add("        });");
     }
 
-    /// <summary>Appends recurring job registrations and <c>RecurringCommandHostOptions</c> configuration.</summary>
+    /// <summary>Appends recurring job registrations and, for scheduled jobs, <c>RecurringCommandHostOptions</c> configuration. A <c>recurring-command</c> job delegates to its generated registration type, which owns its command construction and options.</summary>
     /// <param name="lines">The output lines list.</param>
     /// <param name="orderedJobs">The recurring job entries sorted by identifier.</param>
     private static void AppendRecurringJobsBody(List<string> lines, List<RecurringJobEntry> orderedJobs)
@@ -1169,7 +1235,11 @@ static class ModuleWiringRenderer
         {
             var failure = $"Configure{job.Folder}Options";
 
-            if (job.BatchSourceType is { Length: > 0 } batchSource)
+            if (string.Equals(job.Kind, "recurring-command", StringComparison.Ordinal))
+            {
+                lines.Add($"        {job.Folder}RecurringRegistration.Register(commands);");
+            }
+            else if (job.BatchSourceType is { Length: > 0 } batchSource)
             {
                 lines.Add($"        commands.AddRecurringBatch<{batchSource}>({failure});");
             }
@@ -1183,12 +1253,16 @@ static class ModuleWiringRenderer
             }
         }
 
-        if (orderedJobs.Count == 0)
+        var scheduledJobs = orderedJobs
+            .Where(job => !string.Equals(job.Kind, "recurring-command", StringComparison.Ordinal))
+            .ToList();
+
+        if (scheduledJobs.Count == 0)
         {
             return;
         }
 
-        foreach (var job in orderedJobs)
+        foreach (var job in scheduledJobs)
         {
             lines.Add("    }");
             lines.Add("");

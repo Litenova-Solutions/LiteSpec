@@ -1,0 +1,11 @@
+type: glossary
+id: glossary/todo-reference
+title: Todo Reference Glossary
+summary: Core terms for the Todo Reference smoke suite.
+terms:
+- term: Todo List
+  meaning: A named container holding todo items within the Tasks module.
+- term: Todo Item
+  meaning: A single prioritized task belonging to a todo list.
+- term: Reminder Schedule
+  meaning: A scheduled reminder record in the Reminders module triggered by task events.

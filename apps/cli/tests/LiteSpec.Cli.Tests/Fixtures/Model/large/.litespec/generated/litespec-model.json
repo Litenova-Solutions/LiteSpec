@@ -1,0 +1,115 @@
+{
+  "schemaVersion": 1,
+  "modules": [
+    "lending"
+  ],
+  "useCases": [
+    {
+      "id": "use-case/lending.borrow-copy",
+      "module": "lending",
+      "messageType": "BorrowCopyCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.cancel-hold",
+      "module": "lending",
+      "messageType": "CancelHoldCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.extend-loan",
+      "module": "lending",
+      "messageType": "ExtendLoanCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.list-loans",
+      "module": "lending",
+      "messageType": "ListLoansQuery",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.place-hold",
+      "module": "lending",
+      "messageType": "PlaceHoldCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.read-loan",
+      "module": "lending",
+      "messageType": "ReadLoanQuery",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.register-copy",
+      "module": "lending",
+      "messageType": "RegisterCopyCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.retire-copy",
+      "module": "lending",
+      "messageType": "RetireCopyCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    },
+    {
+      "id": "use-case/lending.return-copy",
+      "module": "lending",
+      "messageType": "ReturnCopyCommand",
+      "auditReasonSource": null,
+      "crossModuleDispatches": []
+    }
+  ],
+  "events": [
+    {
+      "id": "domain-event/copy.copy-registered",
+      "visibility": "domain",
+      "clrType": "CopyCopyRegisteredDomainEvent"
+    },
+    {
+      "id": "domain-event/copy.copy-retired",
+      "visibility": "domain",
+      "clrType": "CopyCopyRetiredDomainEvent"
+    },
+    {
+      "id": "domain-event/hold.hold-canceled",
+      "visibility": "domain",
+      "clrType": "HoldHoldCanceledDomainEvent"
+    },
+    {
+      "id": "domain-event/hold.hold-placed",
+      "visibility": "domain",
+      "clrType": "HoldHoldPlacedDomainEvent"
+    },
+    {
+      "id": "domain-event/loan.loan-borrowed",
+      "visibility": "domain",
+      "clrType": "LoanLoanBorrowedDomainEvent"
+    },
+    {
+      "id": "domain-event/loan.loan-extended",
+      "visibility": "domain",
+      "clrType": "LoanLoanExtendedDomainEvent"
+    },
+    {
+      "id": "domain-event/loan.loan-returned",
+      "visibility": "domain",
+      "clrType": "LoanLoanReturnedDomainEvent"
+    }
+  ],
+  "reactions": [
+    {
+      "id": "reaction/lending.send-due-notice-on-loan-borrowed",
+      "triggerEventId": "domain-event/loan.loan-borrowed",
+      "expectedVisibility": "domain"
+    }
+  ]
+}

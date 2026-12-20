@@ -3,13 +3,6 @@
 #nullable enable
 
 using Library.Lending.Application.Settings;
-using Library.Lending.Application.UseCases.Copies.RegisterCopy.Inputs;
-using Library.Lending.Application.UseCases.Copies.RetireCopy.Inputs;
-using Library.Lending.Application.UseCases.Holds.CancelHold.Inputs;
-using Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs;
-using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;
-using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
-using Library.Lending.Application.UseCases.Loans.ReturnCopy.Inputs;
 using Library.Lending.Domain.Copies;
 using Library.Lending.Domain.Copies.Events;
 using Library.Lending.Domain.Holds;
@@ -42,73 +35,10 @@ namespace Library.Lending;
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class LendingOutboxWiring
 {
-    /// <summary>One message contract the module publishes, for the generated registration helper.</summary>
-    /// <param name="UseCaseId">The use case identifier.</param>
-    /// <param name="Kind">The use case kind: command or query.</param>
-    public sealed record MessageContract(string UseCaseId, string Kind);
-
     /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>
     /// <param name="AggregateName">The harvested aggregate type name.</param>
     public sealed record OutboxHarvestEntry(string AggregateName);
 
-    /// <summary>One declared failure policy for a reaction or recurring job.</summary>
-    /// <param name="RecordId">The reaction or job identifier.</param>
-    /// <param name="SourceKind">The record kind: reaction or job.</param>
-    /// <param name="Mode">The failure mode: retry, skip-and-log, or discard.</param>
-    /// <param name="MaxAttempts">The maximum delivery attempts when retrying.</param>
-    /// <param name="InitialDelay">The initial retry delay, or null.</param>
-    /// <param name="MaxDelay">The maximum retry delay, or null.</param>
-    /// <param name="Backoff">The retry backoff shape, or null.</param>
-    /// <param name="IfExhausted">The exhaustion policy, or null.</param>
-    /// <param name="DeadLetterAfter">The dead-letter window, or null.</param>
-    /// <param name="DeadLetterAction">The operator dead-letter action, or null.</param>
-    /// <param name="SurfacesIn">The entry point surfacing dead-lettered items, or null.</param>
-    /// <param name="Runbook">The runbook identifier for exhausted failures, or null.</param>
-    public sealed record ReactionFailurePolicyEntry(
-        string RecordId,
-        string SourceKind,
-        string Mode,
-        int? MaxAttempts,
-        TimeSpan? InitialDelay,
-        TimeSpan? MaxDelay,
-        string? Backoff,
-        string? IfExhausted,
-        TimeSpan? DeadLetterAfter,
-        string? DeadLetterAction,
-        string? SurfacesIn,
-        string? Runbook);
-
-    /// <summary>One declared recurring job registration summary.</summary>
-    /// <param name="JobId">The job identifier.</param>
-    /// <param name="Interval">The repeat interval, or null.</param>
-    /// <param name="Cron">The cron expression, or null.</param>
-    /// <param name="TimeZone">The IANA time zone identifier, or null.</param>
-    /// <param name="RunAtStartup">Whether the job runs at startup.</param>
-    /// <param name="LeaseName">The distributed lease name, or null.</param>
-    /// <param name="LeaseDuration">The distributed lease duration, or null.</param>
-    public sealed record RecurringJobPolicyEntry(
-        string JobId,
-        TimeSpan? Interval,
-        string? Cron,
-        string? TimeZone,
-        bool RunAtStartup,
-        string? LeaseName,
-        TimeSpan? LeaseDuration);
-
-
-    /// <summary>Every message contract the module publishes, in identifier order.</summary>
-    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>
-    {
-        new MessageContract("use-case/lending.borrow-copy", "command"),
-        new MessageContract("use-case/lending.cancel-hold", "command"),
-        new MessageContract("use-case/lending.extend-loan", "command"),
-        new MessageContract("use-case/lending.list-loans", "query"),
-        new MessageContract("use-case/lending.place-hold", "command"),
-        new MessageContract("use-case/lending.read-loan", "query"),
-        new MessageContract("use-case/lending.register-copy", "command"),
-        new MessageContract("use-case/lending.retire-copy", "command"),
-        new MessageContract("use-case/lending.return-copy", "command"),
-    };
 
     /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>
     public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>
@@ -118,19 +48,6 @@ public static class LendingOutboxWiring
         new OutboxHarvestEntry("Library.Lending.Domain.Loans.Loan"),
     };
 
-
-    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>
-    {
-        new ReactionFailurePolicyEntry("job/lending.nightly-due-scan", "job", "retry", 3, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1), "exponential", "dead-letter", TimeSpan.FromDays(1), "The loans stay on the list, and the next nightly run selects them again.", "entry-point/library-app", null),
-        new ReactionFailurePolicyEntry("reaction/lending.send-due-notice-on-loan-borrowed", "reaction", "retry", 5, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1), "exponential", "dead-letter", TimeSpan.FromDays(1), "The notice is dropped and the drop is logged; the loan still shows its due date.", "entry-point/library-app", null),
-    };
-
-    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<RecurringJobPolicyEntry> RecurringJobPolicies = new List<RecurringJobPolicyEntry>
-    {
-        new RecurringJobPolicyEntry("job/lending.nightly-due-scan", TimeSpan.FromDays(1), null, "Europe/Amsterdam", false, null, null),
-    };
 
     /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>
     private static readonly IReadOnlySet<string> InboundEventTypes = new HashSet<string>(StringComparer.Ordinal)
@@ -201,43 +118,6 @@ public static class LendingOutboxWiring
                 UseJitter = true,
             },
         });
-    }
-
-    /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
-    /// <param name="liteBus">The LiteBus builder.</param>
-    /// <returns>The LiteBus builder.</returns>
-    public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)
-    {
-        ArgumentNullException.ThrowIfNull(liteBus);
-
-        liteBus.AddMessaging(messaging =>
-        {
-            ContributeGeneratedRefusals(messaging.Refusals);
-            messaging.ValidateComposition(VerifyEventProducers);
-        });
-        liteBus.AddCommands(commands =>
-        {
-            commands.RegisterFromAssembly(typeof(LendingOutboxWiring).Assembly);
-            commands.Contracts.Register<BorrowCopyCommand>("lending.borrow-copy", 1);
-            commands.Contracts.Register<CancelHoldCommand>("lending.cancel-hold", 1);
-            commands.Contracts.Register<ExtendLoanCommand>("lending.extend-loan", 1);
-            commands.Contracts.Register<PlaceHoldCommand>("lending.place-hold", 1);
-            commands.Contracts.Register<RegisterCopyCommand>("lending.register-copy", 1);
-            commands.Contracts.Register<RetireCopyCommand>("lending.retire-copy", 1);
-            commands.Contracts.Register<ReturnCopyCommand>("lending.return-copy", 1);
-            AddRecurringJobs(commands);
-        });
-        liteBus.AddQueries(queries =>
-        {
-            queries.RegisterFromAssembly(typeof(LendingOutboxWiring).Assembly);
-        });
-        liteBus.AddEvents(events =>
-        {
-            events.RegisterFromAssembly(typeof(LendingOutboxWiring).Assembly);
-        });
-        liteBus.AddOutbox(ConfigureGeneratedOutbox);
-
-        return liteBus;
     }
 
     /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>
@@ -375,39 +255,4 @@ public static class LendingOutboxWiring
         }
     }
 
-    /// <summary>Registers the module message contracts, so the module root keeps only DI and options wiring.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        foreach (var contract in MessageContracts)
-        {
-            services.AddSingleton(contract);
-        }
-
-        return services;
-    }
-
-    /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model readers, domain services, and translators, its marked options validated on start, and its outbox harvest and refusal problem catalog entries.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddLendingGeneratedServices(this IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        services.AddScoped<ITextGateway, TextGatewayAdapter>();
-        services.AddOptions<ActiveLoansPerReaderSettingAccessor>().BindConfiguration("active-loans-per-reader-setting-accessor").ValidateOnStart();
-        foreach (var entry in OutboxHarvestEntries)
-        {
-            services.AddSingleton(entry);
-        }
-        AddLendingMessageContracts(services);
-
-        return services;
-    }
-
-    /// <summary>Composable helper registering every generated service of the module, called by the generated module entry type.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddLendingGeneratedServices(services);
 }
