@@ -567,7 +567,8 @@ static partial class SyncPlan
             var root = new AggregateTransitionGuardsRenderer.Root(
                 record.Id, name, record.Title, initialState, dataProperties, guards);
             var usings = UsingsOf(model, target, module, name, moduleNamespace, plural, dataFields, guards, initialState);
-            var bodyAccessibilities = HandWrittenBodyAccessibilities(folder, pascal);
+            var bodyAccessibilities = HandWrittenBodyAccessibilities(folder, pascal)
+                ?? new Dictionary<string, string>(StringComparer.Ordinal);
 
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{pascal}.generated.cs"),

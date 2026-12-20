@@ -31,6 +31,7 @@ static class MartenConfigurationsRenderer
     /// <param name="HasIdentity">Whether the document carries an identity property the store registers as its identity.</param>
     /// <param name="IdentityProperty">The name of the property the store registers as the document identity.</param>
     /// <param name="Indexes">The index entries the record declares, in declaration order.</param>
+    /// <param name="NullableFields">Optional PascalCase field names declared nullable on the document, so index expressions suppress nullable-to-object CS8603 warnings.</param>
     public sealed record MartenConfiguration(
         string RecordId,
         string Module,
@@ -38,7 +39,8 @@ static class MartenConfigurationsRenderer
         string EntityNamespace,
         bool HasIdentity,
         string IdentityProperty,
-        IReadOnlyList<SyncPlan.IndexEntry> Indexes);
+        IReadOnlyList<SyncPlan.IndexEntry> Indexes,
+        IReadOnlyList<string>? NullableFields = null);
 
     /// <summary>
     ///     Renders one store configuration as C#: an internal sealed non-partial class whose
@@ -185,7 +187,16 @@ static class MartenConfigurationsRenderer
     /// <param name="variable">The mapping variable name the index lines configure.</param>
     private static void AddIndexOf(List<string> lines, MartenConfiguration configuration, SyncPlan.IndexEntry index, string indent, string variable)
     {
-        var fields = index.Fields.Select(field => "entity => entity." + SyncNaming.SanitizeConstName(field)).ToList();
+        var nullableNames = new HashSet<string>(
+            configuration.NullableFields ?? [],
+            StringComparer.OrdinalIgnoreCase);
+        var fields = index.Fields.Select(field =>
+        {
+            var prop = SyncNaming.SanitizeConstName(field);
+            return nullableNames.Contains(prop)
+                ? "entity => entity." + prop + "!"
+                : "entity => entity." + prop;
+        }).ToList();
         var composite = new List<string>(fields);
 
         if (index.TenantScoped)
@@ -399,6 +410,15 @@ static partial class SyncPlan
                     .Select(field => SyncNaming.SanitizeConstName(field.Name))
                     .FirstOrDefault() ?? "Id";
             var (_, readModelNamespace, _, _) = ReadModelHomeOf(model, target, module, name);
+            var hasTenantId = readModelFields.Any(field =>
+                string.Equals(SyncNaming.SanitizeConstName(field.Name), "TenantId", StringComparison.OrdinalIgnoreCase));
+            var nullableFields = readModelFields
+                .Where(field => field.CSharpType.EndsWith('?'))
+                .Select(field => SyncNaming.SanitizeConstName(field.Name))
+                .ToList();
+            var readModelIndexes = IndexesOf(record)
+                .Select(index => index.TenantScoped && !hasTenantId ? index with { TenantScoped = false } : index)
+                .ToList();
             var configuration = new MartenConfigurationsRenderer.MartenConfiguration(
                 record.Id,
                 module,
@@ -406,7 +426,8 @@ static partial class SyncPlan
                 readModelNamespace,
                 identityType is not null,
                 identityProperty,
-                IndexesOf(record));
+                readModelIndexes,
+                nullableFields);
             entries.Add((module, plural, pascal, configuration));
         }
 

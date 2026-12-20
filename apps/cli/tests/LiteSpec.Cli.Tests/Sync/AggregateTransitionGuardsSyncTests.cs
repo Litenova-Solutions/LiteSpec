@@ -316,7 +316,7 @@ public sealed class AggregateTransitionGuardsSyncTests
         Assert.Contains("ReturnCopyBody();", loanText);
         Assert.Contains("State = new LoanReturnedState();", loanText);
         Assert.Contains("State = new LoanOverdueState();", loanText);
-        Assert.Contains("private partial void ReturnCopyBody();", loanText);
+        Assert.Contains("partial void ReturnCopyBody();", loanText);
         Assert.DoesNotContain('\r', loanText);
 
         Assert.Contains("throw new CopyOnLoanDomainException();", File.ReadAllText(copyFile));
@@ -449,17 +449,17 @@ public sealed class AggregateTransitionGuardsSyncTests
 
             internal sealed partial class Loan
             {
-                private partial void BorrowCopyBody(CopyId copyId, ReaderId? readerId)
+                partial void BorrowCopyBody(CopyId copyId, ReaderId? readerId)
                 {
                     PickupNotice = new PickupNoticeData(copyId, "Front desk");
                     HoldHistory = [new HoldHistoryRow(DateTimeOffset.UtcNow, null)];
                 }
 
-                private partial void ReturnCopyBody()
+                partial void ReturnCopyBody()
                 {
                 }
 
-                private partial void MoveToOverdueBody()
+                partial void MoveToOverdueBody()
                 {
                 }
             }
