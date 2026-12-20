@@ -20,6 +20,8 @@ namespace LiteSpec.Cli.Sync;
 ///     explicit stable JSON property name and inclusion hook, so the member names in
 ///     the stored document stay fixed across state transitions under any serializer
 ///     naming policy and raw JSONB lookups over the document keep reading them.
+///     Nested payload records render as standalone top-level records in the same
+///     namespace, one per generated file, and state cases name them unqualified.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class AggregateStatesRenderer
@@ -194,6 +196,12 @@ static class AggregateStatesRenderer
         {
             lines.Add("");
             AddCaseLines(lines, pascal, kebab, arm, "");
+
+            foreach (var payload in NestedPayloadsOf(arm.State.Fields ?? [], arm.SealedName, arm.SealedName))
+            {
+                lines.Add("");
+                AddStandalonePayloadLines(lines, payload);
+            }
         }
 
         return string.Join('\n', lines) + "\n";
@@ -380,15 +388,16 @@ static class AggregateStatesRenderer
 
     /// <summary>
     ///     Renders one aggregate's states as one generated file per type: the base file
-    ///     first, then one sealed case file per declared state in code order, each in
-    ///     the same namespace.
+    ///     first, then one sealed case file per declared state in code order, each
+    ///     followed by one standalone file per nested payload record the case carries,
+    ///     recursively, each in the same namespace.
     /// </summary>
     /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
     /// <param name="states">The aggregate's declared states.</param>
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="model">The built project model holding sync targets, resolving typed identifier usings for payload fields; null renders the Domain defaults.</param>
     /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
-    /// <returns>The generated files: the base file, then one case file per declared state.</returns>
+    /// <returns>The generated files: the base file, then one case file per declared state, each followed by its nested payload files.</returns>
     public static IReadOnlyList<GeneratedStateFile> RenderFiles(
         string aggregate,
         IReadOnlyList<State> states,
@@ -408,6 +417,11 @@ static class AggregateStatesRenderer
                 arm.SealedName,
                 arm.SealedName + ".generated.cs",
                 RenderCaseDotnet(aggregate, states, arm.State, @namespace, model, target)));
+
+            foreach (var payload in NestedPayloadsOf(arm.State.Fields ?? [], arm.SealedName, arm.SealedName))
+            {
+                files.Add(RenderStandalonePayloadFile(payload, @namespace, model, target));
+            }
         }
 
         return files;
@@ -468,7 +482,7 @@ static class AggregateStatesRenderer
         }
     }
 
-    /// <summary>The using namespaces one payload case needs: the JSON serialization namespace beside the field type usings its fields resolve to.</summary>
+    /// <summary>The using namespaces one payload case needs: the JSON serialization namespace beside the field type usings its direct fields resolve to.</summary>
     /// <param name="fields">The payload fields of the one case.</param>
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="model">The built project model, or null for the Domain defaults.</param>
@@ -485,15 +499,34 @@ static class AggregateStatesRenderer
         if (fields.Count > 0)
         {
             usings.Add("System.Text.Json.Serialization");
-            usings.UnionWith(model is not null
-                ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
-                : SyncPlan.FieldUsingsOf(fields, @namespace));
+            usings.UnionWith(DirectFieldUsingsOf(fields, @namespace, model, target));
         }
 
         return usings;
     }
 
-    /// <summary>Adds one payload-bearing sealed state case: a positional record over its declared fields deriving from the state base, each field under its stable JSON property name with an explicit inclusion hook, overriding <c>Code</c> in its body, with one nested record per object or multi-field list field it carries.</summary>
+    /// <summary>The using namespaces the direct fields of one record need, without the usings of the nested records they carry: those records render in their own files and carry their own usings.</summary>
+    /// <param name="fields">The fields of the one record.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="model">The built project model, or null for the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    private static SortedSet<string> DirectFieldUsingsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var direct = fields.Select(field => field with { NestedFields = null }).ToList();
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        usings.UnionWith(model is not null
+            ? SyncPlan.FieldUsingsOf(direct, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(direct, @namespace));
+
+        return usings;
+    }
+
+    /// <summary>Adds one payload-bearing sealed state case: a positional record over its declared fields deriving from the state base, each field under its stable JSON property name with an explicit inclusion hook, overriding <c>Code</c> in its body. The nested records its object and multi-field list fields carry render as standalone top-level records beside the case, and the case names them unqualified.</summary>
     /// <param name="lines">The file lines being built.</param>
     /// <param name="fields">The payload fields the case carries, in record order.</param>
     /// <param name="indent">The indentation of the case declaration.</param>
@@ -510,7 +543,6 @@ static class AggregateStatesRenderer
     {
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var takenJsonNames = new HashSet<string>(StringComparer.Ordinal);
-        var hasNested = fields.Any(field => field.NestedFields is not null);
         lines.Add($"{indent}internal sealed record {sealedName}(");
 
         for (var index = 0; index < fields.Count; index++)
@@ -521,20 +553,151 @@ static class AggregateStatesRenderer
             var comma = index + 1 < fields.Count ? "," : $") : {baseName}";
             lines.Add($"{indent}    [property: JsonPropertyName(\"{SyncNaming.EscapeLiteral(jsonName)}\")]");
             lines.Add($"{indent}    [property: JsonInclude]");
-            lines.Add($"{indent}    {field.CSharpType} {parameter}{comma}");
+            lines.Add($"{indent}    {StandaloneTypeOf(field, sealedName)} {parameter}{comma}");
         }
 
         lines.Add($"{indent}{{");
         lines.Add($"{indent}    /// <inheritdoc />");
         lines.Add($"{indent}    public override string Code => {constant};");
+        lines.Add($"{indent}}}");
+    }
 
-        if (hasNested)
+    /// <summary>One nested payload record hoisted out of its holding record to a standalone top-level record: its standalone type name, the field carrying it, and the simple name of the record that field declared it under, for its summary fallback.</summary>
+    /// <param name="StandaloneName">The standalone type name, the holding record name followed by the nested record name, such as LoanHeldStateHoldDetails.</param>
+    /// <param name="Field">The field carrying the nested record.</param>
+    /// <param name="OwnerName">The simple name of the record the field declared the nested record under, such as the state case name.</param>
+    private sealed record NestedPayloadRecord(
+        string StandaloneName,
+        DomainEventsRenderer.DomainEventField Field,
+        string OwnerName);
+
+    /// <summary>The nested payload records the fields carry, recursively and in field order: each record precedes the records its own fields carry, named by the standalone name of its holding record followed by its nested record name.</summary>
+    /// <param name="fields">The fields of the holding record.</param>
+    /// <param name="holderName">The standalone name of the holding record, prefixing every nested record name collected here.</param>
+    /// <param name="ownerName">The simple name of the holding record, for the summary fallback of its direct nested records.</param>
+    /// <returns>The nested payload records in depth-first field order.</returns>
+    private static List<NestedPayloadRecord> NestedPayloadsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string holderName,
+        string ownerName)
+    {
+        var payloads = new List<NestedPayloadRecord>();
+
+        foreach (var field in fields)
         {
-            lines.Add("");
-            SyncPlan.AddNestedFieldRecords(lines, fields, indent + "    ", sealedName, "internal", emitJsonAttributes: true);
+            if (field.NestedFields is null || field.NestedTypeName is null)
+            {
+                continue;
+            }
+
+            var standaloneName = holderName + field.NestedTypeName;
+            payloads.Add(new NestedPayloadRecord(standaloneName, field, ownerName));
+            payloads.AddRange(NestedPayloadsOf(field.NestedFields, standaloneName, field.NestedTypeName));
         }
 
-        lines.Add($"{indent}}}");
+        return payloads;
+    }
+
+    /// <summary>The rendered type of one field in its holding record: the unqualified standalone name of the nested record it carries, as a list element when the field is a list of rows, or its declared type unchanged when it carries no nested record.</summary>
+    /// <param name="field">The field to render the type of.</param>
+    /// <param name="holderName">The standalone name of the record holding the field.</param>
+    /// <returns>The rendered field type text.</returns>
+    private static string StandaloneTypeOf(DomainEventsRenderer.DomainEventField field, string holderName)
+    {
+        if (field.NestedFields is null
+            || field.NestedTypeName is null
+            || !field.CSharpType.Contains(field.NestedTypeName, StringComparison.Ordinal))
+        {
+            return field.CSharpType;
+        }
+
+        var standaloneName = holderName + field.NestedTypeName;
+        var nullable = field.CSharpType.EndsWith('?') ? "?" : "";
+
+        return field.CSharpType.Contains("IReadOnlyList<", StringComparison.Ordinal)
+            ? $"IReadOnlyList<{standaloneName}>{nullable}"
+            : standaloneName + nullable;
+    }
+
+    /// <summary>Adds one standalone nested payload record: its summary and one positional parameter per carried field, each under its stable JSON property name with an explicit inclusion hook, naming any nested record a field carries by its standalone name.</summary>
+    /// <param name="lines">The file lines being built.</param>
+    /// <param name="payload">The nested payload record to add.</param>
+    private static void AddStandalonePayloadLines(List<string> lines, NestedPayloadRecord payload)
+    {
+        var field = payload.Field;
+        var summary = field.Meaning is { Length: > 0 } meaning
+            ? meaning
+            : $"{field.NestedTypeName} of {payload.OwnerName}.";
+        var children = field.NestedFields ?? [];
+
+        lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+
+        if (children.Count == 0)
+        {
+            lines.Add($"internal sealed record {payload.StandaloneName};");
+            return;
+        }
+
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        lines.Add($"internal sealed record {payload.StandaloneName}(");
+
+        for (var index = 0; index < children.Count; index++)
+        {
+            var child = children[index];
+            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(child.Name), taken);
+            var comma = index + 1 < children.Count ? "," : ");";
+            lines.Add($"    [property: JsonPropertyName(\"{SyncNaming.EscapeLiteral(child.Name)}\"), JsonInclude] {StandaloneTypeOf(child, payload.StandaloneName)} {parameter}{comma}");
+        }
+    }
+
+    /// <summary>Renders one standalone nested payload record as its own generated file: the single top-level record of that file, in the case namespace, with the usings its direct fields need.</summary>
+    /// <param name="payload">The nested payload record to render.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="model">The built project model, or null for the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The generated file: the standalone type name, its file name, and its C# text.</returns>
+    private static GeneratedStateFile RenderStandalonePayloadFile(
+        NestedPayloadRecord payload,
+        string @namespace,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var children = payload.Field.NestedFields ?? [];
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        if (children.Count > 0)
+        {
+            usings.Add("System.Text.Json.Serialization");
+            usings.UnionWith(DirectFieldUsingsOf(children, @namespace, model, target));
+        }
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        AddStandalonePayloadLines(lines, payload);
+
+        return new GeneratedStateFile(
+            payload.StandaloneName,
+            payload.StandaloneName + ".generated.cs",
+            string.Join('\n', lines) + "\n");
     }
 
     /// <summary>
@@ -569,7 +732,7 @@ static class AggregateStatesRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated aggregate state files in each aggregate's owning module: the base file and one case file per declared state, each suppressed on its own when a hand-written file declares its type.</summary>
+    /// <summary>Collects generated aggregate state files in each aggregate's owning module: the base file, one case file per declared state, and one standalone file per nested payload record a case carries, each suppressed on its own when a hand-written file declares its type.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -649,9 +812,9 @@ static partial class SyncPlan
         }
     }
 
-    /// <summary>The hand-written suppressor of each generated aggregate state type a non-generated file in its folder declares, keyed by type name: the base type suppresses the base file and each case type suppresses only its own case file, partial or non-partial, since the generated types are non-partial and any second declaration collides. A hand-written file declaring the whole hierarchy suppresses every file. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <summary>The hand-written suppressor of each generated aggregate state type a non-generated file in its folder declares, keyed by type name: the base type suppresses the base file, each case type suppresses only its own case file, and each standalone nested payload type suppresses only its own payload file, partial or non-partial, since the generated types are non-partial and any second declaration collides. A hand-written file declaring the whole hierarchy suppresses every file. Generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
     /// <param name="folder">The folder the generated state files land in.</param>
-    /// <param name="typeNames">The generated type names: the state base and every declared case type.</param>
+    /// <param name="typeNames">The generated type names: the state base, every declared case type, and every standalone nested payload type.</param>
     /// <returns>The suppressing file path and trigger per suppressed type name; empty when no hand-written file declares a watched type.</returns>
     private static Dictionary<string, (string Path, string Trigger)> HandWrittenStateSuppressorsOf(
         string folder,

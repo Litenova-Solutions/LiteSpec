@@ -6,18 +6,19 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the generated wiring the module entry type calls: per module a refusal map
-///     pointing at the generated refusal constants, the message contracts the
-///     records declare, and the composable LiteBus, outbox, refusal, recurring-job,
-///     producer-verification and DI helpers the sealed generated wiring class owns.
+///     Renders the generated wiring the module entry type calls, one architectural
+///     concern per generated file: the module wiring class owns DI registration and
+///     LiteBus mediation, the refusal wiring class owns the refusal map and problem
+///     catalog, the message contracts class owns the message contract table, the
+///     outbox wiring class owns harvest entries and outbox decisions, and the
+///     recurring job wiring class owns failure policies and job registration.
+///     The five entry records are standalone top-level records in their own files.
 ///     The generated <c>{Module}Module</c> entry type at the module root
 ///     (<c>{Module}Module.generated.cs</c> beside the hand-written <c>{Module}Module.cs</c>)
-///     implements <c>IModule</c> by delegating to those helpers, which this renderer
-///     writes to <c>Application/Startup/{Module}ModuleWiring.generated.cs</c>, and declares
-///     the one sanctioned partial hook, <c>ConfigureCustomAdapters</c>, for the
-///     hand-written module file. The outbox wiring contract lives in
-///     <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> and the domain
-///     event decisions in <c>Infrastructure/Messaging/EventDecisions.generated.cs</c>.
+///     implements <c>IModule</c> by delegating to those focused classes directly, and
+///     declares the one sanctioned partial hook, <c>ConfigureCustomAdapters</c>, for the
+///     hand-written module file. The domain event decisions live in
+///     <c>Infrastructure/Messaging/EventDecisions.generated.cs</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ModuleWiringRenderer
@@ -212,10 +213,10 @@ static class ModuleWiringRenderer
         IReadOnlyList<string>? Usings = null);
 
     /// <summary>
-    ///     Renders one module's wiring as C#: a public static class with its refusal map
-    ///     pointing at the generated refusal constants, its message contracts in
-    ///     identifier order, its outbox harvest and refusal problem catalog entries, and
-    ///     the composable LiteBus, outbox, refusal and service registration helpers.
+    ///     Renders one module's module wiring class as C#: DI service and options
+    ///     registration, the LiteBus mediation pipeline, and startup producer
+    ///     verification. Refusal, message contract, outbox, and recurring job
+    ///     wiring live in their own focused classes.
     /// </summary>
     /// <param name="module">The record module name.</param>
     /// <param name="refusals">The module's declared refusals.</param>
@@ -226,10 +227,10 @@ static class ModuleWiringRenderer
         RenderDotnet(module, refusals, useCases, @namespace, new GeneratedServices([], [], [], RefusalProblemsOf(refusals)));
 
     /// <summary>
-    ///     Renders one module's wiring as C#: a public static class with its refusal map
-    ///     pointing at the generated refusal constants, its message contracts in
-    ///     identifier order, its outbox harvest and refusal problem catalog entries, and
-    ///     the composable LiteBus, outbox, refusal and service registration helpers.
+    ///     Renders one module's module wiring class as C#: DI service and options
+    ///     registration, the LiteBus mediation pipeline, and startup producer
+    ///     verification. Refusal, message contract, outbox, and recurring job
+    ///     wiring live in their own focused classes.
     /// </summary>
     /// <param name="module">The record module name.</param>
     /// <param name="refusals">The module's declared refusals.</param>
@@ -241,15 +242,16 @@ static class ModuleWiringRenderer
         RenderDotnet(module, refusals, useCases, @namespace, services, liteBus: null);
 
     /// <summary>
-    ///     Renders one module's wiring as C# including full LiteBus, outbox, refusal,
-    ///     failure-policy and recurring-job wiring from the records.
+    ///     Renders one module's module wiring class as C# including the LiteBus
+    ///     mediation registrations the specification states.
     /// </summary>
     /// <param name="module">The record module name.</param>
     /// <param name="refusals">The module's declared refusals.</param>
     /// <param name="useCases">The module's declared use cases with their kinds.</param>
     /// <param name="namespace">The C# namespace of the synced class.</param>
     /// <param name="services">Every generated service registration of the module.</param>
-    /// <param name="liteBus">Optional record-derived LiteBus, outbox, refusal and recurring job wiring.</param>
+    /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <param name="inboundEventTypes">Optional inbound integration event type names for producer verification.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(
         string module,
@@ -257,20 +259,9 @@ static class ModuleWiringRenderer
         IReadOnlyList<WiredUseCase> useCases,
         string @namespace,
         GeneratedServices services,
-        LiteBusWiringSpec? liteBus)
-    {
-        var name = SyncNaming.ModulePascal(module);
-
-        return RenderWiringClass(
-            module,
-            className: $"{name}ModuleWiring",
-            emitGeneratedCodeAttribute: false,
-            refusals,
-            useCases,
-            @namespace,
-            services,
-            liteBus);
-    }
+        LiteBusWiringSpec? liteBus,
+        IReadOnlyList<string>? inboundEventTypes = null) =>
+        RenderModuleWiringDotnet(module, @namespace, services, liteBus, inboundEventTypes);
 
     /// <summary>
     ///     Renders one module's generated entry type as C#: a public sealed partial class named
@@ -383,28 +374,28 @@ static class ModuleWiringRenderer
             "    public void ContributeCommands(CommandModuleBuilder commands)",
             "    {",
             "        ArgumentNullException.ThrowIfNull(commands);",
-            $"        {name}ModuleWiring.AddRecurringJobs(commands);",
+            $"        {name}RecurringJobWiring.AddRecurringJobs(commands);",
             "    }",
             "",
             "    /// <inheritdoc />",
             "    public void ContributeRefusals(IRefusalWriter refusals)",
             "    {",
             "        ArgumentNullException.ThrowIfNull(refusals);",
-            $"        {name}ModuleWiring.ContributeGeneratedRefusals(refusals);",
+            $"        {name}RefusalWiring.ContributeGeneratedRefusals(refusals);",
             "    }",
             "",
             "    /// <inheritdoc />",
             "    public void ContributeRefusalProblems(IRefusalProblemCatalog catalog)",
             "    {",
             "        ArgumentNullException.ThrowIfNull(catalog);",
-            $"        {name}ModuleWiring.ContributeGeneratedRefusalProblems(catalog);",
+            $"        {name}RefusalWiring.ContributeGeneratedRefusalProblems(catalog);",
             "    }",
             "",
             "    /// <inheritdoc />",
             "    public void ContributeOutbox(OutboxModuleBuilder outbox)",
             "    {",
             "        ArgumentNullException.ThrowIfNull(outbox);",
-            $"        {name}ModuleWiring.ConfigureGeneratedOutbox(outbox);",
+            $"        {name}OutboxWiring.ConfigureGeneratedOutbox(outbox);",
             "    }",
             "}",
         ]);
@@ -412,88 +403,13 @@ static class ModuleWiringRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>
-    ///     Renders a module wiring or outbox wiring class. The module wiring class owns
-    ///     the extension methods (<c>Add{Module}GeneratedServices</c>, <c>AddGeneratedServices</c>,
-    ///     <c>ConfigureGeneratedLiteBus</c>, <c>Add{Module}MessageContracts</c>), the refusal
-    ///     problem entry and the failure policy entries, and delegates
-    ///     <c>ConfigureGeneratedOutbox</c> and <c>AddRecurringJobs</c> to the outbox wiring
-    ///     class when no LiteBus specification was supplied, because the outbox wiring
-    ///     carries the record-derived outbox decisions and recurring jobs. The outbox
-    ///     wiring class owns only the outbox harvest entry, <c>ConfigureGeneratedOutbox</c>
-    ///     and the producer verification helper, and emits no duplicate extension method
-    ///     when the module wiring class of the same module is generated (the module holds
-    ///     refusals or use cases); a module holding neither generates no module wiring
-    ///     class, so its outbox class keeps the extension methods as the standalone owner
-    ///     instead of omitting them. Refusal registration likewise has one owner: the
-    ///     outbox class delegates its refusal helpers to the module wiring class only
-    ///     when that class is generated.
-    ///     The class is a sealed generated static class: no hand-written companion and no
-    ///     partial hook may sit beside it.
-    /// </summary>
-    /// <param name="module">The record module name.</param>
-    /// <param name="className">The generated class name.</param>
-    /// <param name="emitGeneratedCodeAttribute">Whether to stamp <c>[GeneratedCode("LiteSpec.Cli", "7.0.0")]</c>.</param>
-    /// <param name="refusals">The module's declared refusals.</param>
-    /// <param name="useCases">The module's declared use cases with their kinds.</param>
-    /// <param name="namespace">The C# namespace of the synced class.</param>
-    /// <param name="services">Every generated service registration of the module.</param>
-    /// <param name="liteBus">Optional record-derived LiteBus, outbox, refusal and recurring job wiring.</param>
-    /// <param name="isOutboxWiring">Whether the class renders outbox wiring, which delegates refusal contribution to the module wiring class instead of registering refusals itself.</param>
+    /// <summary>Renders a standalone hoisted entry record file: one top-level record whose name matches the file stem.</summary>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="usings">The using namespaces the record declaration needs.</param>
+    /// <param name="declarationLines">The documentation and record declaration lines.</param>
     /// <returns>The file text with LF line endings.</returns>
-    internal static string RenderWiringClass(
-        string module,
-        string className,
-        bool emitGeneratedCodeAttribute,
-        IReadOnlyList<RefusalEntry> refusals,
-        IReadOnlyList<WiredUseCase> useCases,
-        string @namespace,
-        GeneratedServices services,
-        LiteBusWiringSpec? liteBus,
-        bool isOutboxWiring = false)
+    private static string RenderRecordDotnet(string @namespace, IReadOnlyList<string> usings, IReadOnlyList<string> declarationLines)
     {
-        var name = SyncNaming.ModulePascal(module);
-        var orderedRefusals = refusals.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
-        var refusalConstNames = RefusalCodesRenderer.ConstNamesOf(orderedRefusals);
-        var orderedContracts = useCases.OrderBy(entry => entry.UseCaseId, StringComparer.Ordinal).ToList();
-        var orderedServices = services.Services
-            .OrderBy(entry => entry.InterfaceName, StringComparer.Ordinal)
-            .ThenBy(entry => entry.ImplementationName, StringComparer.Ordinal)
-            .ToList();
-        var orderedOptions = services.Options.OrderBy(entry => entry.OptionsName, StringComparer.Ordinal).ToList();
-        var orderedHarvest = services.OutboxHarvest.OrderBy(entry => entry.AggregateName, StringComparer.Ordinal).ToList();
-        var orderedProblems = services.RefusalProblems.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
-        var orderedDecisions = (liteBus?.OutboxDecisions ?? [])
-            .OrderBy(entry => entry.DomainEventType, StringComparer.Ordinal)
-            .ToList();
-        var orderedContractEvents = (liteBus?.ContractEvents ?? [])
-            .OrderBy(entry => entry.ContractName, StringComparer.Ordinal)
-            .ThenBy(entry => entry.EventType, StringComparer.Ordinal)
-            .ToList();
-        var orderedCommandContracts = (liteBus?.CommandContracts ?? [])
-            .OrderBy(entry => entry.ContractName, StringComparer.Ordinal)
-            .ThenBy(entry => entry.CommandType, StringComparer.Ordinal)
-            .ToList();
-        var orderedRefusalContributions = BuildRefusalContributions(module, orderedRefusals, refusalConstNames, orderedProblems, liteBus);
-        var orderedTranslators = (liteBus?.Translators ?? [])
-            .OrderBy(entry => entry.TranslatorTypeName, StringComparer.Ordinal)
-            .ToList();
-        var orderedPolicies = (liteBus?.FailurePolicies ?? [])
-            .OrderBy(entry => entry.RecordId, StringComparer.Ordinal)
-            .ToList();
-        var orderedJobs = (liteBus?.RecurringJobs ?? [])
-            .OrderBy(entry => entry.JobId, StringComparer.Ordinal)
-            .ToList();
-        var orderedInbound = (liteBus?.InboundEventTypes ?? [])
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(typeName => typeName, StringComparer.Ordinal)
-            .ToList();
-        // The sync plan emits the module wiring class only for a module holding refusals or use cases, so outbox wiring delegates to it only then; otherwise its refusal helpers register nothing.
-        var delegateRefusalsToModuleWiring = isOutboxWiring && (orderedRefusals.Count > 0 || orderedContracts.Count > 0);
-        var outboxStripsModuleMembers = delegateRefusalsToModuleWiring;
-        var delegateToOutboxWiring = !isOutboxWiring && liteBus is null;
-
-        var usings = CollectUsings(@namespace, services, liteBus, orderedJobs, emitGeneratedCodeAttribute, includeModuleExtensionUsings: !outboxStripsModuleMembers);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -502,194 +418,226 @@ static class ModuleWiringRenderer
             "",
         };
 
-        foreach (var extra in usings)
+        foreach (var usingName in usings)
         {
-            lines.Add($"using {extra};");
+            lines.Add($"using {usingName};");
         }
 
-        lines.AddRange([
-            "",
-            $"namespace {@namespace};",
-            "",
-            $"/// <summary>The generated wiring of the {module} module: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>",
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(declarationLines);
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the standalone message contract record of one module.</summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderMessageContractRecordDotnet(string module, string @namespace)
+    {
+        var name = SyncNaming.ModulePascal(module);
+
+        return RenderRecordDotnet(@namespace, [], [
+            $"/// <summary>One message contract the {module} module publishes, for the generated registration helper.</summary>",
+            "/// <param name=\"UseCaseId\">The use case identifier.</param>",
+            "/// <param name=\"Kind\">The use case kind: command or query.</param>",
+            $"public sealed record {name}MessageContract(string UseCaseId, string Kind);",
         ]);
+    }
+
+    /// <summary>Renders the standalone refusal problem entry record of one module.</summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderRefusalProblemEntryRecordDotnet(string module, string @namespace)
+    {
+        var name = SyncNaming.ModulePascal(module);
+
+        return RenderRecordDotnet(@namespace, [], [
+            $"/// <summary>One refusal problem catalog entry the {module} module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>",
+            "/// <param name=\"Code\">The refusal code.</param>",
+            "/// <param name=\"Status\">The HTTP status the refusal answers with.</param>",
+            "/// <param name=\"Meaning\">What the refusal says to the caller.</param>",
+            "/// <param name=\"Owner\">The module name that declares the refusal.</param>",
+            $"public sealed record {name}RefusalProblemEntry(string Code, int Status, string Meaning, string Owner);",
+        ]);
+    }
+
+    /// <summary>Renders the standalone outbox harvest entry record of one module.</summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderOutboxHarvestEntryRecordDotnet(string module, string @namespace)
+    {
+        var name = SyncNaming.ModulePascal(module);
+
+        return RenderRecordDotnet(@namespace, [], [
+            $"/// <summary>One outbox harvest entry the {module} module publishes: the aggregate whose domain events the outbox harvests.</summary>",
+            "/// <param name=\"AggregateName\">The harvested aggregate type name.</param>",
+            $"public sealed record {name}OutboxHarvestEntry(string AggregateName);",
+        ]);
+    }
+
+    /// <summary>Renders the standalone reaction failure policy entry record of one module.</summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderReactionFailurePolicyEntryRecordDotnet(string module, string @namespace)
+    {
+        var name = SyncNaming.ModulePascal(module);
+
+        return RenderRecordDotnet(@namespace, ["System"], [
+            $"/// <summary>One declared failure policy for a reaction or recurring job of the {module} module.</summary>",
+            "/// <param name=\"RecordId\">The reaction or job identifier.</param>",
+            "/// <param name=\"SourceKind\">The record kind: reaction or job.</param>",
+            "/// <param name=\"Mode\">The failure mode: retry, skip-and-log, or discard.</param>",
+            "/// <param name=\"MaxAttempts\">The maximum delivery attempts when retrying.</param>",
+            "/// <param name=\"InitialDelay\">The initial retry delay, or null.</param>",
+            "/// <param name=\"MaxDelay\">The maximum retry delay, or null.</param>",
+            "/// <param name=\"Backoff\">The retry backoff shape, or null.</param>",
+            "/// <param name=\"IfExhausted\">The exhaustion policy, or null.</param>",
+            "/// <param name=\"DeadLetterAfter\">The dead-letter window, or null.</param>",
+            "/// <param name=\"DeadLetterAction\">The operator dead-letter action, or null.</param>",
+            "/// <param name=\"SurfacesIn\">The entry point surfacing dead-lettered items, or null.</param>",
+            "/// <param name=\"Runbook\">The runbook identifier for exhausted failures, or null.</param>",
+            $"public sealed record {name}ReactionFailurePolicyEntry(",
+            "    string RecordId,",
+            "    string SourceKind,",
+            "    string Mode,",
+            "    int? MaxAttempts,",
+            "    TimeSpan? InitialDelay,",
+            "    TimeSpan? MaxDelay,",
+            "    string? Backoff,",
+            "    string? IfExhausted,",
+            "    TimeSpan? DeadLetterAfter,",
+            "    string? DeadLetterAction,",
+            "    string? SurfacesIn,",
+            "    string? Runbook);",
+        ]);
+    }
+
+    /// <summary>Renders the standalone recurring job policy entry record of one module.</summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderRecurringJobPolicyEntryRecordDotnet(string module, string @namespace)
+    {
+        var name = SyncNaming.ModulePascal(module);
+
+        return RenderRecordDotnet(@namespace, ["System"], [
+            $"/// <summary>One declared recurring job registration summary of the {module} module.</summary>",
+            "/// <param name=\"JobId\">The job identifier.</param>",
+            "/// <param name=\"Interval\">The repeat interval, or null.</param>",
+            "/// <param name=\"Cron\">The cron expression, or null.</param>",
+            "/// <param name=\"TimeZone\">The IANA time zone identifier, or null.</param>",
+            "/// <param name=\"RunAtStartup\">Whether the job runs at startup.</param>",
+            "/// <param name=\"LeaseName\">The distributed lease name, or null.</param>",
+            "/// <param name=\"LeaseDuration\">The distributed lease duration, or null.</param>",
+            $"public sealed record {name}RecurringJobPolicyEntry(",
+            "    string JobId,",
+            "    TimeSpan? Interval,",
+            "    string? Cron,",
+            "    string? TimeZone,",
+            "    bool RunAtStartup,",
+            "    string? LeaseName,",
+            "    TimeSpan? LeaseDuration);",
+        ]);
+    }
+
+    /// <summary>Starts one focused wiring class file: the header, usings, namespace, summary, and class opening line.</summary>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <param name="usings">The using namespaces the class needs.</param>
+    /// <param name="summary">The class documentation summary line.</param>
+    /// <param name="emitGeneratedCodeAttribute">Whether to stamp <c>[GeneratedCode("LiteSpec.Cli", "7.0.0")]</c>.</param>
+    /// <param name="className">The generated class name.</param>
+    /// <returns>The opening lines of the file.</returns>
+    private static List<string> WiringFileLines(string @namespace, IReadOnlyList<string> usings, string summary, bool emitGeneratedCodeAttribute, string className)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        lines.Add("");
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.Add(summary);
 
         if (emitGeneratedCodeAttribute)
         {
             lines.Add("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]");
         }
 
-        lines.AddRange([
-            $"public static class {className}",
-            "{",
-            "    /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>",
-            "    /// <param name=\"AggregateName\">The harvested aggregate type name.</param>",
-            "    public sealed record OutboxHarvestEntry(string AggregateName);",
-            "",
-        ]);
+        lines.Add($"public static class {className}");
+        lines.Add("{");
 
-        if (!outboxStripsModuleMembers)
-        {
-            lines.AddRange([
-            "    /// <summary>One message contract the module publishes, for the generated registration helper.</summary>",
-            "    /// <param name=\"UseCaseId\">The use case identifier.</param>",
-            "    /// <param name=\"Kind\">The use case kind: command or query.</param>",
-            "    public sealed record MessageContract(string UseCaseId, string Kind);",
-            "",
-            ]);
-        }
+        return lines;
+    }
 
-        if (!isOutboxWiring)
-        {
-            lines.AddRange([
-            "    /// <summary>One refusal problem catalog entry the module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>",
-            "    /// <param name=\"Code\">The refusal code.</param>",
-            "    /// <param name=\"Status\">The HTTP status the refusal answers with.</param>",
-            "    /// <param name=\"Meaning\">What the refusal says to the caller.</param>",
-            "    /// <param name=\"Owner\">The module name that declares the refusal.</param>",
-            "    public sealed record RefusalProblemEntry(string Code, int Status, string Meaning, string Owner);",
-            "",
-            ]);
-        }
-
-        if (!outboxStripsModuleMembers)
-        {
-            lines.AddRange([
-            "    /// <summary>One declared failure policy for a reaction or recurring job.</summary>",
-            "    /// <param name=\"RecordId\">The reaction or job identifier.</param>",
-            "    /// <param name=\"SourceKind\">The record kind: reaction or job.</param>",
-            "    /// <param name=\"Mode\">The failure mode: retry, skip-and-log, or discard.</param>",
-            "    /// <param name=\"MaxAttempts\">The maximum delivery attempts when retrying.</param>",
-            "    /// <param name=\"InitialDelay\">The initial retry delay, or null.</param>",
-            "    /// <param name=\"MaxDelay\">The maximum retry delay, or null.</param>",
-            "    /// <param name=\"Backoff\">The retry backoff shape, or null.</param>",
-            "    /// <param name=\"IfExhausted\">The exhaustion policy, or null.</param>",
-            "    /// <param name=\"DeadLetterAfter\">The dead-letter window, or null.</param>",
-            "    /// <param name=\"DeadLetterAction\">The operator dead-letter action, or null.</param>",
-            "    /// <param name=\"SurfacesIn\">The entry point surfacing dead-lettered items, or null.</param>",
-            "    /// <param name=\"Runbook\">The runbook identifier for exhausted failures, or null.</param>",
-            "    public sealed record ReactionFailurePolicyEntry(",
-            "        string RecordId,",
-            "        string SourceKind,",
-            "        string Mode,",
-            "        int? MaxAttempts,",
-            "        TimeSpan? InitialDelay,",
-            "        TimeSpan? MaxDelay,",
-            "        string? Backoff,",
-            "        string? IfExhausted,",
-            "        TimeSpan? DeadLetterAfter,",
-            "        string? DeadLetterAction,",
-            "        string? SurfacesIn,",
-            "        string? Runbook);",
-            "",
-            "    /// <summary>One declared recurring job registration summary.</summary>",
-            "    /// <param name=\"JobId\">The job identifier.</param>",
-            "    /// <param name=\"Interval\">The repeat interval, or null.</param>",
-            "    /// <param name=\"Cron\">The cron expression, or null.</param>",
-            "    /// <param name=\"TimeZone\">The IANA time zone identifier, or null.</param>",
-            "    /// <param name=\"RunAtStartup\">Whether the job runs at startup.</param>",
-            "    /// <param name=\"LeaseName\">The distributed lease name, or null.</param>",
-            "    /// <param name=\"LeaseDuration\">The distributed lease duration, or null.</param>",
-            "    public sealed record RecurringJobPolicyEntry(",
-            "        string JobId,",
-            "        TimeSpan? Interval,",
-            "        string? Cron,",
-            "        string? TimeZone,",
-            "        bool RunAtStartup,",
-            "        string? LeaseName,",
-            "        TimeSpan? LeaseDuration);",
-            "",
-            ]);
-        }
-
-        if (!isOutboxWiring)
-        {
-            lines.AddRange([
-            "    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>",
-            "    public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)",
-            "    {",
-            ]);
-
-            foreach (var entry in orderedRefusals)
-            {
-                var refExpr = liteBus is { RefusalCodesNamespace: null }
-                    ? $"\"{SyncNaming.EscapeLiteral(entry.Code)}\""
-                    : $"{name}RefusalCodes.{refusalConstNames[entry.Code]}";
-                lines.Add($"        [\"{SyncNaming.EscapeLiteral(entry.Code)}\"] = {refExpr},");
-            }
-
-            lines.Add("    };");
-        }
-
-        lines.Add("");
-
-        if (!outboxStripsModuleMembers)
-        {
-            lines.Add("    /// <summary>Every message contract the module publishes, in identifier order.</summary>");
-            lines.Add("    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>");
-            lines.Add("    {");
-
-            foreach (var useCase in orderedContracts)
-            {
-                lines.Add($"        new MessageContract(\"{SyncNaming.EscapeLiteral(useCase.UseCaseId)}\", \"{SyncNaming.EscapeLiteral(useCase.Kind)}\"),");
-            }
-
-            lines.Add("    };");
-            lines.Add("");
-        }
-
-        lines.Add("    /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>");
-        lines.Add("    public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>");
-        lines.Add("    {");
-
-        foreach (var harvest in orderedHarvest)
-        {
-            lines.Add($"        new OutboxHarvestEntry(\"{SyncNaming.EscapeLiteral(harvest.AggregateName)}\"),");
-        }
-
-        lines.Add("    };");
-        lines.Add("");
-        if (!isOutboxWiring)
-        {
-            lines.Add("    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>");
-            lines.Add("    public static readonly IReadOnlyList<RefusalProblemEntry> RefusalProblemCatalog = new List<RefusalProblemEntry>");
-            lines.Add("    {");
-
-            foreach (var problem in orderedProblems)
-            {
-                lines.Add($"        new RefusalProblemEntry(\"{SyncNaming.EscapeLiteral(problem.Code)}\", {problem.Status}, \"{SyncNaming.EscapeLiteral(problem.Meaning)}\", \"{SyncNaming.EscapeLiteral(problem.Owner)}\"),");
-            }
-
-            lines.Add("    };");
-        }
-
-        lines.Add("");
-
-        if (!outboxStripsModuleMembers)
-        {
-            lines.Add("    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>");
-            lines.Add("    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>");
-            lines.Add("    {");
-
-            foreach (var policy in orderedPolicies)
-            {
-                lines.Add(FormatFailurePolicyEntry(policy));
-            }
-
-            lines.Add("    };");
-            lines.Add("");
-            lines.Add("    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>");
-            lines.Add("    public static readonly IReadOnlyList<RecurringJobPolicyEntry> RecurringJobPolicies = new List<RecurringJobPolicyEntry>");
-            lines.Add("    {");
-
-            foreach (var job in orderedJobs)
-            {
-                lines.Add(FormatRecurringJobPolicyEntry(job));
-            }
-
-            lines.Add("    };");
-            lines.Add("");
-        }
+    /// <summary>
+    ///     Renders one module's module wiring class: DI service and options
+    ///     registration, the LiteBus mediation pipeline, and startup producer
+    ///     verification. It calls the focused refusal, message contract, outbox,
+    ///     and recurring job wiring classes directly.
+    /// </summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <param name="services">Every generated service registration of the module.</param>
+    /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <param name="inboundEventTypes">Optional inbound integration event type names for producer verification.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderModuleWiringDotnet(
+        string module,
+        string @namespace,
+        GeneratedServices services,
+        LiteBusWiringSpec? liteBus = null,
+        IReadOnlyList<string>? inboundEventTypes = null)
+    {
+        var name = SyncNaming.ModulePascal(module);
+        var className = $"{name}ModuleWiring";
+        var orderedServices = services.Services
+            .OrderBy(entry => entry.InterfaceName, StringComparer.Ordinal)
+            .ThenBy(entry => entry.ImplementationName, StringComparer.Ordinal)
+            .ToList();
+        var orderedOptions = services.Options.OrderBy(entry => entry.OptionsName, StringComparer.Ordinal).ToList();
+        var orderedHarvest = services.OutboxHarvest.OrderBy(entry => entry.AggregateName, StringComparer.Ordinal).ToList();
+        var orderedProblems = services.RefusalProblems.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
+        var orderedContractEvents = (liteBus?.ContractEvents ?? [])
+            .OrderBy(entry => entry.ContractName, StringComparer.Ordinal)
+            .ThenBy(entry => entry.EventType, StringComparer.Ordinal)
+            .ToList();
+        var orderedCommandContracts = (liteBus?.CommandContracts ?? [])
+            .OrderBy(entry => entry.ContractName, StringComparer.Ordinal)
+            .ThenBy(entry => entry.CommandType, StringComparer.Ordinal)
+            .ToList();
+        var orderedTranslators = (liteBus?.Translators ?? [])
+            .OrderBy(entry => entry.TranslatorTypeName, StringComparer.Ordinal)
+            .ToList();
+        var orderedInbound = (inboundEventTypes ?? liteBus?.InboundEventTypes ?? [])
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(typeName => typeName, StringComparer.Ordinal)
+            .ToList();
+        var usings = CollectUsings(@namespace, services, liteBus, [], emitGeneratedCodeAttribute: false, includeModuleExtensionUsings: true);
+        var lines = WiringFileLines(
+            @namespace,
+            usings,
+            $"/// <summary>The generated module wiring of the {module} module: its service registrations, LiteBus mediation pipeline, and startup producer verification.</summary>",
+            emitGeneratedCodeAttribute: false,
+            className);
 
         lines.Add("    /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>");
         lines.Add("    private static readonly IReadOnlySet<string> InboundEventTypes = new HashSet<string>(StringComparer.Ordinal)");
@@ -702,121 +650,6 @@ static class ModuleWiringRenderer
 
         lines.Add("    };");
         lines.Add("");
-        lines.Add("    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>");
-        lines.Add("    /// <param name=\"registry\">The refusal registry the host builds.</param>");
-        lines.Add($"    public static void Add{name}RefusalMap(System.Collections.Generic.IDictionary<string, string> registry)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(registry);");
-
-        if (delegateRefusalsToModuleWiring)
-        {
-            lines.Add($"        {name}ModuleWiring.Add{name}RefusalMap(registry);");
-        }
-        else if (!isOutboxWiring)
-        {
-            lines.Add("        foreach (var entry in RefusalMap)");
-            lines.Add("        {");
-            lines.Add("            registry[entry.Key] = entry.Value;");
-            lines.Add("        }");
-        }
-
-        lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>");
-        lines.Add("    /// <param name=\"refusals\">The refusal writer the host configures.</param>");
-        lines.Add("    public static void ContributeGeneratedRefusals(IRefusalWriter refusals)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(refusals);");
-
-        if (delegateRefusalsToModuleWiring)
-        {
-            lines.Add($"        {name}ModuleWiring.ContributeGeneratedRefusals(refusals);");
-        }
-        else if (!isOutboxWiring)
-        {
-            foreach (var contribution in orderedRefusalContributions)
-            {
-                var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
-                var owner = contribution.Owner ?? module;
-                lines.Add(
-                    $"        refusals.Map({codeExpr}, RefusalKind.{contribution.Kind}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", retryable: {(contribution.Retryable ? "true" : "false")}, owner: \"{SyncNaming.EscapeLiteral(owner)}\");");
-            }
-        }
-
-        lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>");
-        lines.Add("    /// <param name=\"catalog\">The refusal problem catalog the host configures.</param>");
-        lines.Add("    public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(catalog);");
-
-        if (delegateRefusalsToModuleWiring)
-        {
-            lines.Add($"        {name}ModuleWiring.ContributeGeneratedRefusalProblems(catalog);");
-        }
-        else if (!isOutboxWiring)
-        {
-            foreach (var contribution in orderedRefusalContributions.Where(item => item.Status is not null))
-            {
-                var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
-                var owner = contribution.Owner ?? module;
-                lines.Add(
-                    $"        catalog.Replace({codeExpr}, {contribution.Status!.Value.ToString(CultureInfo.InvariantCulture)}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", \"{SyncNaming.EscapeLiteral(owner)}\");");
-            }
-        }
-
-        lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>");
-        lines.Add("    /// <param name=\"outbox\">The outbox module builder.</param>");
-        lines.Add("    public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(outbox);");
-
-        if (delegateToOutboxWiring)
-        {
-            lines.Add($"        {name}OutboxWiring.ConfigureGeneratedOutbox(outbox);");
-        }
-        else
-        {
-            foreach (var harvest in orderedHarvest)
-            {
-                lines.Add($"        outbox.HarvestDomainEvents<{harvest.AggregateName}>(");
-                lines.Add("            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),");
-                lines.Add("            aggregate => aggregate.DrainDomainEvents());");
-            }
-
-            foreach (var decision in orderedDecisions)
-            {
-                switch (decision.DecisionKind)
-                {
-                    case "ignore":
-                        lines.Add($"        outbox.IgnoreDomainEvent<{decision.DomainEventType}>();");
-                        break;
-                    case "translate" when decision.TranslatorTypeName is { Length: > 0 } translator:
-                        lines.Add($"        outbox.TranslateDomainEvent<{decision.DomainEventType}, {translator}>();");
-                        break;
-                    case "stage":
-                        lines.Add($"        outbox.StageDomainEvent<{decision.DomainEventType}>();");
-                        break;
-                }
-            }
-
-            foreach (var contractEvent in orderedContractEvents)
-            {
-                lines.Add(
-                    $"        outbox.Contracts.Register<{contractEvent.EventType}>(\"{SyncNaming.EscapeLiteral(contractEvent.ContractName)}\", {contractEvent.Version.ToString(CultureInfo.InvariantCulture)});");
-            }
-
-            AppendOutboxFailurePolicies(lines, orderedPolicies);
-        }
-
-        lines.Add("    }");
-        lines.Add("");
-
-        if (!outboxStripsModuleMembers)
-        {
         lines.Add("    /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>");
         lines.Add("    /// <param name=\"liteBus\">The LiteBus builder.</param>");
         lines.Add("    /// <returns>The LiteBus builder.</returns>");
@@ -826,7 +659,7 @@ static class ModuleWiringRenderer
         lines.Add("");
         lines.Add("        liteBus.AddMessaging(messaging =>");
         lines.Add("        {");
-        lines.Add("            ContributeGeneratedRefusals(messaging.Refusals);");
+        lines.Add($"            {name}RefusalWiring.ContributeGeneratedRefusals(messaging.Refusals);");
         lines.Add("            messaging.ValidateComposition(VerifyEventProducers);");
         lines.Add("        });");
         lines.Add("        liteBus.AddCommands(commands =>");
@@ -839,7 +672,7 @@ static class ModuleWiringRenderer
                 $"            commands.Contracts.Register<{commandContract.CommandType}>(\"{SyncNaming.EscapeLiteral(commandContract.ContractName)}\", {commandContract.Version.ToString(CultureInfo.InvariantCulture)});");
         }
 
-        lines.Add("            AddRecurringJobs(commands);");
+        lines.Add($"            {name}RecurringJobWiring.AddRecurringJobs(commands);");
         lines.Add("        });");
         lines.Add("        liteBus.AddQueries(queries =>");
         lines.Add("        {");
@@ -856,51 +689,15 @@ static class ModuleWiringRenderer
         }
 
         lines.Add("        });");
-        lines.Add("        liteBus.AddOutbox(ConfigureGeneratedOutbox);");
+        lines.Add($"        liteBus.AddOutbox({name}OutboxWiring.ConfigureGeneratedOutbox);");
         lines.Add("");
         lines.Add("        return liteBus;");
-        lines.Add("    }");
-        lines.Add("");
-        }
-
-        lines.Add("    /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>");
-        lines.Add("    /// <param name=\"commands\">The command module builder.</param>");
-        lines.Add("    public static void AddRecurringJobs(CommandModuleBuilder commands)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(commands);");
-
-        if (delegateToOutboxWiring)
-        {
-            lines.Add($"        {name}OutboxWiring.AddRecurringJobs(commands);");
-        }
-        else
-        {
-            AppendRecurringJobsBody(lines, orderedJobs);
-        }
-
         lines.Add("    }");
         lines.Add("");
 
         AppendVerifyEventProducers(lines, className);
         lines.Add("");
-
-        if (!outboxStripsModuleMembers)
-        {
-        lines.Add("    /// <summary>Registers the module message contracts, so the module root keeps only DI and options wiring.</summary>");
-        lines.Add("    /// <param name=\"services\">The service collection.</param>");
-        lines.Add("    /// <returns>The service collection.</returns>");
-        lines.Add($"    public static IServiceCollection Add{name}MessageContracts(this IServiceCollection services)");
-        lines.Add("    {");
-        lines.Add("        ArgumentNullException.ThrowIfNull(services);");
-        lines.Add("        foreach (var contract in MessageContracts)");
-        lines.Add("        {");
-        lines.Add("            services.AddSingleton(contract);");
-        lines.Add("        }");
-        lines.Add("");
-        lines.Add("        return services;");
-        lines.Add("    }");
-        lines.Add("");
-        lines.Add("    /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model readers, domain services, and translators, its marked options validated on start, and its outbox harvest and refusal problem catalog entries.</summary>");
+        lines.Add($"    /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model readers, domain services, and translators, its marked options validated on start, and its outbox harvest and refusal problem catalog entries.</summary>");
         lines.Add("    /// <param name=\"services\">The service collection.</param>");
         lines.Add("    /// <returns>The service collection.</returns>");
         lines.Add($"    public static IServiceCollection Add{name}GeneratedServices(this IServiceCollection services)");
@@ -924,21 +721,21 @@ static class ModuleWiringRenderer
 
         if (orderedHarvest.Count > 0)
         {
-            lines.Add("        foreach (var entry in OutboxHarvestEntries)");
+            lines.Add($"        foreach (var entry in {name}OutboxWiring.OutboxHarvestEntries)");
             lines.Add("        {");
             lines.Add("            services.AddSingleton(entry);");
             lines.Add("        }");
         }
 
-        if (orderedProblems.Count > 0 && !isOutboxWiring)
+        if (orderedProblems.Count > 0)
         {
-            lines.Add("        foreach (var entry in RefusalProblemCatalog)");
+            lines.Add($"        foreach (var entry in {name}RefusalWiring.RefusalProblemCatalog)");
             lines.Add("        {");
             lines.Add("            services.AddSingleton(entry);");
             lines.Add("        }");
         }
 
-        lines.Add($"        Add{name}MessageContracts(services);");
+        lines.Add($"        {name}MessageContracts.Add{name}MessageContracts(services);");
         lines.Add("");
         lines.Add("        return services;");
         lines.Add("    }");
@@ -947,12 +744,347 @@ static class ModuleWiringRenderer
         lines.Add("    /// <param name=\"services\">The service collection.</param>");
         lines.Add("    /// <returns>The service collection.</returns>");
         lines.Add($"    public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => Add{name}GeneratedServices(services);");
-        }
-
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
+
+    /// <summary>
+    ///     Renders one module's refusal wiring class: the refusal map pointing at
+    ///     the generated refusal constants, the refusal problem catalog, and the
+    ///     refusal contribution helpers.
+    /// </summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="refusals">The module's declared refusals.</param>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <param name="services">Every generated service registration of the module.</param>
+    /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderRefusalWiringDotnet(
+        string module,
+        IReadOnlyList<RefusalEntry> refusals,
+        string @namespace,
+        GeneratedServices services,
+        LiteBusWiringSpec? liteBus = null)
+    {
+        var name = SyncNaming.ModulePascal(module);
+        var className = $"{name}RefusalWiring";
+        var orderedRefusals = refusals.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
+        var refusalConstNames = RefusalCodesRenderer.ConstNamesOf(orderedRefusals);
+        var orderedProblems = services.RefusalProblems.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
+        var orderedContributions = BuildRefusalContributions(module, orderedRefusals, refusalConstNames, orderedProblems, liteBus);
+        var usings = CollectUsings(@namespace, services, liteBus, [], emitGeneratedCodeAttribute: false, includeModuleExtensionUsings: false);
+        var lines = WiringFileLines(
+            @namespace,
+            usings,
+            $"/// <summary>The generated refusal wiring of the {module} module: its refusal map, problem catalog, and refusal contributions.</summary>",
+            emitGeneratedCodeAttribute: false,
+            className);
+
+        lines.Add("    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>");
+        lines.Add("    public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)");
+        lines.Add("    {");
+
+        foreach (var entry in orderedRefusals)
+        {
+            var refExpr = liteBus is { RefusalCodesNamespace: null }
+                ? $"\"{SyncNaming.EscapeLiteral(entry.Code)}\""
+                : $"{name}RefusalCodes.{refusalConstNames[entry.Code]}";
+            lines.Add($"        [\"{SyncNaming.EscapeLiteral(entry.Code)}\"] = {refExpr},");
+        }
+
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>");
+        lines.Add($"    public static readonly IReadOnlyList<{name}RefusalProblemEntry> RefusalProblemCatalog = new List<{name}RefusalProblemEntry>");
+        lines.Add("    {");
+
+        foreach (var problem in orderedProblems)
+        {
+            lines.Add($"        new {name}RefusalProblemEntry(\"{SyncNaming.EscapeLiteral(problem.Code)}\", {problem.Status}, \"{SyncNaming.EscapeLiteral(problem.Meaning)}\", \"{SyncNaming.EscapeLiteral(problem.Owner)}\"),");
+        }
+
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>");
+        lines.Add("    /// <param name=\"registry\">The refusal registry the host builds.</param>");
+        lines.Add($"    public static void Add{name}RefusalMap(System.Collections.Generic.IDictionary<string, string> registry)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(registry);");
+        lines.Add("        foreach (var entry in RefusalMap)");
+        lines.Add("        {");
+        lines.Add("            registry[entry.Key] = entry.Value;");
+        lines.Add("        }");
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>");
+        lines.Add("    /// <param name=\"refusals\">The refusal writer the host configures.</param>");
+        lines.Add("    public static void ContributeGeneratedRefusals(IRefusalWriter refusals)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(refusals);");
+
+        foreach (var contribution in orderedContributions)
+        {
+            var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
+            var owner = contribution.Owner ?? module;
+            lines.Add(
+                $"        refusals.Map({codeExpr}, RefusalKind.{contribution.Kind}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", retryable: {(contribution.Retryable ? "true" : "false")}, owner: \"{SyncNaming.EscapeLiteral(owner)}\");");
+        }
+
+        lines.Add("    }");
+        lines.Add("");
+        lines.Add("    /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>");
+        lines.Add("    /// <param name=\"catalog\">The refusal problem catalog the host configures.</param>");
+        lines.Add("    public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(catalog);");
+
+        foreach (var contribution in orderedContributions.Where(item => item.Status is not null))
+        {
+            var codeExpr = RefusalCodeExpression(name, contribution, liteBus);
+            var owner = contribution.Owner ?? module;
+            lines.Add(
+                $"        catalog.Replace({codeExpr}, {contribution.Status!.Value.ToString(CultureInfo.InvariantCulture)}, \"{SyncNaming.EscapeLiteral(contribution.Meaning)}\", \"{SyncNaming.EscapeLiteral(owner)}\");");
+        }
+
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one module's message contracts class: the message contract
+    ///     table in identifier order and its registration helper.
+    /// </summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="useCases">The module's declared use cases with their kinds.</param>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderMessageContractsDotnet(string module, IReadOnlyList<WiredUseCase> useCases, string @namespace)
+    {
+        var name = SyncNaming.ModulePascal(module);
+        var className = $"{name}MessageContracts";
+        var orderedContracts = useCases.OrderBy(entry => entry.UseCaseId, StringComparer.Ordinal).ToList();
+        var lines = WiringFileLines(
+            @namespace,
+            ["Microsoft.Extensions.DependencyInjection", "System", "System.Collections.Generic"],
+            $"/// <summary>The generated message contracts of the {module} module, in identifier order.</summary>",
+            emitGeneratedCodeAttribute: false,
+            className);
+
+        lines.Add("    /// <summary>Every message contract the module publishes, in identifier order.</summary>");
+        lines.Add($"    public static readonly IReadOnlyList<{name}MessageContract> MessageContracts = new List<{name}MessageContract>");
+        lines.Add("    {");
+
+        foreach (var useCase in orderedContracts)
+        {
+            lines.Add($"        new {name}MessageContract(\"{SyncNaming.EscapeLiteral(useCase.UseCaseId)}\", \"{SyncNaming.EscapeLiteral(useCase.Kind)}\"),");
+        }
+
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Registers the module message contracts as singletons, so the module root keeps only DI and options wiring.</summary>");
+        lines.Add("    /// <param name=\"services\">The service collection.</param>");
+        lines.Add("    /// <returns>The service collection.</returns>");
+        lines.Add($"    public static IServiceCollection Add{name}MessageContracts(this IServiceCollection services)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(services);");
+        lines.Add("        foreach (var contract in MessageContracts)");
+        lines.Add("        {");
+        lines.Add("            services.AddSingleton(contract);");
+        lines.Add("        }");
+        lines.Add("");
+        lines.Add("        return services;");
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one module's outbox wiring class: outbox harvest entries,
+    ///     outbox decisions, outbox contract registrations, and reaction retry
+    ///     policies. It registers no refusals.
+    /// </summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <param name="services">Every generated service registration of the module.</param>
+    /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderOutboxWiringDotnet(
+        string module,
+        string @namespace,
+        GeneratedServices services,
+        LiteBusWiringSpec? liteBus = null)
+    {
+        var name = SyncNaming.ModulePascal(module);
+        var className = $"{name}OutboxWiring";
+        var orderedHarvest = services.OutboxHarvest.OrderBy(entry => entry.AggregateName, StringComparer.Ordinal).ToList();
+        var orderedDecisions = (liteBus?.OutboxDecisions ?? [])
+            .OrderBy(entry => entry.DomainEventType, StringComparer.Ordinal)
+            .ToList();
+        var orderedContractEvents = (liteBus?.ContractEvents ?? [])
+            .OrderBy(entry => entry.ContractName, StringComparer.Ordinal)
+            .ThenBy(entry => entry.EventType, StringComparer.Ordinal)
+            .ToList();
+        var orderedPolicies = (liteBus?.FailurePolicies ?? [])
+            .OrderBy(entry => entry.RecordId, StringComparer.Ordinal)
+            .ToList();
+        var usings = CollectUsings(@namespace, services, liteBus, [], emitGeneratedCodeAttribute: true, includeModuleExtensionUsings: false);
+        var lines = WiringFileLines(
+            @namespace,
+            usings,
+            $"/// <summary>The generated outbox wiring of the {module} module: its harvest entries, decisions, contract registrations, and reaction retry policies.</summary>",
+            emitGeneratedCodeAttribute: true,
+            className);
+
+        lines.Add("    /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>");
+        lines.Add($"    public static readonly IReadOnlyList<{name}OutboxHarvestEntry> OutboxHarvestEntries = new List<{name}OutboxHarvestEntry>");
+        lines.Add("    {");
+
+        foreach (var harvest in orderedHarvest)
+        {
+            lines.Add($"        new {name}OutboxHarvestEntry(\"{SyncNaming.EscapeLiteral(harvest.AggregateName)}\"),");
+        }
+
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>");
+        lines.Add("    /// <param name=\"outbox\">The outbox module builder.</param>");
+        lines.Add("    public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(outbox);");
+
+        foreach (var harvest in orderedHarvest)
+        {
+            lines.Add($"        outbox.HarvestDomainEvents<{harvest.AggregateName}>(");
+            lines.Add("            aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),");
+            lines.Add("            aggregate => aggregate.DrainDomainEvents());");
+        }
+
+        foreach (var decision in orderedDecisions)
+        {
+            switch (decision.DecisionKind)
+            {
+                case "ignore":
+                    lines.Add($"        outbox.IgnoreDomainEvent<{decision.DomainEventType}>();");
+                    break;
+                case "translate" when decision.TranslatorTypeName is { Length: > 0 } translator:
+                    lines.Add($"        outbox.TranslateDomainEvent<{decision.DomainEventType}, {translator}>();");
+                    break;
+                case "stage":
+                    lines.Add($"        outbox.StageDomainEvent<{decision.DomainEventType}>();");
+                    break;
+            }
+        }
+
+        foreach (var contractEvent in orderedContractEvents)
+        {
+            lines.Add(
+                $"        outbox.Contracts.Register<{contractEvent.EventType}>(\"{SyncNaming.EscapeLiteral(contractEvent.ContractName)}\", {contractEvent.Version.ToString(CultureInfo.InvariantCulture)});");
+        }
+
+        AppendOutboxFailurePolicies(lines, orderedPolicies);
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one module's recurring job wiring class: reaction failure
+    ///     policies, recurring job policies, and recurring job registration.
+    /// </summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderRecurringJobWiringDotnet(
+        string module,
+        string @namespace,
+        LiteBusWiringSpec? liteBus = null)
+    {
+        var name = SyncNaming.ModulePascal(module);
+        var className = $"{name}RecurringJobWiring";
+        var orderedPolicies = (liteBus?.FailurePolicies ?? [])
+            .OrderBy(entry => entry.RecordId, StringComparer.Ordinal)
+            .ToList();
+        var orderedJobs = (liteBus?.RecurringJobs ?? [])
+            .OrderBy(entry => entry.JobId, StringComparer.Ordinal)
+            .ToList();
+        var usings = CollectUsings(@namespace, new GeneratedServices([], [], [], []), liteBus, orderedJobs, emitGeneratedCodeAttribute: true, includeModuleExtensionUsings: false);
+        var lines = WiringFileLines(
+            @namespace,
+            usings,
+            $"/// <summary>The generated recurring job wiring of the {module} module: its failure policies, job policies, and job registrations.</summary>",
+            emitGeneratedCodeAttribute: true,
+            className);
+
+        lines.Add("    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>");
+        lines.Add($"    public static readonly IReadOnlyList<{name}ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<{name}ReactionFailurePolicyEntry>");
+        lines.Add("    {");
+
+        foreach (var policy in orderedPolicies)
+        {
+            lines.Add(FormatFailurePolicyEntry(policy, name));
+        }
+
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>");
+        lines.Add($"    public static readonly IReadOnlyList<{name}RecurringJobPolicyEntry> RecurringJobPolicies = new List<{name}RecurringJobPolicyEntry>");
+        lines.Add("    {");
+
+        foreach (var job in orderedJobs)
+        {
+            lines.Add(FormatRecurringJobPolicyEntry(job, name));
+        }
+
+        lines.Add("    };");
+        lines.Add("");
+        lines.Add("    /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>");
+        lines.Add("    /// <param name=\"commands\">The command module builder.</param>");
+        lines.Add("    public static void AddRecurringJobs(CommandModuleBuilder commands)");
+        lines.Add("    {");
+        lines.Add("        ArgumentNullException.ThrowIfNull(commands);");
+        AppendRecurringJobsBody(lines, orderedJobs);
+        lines.Add("    }");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the focused wiring class for a module wiring or outbox wiring
+    ///     request. The module wiring class owns DI registration, LiteBus
+    ///     mediation, and producer verification; the outbox wiring class owns
+    ///     harvest entries and outbox decisions. Refusal, message contract, and
+    ///     recurring job wiring render through their own focused renderers.
+    /// </summary>
+    /// <param name="module">The record module name.</param>
+    /// <param name="className">The generated class name.</param>
+    /// <param name="emitGeneratedCodeAttribute">Whether to stamp <c>[GeneratedCode("LiteSpec.Cli", "7.0.0")]</c>.</param>
+    /// <param name="refusals">The module's declared refusals.</param>
+    /// <param name="useCases">The module's declared use cases with their kinds.</param>
+    /// <param name="namespace">The C# namespace of the synced class.</param>
+    /// <param name="services">Every generated service registration of the module.</param>
+    /// <param name="liteBus">Optional record-derived LiteBus wiring.</param>
+    /// <param name="isOutboxWiring">Whether the class renders outbox wiring instead of module wiring.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    internal static string RenderWiringClass(
+        string module,
+        string className,
+        bool emitGeneratedCodeAttribute,
+        IReadOnlyList<RefusalEntry> refusals,
+        IReadOnlyList<WiredUseCase> useCases,
+        string @namespace,
+        GeneratedServices services,
+        LiteBusWiringSpec? liteBus,
+        bool isOutboxWiring = false) =>
+        isOutboxWiring
+            ? RenderOutboxWiringDotnet(module, @namespace, services, liteBus)
+            : RenderModuleWiringDotnet(module, @namespace, services, liteBus);
 
     /// <summary>Maps a LiteSpec refusal category name to its LiteBus <c>RefusalKind</c> member and retryable flag.</summary>
     /// <param name="category">The category from <c>refusals.yaml</c>, or null.</param>
@@ -1428,8 +1560,9 @@ static class ModuleWiringRenderer
 
     /// <summary>Formats one <see cref="FailurePolicyEntry"/> initialization line for <c>ReactionFailurePolicies</c>.</summary>
     /// <param name="policy">The failure policy entry.</param>
+    /// <param name="moduleName">The PascalCase module name prefixing the entry record.</param>
     /// <returns>The formatted C# constructor expression line.</returns>
-    private static string FormatFailurePolicyEntry(FailurePolicyEntry policy)
+    private static string FormatFailurePolicyEntry(FailurePolicyEntry policy, string moduleName)
     {
         var maxAttempts = policy.MaxAttempts is { } attempts ? attempts.ToString(CultureInfo.InvariantCulture) : "null";
         var initialDelay = policy.InitialDelayTicks is { } initial ? FormatTimeSpan(initial) : "null";
@@ -1441,13 +1574,14 @@ static class ModuleWiringRenderer
         var surfacesIn = FormatNullableString(policy.SurfacesIn);
         var runbook = FormatNullableString(policy.Runbook);
 
-        return $"        new ReactionFailurePolicyEntry(\"{SyncNaming.EscapeLiteral(policy.RecordId)}\", \"{SyncNaming.EscapeLiteral(policy.SourceKind)}\", \"{SyncNaming.EscapeLiteral(policy.Mode)}\", {maxAttempts}, {initialDelay}, {maxDelay}, {backoff}, {ifExhausted}, {deadLetterAfter}, {deadLetterAction}, {surfacesIn}, {runbook}),";
+        return $"        new {moduleName}ReactionFailurePolicyEntry(\"{SyncNaming.EscapeLiteral(policy.RecordId)}\", \"{SyncNaming.EscapeLiteral(policy.SourceKind)}\", \"{SyncNaming.EscapeLiteral(policy.Mode)}\", {maxAttempts}, {initialDelay}, {maxDelay}, {backoff}, {ifExhausted}, {deadLetterAfter}, {deadLetterAction}, {surfacesIn}, {runbook}),";
     }
 
     /// <summary>Formats one <see cref="RecurringJobEntry"/> initialization line for <c>RecurringJobPolicies</c>.</summary>
     /// <param name="job">The recurring job entry.</param>
+    /// <param name="moduleName">The PascalCase module name prefixing the entry record.</param>
     /// <returns>The formatted C# constructor expression line.</returns>
-    private static string FormatRecurringJobPolicyEntry(RecurringJobEntry job)
+    private static string FormatRecurringJobPolicyEntry(RecurringJobEntry job, string moduleName)
     {
         var interval = job.IntervalTicks is { } ticks ? FormatTimeSpan(ticks) : "null";
         var cron = FormatNullableString(job.Cron);
@@ -1456,7 +1590,7 @@ static class ModuleWiringRenderer
         var leaseName = FormatNullableString(job.LeaseName);
         var leaseDuration = job.LeaseDurationTicks is { } leaseTicks ? FormatTimeSpan(leaseTicks) : "null";
 
-        return $"        new RecurringJobPolicyEntry(\"{SyncNaming.EscapeLiteral(job.JobId)}\", {interval}, {cron}, {tz}, {runAtStartup}, {leaseName}, {leaseDuration}),";
+        return $"        new {moduleName}RecurringJobPolicyEntry(\"{SyncNaming.EscapeLiteral(job.JobId)}\", {interval}, {cron}, {tz}, {runAtStartup}, {leaseName}, {leaseDuration}),";
     }
 
     /// <summary>Formats an optional string literal as either a quoted string or <c>null</c>.</summary>

@@ -125,11 +125,11 @@ public sealed class ReadModelsPlacementTests
             File.WriteAllText(Path.Combine(root, file), "<!-- root -->\n");
         }
 
-        WriteGenerated(Path.Combine(root, "Application", "Refusals", "RefusalCodes.generated.cs"));
-        WriteGenerated(Path.Combine(root, "Application", "Security", "Permissions.generated.cs"));
-        WriteGenerated(Path.Combine(root, "Application", "Telemetry", "TelemetryWiring.generated.cs"));
+        WriteGenerated(Path.Combine(root, "Application", "Refusals", "LendingRefusalCodes.generated.cs"));
+        WriteGenerated(Path.Combine(root, "Application", "Security", "LendingPermissions.generated.cs"));
+        WriteGenerated(Path.Combine(root, "Application", "Telemetry", "LendingTelemetryWiring.generated.cs"));
         WriteGenerated(Path.Combine(root, "Application", "Startup", "LendingModuleWiring.generated.cs"));
-        WriteGenerated(Path.Combine(root, "Infrastructure", "Messaging", "EventDecisions.generated.cs"));
+        WriteGenerated(Path.Combine(root, "Infrastructure", "Messaging", "LendingEventDecisions.generated.cs"));
         WriteGenerated(Path.Combine(root, "Domain", "Values", "LendingClosedSet.generated.cs"));
 
         Assert.Empty(FolderDrift(model));

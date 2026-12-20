@@ -15,11 +15,4 @@ public static class CreateTodoListEndpointContract
 
     /// <summary>Gets the HTTP status the endpoint returns on success.</summary>
     public const int SuccessStatus = 201;
-
-    /// <summary>The refusal codes the endpoint answers.</summary>
-    public static class RefusalCodes
-    {
-        /// <summary>The tasks.todo-list-already-exists refusal code.</summary>
-        public const string TodoListAlreadyExists = "tasks.todo-list-already-exists";
-    }
 }

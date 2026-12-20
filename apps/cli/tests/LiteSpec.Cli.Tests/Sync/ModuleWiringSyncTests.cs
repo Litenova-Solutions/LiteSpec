@@ -55,6 +55,9 @@ public sealed class ModuleWiringSyncTests
             ]);
 
         var text = ModuleWiringRenderer.RenderDotnet("lending", refusals, uses, "Library.Lending", services);
+        var outboxText = ModuleWiringRenderer.RenderOutboxWiringDotnet("lending", "Library.Lending", services);
+        var refusalText = ModuleWiringRenderer.RenderRefusalWiringDotnet("lending", refusals, "Library.Lending", services);
+        var contractsText = ModuleWiringRenderer.RenderMessageContractsDotnet("lending", uses, "Library.Lending");
 
         Assert.Contains("public static IServiceCollection AddLendingGeneratedServices(this IServiceCollection services)", text);
         Assert.Contains("public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddLendingGeneratedServices(services);", text);
@@ -73,12 +76,13 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains(
             "services.AddOptions<Library.Lending.Reporting.ReportingOptions>().BindConfiguration(\"reporting\").ValidateOnStart();",
             text);
-        Assert.Contains("new OutboxHarvestEntry(\"Library.Lending.Domain.Copies.Copy\"),", text);
-        Assert.Contains("new RefusalProblemEntry(\"lending.copy-not-available\", 409, \"The copy is on loan.\", \"lending\"),", text);
-        Assert.Contains("AddLendingMessageContracts(services);", text);
-        Assert.Contains("public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)", text);
-        Assert.Contains("public static void ContributeGeneratedRefusals(IRefusalWriter refusals)", text);
-        Assert.Contains("public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)", text);
+        Assert.Contains("new LendingOutboxHarvestEntry(\"Library.Lending.Domain.Copies.Copy\"),", outboxText);
+        Assert.Contains("new LendingRefusalProblemEntry(\"lending.copy-not-available\", 409, \"The copy is on loan.\", \"lending\"),", refusalText);
+        Assert.Contains("new LendingMessageContract(\"use-case/lending.borrow-copy\", \"command\"),", contractsText);
+        Assert.Contains("LendingMessageContracts.AddLendingMessageContracts(services);", text);
+        Assert.Contains("public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)", outboxText);
+        Assert.Contains("public static void ContributeGeneratedRefusals(IRefusalWriter refusals)", refusalText);
+        Assert.Contains("public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)", refusalText);
         Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", text);
         Assert.Contains("public static void VerifyEventProducers(ICompositionModel composition)", text);
         Assert.True(
@@ -86,8 +90,8 @@ public sealed class ModuleWiringSyncTests
                 < text.IndexOf("ILoanFileStore", StringComparison.Ordinal),
             "Services order by interface name.");
         Assert.True(
-            text.IndexOf("Domain.Copies.Copy", StringComparison.Ordinal)
-                < text.IndexOf("Domain.Loans.Loan\"", StringComparison.Ordinal),
+            outboxText.IndexOf("Domain.Copies.Copy", StringComparison.Ordinal)
+                < outboxText.IndexOf("Domain.Loans.Loan\"", StringComparison.Ordinal),
             "Harvest entries order by aggregate name.");
     }
 
@@ -119,10 +123,17 @@ public sealed class ModuleWiringSyncTests
         };
 
         var text = ModuleWiringRenderer.RenderDotnet("lending", refusals, [], "Library.Lending");
+        var refusalText = ModuleWiringRenderer.RenderRefusalWiringDotnet(
+            "lending",
+            refusals,
+            "Library.Lending",
+            new ModuleWiringRenderer.GeneratedServices([], [], [], [
+                new ModuleWiringRenderer.RefusalProblemEntry("lending.copy-not-available", 409, "The copy is on loan.", "lending"),
+            ]));
 
         Assert.Contains("public static IServiceCollection AddLendingGeneratedServices(this IServiceCollection services)", text);
-        Assert.Contains("new RefusalProblemEntry(\"lending.copy-not-available\", 409, \"The copy is on loan.\", \"lending\"),", text);
-        Assert.DoesNotContain("lending.loan-not-active\", 0", text);
+        Assert.Contains("new LendingRefusalProblemEntry(\"lending.copy-not-available\", 409, \"The copy is on loan.\", \"lending\"),", refusalText);
+        Assert.DoesNotContain("lending.loan-not-active\", 0", refusalText);
         Assert.DoesNotContain("services.AddScoped<", text);
     }
 
@@ -132,20 +143,22 @@ public sealed class ModuleWiringSyncTests
     public void EmptyGeneratedServicesStillRendersRegistration()
     {
         var text = ModuleWiringRenderer.RenderDotnet("lending", [], [], "Library.Lending");
+        var refusalText = ModuleWiringRenderer.RenderRefusalWiringDotnet("lending", [], "Library.Lending", new ModuleWiringRenderer.GeneratedServices([], [], [], []));
+        var outboxText = ModuleWiringRenderer.RenderOutboxWiringDotnet("lending", "Library.Lending", new ModuleWiringRenderer.GeneratedServices([], [], [], []));
 
         Assert.Contains("public static IServiceCollection AddLendingGeneratedServices(this IServiceCollection services)", text);
         Assert.Contains("ArgumentNullException.ThrowIfNull(services);", text);
-        Assert.Contains("AddLendingMessageContracts(services);", text);
-        Assert.DoesNotContain("new RefusalProblemEntry(", text);
-        Assert.DoesNotContain("new OutboxHarvestEntry(", text);
+        Assert.Contains("LendingMessageContracts.AddLendingMessageContracts(services);", text);
+        Assert.DoesNotContain("new LendingRefusalProblemEntry(", refusalText);
+        Assert.DoesNotContain("new LendingOutboxHarvestEntry(", outboxText);
         Assert.DoesNotContain("ValidateOnStart", text);
     }
 
     /// <summary>
     ///     Outbox wiring generates IDomainEventTranslator classes delegating to ContractEventsRenderer's From(...)
     ///     factory while preserving domain-event / outbox message IDs across retries, plus ConfigureGeneratedOutbox;
-    ///     module wiring owns ConfigureGeneratedLiteBus, the generated services registration and the refusal
-    ///     registration the outbox helpers delegate to, while AddRecurringJobs registers jobs from outbox wiring.
+    ///     module wiring owns ConfigureGeneratedLiteBus and the generated services registration, refusal wiring
+    ///     owns refusal registration, and recurring job wiring registers jobs and failure policies.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -179,6 +192,9 @@ public sealed class ModuleWiringSyncTests
         var modulePlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "module-wiring"));
         Assert.Empty(modulePlan.Errors);
         var moduleWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingModuleWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var refusalWiring = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingRefusalWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var messageContracts = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingMessageContracts.generated.cs", StringComparison.Ordinal)).Content;
+        var recurringWiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingRecurringJobWiring.generated.cs", StringComparison.Ordinal)).Content;
 
         Assert.Contains("public static class SpendingOutboxWiring", wiring);
         Assert.Contains("outbox.HarvestDomainEvents<Claimwick.Spending.Domain.Expenses.Expense>(", wiring);
@@ -190,43 +206,56 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("outbox.UseReactionRetry(retry =>", wiring);
         Assert.Contains("retry.MaxAttempts = 5;", wiring);
         Assert.Contains("Backoff = RetryBackoff.Exponential,", wiring);
-        Assert.Contains("SpendingModuleWiring.AddSpendingRefusalMap(registry);", wiring);
-        Assert.Contains("SpendingModuleWiring.ContributeGeneratedRefusals(refusals);", wiring);
-        Assert.Contains("SpendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);", wiring);
+        Assert.DoesNotContain("AddSpendingRefusalMap", wiring);
+        Assert.DoesNotContain("ContributeGeneratedRefusals", wiring);
+        Assert.DoesNotContain("ContributeGeneratedRefusalProblems", wiring);
         Assert.DoesNotContain("refusals.Map(", wiring);
         Assert.DoesNotContain("catalog.Replace(", wiring);
-        Assert.Contains("options.Schedule = CronSchedules.FromExpression(\"0 2 * * *\", TimeZoneInfo.FindSystemTimeZoneById(\"UTC\"));", wiring);
-        Assert.Contains("options.RequireLease = true;", wiring);
-        Assert.Contains("options.LeaseName = \"spending.sweep-overdue\";", wiring);
-        Assert.Contains("options.ErrorBackoff = TimeSpan.FromSeconds(15);", wiring);
-        Assert.Contains("public static void AddRecurringJobs(CommandModuleBuilder commands)", wiring);
-        Assert.Contains("public static void VerifyEventProducers(ICompositionModel composition)", wiring);
+        Assert.Contains("new SpendingOutboxHarvestEntry(\"Claimwick.Spending.Domain.Expenses.Expense\"),", wiring);
+        Assert.Contains("options.Schedule = CronSchedules.FromExpression(\"0 2 * * *\", TimeZoneInfo.FindSystemTimeZoneById(\"UTC\"));", recurringWiring);
+        Assert.Contains("options.RequireLease = true;", recurringWiring);
+        Assert.Contains("options.LeaseName = \"spending.sweep-overdue\";", recurringWiring);
+        Assert.Contains("options.ErrorBackoff = TimeSpan.FromSeconds(15);", recurringWiring);
+        Assert.Contains("public static class SpendingRecurringJobWiring", recurringWiring);
+        Assert.Contains("public static void AddRecurringJobs(CommandModuleBuilder commands)", recurringWiring);
+        Assert.DoesNotContain("public static void VerifyEventProducers(ICompositionModel composition)", wiring);
         Assert.DoesNotContain("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", wiring);
         Assert.DoesNotContain("liteBus.AddCommands(", wiring);
         Assert.DoesNotContain("commands.Contracts.Register<", wiring);
         Assert.DoesNotContain("events.Contracts.Register<", wiring);
         Assert.DoesNotContain("services.AddScoped<IDomainEventTranslator<", wiring);
         Assert.DoesNotContain("AddSpendingGeneratedServices", wiring);
-        Assert.DoesNotContain("new ReactionFailurePolicyEntry(", wiring);
+        Assert.DoesNotContain("new SpendingReactionFailurePolicyEntry(", wiring);
+        Assert.Contains("new SpendingReactionFailurePolicyEntry(", recurringWiring);
+        Assert.Contains("new SpendingRecurringJobPolicyEntry(", recurringWiring);
 
         Assert.Contains("public static class SpendingModuleWiring", moduleWiring);
         Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", moduleWiring);
         Assert.Contains("liteBus.AddCommands(commands =>", moduleWiring);
         Assert.Contains("commands.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
-        Assert.Contains("new MessageContract(\"use-case/spending.submit-expense\", \"command\"),", moduleWiring);
-        Assert.Contains("AddRecurringJobs(commands);", moduleWiring);
+        Assert.Contains("new SpendingMessageContract(\"use-case/spending.submit-expense\", \"command\"),", messageContracts);
+        Assert.Contains("SpendingRecurringJobWiring.AddRecurringJobs(commands);", moduleWiring);
         Assert.Contains("liteBus.AddQueries(queries =>", moduleWiring);
         Assert.Contains("liteBus.AddEvents(events =>", moduleWiring);
         Assert.Contains("events.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
-        Assert.Contains("liteBus.AddOutbox(ConfigureGeneratedOutbox);", moduleWiring);
-        Assert.Contains("SpendingOutboxWiring.ConfigureGeneratedOutbox(outbox);", moduleWiring);
-        Assert.Contains("SpendingOutboxWiring.AddRecurringJobs(commands);", moduleWiring);
+        Assert.Contains("liteBus.AddOutbox(SpendingOutboxWiring.ConfigureGeneratedOutbox);", moduleWiring);
+        Assert.Contains("SpendingRefusalWiring.ContributeGeneratedRefusals(messaging.Refusals);", moduleWiring);
+        Assert.Contains("public static void VerifyEventProducers(ICompositionModel composition)", moduleWiring);
         Assert.Contains("public static IServiceCollection AddSpendingGeneratedServices(this IServiceCollection services)", moduleWiring);
         Assert.Contains("public static IServiceCollection AddGeneratedServices(this IServiceCollection services) => AddSpendingGeneratedServices(services);", moduleWiring);
-        Assert.Contains("public sealed record ReactionFailurePolicyEntry(", moduleWiring);
-        Assert.Contains("refusals.Map(SpendingRefusalCodes.BudgetExceeded, RefusalKind.Conflict, \"The expense exceeds the category budget.\", retryable: false, owner: \"spending\");", moduleWiring);
-        Assert.Contains("catalog.Replace(SpendingRefusalCodes.BudgetExceeded, 409, \"The expense exceeds the category budget.\", \"spending\");", moduleWiring);
-        Assert.Contains("new RefusalProblemEntry(\"spending.budget-exceeded\", 409, \"The expense exceeds the category budget.\", \"spending\"),", moduleWiring);
+        Assert.DoesNotContain("public sealed record", moduleWiring);
+        Assert.DoesNotContain("public sealed record", wiring);
+        Assert.DoesNotContain("public sealed record", refusalWiring);
+        Assert.DoesNotContain("public sealed record", recurringWiring);
+        Assert.Contains("public static class SpendingRefusalWiring", refusalWiring);
+        Assert.Contains("refusals.Map(SpendingRefusalCodes.BudgetExceeded, RefusalKind.Conflict, \"The expense exceeds the category budget.\", retryable: false, owner: \"spending\");", refusalWiring);
+        Assert.Contains("catalog.Replace(SpendingRefusalCodes.BudgetExceeded, 409, \"The expense exceeds the category budget.\", \"spending\");", refusalWiring);
+        Assert.Contains("new SpendingRefusalProblemEntry(\"spending.budget-exceeded\", 409, \"The expense exceeds the category budget.\", \"spending\"),", refusalWiring);
+        Assert.Contains("public sealed record SpendingMessageContract(string UseCaseId, string Kind);", Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingMessageContract.generated.cs", StringComparison.Ordinal)).Content);
+        Assert.Contains("public sealed record SpendingRefusalProblemEntry(string Code, int Status, string Meaning, string Owner);", Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingRefusalProblemEntry.generated.cs", StringComparison.Ordinal)).Content);
+        Assert.Contains("public sealed record SpendingOutboxHarvestEntry(string AggregateName);", Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingOutboxHarvestEntry.generated.cs", StringComparison.Ordinal)).Content);
+        Assert.Contains("public sealed record SpendingReactionFailurePolicyEntry(", Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingReactionFailurePolicyEntry.generated.cs", StringComparison.Ordinal)).Content);
+        Assert.Contains("public sealed record SpendingRecurringJobPolicyEntry(", Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingRecurringJobPolicyEntry.generated.cs", StringComparison.Ordinal)).Content);
     }
 
     /// <summary>
@@ -345,10 +374,10 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);", text);
         Assert.Contains("public void ConfigureStore(StoreOptions options)", text);
         Assert.Contains("LoanStoreConfiguration.Configure(options);", text);
-        Assert.Contains("LendingModuleWiring.AddRecurringJobs(commands);", text);
-        Assert.Contains("LendingModuleWiring.ContributeGeneratedRefusals(refusals);", text);
-        Assert.Contains("LendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);", text);
-        Assert.Contains("LendingModuleWiring.ConfigureGeneratedOutbox(outbox);", text);
+        Assert.Contains("LendingRecurringJobWiring.AddRecurringJobs(commands);", text);
+        Assert.Contains("LendingRefusalWiring.ContributeGeneratedRefusals(refusals);", text);
+        Assert.Contains("LendingRefusalWiring.ContributeGeneratedRefusalProblems(catalog);", text);
+        Assert.Contains("LendingOutboxWiring.ConfigureGeneratedOutbox(outbox);", text);
     }
 
     /// <summary>Under the efcore binding the generated module entry type carries no ConfigureStore member and no Marten using, matching the EF Core IModule shape.</summary>
@@ -428,11 +457,19 @@ public sealed class ModuleWiringSyncTests
                 using LiteBus.Outbox.Abstractions;
                 using Microsoft.Extensions.DependencyInjection;
 
-                public static class LendingModuleWiring
+                public static class LendingRecurringJobWiring
                 {
                     public static void AddRecurringJobs(CommandModuleBuilder commands) { }
+                }
+
+                public static class LendingRefusalWiring
+                {
                     public static void ContributeGeneratedRefusals(IRefusalWriter refusals) { }
                     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog) { }
+                }
+
+                public static class LendingOutboxWiring
+                {
                     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox) { }
                 }
             }
@@ -543,9 +580,10 @@ public sealed class ModuleWiringSyncTests
 
         Assert.Single(wiring.Split("outbox.HarvestDomainEvents<", StringSplitOptions.None).Skip(1));
         Assert.Contains("outbox.HarvestDomainEvents<Claimwick.Spending.Domain.Expenses.Expense>(", wiring);
-        Assert.Contains("new OutboxHarvestEntry(\"Claimwick.Spending.Domain.Expenses.Expense\"),", wiring);
-        Assert.DoesNotContain("new OutboxHarvestEntry(\"Expense\"),", wiring);
-        Assert.Contains("TimeZoneInfo.FindSystemTimeZoneById(\"America/New_York\")", wiring);
+        Assert.Contains("new SpendingOutboxHarvestEntry(\"Claimwick.Spending.Domain.Expenses.Expense\"),", wiring);
+        Assert.DoesNotContain("new SpendingOutboxHarvestEntry(\"Expense\"),", wiring);
+        var recurringWiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingRecurringJobWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("TimeZoneInfo.FindSystemTimeZoneById(\"America/New_York\")", recurringWiring);
     }
 
     /// <summary>
@@ -568,10 +606,8 @@ public sealed class ModuleWiringSyncTests
             RecurringJobs: [],
             InboundEventTypes: []);
 
-        var text = ModuleWiringRenderer.RenderDotnet(
+        var text = ModuleWiringRenderer.RenderOutboxWiringDotnet(
             "spending",
-            [],
-            [],
             "Claimwick.Spending",
             new ModuleWiringRenderer.GeneratedServices([], [], [], []),
             spec);
@@ -657,10 +693,12 @@ public sealed class ModuleWiringSyncTests
 
         Assert.Empty(errors);
         var wiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal)).Content;
+        var recurringWiring = Assert.Single(files, f => f.AbsolutePath.EndsWith("SpendingRecurringJobWiring.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.DoesNotContain("new SubmitExpenseCommand()", recurringWiring);
+        Assert.DoesNotContain("new ReconcileExpensesCommand()", recurringWiring);
         Assert.DoesNotContain("new SubmitExpenseCommand()", wiring);
-        Assert.DoesNotContain("new ReconcileExpensesCommand()", wiring);
-        Assert.Contains("// Configure job/spending.sweep-overdue via ConfigureSweepOverdueOptions(RecurringCommandHostOptions).", wiring);
-        Assert.Contains("// Configure job/spending.reconcile-daily via ConfigureReconcileDailyOptions(RecurringCommandHostOptions).", wiring);
+        Assert.Contains("// Configure job/spending.sweep-overdue via ConfigureSweepOverdueOptions(RecurringCommandHostOptions).", recurringWiring);
+        Assert.Contains("// Configure job/spending.reconcile-daily via ConfigureReconcileDailyOptions(RecurringCommandHostOptions).", recurringWiring);
     }
 
     /// <summary>
@@ -751,9 +789,9 @@ public sealed class ModuleWiringSyncTests
             var kindPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: kind));
             Assert.Empty(kindPlan.Errors);
 
-            // The module-wiring kind also emits the module entry type, which ModuleEntryCompilesAgainstStubPlatform compile-proves separately; the outbox wiring delegates refusal registration to the module wiring class, so that file joins the probe.
+            // The module-wiring kind also emits the module entry type, which ModuleEntryCompilesAgainstStubPlatform compile-proves separately; the focused wiring classes join the probe.
             generatedSources.AddRange(kindPlan.Files
-                .Where(file => kind != "module-wiring" || file.AbsolutePath.EndsWith("ModuleWiring.generated.cs", StringComparison.Ordinal))
+                .Where(file => kind != "module-wiring" || !file.AbsolutePath.EndsWith("Module.generated.cs", StringComparison.Ordinal))
                 .Select(file => file.Content));
         }
 
@@ -1174,7 +1212,8 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("stage:ExpenseApprovedDomainEvent", decisions);
 
         // 3. Prove startup self-verification check passes when producer is registered or event is inbound, and fails when unproduced.
-        var verifyMethod = wiringType.GetMethod("VerifyEventProducers")!;
+        var moduleWiringType = assembly.GetType("Claimwick.Spending.SpendingModuleWiring")!;
+        var verifyMethod = moduleWiringType.GetMethod("VerifyEventProducers")!;
         var probeCompositionType = assembly.GetType("LiteBus.Messaging.Abstractions.ProbeCompositionModel")!;
         var probeSectionType = assembly.GetType("LiteBus.Messaging.Abstractions.ProbeOutboxSectionSource")!;
         var contractRegType = assembly.GetType("LiteBus.Messaging.Abstractions.ContractRegistration")!;
@@ -1573,7 +1612,8 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("public static class SpendingModuleWiring", moduleWiring);
         Assert.Contains("public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)", moduleWiring);
         Assert.Contains("commands.RegisterFromAssembly(typeof(SpendingModuleWiring).Assembly);", moduleWiring);
-        Assert.Contains("new MessageContract(\"use-case/spending.submit-expense\", \"command\"),", moduleWiring);
+        var messageContracts = Assert.Single(modulePlan.Files, f => f.AbsolutePath.EndsWith("SpendingMessageContracts.generated.cs", StringComparison.Ordinal)).Content;
+        Assert.Contains("new SpendingMessageContract(\"use-case/spending.submit-expense\", \"command\"),", messageContracts);
         Assert.DoesNotContain("SubmitExpense.Inputs", moduleWiring);
         Assert.DoesNotContain("SubmitExpenseCommand", moduleWiring);
         Assert.DoesNotContain("GhostActionCommand", moduleWiring);
@@ -1809,7 +1849,7 @@ public sealed class ModuleWiringSyncTests
         Assert.Contains("outbox.Contracts.Register<SubmittedExpenseNotice>(\"spending.expense-submitted\", 2);", wiring);
         Assert.Contains("outbox.Contracts.Register<SubmittedExpenseInternalNotice>(\"spending.expense-submitted.module\", 1);", wiring);
         Assert.Contains("outbox.Contracts.Register<AccountingWebhookArrived>(\"spending.webhook-received\", 1);", wiring);
-        Assert.Contains("\"Claimwick.Spending.Contracts.Custom.AccountingWebhookArrived\",", wiring);
+        Assert.Contains("\"Claimwick.Spending.Contracts.Custom.AccountingWebhookArrived\",", moduleWiring);
         Assert.DoesNotContain("ExpenseSubmittedIntegrationEvent", wiring);
         Assert.DoesNotContain("ExpenseSubmittedModuleEvent", wiring);
         Assert.DoesNotContain("WebhookReceivedIntegrationEvent", wiring);
@@ -1962,7 +2002,7 @@ public sealed class ModuleWiringSyncTests
         allSources.AddRange(outboxPlan.Files.Select(file => file.Content));
         allSources.AddRange(domainPlan.Files.Select(file => file.Content));
         allSources.AddRange(refusalPlan.Files.Select(file => file.Content));
-        allSources.AddRange(modulePlan.Files.Where(file => file.AbsolutePath.EndsWith("ModuleWiring.generated.cs", StringComparison.Ordinal)).Select(file => file.Content));
+        allSources.AddRange(modulePlan.Files.Where(file => !file.AbsolutePath.EndsWith("Module.generated.cs", StringComparison.Ordinal)).Select(file => file.Content));
 
         CompileProbe("ClaimwickCustomContractEventProbe", [.. allSources]);
     }

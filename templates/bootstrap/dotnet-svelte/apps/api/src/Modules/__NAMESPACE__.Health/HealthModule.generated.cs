@@ -43,27 +43,27 @@ public sealed partial class HealthModule : IModule
     public void ContributeCommands(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        HealthModuleWiring.AddRecurringJobs(commands);
+        HealthRecurringJobWiring.AddRecurringJobs(commands);
     }
 
     /// <inheritdoc />
     public void ContributeRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        HealthModuleWiring.ContributeGeneratedRefusals(refusals);
+        HealthRefusalWiring.ContributeGeneratedRefusals(refusals);
     }
 
     /// <inheritdoc />
     public void ContributeRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        HealthModuleWiring.ContributeGeneratedRefusalProblems(catalog);
+        HealthRefusalWiring.ContributeGeneratedRefusalProblems(catalog);
     }
 
     /// <inheritdoc />
     public void ContributeOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        HealthModuleWiring.ConfigureGeneratedOutbox(outbox);
+        HealthOutboxWiring.ConfigureGeneratedOutbox(outbox);
     }
 }

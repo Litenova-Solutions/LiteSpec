@@ -17,9 +17,9 @@ public sealed class SyncFileCheckTests
         WriteProject(temp.Path, "refusal-codes", "dotnet", "apps/gen", "Library.{Module}");
         var model = ModelWithRefusal(temp.Path);
 
-        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
+        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("LendingRefusalCodes.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("/Application/Refusals/RefusalCodes.generated.cs", drift.Message, StringComparison.Ordinal);
+        Assert.Contains("/Application/Refusals/LendingRefusalCodes.generated.cs", drift.Message, StringComparison.Ordinal);
         Assert.Contains("missing", drift.Message, StringComparison.Ordinal);
     }
 
@@ -35,7 +35,7 @@ public sealed class SyncFileCheckTests
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         File.WriteAllText(file, "// edited by hand\n");
 
-        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
+        var drift = Checker.Check(model).Findings.Single(finding => finding.Code == "sync-drift" && finding.Message.Contains("LendingRefusalCodes.generated.cs", StringComparison.Ordinal));
 
         Assert.Contains("differs", drift.Message, StringComparison.Ordinal);
     }
@@ -55,7 +55,7 @@ public sealed class SyncFileCheckTests
         Assert.DoesNotContain(
             Checker.Check(model).Findings,
             finding => finding.Code == "sync-drift"
-                && finding.Message.Contains("RefusalCodes.generated.cs", StringComparison.Ordinal));
+                && finding.Message.Contains("LendingRefusalCodes.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>A project with no generate targets reports no sync drift.</summary>
@@ -107,7 +107,7 @@ public sealed class SyncFileCheckTests
         return Assert.Single(
             plan.Files,
             file => file.AbsolutePath.EndsWith(
-                Path.Combine("Application", "Refusals", "RefusalCodes.generated.cs"),
+                Path.Combine("Application", "Refusals", "LendingRefusalCodes.generated.cs"),
                 StringComparison.Ordinal));
     }
 

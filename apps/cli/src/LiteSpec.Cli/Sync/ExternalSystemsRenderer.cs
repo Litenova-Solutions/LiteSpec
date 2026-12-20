@@ -29,7 +29,10 @@ namespace LiteSpec.Cli.Sync;
 ///     Support/Ports, with no wire models, adapter, registration, or adapter exception: the
 ///     consumer hand-writes the bespoke adapter against the port. An operation whose
 ///     record states <c>returns: outcomes</c> renders a discriminated outcome union
-///     hierarchy the port returns instead of a flat response record. A hand-written
+///     hierarchy the port returns instead of a flat response record. Nested
+///     field records and outcome cases render as standalone top-level files in
+///     the same Models folder, one primary type per file, so no generated file
+///     holds a nested type. A hand-written
 ///     port interface or, for an HTTP JSON system, a hand-written implementation of
 ///     the port suppresses the whole system silently, and a hand-written adapter of the
 ///     generated adapter name suppresses the generated adapter file.
@@ -262,9 +265,13 @@ static class ExternalSystemsRenderer
     }
 
     /// <summary>
-    ///     Renders one port or wire request or response record as C#: a public sealed
-    ///     record with one positional parameter per declared field in record
-    ///     order, and one nested record per object or multi-field list field it carries.
+    ///     Renders one port or wire request or response record, or one standalone
+    ///     nested part record of such a model, as C#: a public sealed record with
+    ///     one positional parameter per declared field in record order. A field
+    ///     carrying a nested record renders with the standalone top-level type
+    ///     name of that nested record; the nested record itself renders in its
+    ///     own file by a call for that standalone type name, so this file holds
+    ///     exactly one top-level type.
     /// </summary>
     /// <param name="summary">The meaning the record states for the model.</param>
     /// <param name="typeName">The model type name, such as TextGatewaySendOverdueNoticeRequest.</param>
@@ -281,6 +288,7 @@ static class ExternalSystemsRenderer
         ProjectModel? model = null,
         SyncTarget? target = null)
     {
+        var directFields = DirectFieldsOf(fields, typeName);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -290,8 +298,8 @@ static class ExternalSystemsRenderer
         };
         var usings = new SortedSet<string>(StringComparer.Ordinal);
         usings.UnionWith(model is not null
-            ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
-            : SyncPlan.FieldUsingsOf(fields, @namespace));
+            ? SyncPlan.FieldUsingsOf(directFields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(directFields, @namespace));
 
         foreach (var usingName in usings)
         {
@@ -307,51 +315,151 @@ static class ExternalSystemsRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(summary.Length > 0 ? summary : typeName, ""));
 
-        if (fields.Count == 0)
+        if (directFields.Count == 0)
         {
             lines.Add($"public sealed record {typeName};");
         }
         else
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
-            var hasNested = fields.Any(field => field.NestedFields is not null);
 
             lines.Add($"public sealed record {typeName}(");
 
-            for (var index = 0; index < fields.Count; index++)
+            for (var index = 0; index < directFields.Count; index++)
             {
-                var field = fields[index];
+                var field = directFields[index];
                 var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-                var comma = index + 1 < fields.Count
-                    ? ","
-                    : hasNested ? ")" : ");";
+                var comma = index + 1 < directFields.Count ? "," : ");";
 
                 lines.Add($"    {field.CSharpType} {parameter}{comma}");
-            }
-
-            if (hasNested)
-            {
-                lines.Add("{");
-                SyncPlan.AddNestedFieldRecords(lines, fields, "    ", typeName, "public");
-                lines.Add("}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>One standalone nested record a model or outcome case field carries: its flattened top-level type name, its meaning, and its fields.</summary>
+    /// <param name="TypeName">The standalone top-level type name, such as TextGatewayChargeRequestAddress.</param>
+    /// <param name="Meaning">The meaning the carrying field states.</param>
+    /// <param name="Fields">The fields the nested record carries, in record order.</param>
+    private sealed record NestedModelPart(
+        string TypeName,
+        string Meaning,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
+
+    /// <summary>The standalone top-level type name of a nested record held by one owner type: the owner name followed by the simple nested name, such as TextGatewayChargeRequestAddress for Address held by TextGatewayChargeRequest.</summary>
+    /// <param name="ownerTypeName">The standalone type name of the holding record.</param>
+    /// <param name="nestedTypeName">The simple nested type name of the carrying field, such as Address.</param>
+    /// <returns>The flattened standalone type name.</returns>
+    private static string StandaloneTypeNameOf(string ownerTypeName, string nestedTypeName)
+    {
+        var simple = nestedTypeName[(nestedTypeName.LastIndexOf('.') + 1)..];
+
+        return simple.StartsWith(ownerTypeName, StringComparison.Ordinal)
+            ? simple
+            : ownerTypeName + simple;
+    }
+
+    /// <summary>The C# type one field renders as in its holding record: the declared type for a scalar field, and the standalone top-level type name of its nested record for an object or multi-field list field, preserving any list wrapper and nullable suffix.</summary>
+    /// <param name="field">The typed field to render.</param>
+    /// <param name="ownerTypeName">The standalone type name of the holding record.</param>
+    /// <returns>The rendered field type text.</returns>
+    private static string RenderedFieldTypeOf(DomainEventsRenderer.DomainEventField field, string ownerTypeName)
+    {
+        if (field.NestedFields is null || field.NestedTypeName is null)
+        {
+            return field.CSharpType;
+        }
+
+        var standalone = StandaloneTypeNameOf(ownerTypeName, field.NestedTypeName);
+        var nullable = field.CSharpType.EndsWith('?');
+        var core = nullable ? field.CSharpType[..^1] : field.CSharpType;
+        var rendered = core.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && core.EndsWith('>')
+            ? $"IReadOnlyList<{standalone}>"
+            : standalone;
+
+        return nullable ? rendered + "?" : rendered;
+    }
+
+    /// <summary>The direct fields of one record with nested field types rewritten to their standalone top-level names and nested payloads dropped, for usings and for the record declaration itself.</summary>
+    /// <param name="fields">The typed fields the record carries, in record order.</param>
+    /// <param name="ownerTypeName">The standalone type name of the holding record.</param>
+    /// <returns>The direct fields in record order.</returns>
+    private static List<DomainEventsRenderer.DomainEventField> DirectFieldsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string ownerTypeName) =>
+        fields
+            .Select(field => field with
+            {
+                CSharpType = RenderedFieldTypeOf(field, ownerTypeName),
+                NestedFields = null,
+                NestedTypeName = null,
+            })
+            .ToList();
+
+    /// <summary>Every standalone nested record the fields carry, in traversal order: one part per object or multi-field list field, then the parts those parts carry, each name flattened through its holding standalone type.</summary>
+    /// <param name="fields">The typed fields to read.</param>
+    /// <param name="ownerTypeName">The standalone type name of the holding record.</param>
+    /// <returns>The nested parts in traversal order.</returns>
+    private static List<NestedModelPart> NestedPartsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string ownerTypeName) =>
+        NestedPartsOf(fields, ownerTypeName, ownerTypeName);
+
+    /// <summary>Every standalone nested record the fields carry, in traversal order, flattened through the holding standalone type name.</summary>
+    /// <param name="fields">The typed fields to read.</param>
+    /// <param name="prefixTypeName">The standalone type name of the holding record, prefixing every nested part name.</param>
+    /// <param name="ownerName">The simple name of the holding record, for the summary fallback.</param>
+    /// <returns>The nested parts in traversal order.</returns>
+    private static List<NestedModelPart> NestedPartsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string prefixTypeName,
+        string ownerName)
+    {
+        var parts = new List<NestedModelPart>();
+
+        foreach (var field in fields)
+        {
+            if (field.NestedFields is null || field.NestedTypeName is null)
+            {
+                continue;
+            }
+
+            var standalone = StandaloneTypeNameOf(prefixTypeName, field.NestedTypeName);
+            var meaning = field.Meaning is { Length: > 0 } stated ? stated : $"{field.NestedTypeName} of {ownerName}.";
+            parts.Add(new NestedModelPart(standalone, meaning, field.NestedFields));
+            parts.AddRange(NestedPartsOf(field.NestedFields, standalone, field.NestedTypeName));
+        }
+
+        return parts;
+    }
+
+    /// <summary>The standalone sealed case type name of one outcome case of one operation, such as TextGatewayChargeSucceededOutcome for the succeeded case of the charge operation of TextGateway.</summary>
+    /// <param name="systemPascal">The external-system name in PascalCase, such as TextGateway.</param>
+    /// <param name="operation">The operation whose outcome cases the case belongs to.</param>
+    /// <param name="outcomeCase">The outcome case to name.</param>
+    /// <returns>The standalone case type name.</returns>
+    public static string OutcomeCaseTypeNameOf(string systemPascal, ExternalOperation operation, OutcomeCase outcomeCase)
+    {
+        ArgumentNullException.ThrowIfNull(systemPascal);
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(outcomeCase);
+
+        return $"{systemPascal}{operation.Pascal}{outcomeCase.Pascal}Outcome";
+    }
+
     /// <summary>
-    ///     Renders one operation's discriminated outcome union as C#: a public abstract
-    ///     record base with a private parameterless constructor, so only the nested sealed
-    ///     case records can extend it, and one nested case per declared outcome
-    ///     carrying that case's fields as positional parameters. A case with no fields
-    ///     renders parameterless.
+    ///     Renders one operation's discriminated outcome base as C#: a public abstract
+    ///     record with an internal parameterless constructor, widened from private so
+    ///     the standalone sealed case records in the same assembly can extend it. The
+    ///     cases render in their own files by <c>RenderOutcomeCaseDotnet</c>, so this
+    ///     file holds exactly one top-level type.
     /// </summary>
     /// <param name="system">The external system the outcome union belongs to.</param>
     /// <param name="operation">The operation whose record states the outcome cases.</param>
     /// <param name="namespace">The C# namespace of the synced outcome union, including its Models folder.</param>
-    /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
-    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <param name="model">The built project model holding sync targets; the base carries no fields, so no model-derived usings render.</param>
+    /// <param name="target">The active sync target; the base carries no fields, so no target-derived usings render.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderOutcomesDotnet(
         ExternalSystem system,
@@ -362,10 +470,58 @@ static class ExternalSystemsRenderer
     {
         ArgumentNullException.ThrowIfNull(system);
         ArgumentNullException.ThrowIfNull(operation);
-        var pascal = system.Pascal;
-        var baseName = operation.ResponseTypeOf(pascal);
-        var cases = operation.Outcomes ?? [];
-        var allFields = cases.SelectMany(item => item.Fields).ToList();
+        _ = model;
+        _ = target;
+        var baseName = operation.ResponseTypeOf(system.Pascal);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+            $"namespace {@namespace};",
+            "",
+        };
+        lines.AddRange(SyncNaming.XmlDocLines($"The outcome of the {Naming.Kebab(operation.Name)} operation of the {system.Kebab} external system.", ""));
+        lines.Add(SyncNaming.ImplementsLine(system.RecordId, Naming.Kebab(operation.Name)));
+        lines.Add($"public abstract record {baseName}");
+        lines.Add("{");
+        lines.Add("    /// <summary>Prevents subtypes outside the declared outcome cases from extending the closed outcome hierarchy.</summary>");
+        lines.Add($"    internal {baseName}() {{ }}");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders one outcome case of one operation as C#: its own public sealed
+    ///     record deriving from the outcome base, carrying the case fields as
+    ///     positional parameters. A field carrying a nested record renders with
+    ///     the standalone top-level type name of that nested record, and a case
+    ///     with no fields renders parameterless. This file holds exactly one
+    ///     top-level type.
+    /// </summary>
+    /// <param name="system">The external system the outcome case belongs to.</param>
+    /// <param name="operation">The operation whose record states the outcome cases.</param>
+    /// <param name="outcomeCase">The outcome case to render.</param>
+    /// <param name="namespace">The C# namespace of the synced outcome case, including its Models folder.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderOutcomeCaseDotnet(
+        ExternalSystem system,
+        ExternalOperation operation,
+        OutcomeCase outcomeCase,
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
+    {
+        ArgumentNullException.ThrowIfNull(system);
+        ArgumentNullException.ThrowIfNull(operation);
+        ArgumentNullException.ThrowIfNull(outcomeCase);
+        var baseName = operation.ResponseTypeOf(system.Pascal);
+        var caseTypeName = OutcomeCaseTypeNameOf(system.Pascal, operation, outcomeCase);
+        var directFields = DirectFieldsOf(outcomeCase.Fields, caseTypeName);
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -375,8 +531,8 @@ static class ExternalSystemsRenderer
         };
         var usings = new SortedSet<string>(StringComparer.Ordinal);
         usings.UnionWith(model is not null
-            ? SyncPlan.FieldUsingsOf(allFields, @namespace, model, target)
-            : SyncPlan.FieldUsingsOf(allFields, @namespace));
+            ? SyncPlan.FieldUsingsOf(directFields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(directFields, @namespace));
 
         foreach (var usingName in usings)
         {
@@ -390,48 +546,28 @@ static class ExternalSystemsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines($"The outcome of the {Naming.Kebab(operation.Name)} operation of the {system.Kebab} external system.", ""));
-        lines.Add(SyncNaming.ImplementsLine(system.RecordId, Naming.Kebab(operation.Name)));
-        lines.Add($"public abstract record {baseName}");
-        lines.Add("{");
-        lines.Add("    /// <summary>Prevents subtypes outside the declared outcome cases from extending the closed outcome hierarchy.</summary>");
-        lines.Add($"    private {baseName}() {{ }}");
-        var emitted = 1;
+        lines.AddRange(SyncNaming.XmlDocLines($"The {Naming.Kebab(outcomeCase.Name)} outcome of the {Naming.Kebab(operation.Name)} operation.", ""));
 
-        foreach (var outcomeCase in cases)
+        if (directFields.Count == 0)
         {
-            emitted = BeginMember(lines, emitted);
-            lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(Naming.Kebab(outcomeCase.Name))} outcome of the {SyncNaming.EscapeXml(Naming.Kebab(operation.Name))} operation.</summary>");
-
-            if (outcomeCase.Fields.Count == 0)
-            {
-                lines.Add($"    public sealed record {outcomeCase.Pascal} : {baseName};");
-                continue;
-            }
-
+            lines.Add($"public sealed record {caseTypeName} : {baseName};");
+        }
+        else
+        {
             var taken = new HashSet<string>(StringComparer.Ordinal);
-            var hasNested = outcomeCase.Fields.Any(field => field.NestedFields is not null);
-            lines.Add($"    public sealed record {outcomeCase.Pascal}(");
 
-            for (var index = 0; index < outcomeCase.Fields.Count; index++)
+            lines.Add($"public sealed record {caseTypeName}(");
+
+            for (var index = 0; index < directFields.Count; index++)
             {
-                var field = outcomeCase.Fields[index];
+                var field = directFields[index];
                 var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-                var comma = index + 1 < outcomeCase.Fields.Count
-                    ? ","
-                    : hasNested ? $") : {baseName}" : $") : {baseName};";
-                lines.Add($"        {field.CSharpType} {parameter}{comma}");
-            }
+                var comma = index + 1 < directFields.Count ? "," : $") : {baseName};";
 
-            if (hasNested)
-            {
-                lines.Add("    {");
-                SyncPlan.AddNestedFieldRecords(lines, outcomeCase.Fields, "        ", outcomeCase.Pascal, "public");
-                lines.Add("    }");
+                lines.Add($"    {field.CSharpType} {parameter}{comma}");
             }
         }
 
-        lines.Add("}");
         return string.Join('\n', lines) + "\n";
     }
 
@@ -1092,14 +1228,14 @@ static class ExternalSystemsRenderer
 
             if (operation.Outcomes is { } outcomeCases)
             {
-                var baseName = operation.ResponseTypeOf(pascal);
                 lines.Add("                : wireResponse.Outcome switch");
                 lines.Add("                {");
 
                 foreach (var outcomeCase in outcomeCases)
                 {
                     var caseCode = Naming.Kebab(outcomeCase.Name);
-                    lines.Add($"                    \"{SyncNaming.EscapeLiteral(caseCode)}\" => new {baseName}.{outcomeCase.Pascal}({MappingOf(outcomeCase.Fields, "wireResponse")}),");
+                    var caseTypeName = OutcomeCaseTypeNameOf(pascal, operation, outcomeCase);
+                    lines.Add($"                    \"{SyncNaming.EscapeLiteral(caseCode)}\" => new {caseTypeName}({MappingOf(outcomeCase.Fields, "wireResponse")}),");
                 }
 
                 lines.Add($"                    _ => throw new {pascal}AdapterException(\"The {SyncNaming.EscapeLiteral(opKebab)} operation answered an unknown outcome.\", \"{SyncNaming.EscapeLiteral(opKebab)}\")");
@@ -1190,6 +1326,8 @@ static class ExternalSystemsRenderer
     ///     system a hand-written port or HTTP JSON implementation already serves are
     ///     skipped silently with every file they would have rendered, unless the active
     ///     build bypasses suppression, in which case an audit entry records each skip.
+    ///     A hand-written model, outcome base, outcome case, or nested record file
+    ///     suppresses only its own generated file.
     /// </summary>
     /// <param name="model">The built project model holding the external-system records.</param>
     /// <param name="target">The validated sync target.</param>
@@ -1319,62 +1457,85 @@ static class ExternalSystemsRenderer
                     Path.Combine(portsFolder, $"I{portName}.generated.cs"),
                     RenderPortDotnet(system, portsNamespace)));
 
+                var portsModelsFolder = Path.Combine(portsFolder, "Models");
+                var infrastructureModelsFolder = Path.Combine(infrastructureFolder, "Models");
+
                 foreach (var operation in operations)
                 {
                     var opPascal = operation.Pascal;
                     var opKebab = Naming.Kebab(operation.Name);
-                    files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(portsFolder, "Models", $"{pascal}{opPascal}Request.generated.cs"),
-                        RenderModelDotnet(
-                            $"The request of the {opKebab} operation of the {system.Kebab} external system.",
-                            $"{pascal}{opPascal}Request",
-                            operation.RequestFields,
-                            portsNamespace + ".Models",
-                            model,
-                            target)));
+                    AddModelFiles(
+                        files,
+                        model,
+                        target,
+                        module,
+                        record.Id,
+                        portsModelsFolder,
+                        $"{pascal}{opPascal}Request",
+                        $"The request of the {opKebab} operation of the {system.Kebab} external system.",
+                        operation.RequestFields,
+                        portsNamespace + ".Models",
+                        bypassSuppression);
 
                     if (operation.Outcomes is not null)
                     {
-                        files.Add(new SyncPlan.SyncedFile(
-                            Path.Combine(portsFolder, "Models", $"{pascal}{opPascal}Outcome.generated.cs"),
-                            RenderOutcomesDotnet(system, operation, portsNamespace + ".Models", model, target)));
+                        AddOutcomeFiles(
+                            files,
+                            model,
+                            target,
+                            module,
+                            record.Id,
+                            portsModelsFolder,
+                            system,
+                            operation,
+                            portsNamespace + ".Models",
+                            bypassSuppression);
                     }
                     else if (operation.ResponseFields is not null)
                     {
-                        files.Add(new SyncPlan.SyncedFile(
-                            Path.Combine(portsFolder, "Models", $"{pascal}{opPascal}Response.generated.cs"),
-                            RenderModelDotnet(
-                                $"The response of the {opKebab} operation of the {system.Kebab} external system.",
-                                $"{pascal}{opPascal}Response",
-                                operation.ResponseFields,
-                                portsNamespace + ".Models",
-                                model,
-                                target)));
+                        AddModelFiles(
+                            files,
+                            model,
+                            target,
+                            module,
+                            record.Id,
+                            portsModelsFolder,
+                            $"{pascal}{opPascal}Response",
+                            $"The response of the {opKebab} operation of the {system.Kebab} external system.",
+                            operation.ResponseFields,
+                            portsNamespace + ".Models",
+                            bypassSuppression);
                     }
 
                     if (!isCustom)
                     {
-                        files.Add(new SyncPlan.SyncedFile(
-                            Path.Combine(infrastructureFolder, "Models", $"{pascal}{opPascal}WireRequest.generated.cs"),
-                            RenderModelDotnet(
-                                $"The wire request of the {opKebab} operation of the {system.Kebab} external system.",
-                                $"{pascal}{opPascal}WireRequest",
-                                operation.WireRequestFields,
-                                infrastructureNamespace + ".Models",
-                                model,
-                                target)));
+                        AddModelFiles(
+                            files,
+                            model,
+                            target,
+                            module,
+                            record.Id,
+                            infrastructureModelsFolder,
+                            $"{pascal}{opPascal}WireRequest",
+                            $"The wire request of the {opKebab} operation of the {system.Kebab} external system.",
+                            operation.WireRequestFields,
+                            infrastructureNamespace + ".Models",
+                            bypassSuppression);
 
                         if (operation.WireResponseFields is not null)
                         {
-                            files.Add(new SyncPlan.SyncedFile(
-                                Path.Combine(infrastructureFolder, "Models", $"{pascal}{opPascal}WireResponse.generated.cs"),
-                                RenderModelDotnet(
-                                    $"The wire response of the {opKebab} operation of the {system.Kebab} external system.",
-                                    $"{pascal}{opPascal}WireResponse",
-                                    operation.WireResponseFields,
-                                    infrastructureNamespace + ".Models",
-                                    model,
-                                    target)));
+                            AddModelFiles(
+                                files,
+                                model,
+                                target,
+                                module,
+                                record.Id,
+                                infrastructureModelsFolder,
+                                $"{pascal}{opPascal}WireResponse",
+                                $"The wire response of the {opKebab} operation of the {system.Kebab} external system.",
+                                operation.WireResponseFields,
+                                infrastructureNamespace + ".Models",
+                                bypassSuppression);
                         }
                     }
                 }
@@ -1442,6 +1603,164 @@ static class ExternalSystemsRenderer
                             RenderPortStubDotnet(system, StubNamespaceOf(moduleNamespace, portName))));
                     }
                 }
+            }
+        }
+    }
+
+    /// <summary>Adds one generated single-type file unless a hand-written file of the same type name stands in the same folder, in which case only that generated file is suppressed and the suppression is audited.</summary>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The external-system identifier.</param>
+    /// <param name="folder">The Models folder the generated file lands in.</param>
+    /// <param name="typeName">The standalone type name, matching the generated file stem.</param>
+    /// <param name="content">The generated file text with LF line endings.</param>
+    /// <param name="bypassSuppression">When true, render the file even when a hand-written file of the same name exists.</param>
+    private static void AddGeneratedFile(
+        List<SyncPlan.SyncedFile> files,
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string recordId,
+        string folder,
+        string typeName,
+        string content,
+        bool bypassSuppression)
+    {
+        var handWrittenPath = Path.Combine(folder, typeName + ".cs");
+        var generatedPath = Path.Combine(folder, typeName + ".generated.cs");
+
+        if (!bypassSuppression && File.Exists(handWrittenPath) && !SyncPlan.IsDeletedPath(handWrittenPath))
+        {
+            RecordAudit(
+                model,
+                target.Kind,
+                module,
+                recordId,
+                generatedPath,
+                "suppressed",
+                handWrittenPath,
+                "file-name",
+                $"Hand-written {typeName} suppresses the generated {typeName}.");
+            return;
+        }
+
+        files.Add(new SyncPlan.SyncedFile(generatedPath, content));
+    }
+
+    /// <summary>Adds the generated file of one model and one standalone generated file per nested record the model fields carry, recursively, in the same Models folder and namespace, each suppressed only by its own hand-written file.</summary>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The external-system identifier.</param>
+    /// <param name="folder">The Models folder the generated files land in.</param>
+    /// <param name="typeName">The model type name, such as TextGatewayChargeRequest.</param>
+    /// <param name="summary">The meaning the record states for the model.</param>
+    /// <param name="fields">The typed fields the model carries, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced models, including the Models folder.</param>
+    /// <param name="bypassSuppression">When true, render files even when hand-written files of the same names exist.</param>
+    private static void AddModelFiles(
+        List<SyncPlan.SyncedFile> files,
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string recordId,
+        string folder,
+        string typeName,
+        string summary,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        bool bypassSuppression)
+    {
+        AddGeneratedFile(
+            files,
+            model,
+            target,
+            module,
+            recordId,
+            folder,
+            typeName,
+            RenderModelDotnet(summary, typeName, fields, @namespace, model, target),
+            bypassSuppression);
+
+        foreach (var part in NestedPartsOf(fields, typeName))
+        {
+            AddGeneratedFile(
+                files,
+                model,
+                target,
+                module,
+                recordId,
+                folder,
+                part.TypeName,
+                RenderModelDotnet(part.Meaning, part.TypeName, part.Fields, @namespace, model, target),
+                bypassSuppression);
+        }
+    }
+
+    /// <summary>Adds the generated outcome base file, one standalone generated file per outcome case, and one standalone generated file per nested payload record of each case, in the same Models folder and namespace, each suppressed only by its own hand-written file.</summary>
+    /// <param name="files">The output list to append generated files to.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The owning module name in kebab-case.</param>
+    /// <param name="recordId">The external-system identifier.</param>
+    /// <param name="folder">The Models folder the generated files land in.</param>
+    /// <param name="system">The external system the outcome union belongs to.</param>
+    /// <param name="operation">The operation whose record states the outcome cases.</param>
+    /// <param name="namespace">The C# namespace of the synced outcome models, including the Models folder.</param>
+    /// <param name="bypassSuppression">When true, render files even when hand-written files of the same names exist.</param>
+    private static void AddOutcomeFiles(
+        List<SyncPlan.SyncedFile> files,
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string recordId,
+        string folder,
+        ExternalSystem system,
+        ExternalOperation operation,
+        string @namespace,
+        bool bypassSuppression)
+    {
+        var baseTypeName = operation.ResponseTypeOf(system.Pascal);
+        AddGeneratedFile(
+            files,
+            model,
+            target,
+            module,
+            recordId,
+            folder,
+            baseTypeName,
+            RenderOutcomesDotnet(system, operation, @namespace, model, target),
+            bypassSuppression);
+
+        foreach (var outcomeCase in operation.Outcomes ?? [])
+        {
+            var caseTypeName = OutcomeCaseTypeNameOf(system.Pascal, operation, outcomeCase);
+            AddGeneratedFile(
+                files,
+                model,
+                target,
+                module,
+                recordId,
+                folder,
+                caseTypeName,
+                RenderOutcomeCaseDotnet(system, operation, outcomeCase, @namespace, model, target),
+                bypassSuppression);
+
+            foreach (var part in NestedPartsOf(outcomeCase.Fields, caseTypeName))
+            {
+                AddGeneratedFile(
+                    files,
+                    model,
+                    target,
+                    module,
+                    recordId,
+                    folder,
+                    part.TypeName,
+                    RenderModelDotnet(part.Meaning, part.TypeName, part.Fields, @namespace, model, target),
+                    bypassSuppression);
             }
         }
     }

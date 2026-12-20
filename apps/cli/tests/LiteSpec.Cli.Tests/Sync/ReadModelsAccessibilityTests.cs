@@ -154,6 +154,85 @@ public sealed class ReadModelsAccessibilityTests
         Assert.Contains("Task<ReimbursedLoan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken = default);", iface);
     }
 
+    /// <summary>A keyed read model with an object field renders its standalone nested record public in its own file, matching the public document and its public reader interface.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void KeyedReadModelNestedStandaloneRecordIsPublic()
+    {
+        var model = new ReadModelsRenderer.ReadModel(
+            "read-model/lending.reimbursed-loan",
+            "reimbursed-loan",
+            "Loans reimbursed to their readers.",
+            [
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                new DomainEventsRenderer.DomainEventField(
+                    "address",
+                    "ReimbursedLoan.Address",
+                    null,
+                    [
+                        new DomainEventsRenderer.DomainEventField("street", "string"),
+                    ],
+                    "Address",
+                    "The address the loan was reimbursed at."),
+            ],
+            KeyType: "LoanId",
+            KeyNamespace: "Library.Lending.Domain.Loans.Identifiers",
+            KeyFields: []);
+        var text = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans");
+        var nested = Assert.Single(ReadModelsRenderer.NestedRecordsOf(model));
+        var nestedText = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested,
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("public sealed record ReimbursedLoan(", text);
+        Assert.Contains("    ReimbursedLoanAddress Address);\n", text);
+        Assert.DoesNotContain("ReimbursedLoan.Address", text);
+        Assert.Equal("ReimbursedLoanAddress", nested.StandaloneName);
+        Assert.Contains("public sealed record ReimbursedLoanAddress(", nestedText);
+        Assert.DoesNotContain("internal sealed record ReimbursedLoanAddress(", nestedText);
+    }
+
+    /// <summary>An EF Core class-style keyed read model with an object field renders its standalone nested record public, matching the public sealed class document.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EfCoreClassStyleKeyedReadModelNestedStandaloneRecordIsPublic()
+    {
+        var model = new ReadModelsRenderer.ReadModel(
+            "read-model/lending.reimbursed-loan",
+            "reimbursed-loan",
+            "Loans reimbursed to their readers.",
+            [
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                new DomainEventsRenderer.DomainEventField(
+                    "address",
+                    "ReimbursedLoan.Address",
+                    null,
+                    [
+                        new DomainEventsRenderer.DomainEventField("street", "string"),
+                    ],
+                    "Address",
+                    "The address the loan was reimbursed at."),
+            ],
+            KeyType: "LoanId",
+            KeyNamespace: "Library.Lending.Domain.Loans.Identifiers",
+            KeyFields: [],
+            RequiresVersion: true,
+            UseClassStyle: true);
+        var text = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans");
+        var nested = Assert.Single(ReadModelsRenderer.NestedRecordsOf(model));
+        var nestedText = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested,
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
+        Assert.Contains("    public ReimbursedLoanAddress Address { get; private set; }", text);
+        Assert.DoesNotContain("ReimbursedLoan.Address", text);
+        Assert.Contains("public sealed record ReimbursedLoanAddress(", nestedText);
+        Assert.DoesNotContain("internal sealed record ReimbursedLoanAddress(", nestedText);
+    }
+
     /// <summary>An unkeyed read model renders as an internal sealed record, because no cross-module reader exposes it and no Contracts placement applies.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

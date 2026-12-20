@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/svelte-query";
 import {
   listCheckInsQueryOptions,
   readCheckInQueryOptions,
-} from "./queries.generated.ts";
+} from "./queries.generated";
 
 export async function prefetchCheckInRecord(queryClient: QueryClient, params: Record<string, unknown> = {}, auth?: { fetch?: typeof fetch }): Promise<void> {
   await queryClient.prefetchQuery(listCheckInsQueryOptions(params as unknown as Parameters<typeof listCheckInsQueryOptions>[0], auth)).catch(() => undefined);

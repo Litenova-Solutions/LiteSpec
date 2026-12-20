@@ -16,25 +16,6 @@ namespace __NAMESPACE__.IntegrationTests.Health.Scenarios;
 /// <remarks>Given Ava recorded two check-ins. When Ava opens the check-ins list. Then Both check-ins are listed newest first. The hand-written companion partial class supplies only thin arrange hooks that create each run against the cloned store; every expected value below comes from the record.</remarks>
 public sealed partial class ListCheckInsListingRecordedCheckInsSucceedsScenarioTests
 {
-    /// <summary>The outcome one probe run returns: its status, its refusal code and its response fields as text.</summary>
-    /// <param name="Status">The HTTP status the probe run received.</param>
-    /// <param name="Refusal">The refusal code the probe run received, or null on success.</param>
-    /// <param name="Fields">The response fields the probe run received, by JSON path, as text.</param>
-    public sealed record ProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);
-
-    /// <summary>One response field the probe expects, by JSON path.</summary>
-    /// <param name="Path">The JSON path of the field.</param>
-    /// <param name="EqualsValue">The exact expected text, or null when only presence or absence is checked.</param>
-    /// <param name="Present">True when the field must exist, false when it must be absent.</param>
-    public sealed record ExpectedField(string Path, string? EqualsValue, bool Present);
-
-    /// <summary>The declared probe request passed to the companion runner: actor, method, path and optional JSON body.</summary>
-    /// <param name="Actor">The cast person identifier calling the probe, or null when anonymous.</param>
-    /// <param name="Method">The HTTP method in upper case.</param>
-    /// <param name="Path">The request path template.</param>
-    /// <param name="BodyJson">The compact JSON request body, or null when omitted.</param>
-    public sealed record ProbeRequest(string? Actor, string Method, string Path, string? BodyJson);
-
     /// <summary>The scenario record this class proves.</summary>
     public const string ScenarioId = "scenario/list-check-ins.listing-recorded-check-ins-succeeds";
 
@@ -57,13 +38,13 @@ public sealed partial class ListCheckInsListingRecordedCheckInsSucceedsScenarioT
     public const int ExpectedStatus = 200;
 
     /// <summary>The response fields the probe expects, in declaration order.</summary>
-    public static readonly IReadOnlyList<ExpectedField> ExpectedFields =
+    public static readonly IReadOnlyList<ListCheckInsListingRecordedCheckInsSucceedsExpectedField> ExpectedFields =
     [
-        new ExpectedField("/checkIns/0/state", "recorded", true),
+        new ListCheckInsListingRecordedCheckInsSucceedsExpectedField("/checkIns/0/state", "recorded", true),
     ];
 
     /// <summary>The declared request passed to the companion probe runner.</summary>
-    public static readonly ProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);
+    public static readonly ListCheckInsListingRecordedCheckInsSucceedsProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);
 
     /// <summary>Drives the declared probe against the cloned store and asserts its status, refusal and fields.</summary>
     /// <proves>scenario/list-check-ins.listing-recorded-check-ins-succeeds#http</proves>
@@ -98,11 +79,11 @@ public sealed partial class ListCheckInsListingRecordedCheckInsSucceedsScenarioT
     /// <param name="request">The declared probe request carrying actor, method, path and optional JSON body.</param>
     /// <returns>The outcome returned by the product.</returns>
     /// <exception cref="InvalidOperationException">The companion arranged no probe run.</exception>
-    public async Task<ProbeOutcome> ExecuteProbeAsync(ProbeRequest request)
+    public async Task<ListCheckInsListingRecordedCheckInsSucceedsProbeOutcome> ExecuteProbeAsync(ListCheckInsListingRecordedCheckInsSucceedsProbeRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        Task<ProbeOutcome>? invocation = null;
+        Task<ListCheckInsListingRecordedCheckInsSucceedsProbeOutcome>? invocation = null;
         ArrangeProbeRun(request, ref invocation);
 
         if (invocation is null)
@@ -116,5 +97,5 @@ public sealed partial class ListCheckInsListingRecordedCheckInsSucceedsScenarioT
     /// <summary>Arranges the declared probe request against the cloned store and returns what it received; the hand-written companion implements it and supplies the run invocation.</summary>
     /// <param name="request">The declared probe request carrying actor, method, path and optional JSON body.</param>
     /// <param name="invocation">The probe run invocation the companion supplies.</param>
-    partial void ArrangeProbeRun(ProbeRequest request, ref Task<ProbeOutcome>? invocation);
+    partial void ArrangeProbeRun(ListCheckInsListingRecordedCheckInsSucceedsProbeRequest request, ref Task<ListCheckInsListingRecordedCheckInsSucceedsProbeOutcome>? invocation);
 }

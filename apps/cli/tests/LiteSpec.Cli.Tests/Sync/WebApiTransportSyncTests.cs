@@ -31,7 +31,7 @@ public sealed class WebApiTransportSyncTests
         var again = BuildWebApi(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(5, plan.Files.Count);
+        Assert.Equal(7, plan.Files.Count);
         Assert.Equal(plan.Files.Select(file => file.AbsolutePath), again.Files.Select(file => file.AbsolutePath));
         Assert.Equal(plan.Files.Select(file => file.Content), again.Files.Select(file => file.Content));
 
@@ -72,12 +72,30 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const string Method = \"GET\";", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/list-loans\";", contract.Content);
         Assert.Contains("public const int SuccessStatus = 200;", contract.Content);
-        Assert.Contains("public static class Permissions", contract.Content);
-        Assert.Contains("public const string ReadLoans = \"permission/read-loans\";", contract.Content);
-        Assert.Contains("public static class RefusalCodes", contract.Content);
-        Assert.Contains("public const string NotFound = \"lending.not-found\";", contract.Content);
+        Assert.DoesNotContain("Permissions", contract.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("RefusalCodes", contract.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("permission/read-loans", contract.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("lending.not-found", contract.Content, StringComparison.Ordinal);
         Assert.EndsWith("}\n", contract.Content);
         Assert.False(contract.Content.EndsWith("}\n\n", StringComparison.Ordinal), "exactly one trailing newline");
+
+        var permissions = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansPermissions.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans;", permissions.Content);
+        Assert.Contains("public static class ListLoansPermissions", permissions.Content);
+        Assert.Contains("public const string ReadLoans = \"permission/read-loans\";", permissions.Content);
+
+        var refusalCodes = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Loans", "ListLoans", "ListLoansRefusalCodes.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("namespace Library.Lending.WebApi.Loans.ListLoans;", refusalCodes.Content);
+        Assert.Contains("public static class ListLoansRefusalCodes", refusalCodes.Content);
+        Assert.Contains("public const string NotFound = \"lending.not-found\";", refusalCodes.Content);
 
         var endpoint = Assert.Single(
             plan.Files,
@@ -116,7 +134,7 @@ public sealed class WebApiTransportSyncTests
         var plan = BuildWebApi(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(5, plan.Files.Count);
+        Assert.Equal(7, plan.Files.Count);
 
         var request = Assert.Single(
             plan.Files,
@@ -142,8 +160,24 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const string Method = \"POST\";", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/copies\";", contract.Content);
         Assert.Contains("public const int SuccessStatus = 201;", contract.Content);
-        Assert.Contains("public const string ManageCopies = \"permission/manage-copies\";", contract.Content);
-        Assert.Contains("public const string CopyAlreadyRegistered = \"lending.copy-already-registered\";", contract.Content);
+        Assert.DoesNotContain("permission/manage-copies", contract.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("lending.copy-already-registered", contract.Content, StringComparison.Ordinal);
+
+        var permissions = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Copies", "RegisterCopy", "RegisterCopyPermissions.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("public static class RegisterCopyPermissions", permissions.Content);
+        Assert.Contains("public const string ManageCopies = \"permission/manage-copies\";", permissions.Content);
+
+        var refusalCodes = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Copies", "RegisterCopy", "RegisterCopyRefusalCodes.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("public static class RegisterCopyRefusalCodes", refusalCodes.Content);
+        Assert.Contains("public const string CopyAlreadyRegistered = \"lending.copy-already-registered\";", refusalCodes.Content);
 
         var endpoint = Assert.Single(
             plan.Files,
@@ -179,7 +213,7 @@ public sealed class WebApiTransportSyncTests
         var plan = BuildWebApi(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(4, plan.Files.Count);
+        Assert.Equal(5, plan.Files.Count);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("Responses", StringComparison.Ordinal));
 
         var route = Assert.Single(
@@ -207,6 +241,15 @@ public sealed class WebApiTransportSyncTests
         Assert.Contains("public const string Method = \"DELETE\";", contract.Content);
         Assert.Contains("public const string Pattern = \"/api/lending/copies/{copyId:guid}\";", contract.Content);
         Assert.Contains("public const int SuccessStatus = 204;", contract.Content);
+
+        var permissions = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Library.Lending", "WebApi", "Copies", "RetireCopy", "RetireCopyPermissions.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("public static class RetireCopyPermissions", permissions.Content);
+        Assert.Contains("public const string ManageCopies = \"permission/manage-copies\";", permissions.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("RetireCopyRefusalCodes.generated.cs", StringComparison.Ordinal));
 
         var endpoint = Assert.Single(
             plan.Files,
@@ -294,6 +337,8 @@ public sealed class WebApiTransportSyncTests
         Assert.Empty(plan.Errors);
         Assert.Equal(3, plan.Files.Count);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("Requests", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansPermissions.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansRefusalCodes.generated.cs", StringComparison.Ordinal));
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansResponse.generated.cs", StringComparison.Ordinal));
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
 
@@ -328,7 +373,7 @@ public sealed class WebApiTransportSyncTests
         var first = BuildWebApi(model);
 
         Assert.Empty(first.Errors);
-        Assert.Equal(5, first.Files.Count);
+        Assert.Equal(7, first.Files.Count);
         Assert.Contains(first.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryString.generated.cs", StringComparison.Ordinal));
 
         File.WriteAllText(
@@ -338,10 +383,12 @@ public sealed class WebApiTransportSyncTests
         var second = BuildWebApi(model);
 
         Assert.Empty(second.Errors);
-        Assert.Equal(4, second.Files.Count);
+        Assert.Equal(6, second.Files.Count);
         Assert.DoesNotContain(second.Files, file => file.AbsolutePath.EndsWith("ListLoansQueryString.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansResponse.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpointContract.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansPermissions.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansRefusalCodes.generated.cs", StringComparison.Ordinal));
         Assert.Contains(second.Files, file => file.AbsolutePath.EndsWith("ListLoansEndpoint.generated.cs", StringComparison.Ordinal));
 
         File.WriteAllText(
@@ -362,7 +409,25 @@ public sealed class WebApiTransportSyncTests
         var third = BuildWebApi(model);
 
         Assert.Empty(third.Errors);
-        Assert.Empty(third.Files);
+        Assert.Equal(3, third.Files.Count);
+        Assert.Contains(third.Files, file => file.AbsolutePath.EndsWith("ListLoansPermissions.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(third.Files, file => file.AbsolutePath.EndsWith("ListLoansRefusalCodes.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(third.Files, file => file.AbsolutePath.EndsWith("NotFoundRefusalFields.generated.cs", StringComparison.Ordinal));
+
+        File.WriteAllText(
+            Path.Combine(webFolder, "ListLoansPermissions.cs"),
+            "public static class ListLoansPermissions\n{\n}\n");
+        File.WriteAllText(
+            Path.Combine(webFolder, "ListLoansRefusalCodes.cs"),
+            "public static class ListLoansRefusalCodes\n{\n}\n");
+        File.WriteAllText(
+            Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "NotFoundRefusalFields.cs"),
+            "public static class NotFoundRefusalFields\n{\n}\n");
+
+        var fourth = BuildWebApi(model);
+
+        Assert.Empty(fourth.Errors);
+        Assert.Empty(fourth.Files);
     }
 
     /// <summary>A use case with no http block and no web entry point, and one a non-web entry point reaches, collect no transport file.</summary>
@@ -663,7 +728,7 @@ public sealed class WebApiTransportSyncTests
         var plan = BuildWebApi(model);
 
         Assert.Empty(plan.Errors);
-        Assert.Equal(5, plan.Files.Count);
+        Assert.Equal(7, plan.Files.Count);
 
         var request = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RegisterCopyRequest.generated.cs", StringComparison.Ordinal));
         Assert.Contains("public sealed record RegisterCopyRequest(", request.Content);
@@ -770,7 +835,7 @@ public sealed class WebApiTransportSyncTests
         Assert.DoesNotContain(SyntaxKind.PartialKeyword, declaration.Modifiers.Select(modifier => modifier.Kind()));
     }
 
-    /// <summary>The refusal-fields file maps each declared refusal code to the request fields of its declaring operations; a module with no refusals emits none.</summary>
+    /// <summary>One refusal-fields file per declared refusal code maps the code to the request fields of its declaring operations; a module with no refusals emits none.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void RefusalFieldsMapCodesToRequestFieldsAndStayAbsentWithoutRefusals()
@@ -787,13 +852,14 @@ public sealed class WebApiTransportSyncTests
 
         Assert.Empty(plan.Errors);
         var refusalFields = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith(
-            Path.Combine("Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs"),
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "NotFoundRefusalFields.generated.cs"),
             StringComparison.Ordinal));
         Assert.Contains("namespace Library.Lending;", refusalFields.Content);
-        Assert.Contains("public static class LendingRefusalFields", refusalFields.Content);
-        Assert.Contains("    public static class NotFound", refusalFields.Content);
-        Assert.Contains("        public const string Code = \"lending.not-found\";", refusalFields.Content);
-        Assert.Contains("        public static readonly string[] Fields = [\"Status\"];", refusalFields.Content);
+        Assert.Contains("public static class NotFoundRefusalFields", refusalFields.Content);
+        Assert.DoesNotContain("public static class LendingRefusalFields", refusalFields.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("public static class NotFound\n", refusalFields.Content, StringComparison.Ordinal);
+        Assert.Contains("    public const string Code = \"lending.not-found\";", refusalFields.Content);
+        Assert.Contains("    public static readonly string[] Fields = [\"Status\"];", refusalFields.Content);
 
         using var bareRoot = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(bareRoot.Path, "Copies", "RetireCopy");
@@ -809,7 +875,7 @@ public sealed class WebApiTransportSyncTests
         Assert.DoesNotContain(barePlan.Files, file => file.AbsolutePath.Contains("RefusalFields", StringComparison.Ordinal));
     }
 
-    /// <summary>Refusal-fields files left at the module root and in the former Generated folder by an earlier sync render now only under WebApi Refusals, and the audit registers both former files for deletion.</summary>
+    /// <summary>Refusal-fields files left at the module root, in the former Generated folder, and as the former aggregate file under WebApi Refusals by an earlier sync render now only under WebApi Refusals, one file per refusal code, and the audit registers every former file for deletion.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void LegacyRefusalFieldsFilesAreRegisteredForDeletion()
@@ -827,36 +893,44 @@ public sealed class WebApiTransportSyncTests
         var legacyInGenerated = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Generated", "RefusalFields.generated.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(legacyInGenerated)!);
         File.WriteAllText(legacyInGenerated, "// stale Generated-folder refusal fields\n");
+        var legacyInRefusals = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyInRefusals)!);
+        File.WriteAllText(legacyInRefusals, "// stale aggregate refusal fields\n");
 
         var audit = new List<SyncPlan.SyncAuditEntry>();
         var plan = BuildWebApi(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
 
         Assert.Empty(plan.Errors);
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith(
-            Path.Combine("Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs"),
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "NotFoundRefusalFields.generated.cs"),
             StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacyAtRoot, StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacyInGenerated, StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => string.Equals(file.AbsolutePath, legacyInRefusals, StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Status == "deleted"
             && entry.TargetPath.EndsWith("Library.Lending/LendingRefusalFields.generated.cs", StringComparison.Ordinal)
             && entry.SuppressorPath is not null
-            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal));
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/NotFoundRefusalFields.generated.cs", StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Status == "deleted"
             && entry.TargetPath.EndsWith("Library.Lending/Generated/RefusalFields.generated.cs", StringComparison.Ordinal)
             && entry.SuppressorPath is not null
-            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal));
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/NotFoundRefusalFields.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(audit, entry => entry.Status == "deleted"
+            && entry.TargetPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal)
+            && entry.SuppressorPath is not null
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/NotFoundRefusalFields.generated.cs", StringComparison.Ordinal));
     }
 
-    /// <summary>A hand-written refusal-fields file in WebApi Refusals suppresses the generated file and records a suppressed audit entry; a hand-written file in the former Generated folder does not suppress it.</summary>
+    /// <summary>A hand-written per-code refusal-fields file in WebApi Refusals suppresses its generated file and records a suppressed audit entry; the former aggregate hand-written file and a hand-written file in the former Generated folder do not suppress it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void HandWrittenRefusalFieldsInWebApiRefusalsSuppressesGeneratedFile()
     {
         using var temp = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(temp.Path, "Loans", "ListLoans");
-        var handFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.cs");
+        var handFile = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "NotFoundRefusalFields.cs");
         Directory.CreateDirectory(Path.GetDirectoryName(handFile)!);
-        File.WriteAllText(handFile, "public static class LendingRefusalFields\n{\n}\n");
+        File.WriteAllText(handFile, "public static class NotFoundRefusalFields\n{\n}\n");
         var model = TestModel.Model(
             TestModel.Config(temp.Path),
             LoanAggregateRecord(temp.Path),
@@ -869,9 +943,9 @@ public sealed class WebApiTransportSyncTests
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.Contains("RefusalFields", StringComparison.Ordinal));
         Assert.Contains(audit, entry => entry.Status == "suppressed"
-            && entry.TargetPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.generated.cs", StringComparison.Ordinal)
+            && entry.TargetPath.EndsWith("Library.Lending/WebApi/Refusals/NotFoundRefusalFields.generated.cs", StringComparison.Ordinal)
             && entry.SuppressorPath is not null
-            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/LendingRefusalFields.cs", StringComparison.Ordinal));
+            && entry.SuppressorPath.EndsWith("Library.Lending/WebApi/Refusals/NotFoundRefusalFields.cs", StringComparison.Ordinal));
 
         using var legacyRoot = ModelFixture.Prepare("small");
         DeleteHandWrittenEndpoint(legacyRoot.Path, "Loans", "ListLoans");
@@ -886,7 +960,23 @@ public sealed class WebApiTransportSyncTests
 
         Assert.Empty(legacyPlan.Errors);
         Assert.Contains(legacyPlan.Files, file => file.AbsolutePath.EndsWith(
-            Path.Combine("Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.generated.cs"),
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "NotFoundRefusalFields.generated.cs"),
+            StringComparison.Ordinal));
+
+        using var aggregateRoot = ModelFixture.Prepare("small");
+        DeleteHandWrittenEndpoint(aggregateRoot.Path, "Loans", "ListLoans");
+        var aggregateHandFile = Path.Combine(aggregateRoot.Path, "apps", "api", "src", "Modules", "Library.Lending", "WebApi", "Refusals", "LendingRefusalFields.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(aggregateHandFile)!);
+        File.WriteAllText(aggregateHandFile, "public static class LendingRefusalFields\n{\n}\n");
+        var aggregatePlan = BuildWebApi(TestModel.Model(
+            TestModel.Config(aggregateRoot.Path),
+            LoanAggregateRecord(aggregateRoot.Path),
+            EntryPointRecord(aggregateRoot.Path, "api"),
+            ListLoansRecord(aggregateRoot.Path)));
+
+        Assert.Empty(aggregatePlan.Errors);
+        Assert.Contains(aggregatePlan.Files, file => file.AbsolutePath.EndsWith(
+            Path.Combine("Library.Lending", "WebApi", "Refusals", "NotFoundRefusalFields.generated.cs"),
             StringComparison.Ordinal));
     }
 

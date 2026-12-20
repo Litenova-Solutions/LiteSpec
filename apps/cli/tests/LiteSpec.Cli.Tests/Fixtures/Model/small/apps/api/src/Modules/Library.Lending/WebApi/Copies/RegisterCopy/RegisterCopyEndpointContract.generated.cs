@@ -15,18 +15,4 @@ public static class RegisterCopyEndpointContract
 
     /// <summary>Gets the HTTP status the endpoint returns on success.</summary>
     public const int SuccessStatus = 204;
-
-    /// <summary>The permission the endpoint requires.</summary>
-    public static class Permissions
-    {
-        /// <summary>Gets the permission identifier the endpoint requires.</summary>
-        public const string ManageCopies = "permission/manage-copies";
-    }
-
-    /// <summary>The refusal codes the endpoint answers.</summary>
-    public static class RefusalCodes
-    {
-        /// <summary>The lending.copy-already-registered refusal code.</summary>
-        public const string CopyAlreadyRegistered = "lending.copy-already-registered";
-    }
 }

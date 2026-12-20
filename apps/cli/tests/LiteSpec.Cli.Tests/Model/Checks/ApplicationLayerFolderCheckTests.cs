@@ -39,11 +39,11 @@ public sealed class ApplicationLayerFolderCheckTests
         File.WriteAllText(Path.Combine(settings, "SpendingOptions.cs"), "namespace Library.Spending.Application.Settings;\n\npublic sealed class SpendingOptions\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(application, "Startup"));
         Directory.CreateDirectory(Path.Combine(application, "Telemetry"));
-        File.WriteAllText(Path.Combine(application, "Telemetry", "TelemetryWiring.generated.cs"), "namespace Library.Spending.Application.Telemetry;\n\npublic static class TelemetryWiring\n{\n}\n");
+        File.WriteAllText(Path.Combine(application, "Telemetry", "SpendingTelemetryWiring.generated.cs"), "namespace Library.Spending.Application.Telemetry;\n\npublic static class SpendingTelemetryWiring\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(application, "Security"));
-        File.WriteAllText(Path.Combine(application, "Security", "Permissions.generated.cs"), "namespace Library.Spending.Application.Security;\n\npublic static class Permissions\n{\n}\n");
+        File.WriteAllText(Path.Combine(application, "Security", "SpendingPermissions.generated.cs"), "namespace Library.Spending.Application.Security;\n\npublic static class SpendingPermissions\n{\n}\n");
         Directory.CreateDirectory(Path.Combine(application, "Refusals"));
-        File.WriteAllText(Path.Combine(application, "Refusals", "RefusalCodes.generated.cs"), "namespace Library.Spending.Application.Refusals;\n\npublic static class RefusalCodes\n{\n}\n");
+        File.WriteAllText(Path.Combine(application, "Refusals", "SpendingRefusalCodes.generated.cs"), "namespace Library.Spending.Application.Refusals;\n\npublic static class SpendingRefusalCodes\n{\n}\n");
 
         Assert.Empty(Run(model));
     }

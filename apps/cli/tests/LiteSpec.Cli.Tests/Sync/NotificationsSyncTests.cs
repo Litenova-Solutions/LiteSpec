@@ -141,6 +141,23 @@ public sealed class NotificationsSyncTests
         Assert.Contains("throw new InvalidOperationException", text);
     }
 
+    /// <summary>The expected-template record renders as one standalone sealed record in the module Notifications namespace, with no nested type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ExpectedTemplateRendersStandaloneRecord()
+    {
+        var text = NotificationsRenderer.RenderExpectedTemplateDotnet("Library.Lending.Application.Notifications");
+
+        Assert.Contains("using System.Collections.Generic;", text);
+        Assert.Contains("namespace Library.Lending.Application.Notifications;", text);
+        Assert.Contains(
+            "internal sealed record NotificationExpectedTemplate(string TemplateKey, IReadOnlyList<string> RequiredParameters, IReadOnlyList<string> Channels);",
+            text);
+        Assert.Contains("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", text);
+        Assert.DoesNotContain("static class", text);
+        Assert.EndsWith(");\n", text);
+    }
+
     /// <summary>The sync plan collects the three notification files, the module registry and the journal assertions for one notification.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -172,6 +189,18 @@ public sealed class NotificationsSyncTests
             registry.Content);
         Assert.Contains("internal static IReadOnlyList<string> SmsKindTemplateKeys", registry.Content);
         Assert.Contains("\"loan-due-reminder-reader\",", registry.Content);
+        Assert.Contains("internal static IReadOnlyList<NotificationExpectedTemplate> ExpectedTemplates", registry.Content);
+        Assert.DoesNotContain("record ExpectedTemplate(", registry.Content);
+
+        var expectedTemplate = FileOf(plan, "NotificationExpectedTemplate.generated.cs");
+        Assert.EndsWith(
+            Path.Combine("Application", "Notifications", "NotificationExpectedTemplate.generated.cs"),
+            expectedTemplate.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Application.Notifications;", expectedTemplate.Content);
+        Assert.Contains(
+            "internal sealed record NotificationExpectedTemplate(string TemplateKey, IReadOnlyList<string> RequiredParameters, IReadOnlyList<string> Channels);",
+            expectedTemplate.Content);
+        Assert.DoesNotContain("static class", expectedTemplate.Content);
 
         var journal = FileOf(plan, "NotificationJournalAssertions.generated.cs");
         Assert.Contains("internal static class NotificationJournalAssertions", journal.Content);
@@ -390,6 +419,26 @@ public sealed class NotificationsSyncTests
         Assert.Empty(plan.Errors);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanDueReminderNotificationDeduplicationKey.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanDueReminderNotificationDispatcher.generated.cs", StringComparison.Ordinal));
+        Assert.NotNull(FileOf(plan, "LoanDueReminderNotification.generated.cs"));
+    }
+
+    /// <summary>A hand-written expected-template record in the module Notifications folder suppresses only its standalone generated file; the registry and the notification still generate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenExpectedTemplateSuppressesStandaloneFileOnly()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Notifications");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "NotificationExpectedTemplate.cs"),
+            "namespace Library.Lending.Application.Notifications;\n\ninternal sealed record NotificationExpectedTemplate(string TemplateKey, System.Collections.Generic.IReadOnlyList<string> RequiredParameters, System.Collections.Generic.IReadOnlyList<string> Channels);\n");
+
+        var plan = PlanFor(temp.Path, withMessenger: true, withPortStub: false, Notification(temp.Path, NotificationJson()), MailSystem(temp.Path));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("NotificationExpectedTemplate.generated.cs", StringComparison.Ordinal));
+        Assert.NotNull(FileOf(plan, "NotificationRegistry.generated.cs"));
         Assert.NotNull(FileOf(plan, "LoanDueReminderNotification.generated.cs"));
     }
 

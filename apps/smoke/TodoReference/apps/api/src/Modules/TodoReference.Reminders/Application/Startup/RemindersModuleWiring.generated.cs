@@ -22,139 +22,13 @@ using TodoReference.Reminders.Infrastructure.Persistence.ReminderSchedules;
 
 namespace TodoReference.Reminders;
 
-/// <summary>The generated wiring of the reminders module: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
+/// <summary>The generated module wiring of the reminders module: its service registrations, LiteBus mediation pipeline, and startup producer verification.</summary>
 public static class RemindersModuleWiring
 {
-    /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>
-    /// <param name="AggregateName">The harvested aggregate type name.</param>
-    public sealed record OutboxHarvestEntry(string AggregateName);
-
-    /// <summary>One message contract the module publishes, for the generated registration helper.</summary>
-    /// <param name="UseCaseId">The use case identifier.</param>
-    /// <param name="Kind">The use case kind: command or query.</param>
-    public sealed record MessageContract(string UseCaseId, string Kind);
-
-    /// <summary>One refusal problem catalog entry the module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>
-    /// <param name="Code">The refusal code.</param>
-    /// <param name="Status">The HTTP status the refusal answers with.</param>
-    /// <param name="Meaning">What the refusal says to the caller.</param>
-    /// <param name="Owner">The module name that declares the refusal.</param>
-    public sealed record RefusalProblemEntry(string Code, int Status, string Meaning, string Owner);
-
-    /// <summary>One declared failure policy for a reaction or recurring job.</summary>
-    /// <param name="RecordId">The reaction or job identifier.</param>
-    /// <param name="SourceKind">The record kind: reaction or job.</param>
-    /// <param name="Mode">The failure mode: retry, skip-and-log, or discard.</param>
-    /// <param name="MaxAttempts">The maximum delivery attempts when retrying.</param>
-    /// <param name="InitialDelay">The initial retry delay, or null.</param>
-    /// <param name="MaxDelay">The maximum retry delay, or null.</param>
-    /// <param name="Backoff">The retry backoff shape, or null.</param>
-    /// <param name="IfExhausted">The exhaustion policy, or null.</param>
-    /// <param name="DeadLetterAfter">The dead-letter window, or null.</param>
-    /// <param name="DeadLetterAction">The operator dead-letter action, or null.</param>
-    /// <param name="SurfacesIn">The entry point surfacing dead-lettered items, or null.</param>
-    /// <param name="Runbook">The runbook identifier for exhausted failures, or null.</param>
-    public sealed record ReactionFailurePolicyEntry(
-        string RecordId,
-        string SourceKind,
-        string Mode,
-        int? MaxAttempts,
-        TimeSpan? InitialDelay,
-        TimeSpan? MaxDelay,
-        string? Backoff,
-        string? IfExhausted,
-        TimeSpan? DeadLetterAfter,
-        string? DeadLetterAction,
-        string? SurfacesIn,
-        string? Runbook);
-
-    /// <summary>One declared recurring job registration summary.</summary>
-    /// <param name="JobId">The job identifier.</param>
-    /// <param name="Interval">The repeat interval, or null.</param>
-    /// <param name="Cron">The cron expression, or null.</param>
-    /// <param name="TimeZone">The IANA time zone identifier, or null.</param>
-    /// <param name="RunAtStartup">Whether the job runs at startup.</param>
-    /// <param name="LeaseName">The distributed lease name, or null.</param>
-    /// <param name="LeaseDuration">The distributed lease duration, or null.</param>
-    public sealed record RecurringJobPolicyEntry(
-        string JobId,
-        TimeSpan? Interval,
-        string? Cron,
-        string? TimeZone,
-        bool RunAtStartup,
-        string? LeaseName,
-        TimeSpan? LeaseDuration);
-
-    /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
-    public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-    };
-
-    /// <summary>Every message contract the module publishes, in identifier order.</summary>
-    public static readonly IReadOnlyList<MessageContract> MessageContracts = new List<MessageContract>
-    {
-        new MessageContract("use-case/reminders.schedule-reminder", "command"),
-        new MessageContract("use-case/reminders.send-due-reminders", "command"),
-        new MessageContract("use-case/reminders.sync-reminder-inbox", "command"),
-    };
-
-    /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>
-    public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>
-    {
-    };
-
-    /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>
-    public static readonly IReadOnlyList<RefusalProblemEntry> RefusalProblemCatalog = new List<RefusalProblemEntry>
-    {
-    };
-
-    /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<ReactionFailurePolicyEntry> ReactionFailurePolicies = new List<ReactionFailurePolicyEntry>
-    {
-    };
-
-    /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<RecurringJobPolicyEntry> RecurringJobPolicies = new List<RecurringJobPolicyEntry>
-    {
-    };
-
     /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>
     private static readonly IReadOnlySet<string> InboundEventTypes = new HashSet<string>(StringComparer.Ordinal)
     {
     };
-
-    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>
-    /// <param name="registry">The refusal registry the host builds.</param>
-    public static void AddRemindersRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
-    {
-        ArgumentNullException.ThrowIfNull(registry);
-        foreach (var entry in RefusalMap)
-        {
-            registry[entry.Key] = entry.Value;
-        }
-    }
-
-    /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>
-    /// <param name="refusals">The refusal writer the host configures.</param>
-    public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
-    {
-        ArgumentNullException.ThrowIfNull(refusals);
-    }
-
-    /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
-    /// <param name="catalog">The refusal problem catalog the host configures.</param>
-    public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
-    {
-        ArgumentNullException.ThrowIfNull(catalog);
-    }
-
-    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
-    /// <param name="outbox">The outbox module builder.</param>
-    public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
-    {
-        ArgumentNullException.ThrowIfNull(outbox);
-        RemindersOutboxWiring.ConfigureGeneratedOutbox(outbox);
-    }
 
     /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
     /// <param name="liteBus">The LiteBus builder.</param>
@@ -165,13 +39,13 @@ public static class RemindersModuleWiring
 
         liteBus.AddMessaging(messaging =>
         {
-            ContributeGeneratedRefusals(messaging.Refusals);
+            RemindersRefusalWiring.ContributeGeneratedRefusals(messaging.Refusals);
             messaging.ValidateComposition(VerifyEventProducers);
         });
         liteBus.AddCommands(commands =>
         {
             commands.RegisterFromAssembly(typeof(RemindersModuleWiring).Assembly);
-            AddRecurringJobs(commands);
+            RemindersRecurringJobWiring.AddRecurringJobs(commands);
         });
         liteBus.AddQueries(queries =>
         {
@@ -181,17 +55,9 @@ public static class RemindersModuleWiring
         {
             events.RegisterFromAssembly(typeof(RemindersModuleWiring).Assembly);
         });
-        liteBus.AddOutbox(ConfigureGeneratedOutbox);
+        liteBus.AddOutbox(RemindersOutboxWiring.ConfigureGeneratedOutbox);
 
         return liteBus;
-    }
-
-    /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>
-    /// <param name="commands">The command module builder.</param>
-    public static void AddRecurringJobs(CommandModuleBuilder commands)
-    {
-        ArgumentNullException.ThrowIfNull(commands);
-        RemindersOutboxWiring.AddRecurringJobs(commands);
     }
 
     /// <summary>Asserts at host composition startup that every registered reaction handler's subscribed event in this module has a registered producer or outbound outbox decision in the composed host.</summary>
@@ -311,20 +177,6 @@ public static class RemindersModuleWiring
         }
     }
 
-    /// <summary>Registers the module message contracts, so the module root keeps only DI and options wiring.</summary>
-    /// <param name="services">The service collection.</param>
-    /// <returns>The service collection.</returns>
-    public static IServiceCollection AddRemindersMessageContracts(this IServiceCollection services)
-    {
-        ArgumentNullException.ThrowIfNull(services);
-        foreach (var contract in MessageContracts)
-        {
-            services.AddSingleton(contract);
-        }
-
-        return services;
-    }
-
     /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model readers, domain services, and translators, its marked options validated on start, and its outbox harvest and refusal problem catalog entries.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection.</returns>
@@ -332,7 +184,7 @@ public static class RemindersModuleWiring
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddScoped<IReminderScheduleRepository, InMemoryReminderScheduleRepository>();
-        AddRemindersMessageContracts(services);
+        RemindersMessageContracts.AddRemindersMessageContracts(services);
 
         return services;
     }

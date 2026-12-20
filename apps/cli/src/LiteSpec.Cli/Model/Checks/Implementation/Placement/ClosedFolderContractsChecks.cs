@@ -183,7 +183,7 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(childName, "Events", StringComparison.OrdinalIgnoreCase))
             {
-                CheckContractsEvents(config, child, owner, name, aggregates, facts, findings);
+                CheckContractsEvents(config, child, owner, name, aggregates, facts, findings, model);
                 continue;
             }
 
@@ -353,7 +353,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every event file under one Contracts Events folder that names no declared fact, every subfolder under it, and every message file under it: the Events folder holds flat module and integration event files only.</summary>
+    /// <summary>Reports every event file under one Contracts Events folder that names no declared fact, every subfolder under it, every message file under it, and every nested type in an event or payload file. The Events folder holds flat module and integration event files and their standalone payload files only, each payload record as its own top-level file beside its event.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="folder">The absolute Events folder under a Contracts aggregate.</param>
     /// <param name="owner">The owner module folder name as written on disk.</param>
@@ -361,21 +361,35 @@ internal static partial class ClosedFolderChecks
     /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
     /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees, or null when the caller holds none.</param>
     /// <follows>litespec/packs/dotnet/architecture#publish-only-data-from-each-contracts-project</follows>
-    private static void CheckContractsEvents(ConsumerConfig config, string folder, string owner, string aggregate, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings)
+    private static void CheckContractsEvents(ConsumerConfig config, string folder, string owner, string aggregate, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, List<Finding> findings, ProjectModel? model = null)
     {
         foreach (var child in ChildFolders(folder))
         {
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregate}/Events/', which holds flat '<Root><Fact>ModuleEvent.cs' files only.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{aggregate}/Events/', which holds flat '<Root><Fact>ModuleEvent.cs' files and their standalone payload files only.", child, 1, null));
         }
 
         foreach (var file in ChildFiles(folder))
         {
-            var fileName = Path.GetFileName(file);
+            foreach (var nested in ContractsNestedTypesOf(file, model))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into a standalone top-level file in '{aggregate}/Events/' under its event name.", file, 1, null));
+            }
+
+            var rawName = Path.GetFileName(file);
+            var fileName = rawName.EndsWith(".generated.cs", StringComparison.Ordinal)
+                ? rawName[..^".generated.cs".Length] + ".cs"
+                : rawName;
             var suffix = FactSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
 
             if (suffix is null)
             {
+                if (IsContractsEventPayloadFile(fileName, rawName, owner, aggregate, aggregates, facts, config, file, findings))
+                {
+                    continue;
+                }
+
                 if (CommandSuffixes.Any(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal))
                     || QuerySuffixes.Any(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal)))
                 {
@@ -383,7 +397,7 @@ internal static partial class ClosedFolderChecks
                     continue;
                 }
 
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{aggregate}/Events/', which holds only '<Root><Fact>ModuleEvent.cs' and '<Root><Fact>IntegrationEvent.cs' files.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{aggregate}/Events/', which holds only '<Root><Fact>ModuleEvent.cs' and '<Root><Fact>IntegrationEvent.cs' files and their standalone payload files '<Event><Part>.generated.cs' and '<Event><Part>.cs'.", file, 1, null));
                 continue;
             }
 
@@ -408,6 +422,61 @@ internal static partial class ClosedFolderChecks
         }
     }
 
+    /// <summary>Whether a file in one Contracts Events folder is a standalone payload file of a declared event of the folder aggregate: a generated or hand-written file whose stem names a declared event and a part beyond the event name. A payload of a fact of another aggregate reports from its own home.</summary>
+    /// <param name="fileName">The checked file name, with any generated segment removed.</param>
+    /// <param name="rawName">The file name as written on disk.</param>
+    /// <param name="owner">The owner module folder name as written on disk.</param>
+    /// <param name="aggregate">The aggregate folder name as written on disk.</param>
+    /// <param name="aggregates">The declared aggregates by module, aggregate folder and expected plural folder.</param>
+    /// <param name="facts">The declared facts by module, aggregate, name, identifier and kind.</param>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="file">The absolute file under the Events folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    /// <returns>True when the file is a standalone payload file of a declared event; otherwise false.</returns>
+    private static bool IsContractsEventPayloadFile(string fileName, string rawName, string owner, string aggregate, IReadOnlyList<(string Module, string Aggregate, string Expected)> aggregates, IReadOnlyList<(string Module, string? Aggregate, string Name, string Id, string Kind)> facts, ConsumerConfig config, string file, List<Finding> findings)
+    {
+        if (!rawName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            || !fileName.EndsWith(".cs", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var stem = fileName[..^".cs".Length];
+
+        foreach (var factSuffix in FactSuffixes)
+        {
+            var stemSuffix = factSuffix[..^".cs".Length];
+            var index = stem.IndexOf(stemSuffix, StringComparison.Ordinal);
+
+            if (index <= 0 || index + stemSuffix.Length >= stem.Length)
+            {
+                continue;
+            }
+
+            var kind = factSuffix.StartsWith("Module", StringComparison.Ordinal) ? "module" : "integration";
+            var prefix = stem[..index];
+            var match = facts.FirstOrDefault(candidate =>
+                SameName(owner, candidate.Module)
+                && candidate.Kind == kind
+                && SameName(prefix, candidate.Name));
+
+            if (match.Id is null)
+            {
+                continue;
+            }
+
+            if (match.Aggregate is not null && !SameAggregate(aggregate, match.Aggregate))
+            {
+                var home = ExpectedOf(aggregates, owner, match.Aggregate);
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds a payload of the fact '{match.Id}'; it belongs in '{home}/Events/'.", file, 1, match.Id));
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+
     /// <summary>Reports every declared fact of one Contracts aggregate with no event file under its Events folder.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="aggregate">The absolute aggregate folder under Contracts.</param>
@@ -425,7 +494,10 @@ internal static partial class ClosedFolderChecks
         {
             foreach (var file in ChildFiles(events))
             {
-                var fileName = Path.GetFileName(file);
+                var rawName = Path.GetFileName(file);
+                var fileName = rawName.EndsWith(".generated.cs", StringComparison.Ordinal)
+                    ? rawName[..^".generated.cs".Length] + ".cs"
+                    : rawName;
                 var suffix = FactSuffixes.FirstOrDefault(candidate => fileName.EndsWith(candidate, StringComparison.Ordinal));
 
                 if (suffix is not null)

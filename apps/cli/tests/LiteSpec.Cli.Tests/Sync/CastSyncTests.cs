@@ -1,6 +1,7 @@
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
@@ -9,9 +10,9 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> emits deterministic, domain-agnostic cast files for .NET and Svelte.</summary>
 public sealed class CastSyncTests
 {
-    /// <summary>Sync emits the sealed generated CastData.generated.cs under #if DEBUG with development-shortcut and no seeds tags, and cast.generated.ts with helpers.</summary>
+    /// <summary>Sync emits the sealed generated CastData.generated.cs under #if DEBUG with development-shortcut and no seeds tags, the collect path emits one standalone single-type file per cast record and collection, and cast.generated.ts carries the helpers.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "sync writes deterministic CastData.generated.cs and cast.generated.ts without seeds marks")]
+    [Fact(DisplayName = "sync writes deterministic standalone cast files and cast.generated.ts without seeds marks")]
     public void SyncWritesDeterministicCastFilesWithoutSeedsMarks()
     {
         using var temp = ModelFixture.Prepare("small");
@@ -134,20 +135,81 @@ public sealed class CastSyncTests
         Assert.Contains("#endif", cs, StringComparison.Ordinal);
         Assert.Contains("<development-shortcut>", cs, StringComparison.Ordinal);
         Assert.Contains("namespace Library.Platform.Http;", cs, StringComparison.Ordinal);
+        Assert.Contains("internal static class CastData", cs, StringComparison.Ordinal);
         Assert.Contains("public const string? Today = \"2027-01-12\";", cs, StringComparison.Ordinal);
         Assert.Contains("public const string? TimeZone = \"Europe/Amsterdam\";", cs, StringComparison.Ordinal);
-        Assert.Contains("public static readonly CastParty FixtureLibrary =", cs, StringComparison.Ordinal);
-        Assert.Contains("new CastFact(\"term/branch-code\", \"LIB-01\")", cs, StringComparison.Ordinal);
-        Assert.Contains("public string? Fact(string termId)", cs, StringComparison.Ordinal);
-        Assert.Contains("public IReadOnlyList<string> FactsOf(string termId)", cs, StringComparison.Ordinal);
-        Assert.Contains("public static readonly CastPerson AvaPatel =", cs, StringComparison.Ordinal);
-        Assert.Contains("\"ava-patel\"", cs, StringComparison.Ordinal);
-        Assert.Contains("public static readonly IReadOnlyList<CastPerson> All = [AvaPatel];", cs, StringComparison.Ordinal);
-        Assert.Contains("public static readonly CastOccasion WinterBorrowing =", cs, StringComparison.Ordinal);
-        Assert.Contains("12.50m", cs, StringComparison.Ordinal);
-        Assert.Contains("14m", cs, StringComparison.Ordinal);
-        Assert.Contains("10.5m", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealed record", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("static class Parties", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("static class People", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("static class Occasions", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("static class Figures", cs, StringComparison.Ordinal);
         Assert.DoesNotContain("<seeds>", cs, StringComparison.Ordinal);
+
+        // The collect path emits one standalone file per cast type, each holding exactly its one top-level type and no nested type.
+        var modelForCast = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var castRecord = modelForCast.Records.First(record => record.Type == "cast" && !record.Derived);
+        var castFolder = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http");
+        var castFiles = CastRenderer.CollectDotnet(castRecord, modelForCast, "Library.Platform.Http", castFolder);
+        Assert.Equal(
+            new[]
+            {
+                "CastData.generated.cs",
+                "CastFact.generated.cs",
+                "CastParty.generated.cs",
+                "CastPerson.generated.cs",
+                "CastOccasion.generated.cs",
+                "CastFigure.generated.cs",
+                "CastParties.generated.cs",
+                "CastPeople.generated.cs",
+                "CastOccasions.generated.cs",
+                "CastFigures.generated.cs",
+            },
+            castFiles.Select(file => Path.GetFileName(file.AbsolutePath)).ToArray());
+
+        string ContentOf(string fileName) =>
+            castFiles.Single(file => string.Equals(Path.GetFileName(file.AbsolutePath), fileName, StringComparison.Ordinal)).Content;
+
+        Assert.Contains("internal sealed record CastFact(string Term, string Value);", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
+
+        var castParty = ContentOf("CastParty.generated.cs");
+        Assert.Contains("internal sealed record CastParty(", castParty, StringComparison.Ordinal);
+        Assert.Contains("public string? Fact(string termId)", castParty, StringComparison.Ordinal);
+        Assert.Contains("public IReadOnlyList<string> FactsOf(string termId)", castParty, StringComparison.Ordinal);
+        Assert.Contains("internal sealed record CastPerson(", ContentOf("CastPerson.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("internal sealed record CastOccasion(", ContentOf("CastOccasion.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("internal sealed record CastFigure(", ContentOf("CastFigure.generated.cs"), StringComparison.Ordinal);
+
+        var castParties = ContentOf("CastParties.generated.cs");
+        Assert.Contains("internal static class CastParties", castParties, StringComparison.Ordinal);
+        Assert.Contains("public static readonly CastParty FixtureLibrary =", castParties, StringComparison.Ordinal);
+        Assert.Contains("new CastFact(\"term/branch-code\", \"LIB-01\")", castParties, StringComparison.Ordinal);
+
+        var castPeople = ContentOf("CastPeople.generated.cs");
+        Assert.Contains("internal static class CastPeople", castPeople, StringComparison.Ordinal);
+        Assert.Contains("public static readonly CastPerson AvaPatel =", castPeople, StringComparison.Ordinal);
+        Assert.Contains("\"ava-patel\"", castPeople, StringComparison.Ordinal);
+        Assert.Contains("public static readonly IReadOnlyList<CastPerson> All = [AvaPatel];", castPeople, StringComparison.Ordinal);
+
+        var castOccasions = ContentOf("CastOccasions.generated.cs");
+        Assert.Contains("internal static class CastOccasions", castOccasions, StringComparison.Ordinal);
+        Assert.Contains("public static readonly CastOccasion WinterBorrowing =", castOccasions, StringComparison.Ordinal);
+
+        var castFigures = ContentOf("CastFigures.generated.cs");
+        Assert.Contains("internal static class CastFigures", castFigures, StringComparison.Ordinal);
+        Assert.Contains("12.50m", castFigures, StringComparison.Ordinal);
+        Assert.Contains("14m", castFigures, StringComparison.Ordinal);
+        Assert.Contains("10.5m", castFigures, StringComparison.Ordinal);
+
+        foreach (var castFile in castFiles)
+        {
+            Assert.Contains("#if DEBUG", castFile.Content, StringComparison.Ordinal);
+            Assert.Contains("<development-shortcut>", castFile.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("static class Parties", castFile.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("static class People", castFile.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("static class Occasions", castFile.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("static class Figures", castFile.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("<seeds>", castFile.Content, StringComparison.Ordinal);
+        }
 
         var ts = File.ReadAllText(tsPath);
         Assert.Contains("export const castToday: string | null = \"2027-01-12\";", ts, StringComparison.Ordinal);
@@ -187,6 +249,10 @@ public sealed class CastSyncTests
 
         Assert.Equal(0, result.Status);
         Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastData.generated.cs")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastFact.generated.cs")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastParty.generated.cs")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastParties.generated.cs")));
+        Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Http", "CastPeople.generated.cs")));
         Assert.False(File.Exists(Path.Combine(temp.Path, "apps", "web", "src", "lib", "app", "dev", "cast.generated.ts")));
     }
 }

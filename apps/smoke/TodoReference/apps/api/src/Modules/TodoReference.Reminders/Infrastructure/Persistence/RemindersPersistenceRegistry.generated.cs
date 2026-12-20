@@ -12,21 +12,6 @@ namespace TodoReference.Reminders.Infrastructure.Persistence;
 [GeneratedCode("LiteSpec", "7.0.0")]
 internal static class RemindersPersistenceRegistry
 {
-    /// <summary>One stored type the registry lists: its type name and the namespace it lives in.</summary>
-    /// <param name="Name">The stored type name.</param>
-    /// <param name="NamespaceName">The namespace the stored type lives in.</param>
-    internal sealed record StoredType(string Name, string NamespaceName);
-
-    /// <summary>One sealed case of a closed hierarchy: its type name and the stable discriminator the store carries for it.</summary>
-    /// <param name="TypeName">The sealed case type name.</param>
-    /// <param name="Discriminator">The stable discriminator text the store carries.</param>
-    internal sealed record HierarchyCase(string TypeName, string Discriminator);
-
-    /// <summary>One closed hierarchy the registry lists: its base type, the namespace it lives in, and its sealed cases.</summary>
-    /// <param name="BaseType">The abstract base type name.</param>
-    /// <param name="NamespaceName">The namespace the hierarchy lives in.</param>
-    /// <param name="Cases">The sealed case types with their discriminators.</param>
-    internal sealed record Hierarchy(string BaseType, string NamespaceName, IReadOnlyList<HierarchyCase> Cases);
 
     /// <summary>The typed identifier types of the module aggregates.</summary>
     public static IReadOnlyList<StoredType> TypedIds { get; } =

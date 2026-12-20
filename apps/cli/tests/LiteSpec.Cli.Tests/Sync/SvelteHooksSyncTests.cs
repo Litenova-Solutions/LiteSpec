@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks.Implementation;
@@ -53,8 +54,8 @@ public sealed class SvelteHooksSyncTests
         Assert.DoesNotContain(": any", text);
         Assert.DoesNotContain("as any", text);
         Assert.DoesNotContain("\r", text);
-        Assert.EndsWith("} as const;\n", text);
-        Assert.False(text.EndsWith("} as const;\n\n", StringComparison.Ordinal), "exactly one trailing newline");
+        Assert.EndsWith("export * from \"./hooks/list-check-ins.generated\";\n", text);
+        Assert.False(text.EndsWith("\n\n", StringComparison.Ordinal), "exactly one trailing newline");
     }
 
     /// <summary>A command invalidates every HTTP query reading an aggregate it writes, including one that reads through an output group.</summary>
@@ -156,10 +157,11 @@ public sealed class SvelteHooksSyncTests
              "writes": ["aggregate/health.health-check"]}
             """);
 
-        var text = HooksText(Model(temp.Path, summary, otherSummary, listed, read, unrelated, command));
+        var files = CollectFiles(Model(temp.Path, summary, otherSummary, listed, read, unrelated, command));
+        var text = AllText(files);
 
         Assert.Contains("  invalidates: [\"use-case/health.list-check-ins\", \"use-case/health.read-check-in\"] as const,", text);
-        Assert.DoesNotContain("read-settings", text[text.IndexOf("recordCheckInContract", StringComparison.Ordinal)..]);
+        Assert.DoesNotContain("read-settings", FileOf(files, "/hooks/record-check-in.generated.ts").Content);
     }
 
     /// <summary>Use cases a web entry point reaches through via are HTTP-reachable: a screen offering only such use cases covers them with synthesized routes and no fallback.</summary>
@@ -433,13 +435,12 @@ public sealed class SvelteHooksSyncTests
         WriteOpenApi(temp.Path);
         var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
 
-        Assert.Single(files);
-        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
-        var text = files[0].Content;
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", BarrelOf(files).AbsolutePath.Replace('\\', '/'));
+        var text = AllText(files);
 
         Assert.Contains("import type { QueryClient } from \"@tanstack/svelte-query\";", text);
-        Assert.Contains("} from \"../generated/sdk.gen.ts\";", text);
-        Assert.Contains("} from \"../generated/@tanstack/svelte-query.gen.ts\";", text);
+        Assert.Contains("} from \"../../generated/sdk.gen\";", text);
+        Assert.Contains("} from \"../../generated/@tanstack/svelte-query.gen\";", text);
         Assert.Contains("  listCheckIns,", text);
         Assert.Contains("  readCheckIn,", text);
         Assert.Contains("  recordCheckIn,", text);
@@ -461,7 +462,7 @@ public sealed class SvelteHooksSyncTests
         Assert.Contains("signal: args.signal ?? signal ?? undefined", text);
         Assert.Contains("signal: variables.signal ?? args.signal ?? undefined", text);
         Assert.DoesNotContain("AbortSignal | null", text);
-        Assert.Contains("} from \"../generated/zod.gen.ts\";", text);
+        Assert.Contains("} from \"../../generated/zod.gen\";", text);
         Assert.Contains("  zListCheckInsResponse,", text);
         Assert.Contains("  zRecordCheckInRequest,", text);
         Assert.Contains("  zRecordCheckInResponse,", text);
@@ -496,8 +497,8 @@ public sealed class SvelteHooksSyncTests
         Assert.DoesNotContain(": any", text);
         Assert.DoesNotContain("as any", text);
         Assert.DoesNotContain("\r", text);
-        Assert.EndsWith("} as const;\n", text);
-        Assert.False(text.EndsWith("} as const;\n\n", StringComparison.Ordinal), "exactly one trailing newline");
+        Assert.EndsWith("export * from \"./hooks/record-check-in.generated\";\n", text);
+        Assert.False(text.EndsWith("\n\n", StringComparison.Ordinal), "exactly one trailing newline");
     }
 
     /// <summary>With a declared client contract that names no operation for a selected use case and a declared workspace API client package, the collected file is the legacy standalone descriptor in the shared API client litespec folder, with no hook wrapper and no SDK import.</summary>
@@ -510,9 +511,8 @@ public sealed class SvelteHooksSyncTests
         WriteOpenApi(temp.Path, operations: false);
         var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
 
-        Assert.Single(files);
-        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
-        var text = files[0].Content;
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", BarrelOf(files).AbsolutePath.Replace('\\', '/'));
+        var text = AllText(files);
 
         Assert.Contains("export const listCheckInsKeys = {", text);
         Assert.Contains("export const recordCheckInContract = {", text);
@@ -531,10 +531,9 @@ public sealed class SvelteHooksSyncTests
         WriteOpenApi(temp.Path, operations: false);
         var files = CollectFiles(CompositionModel(temp.Path, keyed: false));
 
-        Assert.Single(files);
-        Assert.EndsWith("apps/web/src/lib/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
-        Assert.Contains("export const listCheckInsContract = {", files[0].Content);
-        Assert.DoesNotContain("listCheckInsHook", files[0].Content);
+        Assert.EndsWith("apps/web/src/lib/litespec/use-case-hooks.generated.ts", BarrelOf(files).AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("export const listCheckInsContract = {", AllText(files));
+        Assert.DoesNotContain("listCheckInsHook", AllText(files));
     }
 
     /// <summary>With a frontend client contract but no declared workspace API client package, the composition module goes in the frontend client litespec folder.</summary>
@@ -547,9 +546,8 @@ public sealed class SvelteHooksSyncTests
         WriteOpenApi(temp.Path);
         var files = CollectFiles(CompositionModel(temp.Path, keyed: false));
 
-        Assert.Single(files);
-        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
-        Assert.Contains("export const listCheckInsHook = {", files[0].Content);
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", BarrelOf(files).AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("export const listCheckInsHook = {", AllText(files));
     }
 
     /// <summary>Two frontends sharing one workspace API client package emit the legacy hook file once in the shared client litespec folder, not once per frontend sync target.</summary>
@@ -574,9 +572,10 @@ public sealed class SvelteHooksSyncTests
             new SyncTarget("svelte-use-case-hooks", "svelte", "apps/admin/src/lib/hooks", "", ""),
             files);
 
-        var hookFile = Assert.Single(files);
+        var hookFile = BarrelOf(files);
         Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", hookFile.AbsolutePath.Replace('\\', '/'));
-        Assert.Contains("export const listCheckInsContract = {", hookFile.Content);
+        Assert.Contains("export const listCheckInsContract = {", AllText(files));
+        Assert.Equal(2, files.Count);
     }
 
     /// <summary>A command without keyed idempotency mints no request identifier in its hook wrapper.</summary>
@@ -587,7 +586,7 @@ public sealed class SvelteHooksSyncTests
         using var temp = TestCli.Temp("sync");
         WriteProject(temp.Path, audience: "session");
         WriteOpenApi(temp.Path);
-        var text = CollectFiles(CompositionModel(temp.Path, keyed: false))[0].Content;
+        var text = AllText(CollectFiles(CompositionModel(temp.Path, keyed: false)));
         var segment = HookSegment(text, "recordCheckIn");
 
         Assert.DoesNotContain("crypto.randomUUID()", segment);
@@ -611,7 +610,7 @@ public sealed class SvelteHooksSyncTests
              "writes": ["aggregate/health.health-check"]}
             """);
         var model = Model(temp.Path, command);
-        var text = CollectFiles(model)[0].Content;
+        var text = AllText(CollectFiles(model));
         var segment = HookSegment(text, "recordCheckIn");
 
         Assert.Contains("mutationOptions: (_queryClient: QueryClient, args: Partial<RecordCheckInHookArgs> = {}) => ({", segment);
@@ -626,7 +625,7 @@ public sealed class SvelteHooksSyncTests
         using var temp = TestCli.Temp("sync");
         WriteProject(temp.Path, audience: "bogus-profile");
         WriteOpenApi(temp.Path);
-        var text = CollectFiles(CompositionModel(temp.Path, keyed: true))[0].Content;
+        var text = AllText(CollectFiles(CompositionModel(temp.Path, keyed: true)));
         var segment = HookSegment(text, "listCheckIns");
 
         Assert.Contains("  audience: \"session\",", segment);
@@ -641,7 +640,7 @@ public sealed class SvelteHooksSyncTests
         using var temp = TestCli.Temp("sync");
         WriteProject(temp.Path, audience: "device-key");
         WriteOpenApi(temp.Path);
-        var text = CollectFiles(CompositionModel(temp.Path, keyed: true))[0].Content;
+        var text = AllText(CollectFiles(CompositionModel(temp.Path, keyed: true)));
         var querySegment = HookSegment(text, "listCheckIns");
         var commandSegment = HookSegment(text, "recordCheckIn");
 
@@ -663,7 +662,7 @@ public sealed class SvelteHooksSyncTests
         using var temp = TestCli.Temp("sync");
         WriteProject(temp.Path, audience: "static");
         WriteOpenApi(temp.Path);
-        var text = CollectFiles(CompositionModel(temp.Path, keyed: true))[0].Content;
+        var text = AllText(CollectFiles(CompositionModel(temp.Path, keyed: true)));
         var querySegment = HookSegment(text, "listCheckIns");
         var commandSegment = HookSegment(text, "recordCheckIn");
 
@@ -699,10 +698,9 @@ public sealed class SvelteHooksSyncTests
             """{"title": "Archive Check-in", "kind": "command", "http": {"method": "POST", "route": "/api/health/check-ins/{checkInId}/archive"}, "writes": ["aggregate/health.health-check"]}""");
 
         var files = CollectFiles(Model(temp.Path, listed, read, record, archive));
-        Assert.Single(files);
-        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", files[0].AbsolutePath.Replace('\\', '/'));
+        Assert.EndsWith("packages/api/src/litespec/use-case-hooks.generated.ts", BarrelOf(files).AbsolutePath.Replace('\\', '/'));
 
-        var text = files[0].Content;
+        var text = AllText(files);
         Assert.Contains("  listCheckInsQueryKey,", text);
         Assert.DoesNotContain("readCheckInQueryKey", text);
         Assert.DoesNotContain("zReadCheckInResponse", text);
@@ -720,10 +718,9 @@ public sealed class SvelteHooksSyncTests
         Assert.Contains("(q.queryKey[0] as { _id?: string } | undefined)?._id === \"listCheckIns\"", commandSegment);
         Assert.Contains("queryClient.invalidateQueries({ queryKey: readCheckInKeys.all }),", commandSegment);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(files[0].AbsolutePath)!);
-        File.WriteAllText(files[0].AbsolutePath, text);
+        WriteAll(files);
         var findings = FrontendFindings(temp.Path);
-        var recordContractLine = LineOf(text, "export const recordCheckInContract");
+        var recordContractLine = LineOf(FileOf(files, "/hooks/record-check-in.generated.ts").Content, "export const recordCheckInContract");
         Assert.DoesNotContain(findings, finding =>
             finding.Code == "cache-invalidation-missing"
             && finding.Line == recordContractLine);
@@ -738,9 +735,7 @@ public sealed class SvelteHooksSyncTests
         WriteProject(temp.Path, audience: "session", hooksEnabled: true);
         WriteOpenApi(temp.Path);
         var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
-        Assert.Single(files);
-        Directory.CreateDirectory(Path.GetDirectoryName(files[0].AbsolutePath)!);
-        File.WriteAllText(files[0].AbsolutePath, files[0].Content);
+        WriteAll(files);
 
         var findings = FrontendFindings(temp.Path);
 
@@ -757,14 +752,12 @@ public sealed class SvelteHooksSyncTests
         WriteProject(temp.Path, audience: "session", hooksEnabled: true);
         WriteDistinctOperationIdOpenApi(temp.Path);
         var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
-        Assert.Single(files);
-        var text = files[0].Content;
+        var text = AllText(files);
         Assert.Contains("  fetchAllCheckInsQueryKey,", text);
         Assert.Contains("  submitHealthEntryMutation,", text);
         Assert.Contains("_id === \"fetchAllCheckIns\"", text);
 
-        Directory.CreateDirectory(Path.GetDirectoryName(files[0].AbsolutePath)!);
-        File.WriteAllText(files[0].AbsolutePath, text);
+        WriteAll(files);
 
         var findings = FrontendFindings(temp.Path);
 
@@ -851,11 +844,12 @@ public sealed class SvelteHooksSyncTests
         model.DerivedRefusals["use-case/health.record-check-in"] = ["forbidden", "invalid-input", "not-found", "rule-not-stated"];
 
         var files = CollectFiles(model);
-        var text = Assert.Single(files).Content;
+        var text = AllText(files);
+        var listFile = FileOf(files, "/hooks/list-check-ins.generated.ts").Content;
 
-        var sdkStart = text.IndexOf("} from \"../generated/sdk.gen.ts\";", StringComparison.Ordinal);
+        var sdkStart = listFile.IndexOf("} from \"../../generated/sdk.gen\";", StringComparison.Ordinal);
         Assert.True(sdkStart > 0);
-        var sdkHeader = text[..sdkStart];
+        var sdkHeader = listFile[..sdkStart];
         Assert.DoesNotContain("Options", sdkHeader);
         Assert.DoesNotContain("QueryKey", sdkHeader);
         Assert.DoesNotContain("Mutation", sdkHeader);
@@ -883,7 +877,7 @@ public sealed class SvelteHooksSyncTests
             export const zRecordCheckInBody = {};
             """);
 
-        var text = CollectFiles(CompositionModel(temp.Path, keyed: false))[0].Content;
+        var text = AllText(CollectFiles(CompositionModel(temp.Path, keyed: false)));
 
         Assert.Contains("  zListCheckInsResponse,", text);
         Assert.Contains("  zRecordCheckInBody,", text);
@@ -915,7 +909,7 @@ public sealed class SvelteHooksSyncTests
             export const recordCheckIn2Mutation = () => ({});
             """);
 
-        var text = CollectFiles(CompositionModel(temp.Path, keyed: false))[0].Content;
+        var text = AllText(CollectFiles(CompositionModel(temp.Path, keyed: false)));
 
         Assert.Contains("  listCheckInsOptions,", text);
         Assert.Contains("  listCheckInsQueryKey,", text);
@@ -929,6 +923,227 @@ public sealed class SvelteHooksSyncTests
         Assert.Contains("export const recordCheckInContract = {", text);
         Assert.DoesNotContain("export const readCheckInHook", text);
         Assert.DoesNotContain("export const recordCheckInHook", text);
+    }
+
+    /// <summary>The legacy fallback emits one module per use case and a thin barrel re-exporting them, with no transport or typed-identifier module.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LegacySplitEmitsPerUseCaseModulesAndThinBarrel()
+    {
+        using var temp = TestCli.Temp("sync");
+        var query = UseCase(
+            "use-case/health.list-check-ins",
+            """
+            {"title": "List Check-ins", "kind": "query",
+             "http": {"method": "GET", "route": "/api/health/check-ins"},
+             "reads": ["aggregate/health.health-check"]}
+            """);
+        var command = UseCase(
+            "use-case/health.record-check-in",
+            """
+            {"title": "Record Check-in", "kind": "command",
+             "http": {"method": "POST", "route": "/api/health/check-ins"},
+             "writes": ["aggregate/health.health-check"],
+             "results": [
+               {"id": "result/record-check-in.note-too-long", "outcome": "refusal", "refusal": "refusal/health.note-too-long"}]}
+            """);
+        var files = CollectFiles(Model(temp.Path, query, command));
+
+        Assert.Equal(3, files.Count);
+        var barrel = BarrelOf(files);
+        Assert.EndsWith("apps/web/src/lib/litespec/use-case-hooks.generated.ts", barrel.AbsolutePath.Replace('\\', '/'));
+        Assert.Contains("export * from \"./hooks/list-check-ins.generated\";", barrel.Content);
+        Assert.Contains("export * from \"./hooks/record-check-in.generated\";", barrel.Content);
+        Assert.DoesNotContain("export const", barrel.Content);
+        Assert.DoesNotContain(files, file => file.AbsolutePath.Replace('\\', '/').Contains("transport.generated.ts", StringComparison.Ordinal));
+        Assert.DoesNotContain(files, file => file.AbsolutePath.Replace('\\', '/').Contains("typed-ids.generated.ts", StringComparison.Ordinal));
+        var listFile = FileOf(files, "/hooks/list-check-ins.generated.ts");
+        Assert.Contains("export const listCheckInsKeys = {", listFile.Content);
+        Assert.Contains("export const listCheckInsContract = {", listFile.Content);
+        Assert.DoesNotContain("recordCheckIn", listFile.Content);
+        var recordFile = FileOf(files, "/hooks/record-check-in.generated.ts");
+        Assert.Contains("  invalidates: [\"use-case/health.list-check-ins\"] as const,", recordFile.Content);
+        Assert.Contains("export type RecordCheckInRefusalCode = \"health.note-too-long\";", recordFile.Content);
+    }
+
+    /// <summary>The split legacy modules and barrel compile clean under strict TypeScript with noUncheckedIndexedAccess.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void LegacySplitCompilesCleanUnderStrictTypeScript()
+    {
+        var hooks = new List<SvelteHooksRenderer.UseCaseHook>
+        {
+            new("health", "list-check-ins", "use-case/health.list-check-ins", "query", "GET", "/api/health/check-ins", [], []),
+            new("health", "record-check-in", "use-case/health.record-check-in", "command", "POST", "/api/health/check-ins", ["health.note-too-long"], ["use-case/health.list-check-ins"]),
+        };
+        var files = SvelteHooksRenderer.RenderLegacyFiles(hooks);
+        using var temp = TestCli.Temp("frontend-strict-ts");
+
+        foreach (var file in files)
+        {
+            var target = Path.Combine(temp.Path, "litespec", file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, file.Content);
+        }
+
+        var consumer = Path.Combine(temp.Path, "consumer.ts");
+        File.WriteAllText(
+            consumer,
+            "import { listCheckInsContract, listCheckInsKeys, recordCheckInContract } from \"./litespec/use-case-hooks.generated.ts\";\n"
+            + "import type { ListCheckInsRefusalCode, RecordCheckInRefusalCode } from \"./litespec/use-case-hooks.generated.ts\";\n"
+            + "const path: string = listCheckInsContract.path;\n"
+            + "const recordPath: string = recordCheckInContract.path;\n"
+            + "const refusal: RecordCheckInRefusalCode = \"health.note-too-long\";\n"
+            + "const keys = listCheckInsKeys.all;\n"
+            + "export { keys, path, recordPath, refusal };\n"
+            + "export type { ListCheckInsRefusalCode };\n");
+        var (exitCode, output) = RunStrictTypeScript(consumer);
+
+        Assert.True(exitCode == 0, $"tsc failed (exit {exitCode}): {output}");
+    }
+
+    /// <summary>The composition emits the transport module, the typed-identifier module, one module per use case with its own imports, and a thin barrel re-exporting every module.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CompositionSplitEmitsTransportTypedIdsAndPerUseCaseModules()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
+
+        Assert.Equal(6, files.Count);
+        var barrel = BarrelOf(files);
+        Assert.Contains("export * from \"./hooks/transport.generated\";", barrel.Content);
+        Assert.Contains("export * from \"./hooks/typed-ids.generated\";", barrel.Content);
+        Assert.Contains("export * from \"./hooks/list-check-ins.generated\";", barrel.Content);
+        Assert.Contains("export * from \"./hooks/read-check-in.generated\";", barrel.Content);
+        Assert.Contains("export * from \"./hooks/record-check-in.generated\";", barrel.Content);
+        Assert.DoesNotContain("export const recordCheckInHook", barrel.Content);
+        Assert.DoesNotContain("export type AudienceProfile", barrel.Content);
+
+        var transport = FileOf(files, "/hooks/transport.generated.ts");
+        Assert.Contains("export type AudienceProfile =", transport.Content);
+        Assert.Contains("export const transportProfiles = {", transport.Content);
+        Assert.Contains("export function asProblem", transport.Content);
+        Assert.DoesNotContain("listCheckInsContract", transport.Content);
+
+        var typedIds = FileOf(files, "/hooks/typed-ids.generated.ts");
+        Assert.Contains("export type CheckInId = string & { readonly __litespecId: \"CheckInId\" };", typedIds.Content);
+        Assert.Contains("export function brandCheckInId(value: string): CheckInId {", typedIds.Content);
+        Assert.DoesNotContain("recordCheckInContract", typedIds.Content);
+
+        var readFile = FileOf(files, "/hooks/read-check-in.generated.ts");
+        Assert.Contains("from \"../../generated/sdk.gen\";", readFile.Content);
+        Assert.Contains("from \"../../generated/@tanstack/svelte-query.gen\";", readFile.Content);
+        Assert.Contains("from \"./transport.generated\";", readFile.Content);
+        Assert.Contains("import { brandCheckInId } from \"./typed-ids.generated\";", readFile.Content);
+        Assert.Contains("export const readCheckInHook = {", readFile.Content);
+        Assert.DoesNotContain("recordCheckInHook", readFile.Content);
+
+        var recordFile = FileOf(files, "/hooks/record-check-in.generated.ts");
+        Assert.Contains("import type { QueryClient } from \"@tanstack/svelte-query\";", recordFile.Content);
+        Assert.Contains("from \"../../generated/zod.gen\";", recordFile.Content);
+        Assert.Contains("from \"../../generated/@tanstack/svelte-query.gen\";", recordFile.Content);
+        Assert.Contains("  listCheckInsQueryKey,", recordFile.Content);
+        Assert.Contains("  readCheckInQueryKey,", recordFile.Content);
+        Assert.Contains("export const recordCheckInHook = {", recordFile.Content);
+        Assert.DoesNotContain("listCheckInsHook", recordFile.Content);
+    }
+
+    /// <summary>The split composition modules and barrel compile clean under strict TypeScript with noUncheckedIndexedAccess against generated SDK stubs.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CompositionSplitCompilesCleanUnderStrictTypeScript()
+    {
+        using var temp = TestCli.Temp("sync");
+        WriteProject(temp.Path, audience: "session");
+        WriteOpenApi(temp.Path);
+        var files = CollectFiles(CompositionModel(temp.Path, keyed: true));
+        WriteAll(files);
+        WriteGeneratedStubs(temp.Path);
+
+        var (exitCode, output) = RunStrictTypeScript(BarrelOf(files).AbsolutePath);
+
+        Assert.True(exitCode == 0, $"tsc failed (exit {exitCode}): {output}");
+    }
+
+    /// <summary>Runs the TypeScript compiler in strict mode with noUncheckedIndexedAccess over the entry file.</summary>
+    /// <param name="entry">The entry file the compiler checks.</param>
+    /// <returns>The exit code and the combined compiler output.</returns>
+    private static (int ExitCode, string Output) RunStrictTypeScript(string entry)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(TestCli.Repository, "apps", "registry", "node_modules", "typescript", "bin", "tsc"),
+            Path.Combine(TestCli.Repository, "apps", "cli", "book", "node_modules", "typescript", "bin", "tsc"),
+        };
+        var tscPath = candidates.FirstOrDefault(File.Exists);
+
+        Assert.True(
+            tscPath is not null,
+            $"TypeScript compiler not found; expected one of: {string.Join(", ", candidates)}. Restore the registry or book node_modules to run this test.");
+        var psi = new ProcessStartInfo("node")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        psi.ArgumentList.Add(tscPath!);
+        psi.ArgumentList.Add("--noEmit");
+        psi.ArgumentList.Add("--strict");
+        psi.ArgumentList.Add("--noUncheckedIndexedAccess");
+        psi.ArgumentList.Add("--target");
+        psi.ArgumentList.Add("es2022");
+        psi.ArgumentList.Add("--lib");
+        psi.ArgumentList.Add("es2022,dom");
+        psi.ArgumentList.Add("--module");
+        psi.ArgumentList.Add("esnext");
+        psi.ArgumentList.Add("--moduleResolution");
+        psi.ArgumentList.Add("bundler");
+        psi.ArgumentList.Add("--allowImportingTsExtensions");
+        psi.ArgumentList.Add(entry);
+        using var process = Process.Start(psi)!;
+        var stdout = process.StandardOutput.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+
+        return (process.ExitCode, stderr + stdout);
+    }
+
+    /// <summary>Writes hand stubs of the HeyAPI generated client modules and the TanStack Query package the composition strict case imports.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    private static void WriteGeneratedStubs(string root)
+    {
+        var generated = Path.Combine(root, "packages", "api", "src", "generated");
+        Directory.CreateDirectory(Path.Combine(generated, "@tanstack"));
+        File.WriteAllText(
+            Path.Combine(generated, "sdk.gen.ts"),
+            "export declare function listCheckIns(args?: { headers?: Record<string, string>; signal?: AbortSignal; throwOnError?: boolean }): Promise<unknown>;\n"
+            + "export declare function readCheckIn(args: { path: { checkInId: string }; headers?: Record<string, string>; signal?: AbortSignal; throwOnError?: boolean }): Promise<unknown>;\n"
+            + "export declare function recordCheckIn(args?: { body?: unknown; headers?: Record<string, string>; signal?: AbortSignal; throwOnError?: boolean }): Promise<unknown>;\n");
+        File.WriteAllText(
+            Path.Combine(generated, "@tanstack", "svelte-query.gen.ts"),
+            "export declare function listCheckInsOptions(args?: { headers?: Record<string, string>; signal?: AbortSignal }): { queryKey: readonly unknown[] };\n"
+            + "export declare function listCheckInsQueryKey(args?: { headers?: Record<string, string>; signal?: AbortSignal }): readonly unknown[];\n"
+            + "export declare function readCheckInOptions(args: { path: { checkInId: string }; headers?: Record<string, string>; signal?: AbortSignal }): { queryKey: readonly unknown[] };\n"
+            + "export declare function readCheckInQueryKey(args: { path: { checkInId: string }; headers?: Record<string, string>; signal?: AbortSignal }): readonly unknown[];\n"
+            + "export declare function recordCheckInMutation(): { mutationKey?: readonly unknown[] };\n");
+        File.WriteAllText(
+            Path.Combine(generated, "zod.gen.ts"),
+            "export declare const zListCheckInsResponse: { parse(value: unknown): unknown };\n"
+            + "export declare const zReadCheckInResponse: { parse(value: unknown): unknown };\n"
+            + "export declare const zRecordCheckInRequest: { parse(value: unknown): unknown };\n"
+            + "export declare const zRecordCheckInResponse: { parse(value: unknown): unknown };\n");
+        var queryPackage = Path.Combine(root, "node_modules", "@tanstack", "svelte-query");
+        Directory.CreateDirectory(queryPackage);
+        File.WriteAllText(Path.Combine(queryPackage, "package.json"), "{\"name\":\"@tanstack/svelte-query\",\"private\":true,\"types\":\"index.d.ts\",\"main\":\"index.js\"}\n");
+        File.WriteAllText(Path.Combine(queryPackage, "index.js"), "export {};\n");
+        File.WriteAllText(
+            Path.Combine(queryPackage, "index.d.ts"),
+            "export interface QueryClient {\n"
+            + "  invalidateQueries(filter: { predicate?: (query: { queryKey: readonly unknown[] }) => boolean; queryKey?: readonly unknown[] }): Promise<void>;\n"
+            + "}\n");
     }
 
     /// <summary>Collects the hook files of the model through the collect hook.</summary>
@@ -1195,10 +1410,39 @@ public sealed class SvelteHooksSyncTests
     {
         var files = new List<SyncPlan.SyncedFile>();
         SvelteHooksRenderer.Collect(model, Target, files);
-        Assert.Single(files);
-        Assert.EndsWith("use-case-hooks.generated.ts", files[0].AbsolutePath);
+        _ = BarrelOf(files);
 
-        return files[0].Content;
+        return AllText(files);
+    }
+
+    /// <summary>Every collected file content joined in collection order.</summary>
+    /// <param name="files">The collected files.</param>
+    /// <returns>The joined contents.</returns>
+    private static string AllText(List<SyncPlan.SyncedFile> files) =>
+        string.Join("\n", files.Select(file => file.Content));
+
+    /// <summary>The thin barrel file of the collected hook files.</summary>
+    /// <param name="files">The collected files.</param>
+    /// <returns>The barrel file.</returns>
+    private static SyncPlan.SyncedFile BarrelOf(List<SyncPlan.SyncedFile> files) =>
+        Assert.Single(files, file => file.AbsolutePath.EndsWith("use-case-hooks.generated.ts", StringComparison.Ordinal));
+
+    /// <summary>The one collected file whose slash-normalized path ends with the suffix.</summary>
+    /// <param name="files">The collected files.</param>
+    /// <param name="suffix">The path suffix.</param>
+    /// <returns>The matching file.</returns>
+    private static SyncPlan.SyncedFile FileOf(List<SyncPlan.SyncedFile> files, string suffix) =>
+        Assert.Single(files, file => file.AbsolutePath.Replace('\\', '/').EndsWith(suffix, StringComparison.Ordinal));
+
+    /// <summary>Writes every collected file to its absolute path, creating folders as needed.</summary>
+    /// <param name="files">The collected files.</param>
+    private static void WriteAll(List<SyncPlan.SyncedFile> files)
+    {
+        foreach (var file in files)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(file.AbsolutePath)!);
+            File.WriteAllText(file.AbsolutePath, file.Content);
+        }
     }
 
     /// <summary>One use-case record of the identifier, with the JSON fields.</summary>

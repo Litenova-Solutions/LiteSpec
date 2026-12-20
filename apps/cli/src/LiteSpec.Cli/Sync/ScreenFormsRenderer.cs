@@ -10,9 +10,13 @@ using LiteSpec.Model;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders headless Svelte 5 runes form controllers (<c>forms.generated.svelte.ts</c>)
-///     for eligible <c>form</c>, <c>wizard</c>, and <c>settings</c> screens under
-///     <c>src/lib/screens/{screen}/</c>. Each controller binds <c>@tanstack/svelte-form</c>
+///     Renders headless Svelte 5 runes form controllers for eligible <c>form</c>,
+///     <c>wizard</c>, and <c>settings</c> screens under <c>src/lib/screens/{screen}/</c>:
+///     one shared <c>forms/field-problems.generated.ts</c> module, one
+///     <c>forms/{command}.form.generated.svelte.ts</c> module per command with its
+///     <c>.confirm.generated.svelte.ts</c> and <c>.dialog.generated.svelte.ts</c> companions,
+///     and the thin <c>forms.generated.svelte.ts</c> compatibility barrel re-exporting them.
+///     Each controller binds <c>@tanstack/svelte-form</c>
 ///     to the HeyAPI Zod body schema (the closed <c>z{Pascal}Body</c> export pattern), wires
 ///     <c>createMutation</c> from <c>./commands.generated.ts</c>, maps RFC 7807 field
 ///     problems, exposes reactive refusal state and <c>leadsToHref()</c>, reads route
@@ -28,7 +32,7 @@ static class ScreenFormsRenderer
     /// <summary>The closed HeyAPI Zod body export pattern for operation request bodies.</summary>
     private const string ZodBodyExportPattern = "z{Pascal}Body";
 
-    /// <summary>One resolved command controller descriptor emitted into <c>forms.generated.svelte.ts</c>.</summary>
+    /// <summary>One resolved command controller descriptor emitted into its per-command form module under <c>forms/</c>.</summary>
     /// <param name="CommandId">The use-case record identifier.</param>
     /// <param name="Camel">The unique camelCase base name for the command.</param>
     /// <param name="Pascal">The unique PascalCase base name for the command.</param>
@@ -119,26 +123,51 @@ static class ScreenFormsRenderer
                 var folder = ScreenScaffoldRender.FolderOf(contract.Id);
                 var sliceFolder = ResolveScreenFolder(model.Config.Root, target.Path, folder);
                 var zodModule = ResolveZodImportPath(model, frontend, sliceFolder);
-                var content = RenderTypeScript(contract, commands, zodModule, globalNames, zodExports);
 
-                files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(sliceFolder, "forms.generated.svelte.ts"),
-                    content));
+                foreach (var splitFile in RenderFiles(contract, commands, zodModule, globalNames, zodExports))
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        Path.Combine(sliceFolder, splitFile.RelativePath.Replace('/', Path.DirectorySeparatorChar)),
+                        splitFile.Content));
+                }
             }
         }
     }
 
     /// <summary>
-    ///     Renders the <c>forms.generated.svelte.ts</c> Svelte 5 runes controller module for one
-    ///     screen contract and its eligible command list.
+    ///     Renders the thin <c>forms.generated.svelte.ts</c> compatibility barrel for one
+    ///     screen contract and its eligible command list, re-exporting the shared
+    ///     field-problems module and every per-command form, confirm, and dialog module.
     /// </summary>
     /// <param name="contract">The screen contract.</param>
     /// <param name="commands">The ordered commands to emit form factories for.</param>
-    /// <param name="zodModule">The TypeScript import specifier for the generated HeyAPI Zod module.</param>
+    /// <param name="zodModule">The TypeScript import specifier for the generated HeyAPI Zod module, as written from the screen slice folder.</param>
     /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
     /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
-    /// <returns>The rendered TypeScript runes module with LF line endings.</returns>
+    /// <returns>The rendered TypeScript barrel module with LF line endings.</returns>
     public static string RenderTypeScript(
+        ScreenContractsRenderer.ScreenContract contract,
+        IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
+        string zodModule,
+        IReadOnlyDictionary<string, (string Camel, string Pascal)>? globalNames = null,
+        IReadOnlySet<string>? zodExports = null) =>
+        RenderFiles(contract, commands, zodModule, globalNames, zodExports)
+            .Single(splitFile => string.Equals(splitFile.RelativePath, "forms.generated.svelte.ts", StringComparison.Ordinal))
+            .Content;
+
+    /// <summary>
+    ///     Renders every split form file of one screen contract: the shared
+    ///     <c>forms/field-problems.generated.ts</c> module, one form, confirm, and dialog
+    ///     module per command under <c>forms/</c>, and the thin
+    ///     <c>forms.generated.svelte.ts</c> compatibility barrel.
+    /// </summary>
+    /// <param name="contract">The screen contract.</param>
+    /// <param name="commands">The ordered commands to emit form factories for.</param>
+    /// <param name="zodModule">The TypeScript import specifier for the generated HeyAPI Zod module, as written from the screen slice folder.</param>
+    /// <param name="globalNames">Optional global HTTP use-case export base names keyed by use-case identifier.</param>
+    /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
+    /// <returns>The split files as screen-relative paths with forward slashes and their contents, barrel last.</returns>
+    public static IReadOnlyList<(string RelativePath, string Content)> RenderFiles(
         ScreenContractsRenderer.ScreenContract contract,
         IReadOnlyList<ScreenContractsRenderer.ScreenCommand> commands,
         string zodModule,
@@ -148,10 +177,74 @@ static class ScreenFormsRenderer
         var specs = BuildCommandSpecs(contract, commands, globalNames, zodExports);
         var isSettings = string.Equals(contract.Archetype, "settings", StringComparison.Ordinal);
         var leadsToTargets = isSettings ? [] : ResolveLeadsToTargets(contract.LeadsTo);
-        var hasRouteBoundFields = specs.Any(spec => spec.Fields.Any(field => !string.IsNullOrWhiteSpace(field.FromRoute)));
         var hasLeadsToParams = leadsToTargets.Any(target => target.Tokens.Count > 0);
-        var needsPageImport = hasRouteBoundFields || hasLeadsToParams;
+        var formZodModule = ZodModuleForFormsFolder(zodModule);
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var stems = specs.Select(spec => UniqueFileStem(spec.Camel, taken)).ToList();
+        var splitFiles = new List<(string RelativePath, string Content)>
+        {
+            ("forms/field-problems.generated.ts", RenderFieldProblems(specs, isSettings, leadsToTargets)),
+        };
 
+        for (var index = 0; index < specs.Count; index++)
+        {
+            var spec = specs[index];
+            var stem = stems[index];
+            splitFiles.Add(($"forms/{stem}.form.generated.svelte.ts", RenderFormFile(spec, isSettings, hasLeadsToParams, formZodModule)));
+            splitFiles.Add(($"forms/{stem}.confirm.generated.svelte.ts", RenderConfirmFile(spec, stem)));
+            splitFiles.Add(($"forms/{stem}.dialog.generated.svelte.ts", RenderDialogFile(spec, stem, isSettings)));
+        }
+
+        splitFiles.Add(("forms.generated.svelte.ts", RenderFormsBarrel(specs, stems)));
+        return splitFiles;
+    }
+
+    /// <summary>Renders the shared <c>forms/field-problems.generated.ts</c> module: the RFC 7807 field-problem helpers, the standard form schema type when any command carries a body, and the <c>leadsTo</c> resolver for non-settings screens.</summary>
+    /// <param name="specs">The command descriptors of the screen.</param>
+    /// <param name="isSettings">True when the screen is a <c>settings</c> screen (omits the <c>leadsTo</c> resolver).</param>
+    /// <param name="leadsToTargets">The resolved <c>leadsTo</c> route targets, empty for settings screens.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderFieldProblems(
+        List<FormCommandSpec> specs,
+        bool isSettings,
+        List<ResolvedLeadsToTarget> leadsToTargets)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+        };
+        lines.AddRange(FieldProblemHelpers.Split('\n'));
+
+        if (specs.Any(spec => spec.HasBody))
+        {
+            lines.Add("");
+            lines.AddRange(StandardFormSchemaType.Split('\n'));
+        }
+
+        if (!isSettings)
+        {
+            lines.Add("");
+            AddLeadsToResolver(lines, leadsToTargets);
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders one per-command form module under <c>forms/</c>: the form values and refusal types, the localized refusal copy helpers, and the <c>create{Pascal}Form</c> factory.</summary>
+    /// <param name="spec">The command descriptor.</param>
+    /// <param name="isSettings">True when the screen is a <c>settings</c> screen (omits <c>leadsToHref</c>).</param>
+    /// <param name="hasLeadsToParams">True when a non-settings screen has parameterized <c>leadsTo</c> targets.</param>
+    /// <param name="formZodModule">The Zod module specifier as written from the <c>forms/</c> folder.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderFormFile(
+        FormCommandSpec spec,
+        bool isSettings,
+        bool hasLeadsToParams,
+        string formZodModule)
+    {
+        var needsPageImport = spec.Fields.Any(field => !string.IsNullOrWhiteSpace(field.FromRoute)) || hasLeadsToParams;
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
@@ -167,62 +260,145 @@ static class ScreenFormsRenderer
         lines.Add("import { createForm } from \"@tanstack/svelte-form\";");
         lines.Add("import { createMutation, type QueryClient } from \"@tanstack/svelte-query\";");
 
-        var zodImports = specs
-            .Where(spec => spec.HasBody)
-            .Select(spec => spec.ZodBodyName)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(name => name, StringComparer.Ordinal)
-            .ToList();
-
-        if (zodImports.Count > 0)
+        if (spec.HasBody)
         {
             lines.Add("import {");
-            foreach (var zodImport in zodImports)
-            {
-                lines.Add($"  {zodImport},");
-            }
-
-            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(zodModule)}\";");
+            lines.Add($"  {spec.ZodBodyName},");
+            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(formZodModule)}\";");
         }
 
         lines.Add("import {");
-        foreach (var spec in specs)
-        {
-            lines.Add($"  {spec.Camel}MutationOptions,");
-            lines.Add($"  refusalCodeOf{spec.Pascal},");
-            lines.Add($"  refusalCopyFor{spec.Pascal},");
-        }
-
-        lines.Add("} from \"./commands.generated.ts\";");
-        lines.Add("");
-
-        AddImplementsMark(lines, specs);
-        lines.Add("");
-        lines.AddRange(FieldProblemHelpers.Split('\n'));
-
-        if (specs.Any(spec => spec.HasBody))
-        {
-            lines.Add("");
-            lines.AddRange(StandardFormSchemaType.Split('\n'));
-        }
+        lines.Add($"  {spec.Camel}MutationOptions,");
+        lines.Add($"  refusalCodeOf{spec.Pascal},");
+        lines.Add($"  refusalCopyFor{spec.Pascal},");
+        lines.Add("} from \"../commands.generated\";");
+        lines.Add("import {");
+        lines.Add("  applyDefaultFieldProblems,");
 
         if (!isSettings)
         {
-            lines.Add("");
-            AddLeadsToResolver(lines, leadsToTargets);
+            lines.Add("  resolveLeadsToHref,");
         }
 
-        foreach (var spec in specs)
+        if (spec.HasBody)
         {
-            lines.Add("");
-            AddFormFactory(lines, spec, isSettings, hasLeadsToParams);
-            lines.Add("");
-            AddConfirmActionFactory(lines, spec);
-            lines.Add("");
-            AddFormDialogFactory(lines, spec, isSettings);
+            lines.Add("  type StandardFormSchema,");
+        }
+
+        lines.Add("} from \"./field-problems.generated\";");
+        lines.Add("");
+        AddFormFactory(lines, spec, isSettings, hasLeadsToParams);
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders one per-command confirm module under <c>forms/</c>: the <c>create{Pascal}ConfirmAction</c> factory for modal confirmations.</summary>
+    /// <param name="spec">The command descriptor.</param>
+    /// <param name="stem">The unique file stem of the command within the <c>forms/</c> folder.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderConfirmFile(FormCommandSpec spec, string stem)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+            "import { createMutation, type QueryClient } from \"@tanstack/svelte-query\";",
+            "import {",
+            $"  {spec.Camel}MutationOptions,",
+            $"  refusalCodeOf{spec.Pascal},",
+            "} from \"../commands.generated\";",
+            "import {",
+            $"  localizedRefusalCopyFor{spec.Pascal},",
+            $"  type {spec.Pascal}RefusalCode,",
+            $"}} from \"./{stem}.form.generated.svelte\";",
+        };
+        lines.Add("");
+        AddConfirmActionFactory(lines, spec);
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders one per-command dialog module under <c>forms/</c>: the <c>create{Pascal}FormDialog</c> factory wrapping the form controller with dialog open state.</summary>
+    /// <param name="spec">The command descriptor.</param>
+    /// <param name="stem">The unique file stem of the command within the <c>forms/</c> folder.</param>
+    /// <param name="isSettings">True when the screen is a <c>settings</c> screen (omits <c>leadsToHref</c>).</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderDialogFile(FormCommandSpec spec, string stem, bool isSettings)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+            "import type { QueryClient } from \"@tanstack/svelte-query\";",
+            "import {",
+            $"  create{spec.Pascal}Form,",
+            $"  type Create{spec.Pascal}FormOptions,",
+            $"  type {spec.Pascal}FormValues,",
+            $"  type {spec.Pascal}RefusalCode,",
+            $"}} from \"./{stem}.form.generated.svelte\";",
+        };
+        lines.Add("");
+        AddFormDialogFactory(lines, spec, isSettings);
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the thin <c>forms.generated.svelte.ts</c> compatibility barrel: the <c>use-case/&lt;id&gt;#form</c> facet mark, the field-problems re-export, and one re-export per per-command module, in command order.</summary>
+    /// <param name="specs">The command descriptors of the screen.</param>
+    /// <param name="stems">The file stems of the per-command modules, in command order.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderFormsBarrel(List<FormCommandSpec> specs, List<string> stems)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+        };
+        AddImplementsMark(lines, specs);
+        lines.Add("");
+        lines.Add("export { fieldErrorsFromProblem } from \"./forms/field-problems.generated\";");
+
+        foreach (var stem in stems)
+        {
+            lines.Add($"export * from \"./forms/{stem}.form.generated.svelte\";");
+            lines.Add($"export * from \"./forms/{stem}.confirm.generated.svelte\";");
+            lines.Add($"export * from \"./forms/{stem}.dialog.generated.svelte\";");
         }
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The unique kebab-case file stem of one command export base within the <c>forms/</c> folder: the kebab form of the camelCase base, or the base with the lowest free numeric suffix when another module already took it.</summary>
+    /// <param name="camel">The camelCase export base of the command.</param>
+    /// <param name="taken">The file stems already used in the folder, appended in place.</param>
+    /// <returns>The unique file stem.</returns>
+    private static string UniqueFileStem(string camel, HashSet<string> taken)
+    {
+        var stem = SyncNaming.Kebab(camel);
+        return SyncNaming.UniqueName(stem.Length > 0 ? stem : "value", taken);
+    }
+
+    /// <summary>Adjusts a Zod module specifier written for the screen slice folder for a module one folder deeper under <c>forms/</c>: relative specifiers gain one parent segment, package and alias specifiers stay unchanged.</summary>
+    /// <param name="zodModule">The Zod module specifier as written from the screen slice folder.</param>
+    /// <returns>The Zod module specifier as written from the <c>forms/</c> folder.</returns>
+    private static string ZodModuleForFormsFolder(string zodModule)
+    {
+        string adjusted;
+
+        if (zodModule.StartsWith("./", StringComparison.Ordinal))
+        {
+            adjusted = "../" + zodModule[2..];
+        }
+        else if (zodModule.StartsWith("../", StringComparison.Ordinal) || zodModule is "." or "..")
+        {
+            adjusted = "../" + zodModule;
+        }
+        else
+        {
+            adjusted = zodModule;
+        }
+
+        return adjusted.EndsWith(".ts", StringComparison.Ordinal) ? adjusted[..^3] : adjusted;
     }
 
     /// <summary>Finds the Svelte frontends served by <paramref name="target" /> based on path containment.</summary>
@@ -684,7 +860,7 @@ static class ScreenFormsRenderer
     {
         if (targets.Count == 0)
         {
-            lines.Add("function resolveLeadsToHref(");
+            lines.Add("export function resolveLeadsToHref(");
             lines.Add("  _sources: readonly Record<string, unknown>[],");
             lines.Add("): string | undefined {");
             lines.Add("  return undefined;");
@@ -700,7 +876,7 @@ static class ScreenFormsRenderer
 
         if (needsHelpers)
         {
-            lines.Add("function readRouteParamValue(");
+            lines.Add("export function readRouteParamValue(");
             lines.Add("  sources: readonly Record<string, unknown>[],");
             lines.Add("  name: string,");
             lines.Add("): string | number | undefined {");
@@ -719,7 +895,7 @@ static class ScreenFormsRenderer
         }
 
         var sourcesParam = needsHelpers ? "sources" : "_sources";
-        lines.Add("function resolveLeadsToHref(");
+        lines.Add("export function resolveLeadsToHref(");
         lines.Add($"  {sourcesParam}: readonly Record<string, unknown>[],");
         lines.Add("): string | undefined {");
 
@@ -1366,7 +1542,7 @@ static class ScreenFormsRenderer
           return result;
         }
 
-        function applyDefaultFieldProblems(
+        export function applyDefaultFieldProblems(
           form: { setFieldMeta?: (name: string, updater: (prev: Record<string, unknown>) => Record<string, unknown>) => void },
           problem: unknown,
         ): Record<string, string> {
@@ -1393,7 +1569,7 @@ static class ScreenFormsRenderer
     ///     check against <c>defaultValues</c>.
     /// </summary>
     private const string StandardFormSchemaType = """
-        interface StandardFormSchema<T> {
+        export interface StandardFormSchema<T> {
           readonly "~standard": {
             readonly version: 1;
             readonly vendor: string;

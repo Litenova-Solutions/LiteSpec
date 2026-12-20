@@ -12,7 +12,6 @@ using Library.Lending.Domain.Loans.Events;
 using Library.Lending.Infrastructure.TextGateway;
 using Library.Lending.Ports.TextGateway;
 using LiteBus.Commands;
-using LiteBus.Commands.Recurring;
 using LiteBus.Events;
 using LiteBus.Events.Abstractions;
 using LiteBus.Extensions.AspNetCore;
@@ -31,52 +30,17 @@ using System.Text.Json;
 
 namespace Library.Lending;
 
-/// <summary>The generated wiring of the lending module: its refusal map, message contracts, outbox wiring, LiteBus configuration and service registrations.</summary>
+/// <summary>The generated outbox wiring of the lending module: its harvest entries, decisions, contract registrations, and reaction retry policies.</summary>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class LendingOutboxWiring
 {
-    /// <summary>One outbox harvest entry the module publishes: the aggregate whose domain events the outbox harvests.</summary>
-    /// <param name="AggregateName">The harvested aggregate type name.</param>
-    public sealed record OutboxHarvestEntry(string AggregateName);
-
-
     /// <summary>Every outbox harvest entry of the module, in aggregate name order.</summary>
-    public static readonly IReadOnlyList<OutboxHarvestEntry> OutboxHarvestEntries = new List<OutboxHarvestEntry>
+    public static readonly IReadOnlyList<LendingOutboxHarvestEntry> OutboxHarvestEntries = new List<LendingOutboxHarvestEntry>
     {
-        new OutboxHarvestEntry("Library.Lending.Domain.Copies.Copy"),
-        new OutboxHarvestEntry("Library.Lending.Domain.Holds.Hold"),
-        new OutboxHarvestEntry("Library.Lending.Domain.Loans.Loan"),
+        new LendingOutboxHarvestEntry("Library.Lending.Domain.Copies.Copy"),
+        new LendingOutboxHarvestEntry("Library.Lending.Domain.Holds.Hold"),
+        new LendingOutboxHarvestEntry("Library.Lending.Domain.Loans.Loan"),
     };
-
-
-    /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>
-    private static readonly IReadOnlySet<string> InboundEventTypes = new HashSet<string>(StringComparer.Ordinal)
-    {
-    };
-
-    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>
-    /// <param name="registry">The refusal registry the host builds.</param>
-    public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
-    {
-        ArgumentNullException.ThrowIfNull(registry);
-        LendingModuleWiring.AddLendingRefusalMap(registry);
-    }
-
-    /// <summary>Maps every declared refusal from <c>refusals.yaml</c> into LiteBus transport-neutral refusal definitions.</summary>
-    /// <param name="refusals">The refusal writer the host configures.</param>
-    public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
-    {
-        ArgumentNullException.ThrowIfNull(refusals);
-        LendingModuleWiring.ContributeGeneratedRefusals(refusals);
-    }
-
-    /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
-    /// <param name="catalog">The refusal problem catalog the host configures.</param>
-    public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
-    {
-        ArgumentNullException.ThrowIfNull(catalog);
-        LendingModuleWiring.ContributeGeneratedRefusalProblems(catalog);
-    }
 
     /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
     /// <param name="outbox">The outbox module builder.</param>
@@ -119,140 +83,4 @@ public static class LendingOutboxWiring
             },
         });
     }
-
-    /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>
-    /// <param name="commands">The command module builder.</param>
-    public static void AddRecurringJobs(CommandModuleBuilder commands)
-    {
-        ArgumentNullException.ThrowIfNull(commands);
-        // Configure job/lending.nightly-due-scan via ConfigureNightlyDueScanOptions(RecurringCommandHostOptions).
-    }
-
-    /// <summary>Configures recurring execution options for job/lending.nightly-due-scan.</summary>
-    /// <param name="options">The recurring command host options.</param>
-    public static void ConfigureNightlyDueScanOptions(RecurringCommandHostOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        options.Enabled = true;
-        options.Interval = TimeSpan.FromDays(1);
-        options.ErrorBackoff = TimeSpan.FromMinutes(5);
-    }
-
-    /// <summary>Asserts at host composition startup that every registered reaction handler's subscribed event in this module has a registered producer or outbound outbox decision in the composed host.</summary>
-    /// <param name="composition">The composed LiteBus model across all modules.</param>
-    public static void VerifyEventProducers(ICompositionModel composition)
-    {
-        ArgumentNullException.ThrowIfNull(composition);
-
-        var producedTypes = new HashSet<Type>();
-        var producedNames = new HashSet<string>(StringComparer.Ordinal);
-
-        foreach (var contract in composition.Contracts)
-        {
-            if (typeof(IEvent).IsAssignableFrom(contract.MessageType))
-            {
-                producedTypes.Add(contract.MessageType);
-                if (contract.MessageType.FullName is { Length: > 0 } fullName)
-                {
-                    producedNames.Add(fullName);
-                }
-
-                producedNames.Add(contract.MessageType.Name);
-            }
-        }
-
-        foreach (var section in composition.Sections)
-        {
-            if (!string.Equals(section.SectionName, "outbox-domain-events", StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            var root = JsonSerializer.SerializeToElement(section.GetData());
-
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                continue;
-            }
-
-            foreach (var prop in root.EnumerateObject())
-            {
-                if (!string.Equals(prop.Name, "decisions", StringComparison.OrdinalIgnoreCase)
-                    || prop.Value.ValueKind != JsonValueKind.Array)
-                {
-                    continue;
-                }
-
-                foreach (var decision in prop.Value.EnumerateArray())
-                {
-                    if (decision.ValueKind != JsonValueKind.Object)
-                    {
-                        continue;
-                    }
-
-                    string? eventType = null;
-                    string? kind = null;
-
-                    foreach (var field in decision.EnumerateObject())
-                    {
-                        if (string.Equals(field.Name, "eventType", StringComparison.OrdinalIgnoreCase))
-                        {
-                            eventType = field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() : field.Value.ToString();
-                        }
-                        else if (string.Equals(field.Name, "kind", StringComparison.OrdinalIgnoreCase))
-                        {
-                            kind = field.Value.ValueKind == JsonValueKind.String ? field.Value.GetString() : field.Value.ToString();
-                        }
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(eventType)
-                        && (string.Equals(kind, "Stage", StringComparison.OrdinalIgnoreCase)
-                            || string.Equals(kind, "PublishInProcess", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        producedNames.Add(eventType);
-                    }
-                }
-            }
-        }
-
-        var moduleAssembly = typeof(LendingOutboxWiring).Assembly;
-
-        foreach (var handler in composition.Handlers)
-        {
-            if (handler.HandlerType.Assembly != moduleAssembly
-                || handler.Indirect
-                || !string.Equals(handler.Stage, "Main", StringComparison.OrdinalIgnoreCase)
-                || handler.MessageType.IsInterface)
-            {
-                continue;
-            }
-
-            var isEventHandler = handler.HandlerType
-                .GetInterfaces()
-                .Any(face => face.IsGenericType && face.GetGenericTypeDefinition() == typeof(IEventHandler<>));
-
-            if (!isEventHandler)
-            {
-                continue;
-            }
-
-            var subscribedFullName = handler.MessageType.FullName ?? handler.MessageType.Name;
-
-            if (InboundEventTypes.Contains(subscribedFullName) || InboundEventTypes.Contains(handler.MessageType.Name))
-            {
-                continue;
-            }
-
-            var hasProducer = producedTypes.Contains(handler.MessageType)
-                || producedNames.Contains(subscribedFullName)
-                || producedNames.Contains(handler.MessageType.Name);
-
-            if (!hasProducer)
-            {
-                throw new InvalidOperationException(
-                    $"Reaction handler '{handler.HandlerType.FullName}' subscribes to event '{subscribedFullName}', which has no registered producer or outbox contract in the composed host.");
-            }
-        }
-    }
-
 }

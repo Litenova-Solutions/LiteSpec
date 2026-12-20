@@ -62,8 +62,16 @@ static class SvelteHooksRenderer
         bool Keyed = false,
         bool HasRequiredArgs = false);
 
+    /// <summary>One rendered use-case hook file: its path relative to the hooks folder and its TypeScript content.</summary>
+    /// <param name="RelativePath">The POSIX path relative to the hooks folder, such as <c>hooks/transport.generated.ts</c>.</param>
+    /// <param name="Content">The file text with LF line endings.</param>
+    public sealed record RenderedHookFile(string RelativePath, string Content);
+
     /// <summary>
-    ///     Collects the one generated hook file of the svelte-use-case-hooks target: every
+    ///     Collects the generated hook files of the svelte-use-case-hooks target: the thin barrel
+    ///     <c>use-case-hooks.generated.ts</c> re-exporting everything, one module per use case under
+    ///     <c>hooks/</c>, and in composition mode the shared transport module and, when any exist, the
+    ///     branded typed-identifier module. The target covers every
     ///     HTTP-reachable use case a browser screen offers, ordered by module then use-case
     ///     identifier, or every HTTP-reachable use case when no screen offers one. A command
     ///     invalidates every HTTP query that reads an aggregate the command writes. When the
@@ -162,10 +170,11 @@ static class SvelteHooksRenderer
 
         if (!hasComposed)
         {
-            AddHookFile(
-                files,
-                Path.Combine(hooksFolder, "use-case-hooks.generated.ts"),
-                RenderTypeScript(hooks));
+            foreach (var file in RenderLegacyFiles(hooks))
+            {
+                AddHookFile(files, Path.Combine(hooksFolder, file.RelativePath.Replace('/', Path.DirectorySeparatorChar)), file.Content);
+            }
+
             return;
         }
 
@@ -174,10 +183,11 @@ static class SvelteHooksRenderer
         var sdkExports = generatedDiskDir is null ? null : ReadExportedSymbols(Path.Combine(generatedDiskDir, "sdk.gen.ts"));
         var tanStackExports = generatedDiskDir is null ? null : ReadExportedSymbols(Path.Combine(generatedDiskDir, "@tanstack", "svelte-query.gen.ts"));
         var zodExports = generatedDiskDir is null ? null : ReadExportedSymbols(Path.Combine(generatedDiskDir, "zod.gen.ts"));
-        AddHookFile(
-            files,
-            Path.Combine(hooksFolder, "use-case-hooks.generated.ts"),
-            RenderCompositionTypeScript(resolved, index.TypedIdSchemas, generatedDir, sdkExports, tanStackExports, zodExports));
+
+        foreach (var file in RenderCompositionFiles(resolved, index.TypedIdSchemas, generatedDir, sdkExports, tanStackExports, zodExports))
+        {
+            AddHookFile(files, Path.Combine(hooksFolder, file.RelativePath.Replace('/', Path.DirectorySeparatorChar)), file.Content);
+        }
     }
 
     /// <summary>
@@ -326,16 +336,7 @@ static class SvelteHooksRenderer
         AddBrandedIds(lines, typedIds);
         lines.AddRange(SharedHelpers.Split('\n'));
 
-        var takenCamel = new HashSet<string>(StringComparer.Ordinal);
-        var takenPascal = new HashSet<string>(StringComparer.Ordinal);
-        var namesById = new Dictionary<string, (string Camel, string Pascal)>(StringComparer.Ordinal);
-
-        foreach (var hook in ordered)
-        {
-            var camel = SyncNaming.UniqueName(CamelName(hook.Name), takenCamel);
-            var pascal = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(hook.Name), takenPascal);
-            namesById[hook.Id] = (camel, pascal);
-        }
+        var namesById = HookNamesOf(ordered);
 
         var activeComposedById = activeComposed.ToDictionary(hook => hook.Id, StringComparer.Ordinal);
         var fallbackQueriesById = ordered
@@ -349,23 +350,7 @@ static class SvelteHooksRenderer
 
             if (!activeComposedById.ContainsKey(hook.Id))
             {
-                if (hook.Kind == "query")
-                {
-                    if (hook.OperationId.Length > 0)
-                    {
-                        AddFallbackComposedQueryKeys(lines, hook, camel);
-                    }
-                    else
-                    {
-                        AddLegacyQueryKeys(lines, hook, camel);
-                    }
-
-                    lines.Add("");
-                }
-
-                AddRefusalCodeType(lines, hook, pascal);
-                lines.Add("");
-                AddContract(lines, hook, camel);
+                AddFallbackBody(lines, hook, camel, pascal);
                 continue;
             }
 
@@ -375,30 +360,400 @@ static class SvelteHooksRenderer
                 .Select(id => namesById[id].Camel)
                 .ToList();
 
-            lines.Add($"export type {pascal}HookArgs = Omit<NonNullable<Parameters<typeof {OperationCamelOf(hook)}>[0]>, \"signal\"> & {{ signal?: AbortSignal | undefined; timeoutMs?: number; secret?: string; contentType?: string }};");
+            AddActiveComposedBody(lines, hook, camel, pascal, invalidates, legacyInvalidates, typedIds, zodExports);
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders every use-case hook as a split legacy TypeScript file set, paths relative to the
+    ///     hooks folder: one module per use case under <c>hooks/</c> holding its key factory, refusal
+    ///     code union and contract descriptor, and the thin compatibility barrel
+    ///     <c>use-case-hooks.generated.ts</c> re-exporting every module, so existing imports keep
+    ///     working. The single-file form remains available from <see cref="RenderTypeScript" />.
+    /// </summary>
+    /// <param name="hooks">Every use-case hook the file set covers.</param>
+    /// <returns>The rendered files: one module per use case in module then identifier order, then the barrel last.</returns>
+    public static List<RenderedHookFile> RenderLegacyFiles(IReadOnlyList<UseCaseHook> hooks)
+    {
+        var ordered = hooks
+            .OrderBy(hook => hook.Module, StringComparer.Ordinal)
+            .ThenBy(hook => hook.Id, StringComparer.Ordinal)
+            .ToList();
+        var namesById = HookNamesOf(ordered);
+        var stemsById = HookStemsOf(ordered, namesById);
+        var files = new List<RenderedHookFile>();
+
+        foreach (var hook in ordered)
+        {
+            var (camel, pascal) = namesById[hook.Id];
+            var lines = new List<string>
+            {
+                SyncNaming.HeaderLine,
+                "// Auto-generated by litespec sync. Do not edit.",
+                "",
+            };
+
             if (hook.Kind == "query")
             {
-                AddComposedQueryKeys(lines, hook, camel);
+                AddLegacyQueryKeys(lines, hook, camel);
                 lines.Add("");
             }
 
             AddRefusalCodeType(lines, hook, pascal);
             lines.Add("");
-            lines.Add($"export type {pascal}ApiProblem = ApiProblem<{pascal}RefusalCode>;");
             AddContract(lines, hook, camel);
-            lines.Add("");
+            files.Add(new($"hooks/{stemsById[hook.Id]}.generated.ts", string.Join('\n', lines) + "\n"));
+        }
 
-            if (hook.Kind == "query")
+        var barrel = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+        };
+
+        foreach (var hook in ordered)
+        {
+            barrel.Add($"export * from \"./hooks/{stemsById[hook.Id]}.generated\";");
+        }
+
+        files.Add(new("use-case-hooks.generated.ts", string.Join('\n', barrel) + "\n"));
+
+        return files;
+    }
+
+    /// <summary>The camelCase and PascalCase export bases of every hook, with a numeric suffix when two modules declare the same use-case name.</summary>
+    /// <param name="ordered">Every use-case hook in file order.</param>
+    /// <returns>The export bases keyed by use-case identifier.</returns>
+    private static Dictionary<string, (string Camel, string Pascal)> HookNamesOf(IReadOnlyList<UseCaseHook> ordered)
+    {
+        var takenCamel = new HashSet<string>(StringComparer.Ordinal);
+        var takenPascal = new HashSet<string>(StringComparer.Ordinal);
+        var namesById = new Dictionary<string, (string Camel, string Pascal)>(StringComparer.Ordinal);
+
+        foreach (var hook in ordered)
+        {
+            var camel = SyncNaming.UniqueName(CamelName(hook.Name), takenCamel);
+            var pascal = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(hook.Name), takenPascal);
+            namesById[hook.Id] = (camel, pascal);
+        }
+
+        return namesById;
+    }
+
+    /// <summary>Adds the body of one actively composed hook: its hook arguments type, query keys for a query, its refusal code union and ApiProblem alias, its contract descriptor and its hook wrapper.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The composed use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    /// <param name="pascal">The PascalCase export base of the hook.</param>
+    /// <param name="invalidates">The composed query hooks the command invalidates, in identifier order.</param>
+    /// <param name="legacyInvalidates">The camelCase export bases of uncomposed or fallback query hooks in the same file set that the command invalidates.</param>
+    /// <param name="typedIds">Every distinct typed identifier name, in identifier order.</param>
+    /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
+    private static void AddActiveComposedBody(
+        List<string> lines,
+        UseCaseHook hook,
+        string camel,
+        string pascal,
+        List<UseCaseHook> invalidates,
+        List<string> legacyInvalidates,
+        IReadOnlyList<string> typedIds,
+        IReadOnlySet<string>? zodExports)
+    {
+        lines.Add($"export type {pascal}HookArgs = Omit<NonNullable<Parameters<typeof {OperationCamelOf(hook)}>[0]>, \"signal\"> & {{ signal?: AbortSignal | undefined; timeoutMs?: number; secret?: string; contentType?: string }};");
+
+        if (hook.Kind == "query")
+        {
+            AddComposedQueryKeys(lines, hook, camel);
+            lines.Add("");
+        }
+
+        AddRefusalCodeType(lines, hook, pascal);
+        lines.Add("");
+        lines.Add($"export type {pascal}ApiProblem = ApiProblem<{pascal}RefusalCode>;");
+        AddContract(lines, hook, camel);
+        lines.Add("");
+
+        if (hook.Kind == "query")
+        {
+            AddQueryHook(lines, hook, camel, pascal, typedIds, zodExports);
+        }
+        else
+        {
+            AddCommandHook(lines, hook, camel, pascal, invalidates, legacyInvalidates, typedIds, zodExports);
+        }
+    }
+
+    /// <summary>Adds the body of one hook without an active composition wrapper: its query keys for a query, its refusal code union and its contract descriptor.</summary>
+    /// <param name="lines">The file lines so far, appended in place.</param>
+    /// <param name="hook">The use-case hook.</param>
+    /// <param name="camel">The camelCase export base of the hook.</param>
+    /// <param name="pascal">The PascalCase export base of the hook.</param>
+    private static void AddFallbackBody(List<string> lines, UseCaseHook hook, string camel, string pascal)
+    {
+        if (hook.Kind == "query")
+        {
+            if (hook.OperationId.Length > 0)
             {
-                AddQueryHook(lines, hook, camel, pascal, typedIds, zodExports);
+                AddFallbackComposedQueryKeys(lines, hook, camel);
             }
             else
             {
-                AddCommandHook(lines, hook, camel, pascal, invalidates, legacyInvalidates, typedIds, zodExports);
+                AddLegacyQueryKeys(lines, hook, camel);
+            }
+
+            lines.Add("");
+        }
+
+        AddRefusalCodeType(lines, hook, pascal);
+        lines.Add("");
+        AddContract(lines, hook, camel);
+    }
+
+    /// <summary>
+    ///     Renders the HeyAPI composition hooks as a split TypeScript file set, paths relative to the
+    ///     hooks folder: the shared transport module, the branded typed-identifier module when any
+    ///     typed identifiers exist, one module per use case under <c>hooks/</c> holding its imports,
+    ///     key factory, refusal code union, contract descriptor and hook wrapper, and the thin
+    ///     compatibility barrel <c>use-case-hooks.generated.ts</c> re-exporting every module, so
+    ///     existing imports keep working. The single-file form remains available from
+    ///     <see cref="RenderCompositionTypeScript" />.
+    /// </summary>
+    /// <param name="hooks">Every use-case hook the composition covers, each carrying its operationId and audience.</param>
+    /// <param name="typedIdSchemas">Component schema names mapped to their typed identifier names, keyed by schema name.</param>
+    /// <param name="generatedDir">The relative import directory for HeyAPI generated client files, as seen from the hooks folder.</param>
+    /// <param name="sdkExports">Exported symbol names read from <c>sdk.gen.ts</c> on disk, or null when absent.</param>
+    /// <param name="tanStackExports">Exported symbol names read from <c>@tanstack/svelte-query.gen.ts</c> on disk, or null when absent.</param>
+    /// <param name="zodExports">Exported symbol names read from <c>zod.gen.ts</c> on disk, or null when absent.</param>
+    /// <returns>The rendered files: the transport module, the typed-identifier module when any exist, one module per use case in module then identifier order, then the barrel last.</returns>
+    public static List<RenderedHookFile> RenderCompositionFiles(
+        IReadOnlyList<UseCaseHook> hooks,
+        IReadOnlyDictionary<string, string> typedIdSchemas,
+        string generatedDir = "../generated",
+        IReadOnlySet<string>? sdkExports = null,
+        IReadOnlySet<string>? tanStackExports = null,
+        IReadOnlySet<string>? zodExports = null)
+    {
+        var ordered = hooks
+            .OrderBy(hook => hook.Module, StringComparer.Ordinal)
+            .ThenBy(hook => hook.Id, StringComparer.Ordinal)
+            .ToList();
+        var activeComposed = ordered
+            .Where(hook => IsActiveComposedHook(hook, sdkExports, tanStackExports))
+            .ToList();
+        var typedIds = TypedIdsOf(typedIdSchemas);
+        var namesById = HookNamesOf(ordered);
+        var stemsById = HookStemsOf(ordered, namesById);
+        var activeComposedById = activeComposed.ToDictionary(hook => hook.Id, StringComparer.Ordinal);
+        var fallbackQueriesById = ordered
+            .Where(hook => !activeComposedById.ContainsKey(hook.Id) && hook.Kind == "query")
+            .ToDictionary(hook => hook.Id, StringComparer.Ordinal);
+        var subDir = ChildImportDir(generatedDir);
+        var files = new List<RenderedHookFile>
+        {
+            new("hooks/transport.generated.ts", TransportText()),
+        };
+
+        if (typedIds.Count > 0)
+        {
+            files.Add(new("hooks/typed-ids.generated.ts", TypedIdsText(typedIds)));
+        }
+
+        foreach (var hook in ordered)
+        {
+            var (camel, pascal) = namesById[hook.Id];
+            var lines = new List<string>
+            {
+                SyncNaming.HeaderLine,
+                "// Auto-generated by litespec sync. Do not edit.",
+                "",
+            };
+            var legacyInvalidates = hook.Invalidates
+                .Where(id => fallbackQueriesById.ContainsKey(id))
+                .Select(id => namesById[id].Camel)
+                .ToList();
+            var importsAdded = false;
+            var invalidates = activeComposedById.ContainsKey(hook.Id)
+                ? ComposedInvalidatesOf(hook, activeComposedById)
+                : [];
+
+            if (activeComposedById.ContainsKey(hook.Id))
+            {
+                if (hook.Kind == "command")
+                {
+                    lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
+                    importsAdded = true;
+                }
+
+                var beforeSdk = lines.Count;
+                AddSdkImports(lines, [hook], subDir);
+                AddTanStackImports(lines, [hook], subDir);
+
+                // A command module also imports the query-key factories of the composed queries it
+                // invalidates, which the single-module form held in its file-global imports.
+                var invalidateKeyNames = hook.Kind == "command"
+                    ? invalidates.Select(target => OperationCamelOf(target) + "QueryKey").Distinct(StringComparer.Ordinal).ToList()
+                    : [];
+
+                if (invalidateKeyNames.Count > 0)
+                {
+                    lines.Add("import {");
+
+                    foreach (var keyName in invalidateKeyNames)
+                    {
+                        lines.Add($"  {keyName},");
+                    }
+
+                    lines.Add($"}} from \"{SyncNaming.EscapeLiteral(subDir)}/@tanstack/svelte-query.gen\";");
+                }
+
+                AddZodImports(lines, [hook], subDir, zodExports);
+                importsAdded = importsAdded || lines.Count > beforeSdk;
+                lines.Add("import { asProblem, transportHeaders, transportProfiles, transportSignal, type ApiProblem } from \"./transport.generated\";");
+                importsAdded = true;
+
+                var branded = BrandedParamsOf(hook, typedIds)
+                    .Select(pair => pair.TypedId)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList();
+
+                if (branded.Count > 0)
+                {
+                    lines.Add($"import {{ {string.Join(", ", branded.Select(name => "brand" + name))} }} from \"./typed-ids.generated\";");
+                }
+
+                foreach (var targetId in hook.Invalidates.Where(id => fallbackQueriesById.ContainsKey(id)))
+                {
+                    lines.Add($"import {{ {namesById[targetId].Camel}Keys }} from \"./{stemsById[targetId]}.generated\";");
+                }
+            }
+
+            if (importsAdded)
+            {
+                lines.Add("");
+            }
+
+            if (!activeComposedById.ContainsKey(hook.Id))
+            {
+                AddFallbackBody(lines, hook, camel, pascal);
+            }
+            else
+            {
+                AddActiveComposedBody(lines, hook, camel, pascal, invalidates, legacyInvalidates, typedIds, zodExports);
+            }
+
+            files.Add(new($"hooks/{stemsById[hook.Id]}.generated.ts", string.Join('\n', lines) + "\n"));
+        }
+
+        var barrel = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+            "export * from \"./hooks/transport.generated\";",
+        };
+
+        if (typedIds.Count > 0)
+        {
+            barrel.Add("export * from \"./hooks/typed-ids.generated\";");
+        }
+
+        foreach (var hook in ordered)
+        {
+            barrel.Add($"export * from \"./hooks/{stemsById[hook.Id]}.generated\";");
+        }
+
+        files.Add(new("use-case-hooks.generated.ts", string.Join('\n', barrel) + "\n"));
+
+        return files;
+    }
+
+    /// <summary>The shared transport module text: the transport profiles, signal and header helpers and the ApiProblem narrowing helpers every composed hook wrapper uses.</summary>
+    /// <returns>The transport module text with LF line endings.</returns>
+    private static string TransportText()
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            "",
+        };
+        lines.AddRange(SharedHelpers.Split('\n'));
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The branded typed-identifier module text: one branded type and its branding function per distinct typed identifier the contract declares.</summary>
+    /// <param name="typedIds">Every distinct typed identifier name, in identifier order.</param>
+    /// <returns>The typed-identifier module text with LF line endings.</returns>
+    private static string TypedIdsText(IReadOnlyList<string> typedIds)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+        };
+        AddBrandedIds(lines, typedIds);
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The file stems of the per-use-case hook modules, derived from the uniquified export bases so a repeated use-case name takes a numeric suffix.</summary>
+    /// <param name="ordered">Every use-case hook in file order.</param>
+    /// <param name="namesById">The export bases keyed by use-case identifier.</param>
+    /// <returns>The file stem of each hook, keyed by use-case identifier.</returns>
+    private static Dictionary<string, string> HookStemsOf(
+        IReadOnlyList<UseCaseHook> ordered,
+        Dictionary<string, (string Camel, string Pascal)> namesById)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var stemsById = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        foreach (var hook in ordered)
+        {
+            stemsById[hook.Id] = SyncNaming.UniqueName(HookFileStem(namesById[hook.Id].Camel), taken);
+        }
+
+        return stemsById;
+    }
+
+    /// <summary>The kebab-case file stem of one camelCase export base, such as list-check-ins for listCheckIns.</summary>
+    /// <param name="camel">The camelCase export base.</param>
+    /// <returns>The file stem without extension.</returns>
+    private static string HookFileStem(string camel)
+    {
+        var built = new System.Text.StringBuilder(camel.Length + 4);
+
+        foreach (var character in camel)
+        {
+            if (char.IsUpper(character) && built.Length > 0)
+            {
+                built.Append('-');
+                built.Append(char.ToLowerInvariant(character));
+            }
+            else
+            {
+                built.Append(char.ToLowerInvariant(character));
             }
         }
 
-        return string.Join('\n', lines) + "\n";
+        return built.Length == 0 ? "hook" : built.ToString();
+    }
+
+    /// <summary>The relative import directory for HeyAPI generated client files as seen from a module one folder below the hooks folder: the hooks-folder directory with one more parent step.</summary>
+    /// <param name="generatedDir">The relative import directory for HeyAPI generated client files, as seen from the hooks folder.</param>
+    /// <returns>The relative import directory from the per-use-case module folder.</returns>
+    private static string ChildImportDir(string generatedDir)
+    {
+        if (string.Equals(generatedDir, ".", StringComparison.Ordinal))
+        {
+            return "..";
+        }
+
+        var dir = generatedDir.StartsWith("./", StringComparison.Ordinal) ? generatedDir[2..] : generatedDir;
+
+        return "../" + dir;
     }
 
     /// <summary>The shared transport and problem helpers every composition module carries once.</summary>
@@ -584,7 +939,7 @@ static class SvelteHooksRenderer
             lines.Add($"  {name},");
         }
 
-        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/sdk.gen.ts\";");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/sdk.gen\";");
     }
 
     /// <summary>Adds the generated TanStack Svelte Query import of the composition module: per query its options and query-key factories, per command its mutation factory.</summary>
@@ -620,7 +975,7 @@ static class SvelteHooksRenderer
             lines.Add($"  {name},");
         }
 
-        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/@tanstack/svelte-query.gen.ts\";");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/@tanstack/svelte-query.gen\";");
     }
 
     /// <summary>Adds the generated Zod import of the composition module: the response schema of every operation and the request schema of every body-carrying command.</summary>
@@ -663,7 +1018,7 @@ static class SvelteHooksRenderer
             lines.Add($"  {name},");
         }
 
-        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/zod.gen.ts\";");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(generatedDir)}/zod.gen\";");
     }
 
     /// <summary>Adds one branded type and its branding function per distinct typed identifier the contract declares.</summary>

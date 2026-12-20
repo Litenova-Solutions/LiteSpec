@@ -5,6 +5,8 @@ using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -355,6 +357,45 @@ public sealed class ExternalSystemsSyncTests
     /// <returns>True when a rendered file carries the name.</returns>
     private static bool HasFile(List<SyncPlan.SyncedFile> files, string fileName) =>
         files.Any(file => Path.GetFileName(file.AbsolutePath) == fileName);
+
+    /// <summary>Asserts the given generated sources compile together as one assembly with no warnings or errors.</summary>
+    /// <param name="assemblyName">The compiled assembly name.</param>
+    /// <param name="sources">The generated file texts to compile.</param>
+    private static void AssertCompiles(string assemblyName, params string[] sources)
+    {
+        var parseOptions = new CSharpParseOptions(LanguageVersion.Latest);
+        var trees = sources
+            .Select(source => CSharpSyntaxTree.ParseText(source, parseOptions, cancellationToken: TestContext.Current.CancellationToken))
+            .ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            assemblyName,
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        using var stream = new MemoryStream();
+        using var xmlStream = new MemoryStream();
+        var emit = compilation.Emit(stream, xmlDocumentationStream: xmlStream, cancellationToken: TestContext.Current.CancellationToken);
+        var diagnostics = emit.Diagnostics
+            .Where(diagnostic => diagnostic.Severity >= DiagnosticSeverity.Warning)
+            .Select(diagnostic => diagnostic.ToString())
+            .ToList();
+        Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
+    }
 
     /// <summary>Counts the occurrences of one text in another.</summary>
     /// <param name="text">The text to search.</param>
@@ -830,12 +871,24 @@ public sealed class ExternalSystemsSyncTests
 
         var outcomes = ExternalSystemsRenderer.RenderOutcomesDotnet(system, operation, "Library.Lending.Ports.TextGateway.Models");
         Assert.Contains("public abstract record TextGatewayChargeOutcome", outcomes);
-        Assert.Contains("private TextGatewayChargeOutcome() { }", outcomes);
-        Assert.Contains("public sealed record Succeeded(", outcomes);
-        Assert.Contains("string ReceiptId) : TextGatewayChargeOutcome;", outcomes);
-        Assert.Contains("public sealed record Declined(", outcomes);
-        Assert.Contains("string Reason) : TextGatewayChargeOutcome;", outcomes);
-        Assert.Contains("public sealed record Pending : TextGatewayChargeOutcome;", outcomes);
+        Assert.Contains("internal TextGatewayChargeOutcome() { }", outcomes);
+        Assert.DoesNotContain("private TextGatewayChargeOutcome", outcomes);
+        Assert.DoesNotContain("Succeeded", outcomes);
+        Assert.DoesNotContain("record Pending", outcomes);
+
+        var cases = operation.Outcomes!;
+        var succeeded = ExternalSystemsRenderer.RenderOutcomeCaseDotnet(system, operation, cases[0], "Library.Lending.Ports.TextGateway.Models");
+        Assert.Contains("public sealed record TextGatewayChargeSucceededOutcome(", succeeded);
+        Assert.Contains("string ReceiptId) : TextGatewayChargeOutcome;", succeeded);
+        Assert.DoesNotContain("record Succeeded", succeeded);
+
+        var declined = ExternalSystemsRenderer.RenderOutcomeCaseDotnet(system, operation, cases[1], "Library.Lending.Ports.TextGateway.Models");
+        Assert.Contains("public sealed record TextGatewayChargeDeclinedOutcome(", declined);
+        Assert.Contains("string Reason) : TextGatewayChargeOutcome;", declined);
+
+        var pending = ExternalSystemsRenderer.RenderOutcomeCaseDotnet(system, operation, cases[2], "Library.Lending.Ports.TextGateway.Models");
+        Assert.Contains("public sealed record TextGatewayChargePendingOutcome : TextGatewayChargeOutcome;", pending);
+        Assert.Equal("TextGatewayChargeSucceededOutcome", ExternalSystemsRenderer.OutcomeCaseTypeNameOf("TextGateway", operation, cases[0]));
 
         var stub = ExternalSystemsRenderer.RenderPortStubDotnet(system, "Library.Lending.UnitTests.Support.Ports.TextGateway");
         Assert.Contains("public TextGatewayChargeOutcome? ChargeResult { get; set; }", stub);
@@ -853,9 +906,21 @@ public sealed class ExternalSystemsSyncTests
         var (files, errors) = Collect(temp.Path, Target(), record);
 
         Assert.Empty(errors);
-        Assert.True(HasFile(files, "TextGatewayChargeOutcome.generated.cs"), "outcome hierarchy file");
+        Assert.True(HasFile(files, "TextGatewayChargeOutcome.generated.cs"), "outcome base file");
+        Assert.True(HasFile(files, "TextGatewayChargeSucceededOutcome.generated.cs"), "succeeded case file");
+        Assert.True(HasFile(files, "TextGatewayChargeDeclinedOutcome.generated.cs"), "declined case file");
         Assert.True(HasFile(files, "TextGatewayChargeWireResponse.generated.cs"), "wire response file");
         Assert.False(HasFile(files, "TextGatewayChargeResponse.generated.cs"), "no flat response file for outcomes");
+
+        var outcomeBase = FileText(files, "TextGatewayChargeOutcome.generated.cs");
+        Assert.Contains("public abstract record TextGatewayChargeOutcome", outcomeBase);
+        Assert.Contains("internal TextGatewayChargeOutcome() { }", outcomeBase);
+        Assert.DoesNotContain("record Succeeded", outcomeBase);
+        Assert.DoesNotContain("record Declined", outcomeBase);
+
+        var succeededCase = FileText(files, "TextGatewayChargeSucceededOutcome.generated.cs");
+        Assert.Contains("public sealed record TextGatewayChargeSucceededOutcome(", succeededCase);
+        Assert.Contains("string ReceiptId) : TextGatewayChargeOutcome;", succeededCase);
 
         var wire = FileText(files, "TextGatewayChargeWireResponse.generated.cs");
         Assert.Contains("string Outcome,", wire);
@@ -864,9 +929,183 @@ public sealed class ExternalSystemsSyncTests
 
         var adapter = FileText(files, "TextGatewayAdapter.generated.cs");
         Assert.Contains("public async Task<TextGatewayChargeOutcome> ChargeAsync(TextGatewayChargeRequest request, CancellationToken cancellationToken = default)", adapter);
-        Assert.Contains("\"succeeded\" => new TextGatewayChargeOutcome.Succeeded(wireResponse.ReceiptId),", adapter);
-        Assert.Contains("\"declined\" => new TextGatewayChargeOutcome.Declined(wireResponse.Reason),", adapter);
+        Assert.Contains("\"succeeded\" => new TextGatewayChargeSucceededOutcome(wireResponse.ReceiptId),", adapter);
+        Assert.Contains("\"declined\" => new TextGatewayChargeDeclinedOutcome(wireResponse.Reason),", adapter);
         Assert.Contains("wireResponse.Outcome switch", adapter);
+    }
+
+    /// <summary>A model with an object field and a multi-field list field renders standalone top-level type names and declares no nested record.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModelWithNestedFieldsRendersStandaloneTypeNamesWithoutNestedRecords()
+    {
+        var text = ExternalSystemsRenderer.RenderModelDotnet(
+            "The request of the charge operation of the text-gateway external system.",
+            "TextGatewayChargeRequest",
+            [
+                Field("amount", "decimal"),
+                new DomainEventsRenderer.DomainEventField(
+                    "address",
+                    "TextGatewayChargeRequest.Address",
+                    NestedFields: [Field("street", "string")],
+                    NestedTypeName: "Address",
+                    Meaning: "The destination address."),
+                new DomainEventsRenderer.DomainEventField(
+                    "lines",
+                    "IReadOnlyList<TextGatewayChargeRequest.LineRow>",
+                    NestedFields: [Field("sku", "string"), Field("quantity", "int")],
+                    NestedTypeName: "LineRow",
+                    Meaning: "The lines."),
+                new DomainEventsRenderer.DomainEventField(
+                    "depot",
+                    "TextGatewayChargeRequest.Depot?",
+                    NestedFields: [Field("code", "string")],
+                    NestedTypeName: "Depot",
+                    Meaning: "The depot."),
+            ],
+            "Library.Lending.Ports.TextGateway.Models");
+
+        Assert.Contains("public sealed record TextGatewayChargeRequest(", text);
+        Assert.Contains("TextGatewayChargeRequestAddress Address,", text);
+        Assert.Contains("IReadOnlyList<TextGatewayChargeRequestLineRow> Lines,", text);
+        Assert.Contains("TextGatewayChargeRequestDepot? Depot);", text);
+        Assert.DoesNotContain("TextGatewayChargeRequest.Address", text);
+        Assert.DoesNotContain("TextGatewayChargeRequest.LineRow", text);
+        Assert.DoesNotContain("TextGatewayChargeRequest.Depot", text);
+        Assert.DoesNotContain("record Address", text);
+        Assert.DoesNotContain("record LineRow", text);
+        Assert.DoesNotContain("record Depot", text);
+        Assert.EndsWith(");\n", text);
+    }
+
+    /// <summary>A request with an object field, a nested object inside it, and a multi-field list collects one standalone generated file per nested record in the port Models folder and the matching wire files in the Infrastructure Models folder.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NestedModelFieldsCollectStandaloneFilesRecursively()
+    {
+        using var temp = TestCli.Temp("sync");
+        var nestedCharge = """
+            {"name": "charge", "direction": "send", "timeout": "PT30S", "onUnknown": "dedupe-key",
+             "request": [{"name": "amount", "meaning": "The amount.", "classification": "internal", "type": "decimal", "required": true},
+                         {"name": "deduplicationKey", "meaning": "The key.", "classification": "internal", "type": "text", "required": true},
+                         {"name": "address", "meaning": "The destination address.", "classification": "internal", "type": "object", "required": true, "fields": [{"name": "street", "meaning": "The street.", "classification": "internal", "type": "text", "required": true}, {"name": "geo", "meaning": "The geo point.", "classification": "internal", "type": "object", "required": true, "fields": [{"name": "latitude", "meaning": "The latitude.", "classification": "internal", "type": "decimal", "required": true}, {"name": "longitude", "meaning": "The longitude.", "classification": "internal", "type": "decimal", "required": true}]}]},
+                         {"name": "lines", "meaning": "The lines.", "classification": "internal", "type": "list", "required": true, "items": {"fields": [{"name": "sku", "meaning": "The sku.", "classification": "internal", "type": "text", "required": true}, {"name": "quantity", "meaning": "The quantity.", "classification": "internal", "type": "integer", "required": true}]}}],
+             "response": [{"name": "receiptId", "meaning": "The receipt.", "classification": "internal", "type": "text", "required": true}]}
+            """;
+        var record = SystemRecord(SystemJson(nestedCharge));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        Assert.True(HasFile(files, "TextGatewayChargeRequestAddress.generated.cs"), "address file");
+        Assert.True(HasFile(files, "TextGatewayChargeRequestAddressGeo.generated.cs"), "geo file");
+        Assert.True(HasFile(files, "TextGatewayChargeRequestLineRow.generated.cs"), "line row file");
+        Assert.True(HasFile(files, "TextGatewayChargeWireRequestAddress.generated.cs"), "wire address file");
+        Assert.True(HasFile(files, "TextGatewayChargeWireRequestAddressGeo.generated.cs"), "wire geo file");
+
+        var request = FileText(files, "TextGatewayChargeRequest.generated.cs");
+        Assert.Contains("TextGatewayChargeRequestAddress Address,", request);
+        Assert.Contains("IReadOnlyList<TextGatewayChargeRequestLineRow> Lines);", request);
+        Assert.DoesNotContain("TextGatewayChargeRequest.Address", request);
+        Assert.DoesNotContain("record Address", request);
+
+        var address = files.Single(file => Path.GetFileName(file.AbsolutePath) == "TextGatewayChargeRequestAddress.generated.cs");
+        Assert.Contains(Path.Combine("Ports", "TextGateway", "Models"), address.AbsolutePath);
+        Assert.Contains("namespace Library.Lending.Ports.TextGateway.Models;", address.Content);
+        Assert.Contains("public sealed record TextGatewayChargeRequestAddress(", address.Content);
+        Assert.Contains("string Street,", address.Content);
+        Assert.Contains("TextGatewayChargeRequestAddressGeo Geo);", address.Content);
+        Assert.DoesNotContain("record Geo", address.Content);
+
+        var geo = FileText(files, "TextGatewayChargeRequestAddressGeo.generated.cs");
+        Assert.Contains("public sealed record TextGatewayChargeRequestAddressGeo(", geo);
+        Assert.Contains("decimal Latitude,", geo);
+        Assert.Contains("decimal Longitude);", geo);
+
+        var lineRow = FileText(files, "TextGatewayChargeRequestLineRow.generated.cs");
+        Assert.Contains("public sealed record TextGatewayChargeRequestLineRow(", lineRow);
+        Assert.Contains("string Sku,", lineRow);
+        Assert.Contains("int Quantity);", lineRow);
+
+        var wireAddress = files.Single(file => Path.GetFileName(file.AbsolutePath) == "TextGatewayChargeWireRequestAddress.generated.cs");
+        Assert.Contains(Path.Combine("Infrastructure", "TextGateway", "Models"), wireAddress.AbsolutePath);
+        Assert.Contains("public sealed record TextGatewayChargeWireRequestAddress(", wireAddress.Content);
+    }
+
+    /// <summary>An outcomes operation whose succeeded case carries an object field with a nested object collects the outcome base, one standalone case file per case, and standalone payload files per nested record, and the port Models files compile together with no errors.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OutcomesWithNestedPayloadCollectStandaloneCaseAndPayloadFilesThatCompile()
+    {
+        using var temp = TestCli.Temp("sync");
+        var nestedOutcomes = """
+            {"name": "charge", "direction": "send", "timeout": "PT30S", "onUnknown": "reconcile",
+             "request": [{"name": "amount", "meaning": "The amount.", "classification": "internal", "type": "decimal", "required": true}],
+             "returns": {"kind": "outcomes", "cases": [
+               {"name": "succeeded", "fields": [{"name": "receiptId", "meaning": "The receipt.", "classification": "internal", "type": "text", "required": true}, {"name": "address", "meaning": "The delivery address.", "classification": "internal", "type": "object", "required": true, "fields": [{"name": "street", "meaning": "The street.", "classification": "internal", "type": "text", "required": true}, {"name": "geo", "meaning": "The geo point.", "classification": "internal", "type": "object", "required": true, "fields": [{"name": "latitude", "meaning": "The latitude.", "classification": "internal", "type": "decimal", "required": true}, {"name": "longitude", "meaning": "The longitude.", "classification": "internal", "type": "decimal", "required": true}]}]}]},
+               {"name": "declined", "fields": [{"name": "reason", "meaning": "The reason.", "classification": "internal", "type": "text", "required": true}]}]}}
+            """;
+        var record = SystemRecord(SystemJson(nestedOutcomes));
+
+        var (files, errors) = Collect(temp.Path, Target(), record);
+
+        Assert.Empty(errors);
+        Assert.True(HasFile(files, "TextGatewayChargeOutcome.generated.cs"), "outcome base file");
+        Assert.True(HasFile(files, "TextGatewayChargeSucceededOutcome.generated.cs"), "succeeded case file");
+        Assert.True(HasFile(files, "TextGatewayChargeDeclinedOutcome.generated.cs"), "declined case file");
+        Assert.True(HasFile(files, "TextGatewayChargeSucceededOutcomeAddress.generated.cs"), "succeeded address payload file");
+        Assert.True(HasFile(files, "TextGatewayChargeSucceededOutcomeAddressGeo.generated.cs"), "succeeded geo payload file");
+        Assert.True(HasFile(files, "TextGatewayChargeWireResponseAddress.generated.cs"), "wire address payload file");
+
+        var outcomeBase = FileText(files, "TextGatewayChargeOutcome.generated.cs");
+        Assert.Contains("internal TextGatewayChargeOutcome() { }", outcomeBase);
+        Assert.DoesNotContain("Succeeded", outcomeBase);
+
+        var succeeded = FileText(files, "TextGatewayChargeSucceededOutcome.generated.cs");
+        Assert.Contains("public sealed record TextGatewayChargeSucceededOutcome(", succeeded);
+        Assert.Contains("string ReceiptId,", succeeded);
+        Assert.Contains("TextGatewayChargeSucceededOutcomeAddress Address) : TextGatewayChargeOutcome;", succeeded);
+        Assert.DoesNotContain("record Address", succeeded);
+        Assert.DoesNotContain("TextGatewayChargeOutcome.Succeeded", succeeded);
+
+        var payload = FileText(files, "TextGatewayChargeSucceededOutcomeAddress.generated.cs");
+        Assert.Contains("public sealed record TextGatewayChargeSucceededOutcomeAddress(", payload);
+        Assert.Contains("TextGatewayChargeSucceededOutcomeAddressGeo Geo);", payload);
+        Assert.DoesNotContain("record Geo", payload);
+
+        var modelsFolder = Path.Combine("Ports", "TextGateway", "Models");
+        var modelSources = files
+            .Where(file => file.AbsolutePath.Contains(modelsFolder, StringComparison.Ordinal))
+            .Select(file => file.Content)
+            .ToArray();
+        AssertCompiles("ExternalSystemsNestedOutcomes", modelSources);
+    }
+
+    /// <summary>A hand-written request model file and a hand-written succeeded case file each suppress only their own generated file while the port, outcome base, the other case, and the wire models still generate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenModelAndOutcomeFilesSuppressOnlyTheirOwnGeneratedFile()
+    {
+        using var temp = TestCli.Temp("sync");
+        var modelsFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Ports", "TextGateway", "Models");
+        Directory.CreateDirectory(modelsFolder);
+        File.WriteAllText(
+            Path.Combine(modelsFolder, "TextGatewayChargeRequest.cs"),
+            "namespace Library.Lending.Ports.TextGateway.Models;\n\npublic sealed record TextGatewayChargeRequest(decimal Amount);\n");
+        File.WriteAllText(
+            Path.Combine(modelsFolder, "TextGatewayChargeSucceededOutcome.cs"),
+            "namespace Library.Lending.Ports.TextGateway.Models;\n\npublic sealed record TextGatewayChargeSucceededOutcome(string ReceiptId) : TextGatewayChargeOutcome;\n");
+
+        var (files, errors) = Collect(temp.Path, Target(), SystemRecord(SystemJson(OutcomesChargeJson)));
+
+        Assert.Empty(errors);
+        Assert.False(HasFile(files, "TextGatewayChargeRequest.generated.cs"), "hand-written request suppresses only the request file");
+        Assert.False(HasFile(files, "TextGatewayChargeSucceededOutcome.generated.cs"), "hand-written case suppresses only the case file");
+        Assert.True(HasFile(files, "ITextGateway.generated.cs"), "port file still generates");
+        Assert.True(HasFile(files, "TextGatewayChargeOutcome.generated.cs"), "outcome base still generates");
+        Assert.True(HasFile(files, "TextGatewayChargeDeclinedOutcome.generated.cs"), "declined case still generates");
+        Assert.True(HasFile(files, "TextGatewayChargeWireRequest.generated.cs"), "wire request still generates");
+        Assert.True(HasFile(files, "TextGatewayChargeWireResponse.generated.cs"), "wire response still generates");
     }
 
     /// <summary>Two outcome cases that normalize to one name record a sync error and generate no port method.</summary>

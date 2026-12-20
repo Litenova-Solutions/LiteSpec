@@ -231,10 +231,10 @@ public sealed class DomainEventsSyncTests
         Assert.DoesNotContain("Identifiers;", file.Content);
     }
 
-    /// <summary>An object field and a list of multi-field rows render as typed nested records inside the event record, an object with no fields as an empty nested record, and the nested field types bring their usings.</summary>
+    /// <summary>An object field and a list of multi-field rows render as standalone top-level records in their own generated files in the same Events folder and namespace, an object with no fields as an empty standalone record, and each payload field type brings its usings to its own payload file.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanRendersObjectAndMultiFieldListRowsAsTypedNestedRecords()
+    public void PlanRendersObjectAndMultiFieldListRowsAsStandaloneRecords()
     {
         using var temp = ModelFixture.Prepare("small");
         var model = TestModel.Model(
@@ -244,37 +244,68 @@ public sealed class DomainEventsSyncTests
                 "lending",
                 """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "borrower", "type": "object", "meaning": "The borrower who took the copy.", "fields": [{"name": "readerId", "type": "id", "identifies": "aggregate/lending.reader"}, {"name": "joinedOn", "type": "date"}]}, {"name": "lines", "type": "list", "meaning": "The lines of the loan.", "items": {"fields": [{"name": "copyId", "type": "id", "identifies": "aggregate/lending.copy"}, {"name": "note", "type": "text"}, {"name": "price", "type": "money"}]}}, {"name": "receipt", "type": "object", "meaning": "The receipt of the loan.", "fields": []}]}"""));
 
-        var file = Assert.Single(DomainEventFiles(model));
+        var files = DomainEventPlanFiles(model);
 
-        Assert.Contains("using System;", file.Content);
+        Assert.Equal(4, files.Count);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEvent.generated.cs"), files[0].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventBorrower.generated.cs"), files[1].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventLineRow.generated.cs"), files[2].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventReceipt.generated.cs"), files[3].AbsolutePath);
+
+        var file = files[0];
         Assert.Contains("using System.Collections.Generic;", file.Content);
-        Assert.Contains("using Library.Kernel.Values;", file.Content);
-        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", file.Content);
-        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", file.Content);
+        Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", file.Content);
+        Assert.DoesNotContain("using System;", file.Content);
+        Assert.DoesNotContain("using Library.Kernel.Values;", file.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain.Copies.Identifiers;", file.Content);
+        Assert.DoesNotContain("using Library.Lending.Domain.Readers.Identifiers;", file.Content);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Events;", file.Content);
         Assert.Contains(
-            "    LoanLoanBorrowedDomainEvent.Borrower Borrower,\n"
-            + "    IReadOnlyList<LoanLoanBorrowedDomainEvent.LineRow> Lines,\n"
-            + "    LoanLoanBorrowedDomainEvent.Receipt Receipt) : IDomainEvent\n{\n",
-            file.Content);
-        Assert.Contains(
-            "    /// <summary>The borrower who took the copy.</summary>\n"
-            + "    internal sealed record Borrower(\n"
-            + "        ReaderId ReaderId,\n"
-            + "        DateOnly JoinedOn);\n",
-            file.Content);
-        Assert.Contains(
-            "    /// <summary>The lines of the loan.</summary>\n"
-            + "    internal sealed record LineRow(\n"
-            + "        CopyId CopyId,\n"
-            + "        string Note,\n"
-            + "        Money Price);\n",
-            file.Content);
-        Assert.Contains(
-            "    /// <summary>The receipt of the loan.</summary>\n"
-            + "    internal sealed record Receipt;\n",
+            "    LoanLoanBorrowedDomainEventBorrower Borrower,\n"
+            + "    IReadOnlyList<LoanLoanBorrowedDomainEventLineRow> Lines,\n"
+            + "    LoanLoanBorrowedDomainEventReceipt Receipt) : IDomainEvent;\n",
             file.Content);
         Assert.DoesNotContain("string Borrower", file.Content);
         Assert.DoesNotContain("IReadOnlyList<string>", file.Content);
+
+        var borrower = files[1];
+        Assert.Contains("using System;", borrower.Content);
+        Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower.Content);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Events;", borrower.Content);
+        Assert.Contains(
+            "/// <summary>The borrower who took the copy.</summary>\n"
+            + "internal sealed record LoanLoanBorrowedDomainEventBorrower(\n"
+            + "    ReaderId ReaderId,\n"
+            + "    DateOnly JoinedOn);\n",
+            borrower.Content);
+
+        var lineRow = files[2];
+        Assert.Contains("using Library.Kernel.Values;", lineRow.Content);
+        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", lineRow.Content);
+        Assert.Contains(
+            "/// <summary>The lines of the loan.</summary>\n"
+            + "internal sealed record LoanLoanBorrowedDomainEventLineRow(\n"
+            + "    CopyId CopyId,\n"
+            + "    string Note,\n"
+            + "    Money Price);\n",
+            lineRow.Content);
+
+        var receipt = files[3];
+        Assert.Contains(
+            "/// <summary>The receipt of the loan.</summary>\n"
+            + "internal sealed record LoanLoanBorrowedDomainEventReceipt;\n",
+            receipt.Content);
+
+        foreach (var generated in files)
+        {
+            Assert.Equal(1, CountOf(generated.Content, "internal sealed record"));
+            Assert.DoesNotContain("LoanLoanBorrowedDomainEvent.Borrower", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("LoanLoanBorrowedDomainEvent.LineRow", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("LoanLoanBorrowedDomainEvent.Receipt", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("record Borrower(", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("record LineRow(", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("record Receipt(", generated.Content, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>An identifies value with an entry fragment maps to the typed identifier of its aggregate and that aggregate identifiers using, for a scalar field and a list field.</summary>
@@ -333,15 +364,28 @@ public sealed class DomainEventsSyncTests
                 "lending",
                 """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "bookTitleId", "type": "id", "identifies": "aggregate/catalog.book-title#edition"}, {"name": "sponsor", "type": "object", "fields": [{"name": "accountId", "type": "id", "identifies": "aggregate/billing.account"}]}, {"name": "operatorId", "type": "id", "identifies": "actor/librarian"}]}"""));
 
-        var domainFile = Assert.Single(DomainEventFiles(domainModel));
+        var domainFiles = DomainEventPlanFiles(domainModel);
+        Assert.Equal(2, domainFiles.Count);
+        var domainFile = domainFiles[0];
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", domainFile.Content);
         Assert.Contains("using Library.Catalog.Domain.BookTitles.Identifiers;", domainFile.Content);
-        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", domainFile.Content);
+        Assert.DoesNotContain("using Library.Billing.Domain.Accounts.Identifiers;", domainFile.Content);
         Assert.DoesNotContain("Library.Lending.Domain.BookTitles.Identifiers", domainFile.Content);
         Assert.DoesNotContain("Library.Lending.Domain.Accounts.Identifiers", domainFile.Content);
         Assert.DoesNotContain("Librarians.Identifiers", domainFile.Content);
         Assert.Contains("internal sealed record LoanLoanBorrowedDomainEvent(", domainFile.Content);
+        Assert.Contains("LoanLoanBorrowedDomainEventSponsor Sponsor", domainFile.Content);
         Assert.DoesNotContain("Classification", domainFile.Content);
+
+        var sponsor = domainFiles[1];
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventSponsor.generated.cs"), sponsor.AbsolutePath);
+        Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", sponsor.Content);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Events;", sponsor.Content);
+        Assert.Contains(
+            "/// <summary>LoanLoanBorrowedDomainEventSponsor.</summary>\n"
+            + "internal sealed record LoanLoanBorrowedDomainEventSponsor(\n"
+            + "    AccountId AccountId);\n",
+            sponsor.Content);
 
     }
 
@@ -374,8 +418,11 @@ public sealed class DomainEventsSyncTests
                 }
                 """));
 
-        var file = Assert.Single(DomainEventFiles(model));
+        var files = DomainEventPlanFiles(model);
 
+        Assert.Equal(3, files.Count);
+        var file = files[0];
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanReviewedDomainEvent.generated.cs"), file.AbsolutePath);
         Assert.Contains("using System;", file.Content);
         Assert.Contains("using System.Collections.Generic;", file.Content);
         Assert.Contains("using Library.Kernel.Values;", file.Content);
@@ -391,25 +438,32 @@ public sealed class DomainEventsSyncTests
             + "    IReadOnlyList<string>? Tags,\n"
             + "    IReadOnlyList<string?> OptionalNotes,\n"
             + "    IReadOnlyList<BookTitleId?>? OptionalBooks,\n"
-            + "    LoanLoanReviewedDomainEvent.OverrideInfo? OverrideInfo,\n"
-            + "    IReadOnlyList<LoanLoanReviewedDomainEvent.AdjustmentRow>? Adjustments) : IDomainEvent",
-            file.Content);
-        Assert.Contains(
-            "    internal sealed record OverrideInfo(\n"
-            + "        string? Reason,\n"
-            + "        int Code);",
-            file.Content);
-        Assert.Contains(
-            "    internal sealed record AdjustmentRow(\n"
-            + "        string Label,\n"
-            + "        Money? Amount);",
+            + "    LoanLoanReviewedDomainEventOverrideInfo? OverrideInfo,\n"
+            + "    IReadOnlyList<LoanLoanReviewedDomainEventAdjustmentRow>? Adjustments) : IDomainEvent;\n",
             file.Content);
         Assert.DoesNotContain("LoanId?", file.Content);
-        Assert.DoesNotContain("int? Code", file.Content);
-        Assert.DoesNotContain("string? Label", file.Content);
+
+        var overrideInfo = files[1];
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanReviewedDomainEventOverrideInfo.generated.cs"), overrideInfo.AbsolutePath);
+        Assert.Contains(
+            "internal sealed record LoanLoanReviewedDomainEventOverrideInfo(\n"
+            + "    string? Reason,\n"
+            + "    int Code);",
+            overrideInfo.Content);
+        Assert.DoesNotContain("int? Code", overrideInfo.Content);
+
+        var adjustmentRow = files[2];
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanReviewedDomainEventAdjustmentRow.generated.cs"), adjustmentRow.AbsolutePath);
+        Assert.Contains("using Library.Kernel.Values;", adjustmentRow.Content);
+        Assert.Contains(
+            "internal sealed record LoanLoanReviewedDomainEventAdjustmentRow(\n"
+            + "    string Label,\n"
+            + "    Money? Amount);",
+            adjustmentRow.Content);
+        Assert.DoesNotContain("string? Label", adjustmentRow.Content);
     }
 
-    /// <summary>Rendered domain events with cross-module identifiers, nested records, and optional fields compile cleanly with zero warnings.</summary>
+    /// <summary>Rendered domain events with cross-module identifiers, standalone payload records, and optional fields compile cleanly with zero warnings.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void RenderedDomainEventCompilesWithZeroDiagnostics()
@@ -434,7 +488,10 @@ public sealed class DomainEventsSyncTests
                 }
                 """));
 
-        var file = Assert.Single(DomainEventFiles(model));
+        var files = DomainEventPlanFiles(model);
+
+        Assert.Equal(2, files.Count);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanReviewedDomainEventLineRow.generated.cs"), files[1].AbsolutePath);
         var support = """
             namespace Library.Kernel.Domain
             {
@@ -471,7 +528,197 @@ public sealed class DomainEventsSyncTests
             }
             """;
 
-        AssertCompiles("DomainEventsProbe", support, file.Content);
+        AssertCompiles("DomainEventsProbe", [support, .. files.Select(file => file.Content)]);
+    }
+
+    /// <summary>A domain event whose object field name matches its nested payload name, with a nested object inside the payload and an object field inside a list row, compiles cleanly with zero errors as standalone top-level records.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ObjectPayloadEventCompilesWithZeroErrorsAsStandaloneRecords()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """
+                {
+                  "meaning": "A copy was lent.",
+                  "fields": [
+                    {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"},
+                    {"name": "address", "type": "object", "meaning": "The address the copy was sent to.", "fields": [{"name": "street", "type": "text"}, {"name": "geo", "type": "object", "meaning": "The geo point of the address.", "fields": [{"name": "latitude", "type": "decimal"}, {"name": "longitude", "type": "decimal"}]}]},
+                    {"name": "lines", "type": "list", "meaning": "The lines of the loan.", "items": {"fields": [{"name": "copyId", "type": "id", "identifies": "aggregate/lending.copy"}, {"name": "address", "type": "object", "meaning": "The address of the line.", "fields": [{"name": "street", "type": "text"}]}]}}
+                  ]
+                }
+                """));
+
+        var files = DomainEventPlanFiles(model);
+
+        Assert.Equal(5, files.Count);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEvent.generated.cs"), files[0].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventAddress.generated.cs"), files[1].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventAddressGeo.generated.cs"), files[2].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventLineRow.generated.cs"), files[3].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventLineRowAddress.generated.cs"), files[4].AbsolutePath);
+        Assert.Contains("LoanLoanBorrowedDomainEventAddress Address", files[0].Content);
+        Assert.Contains("LoanLoanBorrowedDomainEventAddressGeo Geo", files[1].Content);
+        Assert.Contains("LoanLoanBorrowedDomainEventLineRowAddress Address", files[3].Content);
+
+        foreach (var generated in files)
+        {
+            Assert.Equal(1, CountOf(generated.Content, "internal sealed record"));
+            Assert.DoesNotContain("LoanLoanBorrowedDomainEvent.Address", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("record Address(", generated.Content, StringComparison.Ordinal);
+            Assert.DoesNotContain("record Geo(", generated.Content, StringComparison.Ordinal);
+        }
+
+        var support = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Domain event marker.</summary>
+                public interface IDomainEvent;
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                /// <summary>Loan identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct LoanId(System.Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Copies.Identifiers
+            {
+                /// <summary>Copy identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct CopyId(System.Guid Value);
+            }
+            """;
+
+        AssertCompiles("DomainEventsObjectPayloadProbe", [support, .. files.Select(file => file.Content)]);
+    }
+
+    /// <summary>A standalone payload name that would equal a positional property name of the event takes the next unique name, and the event with its payload compiles cleanly.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StandalonePayloadNameNeverCollidesWithAPositionalPropertyName()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "borrower", "type": "object", "meaning": "The borrower who took the copy.", "fields": [{"name": "readerId", "type": "id", "identifies": "aggregate/lending.reader"}]}, {"name": "loanLoanBorrowedDomainEventBorrower", "type": "text"}]}"""));
+
+        var files = DomainEventPlanFiles(model);
+
+        Assert.Equal(2, files.Count);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventBorrower2.generated.cs"), files[1].AbsolutePath);
+        Assert.Contains(
+            "    LoanLoanBorrowedDomainEventBorrower2 Borrower,\n"
+            + "    string LoanLoanBorrowedDomainEventBorrower) : IDomainEvent;\n",
+            files[0].Content);
+        Assert.Contains("internal sealed record LoanLoanBorrowedDomainEventBorrower2(", files[1].Content);
+
+        var support = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Domain event marker.</summary>
+                public interface IDomainEvent;
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                /// <summary>Loan identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct LoanId(System.Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Readers.Identifiers
+            {
+                /// <summary>Reader identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct ReaderId(System.Guid Value);
+            }
+            """;
+
+        AssertCompiles("DomainEventsPayloadNameProbe", [support, .. files.Select(file => file.Content)]);
+    }
+
+    /// <summary>A hand-written file declaring one standalone payload type suppresses only that payload file, while bypassing suppression or deleting that file in the active pass renders it again and the sibling payload still renders.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenPayloadDeclarationSuppressesOnlyItsPayloadFileUnlessBypassedOrDeleted()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """{"meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}, {"name": "borrower", "type": "object", "meaning": "The borrower who took the copy.", "fields": [{"name": "readerId", "type": "id", "identifies": "aggregate/lending.reader"}, {"name": "joinedOn", "type": "date"}]}, {"name": "receipt", "type": "object", "meaning": "The receipt of the loan.", "fields": []}]}"""));
+        var eventsFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Events");
+        Directory.CreateDirectory(eventsFolder);
+        var handWrittenPath = Path.Combine(eventsFolder, "LoanLoanBorrowedDomainEventBorrower.cs");
+        File.WriteAllText(
+            handWrittenPath,
+            """
+            using System;
+            using Library.Lending.Domain.Readers.Identifiers;
+
+            namespace Library.Lending.Domain.Loans.Events;
+
+            /// <summary>The borrower who took the copy.</summary>
+            internal sealed record LoanLoanBorrowedDomainEventBorrower(ReaderId ReaderId, DateOnly JoinedOn);
+            """);
+
+        var suppressed = DomainEventPlanFiles(model);
+
+        Assert.Equal(2, suppressed.Count);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEvent.generated.cs"), suppressed[0].AbsolutePath);
+        Assert.EndsWith(Path.Combine("Loans", "Events", "LoanLoanBorrowedDomainEventReceipt.generated.cs"), suppressed[1].AbsolutePath);
+        Assert.DoesNotContain(suppressed, file => file.AbsolutePath.EndsWith("LoanLoanBorrowedDomainEventBorrower.generated.cs", StringComparison.Ordinal));
+
+        var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true))
+            .Files
+            .Where(file => file.AbsolutePath.Contains(Path.Combine("Loans", "Events"), StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(3, bypassed.Count);
+
+        var afterDeletion = SyncPlan.Build(
+                model,
+                new SyncPlan.SyncBuildOptions(DeletedPaths: new HashSet<string> { Path.GetFullPath(handWrittenPath) }))
+            .Files
+            .Where(file => file.AbsolutePath.Contains(Path.Combine("Loans", "Events"), StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(3, afterDeletion.Count);
+    }
+
+    /// <summary>The standalone payload renderer rejects a scalar field and renders an empty payload as a record with no parameter list.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StandalonePayloadRendererRejectsScalarFieldsAndRendersEmptyPayloads()
+    {
+        Assert.Throws<ArgumentException>(
+            () => DomainEventsRenderer.RenderStandalonePayloadDotnet(
+                new DomainEventsRenderer.DomainEventField("note", "string"),
+                "Library.Lending.Domain.Loans.Events"));
+
+        var text = DomainEventsRenderer.RenderStandalonePayloadDotnet(
+            new DomainEventsRenderer.DomainEventField(
+                "receipt",
+                "LoanLoanBorrowedDomainEventReceipt",
+                NestedFields: [],
+                NestedTypeName: "LoanLoanBorrowedDomainEventReceipt",
+                Meaning: "The receipt of the loan."),
+            "Library.Lending.Domain.Loans.Events");
+
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Events;", text);
+        Assert.Contains("/// <summary>The receipt of the loan.</summary>", text);
+        Assert.Contains("internal sealed record LoanLoanBorrowedDomainEventReceipt;", text);
+        Assert.DoesNotContain("IDomainEvent", text, StringComparison.Ordinal);
     }
 
     /// <summary>Compiles C# sources with nullable reference types and warnings-as-errors, asserting zero diagnostics.</summary>
@@ -518,6 +765,20 @@ public sealed class DomainEventsSyncTests
     /// <returns>The domain event shell files the plan renders.</returns>
     private static List<SyncPlan.SyncedFile> DomainEventFiles(LiteSpec.Cli.Model.ProjectModel model) =>
         [.. SyncPlan.Build(model).Files.Where(file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal))];
+
+    /// <summary>The generated domain event and standalone payload files of one sync plan under the Loans Events folder, in plan order.</summary>
+    /// <param name="model">The built project model the plan renders from.</param>
+    /// <returns>The Loans Events generated files the plan renders.</returns>
+    private static List<SyncPlan.SyncedFile> DomainEventPlanFiles(LiteSpec.Cli.Model.ProjectModel model) =>
+        [.. SyncPlan.Build(model).Files.Where(file =>
+            file.AbsolutePath.Contains(Path.Combine("Loans", "Events") + Path.DirectorySeparatorChar, StringComparison.Ordinal))];
+
+    /// <summary>Counts the non-overlapping occurrences of one text in another.</summary>
+    /// <param name="text">The text to search.</param>
+    /// <param name="needle">The text to count.</param>
+    /// <returns>The occurrence count.</returns>
+    private static int CountOf(string text, string needle) =>
+        text.Split(needle, StringSplitOptions.None).Length - 1;
 
     /// <summary>One domain event record with the given identifier, module folder and derived mark, holding the JSON fields as written.</summary>
     /// <param name="id">The domain event record identifier.</param>

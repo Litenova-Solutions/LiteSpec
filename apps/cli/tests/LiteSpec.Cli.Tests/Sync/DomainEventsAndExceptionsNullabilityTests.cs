@@ -243,7 +243,7 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         AssertCompiles("DomainExceptionsCollectProbe", [baseSource, file.Content]);
     }
 
-    /// <summary>Fields marked optional with optional true render nullable types across identifier, text, money, date, list and object fields, including inside the nested record, while a required field stays non-nullable.</summary>
+    /// <summary>Fields marked optional with optional true render nullable types across identifier, text, money, date, list and object fields, including inside the standalone payload record, while a required field stays non-nullable.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void OptionalTrueFieldsRenderNullableTypesAtPlanLevel()
@@ -283,16 +283,19 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
             + "    Money? Fee,\n"
             + "    DateOnly? DueDate,\n"
             + "    IReadOnlyList<string>? Tags,\n"
-            + "    LoanLoanReviewedDomainEvent.Reviewer? Reviewer) : IDomainEvent\n{\n",
-            file.Content);
-        Assert.Contains(
-            "    /// <summary>The reviewer of the loan.</summary>\n"
-            + "    internal sealed record Reviewer(\n"
-            + "        string? Comment,\n"
-            + "        int Score);",
+            + "    LoanLoanReviewedDomainEventReviewer? Reviewer) : IDomainEvent;\n",
             file.Content);
         Assert.DoesNotContain("LoanId?", file.Content, StringComparison.Ordinal);
-        Assert.DoesNotContain("int? Score", file.Content, StringComparison.Ordinal);
+
+        var reviewer = PlanFile(model, "LoanLoanReviewedDomainEventReviewer.generated.cs");
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Events;", reviewer.Content);
+        Assert.Contains(
+            "/// <summary>The reviewer of the loan.</summary>\n"
+            + "internal sealed record LoanLoanReviewedDomainEventReviewer(\n"
+            + "    string? Comment,\n"
+            + "    int Score);",
+            reviewer.Content);
+        Assert.DoesNotContain("int? Score", reviewer.Content, StringComparison.Ordinal);
     }
 
     /// <summary>List fields marked optional with optional true render a nullable list type, and an optional list item or row field renders a nullable item type inside the list.</summary>
@@ -319,23 +322,27 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
 
         var file = Assert.Single(DomainEventFiles(model));
 
-        Assert.Contains("using Library.Kernel.Values;", file.Content);
+        Assert.Contains("using System.Collections.Generic;", file.Content);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", file.Content);
+        Assert.DoesNotContain("using Library.Kernel.Values;", file.Content);
         Assert.Contains(
             "    IReadOnlyList<string?> Notes,\n"
             + "    IReadOnlyList<CopyId?>? CopyIds,\n"
-            + "    IReadOnlyList<LoanLoanBorrowedDomainEvent.LineRow>? Lines) : IDomainEvent\n{\n",
+            + "    IReadOnlyList<LoanLoanBorrowedDomainEventLineRow>? Lines) : IDomainEvent;\n",
             file.Content);
+
+        var lineRow = PlanFile(model, "LoanLoanBorrowedDomainEventLineRow.generated.cs");
+        Assert.Contains("using Library.Kernel.Values;", lineRow.Content);
         Assert.Contains(
-            "    /// <summary>The lines of the loan.</summary>\n"
-            + "    internal sealed record LineRow(\n"
-            + "        string Label,\n"
-            + "        Money? Amount);",
-            file.Content);
-        Assert.DoesNotContain("string? Label", file.Content, StringComparison.Ordinal);
+            "/// <summary>The lines of the loan.</summary>\n"
+            + "internal sealed record LoanLoanBorrowedDomainEventLineRow(\n"
+            + "    string Label,\n"
+            + "    Money? Amount);",
+            lineRow.Content);
+        Assert.DoesNotContain("string? Label", lineRow.Content, StringComparison.Ordinal);
     }
 
-    /// <summary>A rendered domain event with optional true fields, a required false field, and an optional list of row records compiles cleanly with nullable reference types and warnings as errors.</summary>
+    /// <summary>A rendered domain event with optional true fields, a required false field, and an optional list of standalone row records compiles cleanly with nullable reference types and warnings as errors.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void RenderedEventWithOptionalTrueFieldsCompilesWithZeroDiagnostics()
@@ -359,7 +366,12 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
                 }
                 """));
 
-        var file = Assert.Single(DomainEventFiles(model));
+        var files = DomainEventPlanFiles(model);
+
+        Assert.Equal(2, files.Count);
+        Assert.EndsWith(
+            Path.Combine("Loans", "Events", "LoanLoanReviewedDomainEventReviewLineRow.generated.cs"),
+            files[1].AbsolutePath);
         var support = """
             namespace Library.Kernel.Domain
             {
@@ -389,7 +401,62 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
             }
             """;
 
-        AssertCompiles("DomainEventsNullabilityProbe", support, file.Content);
+        AssertCompiles("DomainEventsNullabilityProbe", [support, .. files.Select(file => file.Content)]);
+    }
+
+    /// <summary>A domain event with an object-typed field whose name matches its payload name compiles cleanly with zero errors as standalone top-level records, including the payload fields marked optional.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ObjectPayloadEventWithOptionalFieldsCompilesWithZeroErrors()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            EventRecord(
+                "domain-event/loan.loan-borrowed",
+                "lending",
+                """
+                {
+                  "meaning": "A copy was lent.",
+                  "fields": [
+                    {"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan", "required": true},
+                    {"name": "address", "type": "object", "meaning": "The address the copy was sent to.", "optional": true, "fields": [{"name": "street", "type": "text", "optional": true}, {"name": "copyId", "type": "id", "identifies": "aggregate/lending.copy", "required": true}]}
+                  ]
+                }
+                """));
+
+        var files = DomainEventPlanFiles(model);
+
+        Assert.Equal(2, files.Count);
+        Assert.Contains("LoanLoanBorrowedDomainEventAddress? Address", files[0].Content);
+        Assert.Contains(
+            "internal sealed record LoanLoanBorrowedDomainEventAddress(\n"
+            + "    string? Street,\n"
+            + "    CopyId CopyId);",
+            files[1].Content);
+        var support = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Domain event marker.</summary>
+                public interface IDomainEvent;
+            }
+
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                /// <summary>Loan identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct LoanId(System.Guid Value);
+            }
+
+            namespace Library.Lending.Domain.Copies.Identifiers
+            {
+                /// <summary>Copy identifier.</summary>
+                /// <param name="Value">Raw value.</param>
+                public readonly record struct CopyId(System.Guid Value);
+            }
+            """;
+
+        AssertCompiles("DomainEventsObjectPayloadNullabilityProbe", [support, .. files.Select(file => file.Content)]);
     }
 
     /// <summary>Compiles C# sources with nullable reference types and warnings-as-errors, asserting zero diagnostics.</summary>
@@ -443,6 +510,20 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
     /// <returns>The domain event shell files the plan renders.</returns>
     private static List<SyncPlan.SyncedFile> DomainEventFiles(ProjectModel model) =>
         [.. SyncPlan.Build(model).Files.Where(file => file.AbsolutePath.EndsWith("DomainEvent.generated.cs", StringComparison.Ordinal))];
+
+    /// <summary>The generated domain event and standalone payload files of one sync plan under the Loans Events folder, in plan order.</summary>
+    /// <param name="model">The built project model the plan renders from.</param>
+    /// <returns>The Loans Events generated files the plan renders.</returns>
+    private static List<SyncPlan.SyncedFile> DomainEventPlanFiles(ProjectModel model) =>
+        [.. SyncPlan.Build(model).Files.Where(file =>
+            file.AbsolutePath.Contains(Path.Combine("Loans", "Events") + Path.DirectorySeparatorChar, StringComparison.Ordinal))];
+
+    /// <summary>The one generated plan file with the given file name.</summary>
+    /// <param name="model">The built project model the plan renders from.</param>
+    /// <param name="fileName">The generated file name to find.</param>
+    /// <returns>The plan file with that name.</returns>
+    private static SyncPlan.SyncedFile PlanFile(ProjectModel model, string fileName) =>
+        Assert.Single(DomainEventPlanFiles(model), file => file.AbsolutePath.EndsWith(fileName, StringComparison.Ordinal));
 
     /// <summary>One domain event record with the given identifier and module folder, holding the JSON fields as written.</summary>
     /// <param name="id">The domain event record identifier.</param>

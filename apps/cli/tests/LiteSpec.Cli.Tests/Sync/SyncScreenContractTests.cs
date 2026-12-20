@@ -1,3 +1,6 @@
+using LiteSpec.Cli.Model;
+using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
 
@@ -834,5 +837,88 @@ public sealed class SyncScreenContractTests
         Assert.Contains("export type ProofPlane = \"domain\" | \"integration\" | \"http\" | \"live\";", records);
         Assert.Contains("export function proves(id: ProofTargetId, plane?: ProofPlane)", records);
         Assert.Contains("export function screen(id: ScreenId)", records);
+    }
+
+    /// <summary>The split screen contract files carry each screen contract in its own module, with the barrel assembling the screens map and the shared module holding the shared types.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SplitScreenContractFilesCarryEachScreenContract()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        SyncCommandTests.ReplaceFrontends(temp.Path);
+        SyncCommandTests.MakeBrowserEntryPoint(temp.Path);
+        SyncCommandTests.WriteQueryRecord(temp.Path, "read-loan", """
+            type: use-case
+            id: use-case/lending.read-loan
+            title: Read loan
+            kind: query
+            access:
+              grant: permission/read-loans
+              tenant: own
+            via:
+            - entry-point/library-app
+            inputs:
+            - name: loan
+              meaning: The loan to read.
+              type: id
+              identifies: aggregate/lending.loan
+              required: true
+              origin: caller
+              classification: internal
+            outputs:
+              include:
+                loan:
+                  fields:
+                  - name: dueDate
+                    type: date
+                    required: true
+                    meaning: The day the loan is due.
+                  - name: state
+                    type: choice
+                    choices:
+                    - Active
+                    - Returned
+                    required: true
+                    meaning: The loan state.
+                  classification: internal
+                  reads:
+                  - aggregate/lending.loan
+                  freshness:
+                    mode: immediate
+            audit:
+              exemptBecause: Read-only query whose output contains no sensitive personal data export.
+            steps:
+            - statement: The reader opens one loan.
+            results:
+            - id: result/read-loan.read
+              title: Read
+              outcome: success
+              meaning: The loan is read.
+            """);
+        SyncCommandTests.WriteScreenRecord(
+            temp.Path,
+            "loan-record",
+            "/loans/{loanId}",
+            "detail",
+            ["use-case/lending.read-loan"]);
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
+
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var frontend = model.Config.Frontends.First(candidate => candidate.Platform == "svelte");
+        var errors = new List<string>();
+        var contracts = SyncPlan.ScreenContracts(model, frontend, errors);
+        var files = ScreenContractsRenderer.RenderFiles(contracts, SyncPlan.EntryPointFormatsOf(model, frontend));
+
+        Assert.Empty(errors);
+        var barrel = Assert.Single(files, file => file.RelativePath == "screen-contracts.generated.ts");
+        var shared = Assert.Single(files, file => file.RelativePath == "screen-contracts/shared.generated.ts");
+        var detail = Assert.Single(files, file => file.RelativePath == "screen-contracts/library-app-loan-record.generated.ts");
+        Assert.Contains("\"screen/library-app.loan-record\": libraryAppLoanRecordContract,", barrel.Content);
+        Assert.Contains("export type ScreenId = keyof typeof screens;", shared.Content);
+        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loanId\",", detail.Content);
+        Assert.Contains("{ name: \"dueDate\", kind: \"date\" },", detail.Content);
+        Assert.Contains("export type LoanRecordDetail = Record<typeof libraryAppLoanRecordContract[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", detail.Content);
+        Assert.DoesNotContain("read: \"use-case/lending.read-loan\"", barrel.Content);
     }
 }

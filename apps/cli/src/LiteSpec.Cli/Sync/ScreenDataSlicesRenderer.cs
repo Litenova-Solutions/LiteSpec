@@ -12,11 +12,15 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the continuous screen data slices a screen record declares: per screen one
-///     <c>queries.generated.ts</c> with a typed query-options builder per offered query calling the
-///     generated HeyAPI options directly, the screen permission tuple and the hook contract
-///     re-exports; one <c>commands.generated.ts</c> with a mutation-options builder per offered
-///     command spreading the generated HeyAPI mutation, explicit invalidations of the queries it
-///     writes through, and an exhaustive refusal copy switch per command; one
+///     <c>permissions.generated.ts</c> module holding the screen permission tuple when the screen
+///     declares permissions, one <c>queries/{use-case}.generated.ts</c> module per offered query
+///     with its typed query-options builder calling the generated HeyAPI options directly and its
+///     hook contract re-exports, and the thin <c>queries.generated.ts</c> compatibility barrel
+///     re-exporting them; one <c>commands/{use-case}.generated.ts</c> module per offered command
+///     with its mutation-options builder spreading the generated HeyAPI mutation, explicit
+///     invalidations of the queries it writes through, and its exhaustive refusal copy switch,
+///     plus the thin <c>commands.generated.ts</c> compatibility barrel carrying the mutation
+///     facet mark; one
 ///     <c>prefetch.generated.ts</c> warming every offered query; and the route loader
 ///     <c>+page.ts</c> beside the screen page. The slice files import the generated HeyAPI
 ///     options and the use-case hook contracts directly in single import blocks, so no
@@ -166,15 +170,11 @@ static class ScreenDataSlicesRenderer
                 }
 
                 var sliceFolder = SliceFolderOf(model, target, contract.Id);
-                files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(sliceFolder, "queries.generated.ts"),
-                    RenderQueries(contract, audience, queries, queryBuilders, sliceFolder, hooksFile, svelteQueryFile, tanStackExports)));
+                AddQueryFiles(files, contract, audience, queries, queryBuilders, sliceFolder, hooksFile, svelteQueryFile, tanStackExports);
 
                 if (!restricted && commands.Count > 0)
                 {
-                    files.Add(new SyncPlan.SyncedFile(
-                        Path.Combine(sliceFolder, "commands.generated.ts"),
-                        RenderCommands(contract, commands, sliceFolder, hooksFile, svelteQueryFile, tanStackExports)));
+                    AddCommandFiles(files, commands, sliceFolder, hooksFile, svelteQueryFile, tanStackExports);
                 }
 
                 if (queryBuilders && queries.Count > 0)
@@ -314,7 +314,8 @@ static class ScreenDataSlicesRenderer
         return blocked;
     }
 
-    /// <summary>Renders one <c>queries.generated.ts</c>: the permission tuple of the screen and, when query builders are emitted, one typed options builder per offered query calling the HeyAPI options directly, with the hook contract, key factory and refusal code of each query re-exported.</summary>
+    /// <summary>Adds the split query files of one screen: the permission tuple module when the screen declares permissions, one module per offered query under <c>queries/</c> when query builders are emitted, and the thin <c>queries.generated.ts</c> compatibility barrel re-exporting them (or, when no query builders are emitted, the route parameter helpers beside the permissions re-export).</summary>
+    /// <param name="files">The output list to append generated files to.</param>
     /// <param name="contract">The screen contract.</param>
     /// <param name="audience">The serving frontend audience profile.</param>
     /// <param name="queries">Every offered query of the screen, in contract order.</param>
@@ -323,8 +324,8 @@ static class ScreenDataSlicesRenderer
     /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
     /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
     /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
-    /// <returns>The file text with LF line endings.</returns>
-    private static string RenderQueries(
+    private static void AddQueryFiles(
+        List<SyncPlan.SyncedFile> files,
         ScreenContractsRenderer.ScreenContract contract,
         string audience,
         List<QuerySlice> queries,
@@ -334,67 +335,145 @@ static class ScreenDataSlicesRenderer
         string svelteQueryFile,
         IReadOnlySet<string>? tanStackExports)
     {
-        var folder = ScreenScaffoldRender.FolderOf(contract.Id);
-        var screenCamel = SyncNaming.Camel(folder);
-        var lines = HeaderLines();
+        var hasPermissions = contract.Permissions.Count > 0;
+
+        if (hasPermissions)
+        {
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(sliceFolder, "permissions.generated.ts"),
+                RenderPermissions(contract)));
+        }
 
         if (!queryBuilders)
         {
-            lines.AddRange(RouteHelperLines(contract));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(sliceFolder, "queries.generated.ts"),
+                RenderRestrictedQueries(contract, hasPermissions)));
+            return;
         }
-        else if (queries.Count > 0)
+
+        var queryFolder = Path.Combine(sliceFolder, "queries");
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var stems = new List<string>(queries.Count);
+
+        foreach (var query in queries)
         {
-            var svelteQueryImport = RelativeImport(sliceFolder, svelteQueryFile);
-            var hooksImport = RelativeImport(sliceFolder, hooksFile);
-            var optionsImports = queries
-                .Where(query => HasQueryOptions(query, tanStackExports))
-                .Select(query => $"{query.OperationCamel}Options")
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
-
-            if (optionsImports.Count > 0)
-            {
-                lines.Add("import {");
-
-                foreach (var optionImport in optionsImports)
-                {
-                    lines.Add($"  {optionImport},");
-                }
-
-                lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
-            }
-
-            lines.Add("import {");
-
-            foreach (var query in queries)
-            {
-                lines.Add($"  {query.Camel}Contract,");
-                lines.Add($"  {query.Camel}Keys,");
-            }
-
-            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
-            lines.Add("import type {");
-
-            foreach (var query in queries)
-            {
-                lines.Add($"  {query.Pascal}RefusalCode,");
-            }
-
-            lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+            var stem = UniqueFileStem(query.Camel, taken);
+            stems.Add(stem);
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(queryFolder, stem + ".generated.ts"),
+                RenderQuerySlice(query, audience, queryFolder, hooksFile, svelteQueryFile, HasQueryOptions(query, tanStackExports))));
         }
 
+        files.Add(new SyncPlan.SyncedFile(
+            Path.Combine(sliceFolder, "queries.generated.ts"),
+            RenderQueriesBarrel(hasPermissions, stems)));
+    }
+
+    /// <summary>Renders <c>permissions.generated.ts</c>: the permission tuple of one screen.</summary>
+    /// <param name="contract">The screen contract.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderPermissions(ScreenContractsRenderer.ScreenContract contract)
+    {
+        var folder = ScreenScaffoldRender.FolderOf(contract.Id);
+        var screenCamel = SyncNaming.Camel(folder);
+        var lines = HeaderLines();
         lines.Add("");
         lines.Add($"export const {screenCamel}Permissions = [{StringList(contract.Permissions)}] as const;");
+        return string.Join('\n', lines) + "\n";
+    }
 
-        if (queryBuilders)
+    /// <summary>Renders one per-query module under <c>queries/</c>: its typed parameter interface, its options builder typed from HeyAPI <c>Parameters&lt;typeof *Options&gt;[0]</c> (or fallback key factory when absent), and its hook re-exports.</summary>
+    /// <param name="query">The offered query.</param>
+    /// <param name="audience">The serving frontend audience profile.</param>
+    /// <param name="queryFolder">The absolute <c>queries/</c> folder of the screen slice.</param>
+    /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
+    /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
+    /// <param name="hasOptions">Whether <c>{op}Options</c> exists in <c>@tanstack/svelte-query.gen.ts</c>.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderQuerySlice(
+        QuerySlice query,
+        string audience,
+        string queryFolder,
+        string hooksFile,
+        string svelteQueryFile,
+        bool hasOptions)
+    {
+        var lines = HeaderLines();
+
+        if (hasOptions)
         {
-            foreach (var query in queries)
-            {
-                lines.AddRange(QueryFunctionLines(query, audience, HasQueryOptions(query, tanStackExports)));
-            }
+            lines.Add("import {");
+            lines.Add($"  {query.OperationCamel}Options,");
+            lines.Add("} from \"" + SyncNaming.EscapeLiteral(RelativeImport(queryFolder, svelteQueryFile)) + "\";");
+        }
+
+        var hooksImport = RelativeImport(queryFolder, hooksFile);
+        lines.Add("import {");
+        lines.Add($"  {query.Camel}Contract,");
+        lines.Add($"  {query.Camel}Keys,");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+        lines.Add("import type {");
+        lines.Add($"  {query.Pascal}RefusalCode,");
+        lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+        lines.AddRange(QueryFunctionLines(query, audience, hasOptions));
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders the thin <c>queries.generated.ts</c> compatibility barrel: re-exports of the permission tuple module and every per-query module, in contract order.</summary>
+    /// <param name="hasPermissions">Whether a permissions module was emitted for the screen.</param>
+    /// <param name="stems">The file stems of the per-query modules, in contract order.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderQueriesBarrel(bool hasPermissions, List<string> stems)
+    {
+        var lines = HeaderLines();
+        var exports = new List<string>();
+
+        if (hasPermissions)
+        {
+            exports.Add("export * from \"./permissions.generated\";");
+        }
+
+        foreach (var stem in stems)
+        {
+            exports.Add($"export * from \"./queries/{stem}.generated\";");
+        }
+
+        if (exports.Count > 0)
+        {
+            lines.Add("");
+            lines.AddRange(exports);
         }
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>Renders <c>queries.generated.ts</c> for a screen that emits no query builders: the typed route parameter helpers and, when the screen declares permissions, the re-export of its permission tuple module.</summary>
+    /// <param name="contract">The screen contract.</param>
+    /// <param name="hasPermissions">Whether a permissions module was emitted for the screen.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderRestrictedQueries(ScreenContractsRenderer.ScreenContract contract, bool hasPermissions)
+    {
+        var lines = HeaderLines();
+        lines.AddRange(RouteHelperLines(contract));
+
+        if (hasPermissions)
+        {
+            lines.Add("");
+            lines.Add("export * from \"./permissions.generated\";");
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The unique kebab-case file stem of one use-case export base within one split folder: the kebab form of the camelCase base, or the base with the lowest free numeric suffix when another module already took it.</summary>
+    /// <param name="camel">The camelCase export base of the use case.</param>
+    /// <param name="taken">The file stems already used in the folder, appended in place.</param>
+    /// <returns>The unique file stem.</returns>
+    private static string UniqueFileStem(string camel, HashSet<string> taken)
+    {
+        var stem = SyncNaming.Kebab(camel);
+        return SyncNaming.UniqueName(stem.Length > 0 ? stem : "value", taken);
     }
 
     /// <summary>Whether <c>@tanstack/svelte-query.gen.ts</c> exports <c>{op}Options</c> for <paramref name="query" /> (always true when the file is absent on disk).</summary>
@@ -542,79 +621,103 @@ static class ScreenDataSlicesRenderer
         return lines;
     }
 
-    /// <summary>Renders one <c>commands.generated.ts</c>: the mutation facet marks of the offered commands, one mutation-options builder per command spreading the HeyAPI mutation when present and invalidating every listed query explicitly, and the refusal code reader and exhaustive refusal copy of each command.</summary>
-    /// <param name="contract">The screen contract.</param>
+    /// <summary>Adds the split command files of one screen: one module per offered command under <c>commands/</c> and the thin <c>commands.generated.ts</c> compatibility barrel carrying the mutation facet mark and re-exporting every per-command module.</summary>
+    /// <param name="files">The output list to append generated files to.</param>
     /// <param name="commands">Every offered command of the screen, in contract order.</param>
     /// <param name="sliceFolder">The absolute slice folder of the screen.</param>
     /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
     /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
     /// <param name="tanStackExports">Exported symbol names from <c>@tanstack/svelte-query.gen.ts</c>, or null when absent on disk.</param>
-    /// <returns>The file text with LF line endings.</returns>
-    private static string RenderCommands(
-        ScreenContractsRenderer.ScreenContract contract,
-        IReadOnlyList<CommandSlice> commands,
+    private static void AddCommandFiles(
+        List<SyncPlan.SyncedFile> files,
+        List<CommandSlice> commands,
         string sliceFolder,
         string hooksFile,
         string svelteQueryFile,
         IReadOnlySet<string>? tanStackExports)
     {
-        var svelteQueryImport = RelativeImport(sliceFolder, svelteQueryFile);
-        var hooksImport = RelativeImport(sliceFolder, hooksFile);
-        var lines = HeaderLines();
-        lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
-        var mutationImports = commands
-            .Where(command => HasCommandMutation(command, tanStackExports))
-            .Select(command => $"{command.OperationCamel}Mutation")
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        var commandFolder = Path.Combine(sliceFolder, "commands");
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var stems = new List<string>(commands.Count);
 
-        if (mutationImports.Count > 0)
+        foreach (var command in commands)
         {
-            lines.Add("import {");
-
-            foreach (var mutationImport in mutationImports)
-            {
-                lines.Add($"  {mutationImport},");
-            }
-
-            lines.Add("} from \"" + SyncNaming.EscapeLiteral(svelteQueryImport) + "\";");
+            var stem = UniqueFileStem(command.Camel, taken);
+            stems.Add(stem);
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(commandFolder, stem + ".generated.ts"),
+                RenderCommandSlice(command, commandFolder, hooksFile, svelteQueryFile, HasCommandMutation(command, tanStackExports))));
         }
 
-        var invalidated = commands
-            .SelectMany(command => command.Invalidates)
-            .GroupBy(query => query.Camel, StringComparer.Ordinal)
-            .Select(group => group.First())
-            .OrderBy(query => query.UseCaseId, StringComparer.Ordinal)
-            .ToList();
+        files.Add(new SyncPlan.SyncedFile(
+            Path.Combine(sliceFolder, "commands.generated.ts"),
+            RenderCommandsBarrel(commands, stems)));
+    }
 
-        if (invalidated.Count > 0)
+    /// <summary>Renders one per-command module under <c>commands/</c>: its mutation-options builder spreading the HeyAPI mutation when present and invalidating every listed query explicitly, its refusal code reader, and its exhaustive refusal copy switch.</summary>
+    /// <param name="command">The offered command.</param>
+    /// <param name="commandFolder">The absolute <c>commands/</c> folder of the screen slice.</param>
+    /// <param name="hooksFile">The absolute path of the generated use-case hooks file.</param>
+    /// <param name="svelteQueryFile">The absolute path of the HeyAPI generated TanStack Svelte Query file.</param>
+    /// <param name="hasMutation">Whether <c>{op}Mutation</c> exists in <c>@tanstack/svelte-query.gen.ts</c>.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderCommandSlice(
+        CommandSlice command,
+        string commandFolder,
+        string hooksFile,
+        string svelteQueryFile,
+        bool hasMutation)
+    {
+        var lines = HeaderLines();
+        lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
+
+        if (hasMutation)
         {
             lines.Add("import {");
+            lines.Add($"  {command.OperationCamel}Mutation,");
+            lines.Add("} from \"" + SyncNaming.EscapeLiteral(RelativeImport(commandFolder, svelteQueryFile)) + "\";");
+        }
 
-            foreach (var query in invalidated)
+        var hooksImport = RelativeImport(commandFolder, hooksFile);
+
+        if (command.Invalidates.Count > 0)
+        {
+            lines.Add("import {");
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+
+            foreach (var query in command.Invalidates)
             {
-                lines.Add($"  {query.Camel}Keys,");
+                if (seen.Add(query.Camel))
+                {
+                    lines.Add($"  {query.Camel}Keys,");
+                }
             }
 
             lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
         }
 
         lines.Add("import type {");
-
-        foreach (var command in commands)
-        {
-            lines.Add($"  {command.Pascal}RefusalCode,");
-        }
-
+        lines.Add($"  {command.Pascal}RefusalCode,");
         lines.Add($"}} from \"{SyncNaming.EscapeLiteral(hooksImport)}\";");
+        lines.AddRange(CommandFunctionLines(command, hasMutation));
+        return string.Join('\n', lines) + "\n";
+    }
 
+    /// <summary>Renders the thin <c>commands.generated.ts</c> compatibility barrel: the mutation facet mark of the offered commands and one re-export per per-command module, in contract order.</summary>
+    /// <param name="commands">Every offered command of the screen, in contract order.</param>
+    /// <param name="stems">The file stems of the per-command modules, in contract order.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderCommandsBarrel(List<CommandSlice> commands, List<string> stems)
+    {
+        var lines = HeaderLines();
         var marks = commands.Select(command => $"\"{SyncNaming.EscapeLiteral(command.UseCaseId)}#mutation\"");
         lines.Add("");
         lines.Add($"export const litespec = {{ implements: [{string.Join(", ", marks)}] }} as const;");
+        lines.Add("");
 
-        foreach (var command in commands)
+        foreach (var stem in stems)
         {
-            lines.AddRange(CommandFunctionLines(command, HasCommandMutation(command, tanStackExports)));
+            lines.Add($"export * from \"./commands/{stem}.generated\";");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -703,7 +806,7 @@ static class ScreenDataSlicesRenderer
                 lines.Add($"  {query.Camel}QueryOptions,");
             }
 
-            lines.Add("} from \"./queries.generated.ts\";");
+            lines.Add("} from \"./queries.generated\";");
         }
 
         lines.Add("");
@@ -2083,6 +2186,11 @@ static class ScreenDataSlicesRenderer
     {
         var relative = Path.GetRelativePath(Path.GetFullPath(fromDirectory), Path.GetFullPath(toFile))
             .Replace('\\', '/');
+        if (relative.EndsWith(".ts", StringComparison.Ordinal))
+        {
+            relative = relative[..^3];
+        }
+
         return relative.StartsWith("./", StringComparison.Ordinal) || relative.StartsWith("../", StringComparison.Ordinal)
             ? relative
             : "./" + relative;

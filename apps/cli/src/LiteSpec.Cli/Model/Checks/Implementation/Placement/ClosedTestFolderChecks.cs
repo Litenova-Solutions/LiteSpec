@@ -1141,13 +1141,19 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder of one Support folder outside its grouping folders, and the folder itself when more than 12 hand-written C# files sit directly in it; synced <c>.generated.cs</c> files do not count toward the limit.</summary>
+    /// <summary>Reports every subfolder of one Support folder outside its grouping folders, and the folder itself when more than 12 hand-written C# files sit directly in it; synced <c>.generated.cs</c> files do not count toward the limit. The OutboxDelegates folder holds the standalone generated delegate files of the outbox test harness.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="folder">The absolute Support folder.</param>
     private static void CheckSupport(Context context, string folder)
     {
         foreach (var child in ChildFolders(folder))
         {
+            if (string.Equals(Path.GetFileName(child), "OutboxDelegates", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckOutboxDelegates(context, child);
+                continue;
+            }
+
             if (!SupportGroups.Contains(Path.GetFileName(child)))
             {
                 Drift(context, child, $"Folder '{Relative(context, child)}' sits in Support/, which holds only Host/, Outbox/, Ports/, Drivers/ and World/ grouping folders.");
@@ -1160,6 +1166,25 @@ internal static class ClosedTestFolderChecks
         if (count > UngroupedFileLimit)
         {
             context.Findings.Add(new Finding("folder-ungrouped", $"Folder '{Relative(context, folder)}' holds {count} C# files directly; group them into Host/, Outbox/, Ports/, Drivers/ or World/.", folder, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder under the Support OutboxDelegates folder, which holds files only, and every file in it outside the generated delegate files: each outbox harness delegate stands alone as one top-level type in its own generated file.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="folder">The absolute OutboxDelegates folder under Support.</param>
+    private static void CheckOutboxDelegates(Context context, string folder)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits in OutboxDelegates/, which holds only '*.generated.cs' files.");
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            if (!file.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                Drift(context, file, $"File '{Relative(context, file)}' sits in OutboxDelegates/, which holds only '*.generated.cs' files.");
+            }
         }
     }
 
@@ -1195,7 +1220,7 @@ internal static class ClosedTestFolderChecks
         }
     }
 
-    /// <summary>Reports every subfolder under a Scenarios folder and every file in it outside the generated scenario test files and the clonable scenario store file: the folder holds one generated file per scenario.</summary>
+    /// <summary>Reports every subfolder under a Scenarios folder and every file in it outside the generated scenario test files, their standalone record files and the clonable scenario store file: the folder holds one generated file per scenario part.</summary>
     /// <param name="context">The declared records and findings of the run.</param>
     /// <param name="folder">The absolute Scenarios folder.</param>
     private static void CheckScenarios(Context context, string folder)
@@ -1211,6 +1236,18 @@ internal static class ClosedTestFolderChecks
 
             if ((fileName.EndsWith("ScenarioTests.generated.cs", StringComparison.OrdinalIgnoreCase)
                     && fileName.Length > "ScenarioTests.generated.cs".Length)
+                || (fileName.EndsWith("ProbeOutcome.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "ProbeOutcome.generated.cs".Length)
+                || (fileName.EndsWith("ExpectedField.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "ExpectedField.generated.cs".Length)
+                || (fileName.EndsWith("ProbeStep.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "ProbeStep.generated.cs".Length)
+                || (fileName.EndsWith("ProbeRequest.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "ProbeRequest.generated.cs".Length)
+                || (fileName.EndsWith("ExampleRow.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "ExampleRow.generated.cs".Length)
+                || (fileName.EndsWith("RaceOutcome.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    && fileName.Length > "RaceOutcome.generated.cs".Length)
                 || string.Equals(fileName, "IClonableScenarioStore.generated.cs", StringComparison.OrdinalIgnoreCase))
             {
                 continue;

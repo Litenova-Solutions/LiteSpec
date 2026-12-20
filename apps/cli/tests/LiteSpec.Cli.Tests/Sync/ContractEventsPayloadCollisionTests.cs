@@ -52,6 +52,44 @@ public sealed class ContractEventsPayloadCollisionTests
         Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
     }
 
+    /// <summary>An integration event whose nested payload field is named occurred-at keeps the envelope OccurredAt property on the event record and renders the payload field inside the standalone payload record.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void IntegrationEventWithNestedOccurredAtFieldKeepsEnvelopeAndRendersPayloadParameter()
+    {
+        var contractEvent = new ContractEventsRenderer.ContractEvent(
+            "integration-event/lending.loan-borrowed",
+            "LoanBorrowedIntegrationEvent",
+            "A copy was lent to a reader, published to other contexts.",
+            [
+                new DomainEventsRenderer.DomainEventField(
+                    "borrower",
+                    "LoanBorrowedIntegrationEvent.Borrower",
+                    NestedFields:
+                    [
+                        new DomainEventsRenderer.DomainEventField("occurred-at", "DateTimeOffset"),
+                    ],
+                    NestedTypeName: "Borrower"),
+            ],
+            EventType: "loan.borrowed",
+            Source: "/lending/loans",
+            Subject: null,
+            DomainEventType: null,
+            DomainEventNamespace: null,
+            TranslatedFields: [],
+            IsIntegrationEvent: true);
+        var text = ContractEventsRenderer.RenderDotnet(contractEvent, "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
+        Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
+
+        var payload = Assert.Single(ContractEventsRenderer.PayloadFilesOf(contractEvent, "Library.Lending.Contracts.Loans.Events"));
+
+        Assert.Equal("LoanBorrowedIntegrationEventBorrower", payload.TypeName);
+        Assert.Contains("    DateTimeOffset OccurredAt);", payload.Content);
+    }
+
     /// <summary>An integration event carrying the given payload fields and no translated domain event.</summary>
     /// <param name="fields">The payload fields the integration event carries.</param>
     /// <returns>The contract event to render.</returns>

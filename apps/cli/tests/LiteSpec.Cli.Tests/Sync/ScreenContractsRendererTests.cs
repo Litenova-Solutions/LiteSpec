@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using LiteSpec.Cli.Sync;
+using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
@@ -160,12 +162,12 @@ public sealed class ScreenContractsRendererTests
         var list = new ScreenContractsRenderer.ScreenList(
             [new ScreenContractsRenderer.ScreenFilter("state", ["Submitted", "Approved"])],
             "expenseId",
-            "screen/claimwick-app.expense-record",
+            "screen/spending-app.expense-record",
             25);
         var withoutTarget = new ScreenContractsRenderer.ScreenList([], "expenseId", null, 10);
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], list),
+            new("screen/spending-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], list),
             new("screen/library-app.loan-list", "/loans", "list", "ListPage", [], [], [], ["first-use"], [], withoutTarget),
         };
 
@@ -178,7 +180,7 @@ public sealed class ScreenContractsRendererTests
             + "      ] as const,\n"
             + "      inputs: [] as const,\n"
             + "      identity: \"expenseId\",\n"
-            + "      rowOpens: \"screen/claimwick-app.expense-record\",\n"
+            + "      rowOpens: \"screen/spending-app.expense-record\",\n"
             + "      defaultLimit: 25,\n"
             + "    } as const,",
             text);
@@ -202,7 +204,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new("screen/library-app.check-in-list", "/check-ins", "list", "ListPage", [], [], [], ["first-use"], [], unpaged),
-            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], paged),
+            new("screen/spending-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], paged),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -219,11 +221,11 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.home", "/", "home", "HomePage", [], [], [], ["empty"]),
+            new("screen/spending-app.home", "/", "home", "HomePage", [], [], [], ["empty"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var home = ScreenBlockOf(text, "screen/claimwick-app.home");
+        var home = ScreenBlockOf(text, "screen/spending-app.home");
 
         Assert.DoesNotContain("list: {", home);
         Assert.DoesNotContain("columns:", home);
@@ -263,8 +265,8 @@ public sealed class ScreenContractsRendererTests
         };
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], columns),
-            new("screen/claimwick-app.home", "/", "home", "HomePage", [], [], [], ["loading"]),
+            new("screen/spending-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], columns),
+            new("screen/spending-app.home", "/", "home", "HomePage", [], [], [], ["loading"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -278,7 +280,7 @@ public sealed class ScreenContractsRendererTests
             + "    ] as const,",
             text);
         Assert.Equal(1, text.Split("    columns: [").Length - 1);
-        Assert.DoesNotContain("columns:", ScreenBlockOf(text, "screen/claimwick-app.home"));
+        Assert.DoesNotContain("columns:", ScreenBlockOf(text, "screen/spending-app.home"));
     }
 
     /// <summary>A list query that returns no fields renders an empty columns array, distinct from no list query.</summary>
@@ -341,7 +343,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-record",
+                "screen/spending-app.expense-record",
                 "/expenses/{expenseId}",
                 "detail",
                 "DetailPage",
@@ -407,7 +409,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.new-expense",
+                "screen/spending-app.new-expense",
                 "/expenses/new",
                 "form",
                 "FormPage",
@@ -452,7 +454,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-erasure",
+                "screen/spending-app.expense-erasure",
                 "/expenses/{expenseId}/erasure",
                 "form",
                 "FormPage",
@@ -489,7 +491,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.settle",
+                "screen/spending-app.settle",
                 "/settle",
                 "form",
                 "FormPage",
@@ -499,7 +501,7 @@ public sealed class ScreenContractsRendererTests
                 [],
                 Form: new ScreenContractsRenderer.ScreenCommand("use-case/spending.settle", [])),
             new(
-                "screen/claimwick-app.expense-list",
+                "screen/spending-app.expense-list",
                 "/expenses",
                 "list",
                 "ListPage",
@@ -579,7 +581,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.settings",
+                "screen/spending-app.settings",
                 "/settings",
                 "settings",
                 "SettingsPage",
@@ -607,7 +609,7 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var first = ScreenBlockOf(text, "screen/claimwick-app.settings");
+        var first = ScreenBlockOf(text, "screen/spending-app.settings");
         var empty = ScreenBlockOf(text, "screen/library-app.preferences");
 
         Assert.True(
@@ -626,7 +628,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.report",
+                "screen/spending-app.report",
                 "/reports",
                 "report",
                 "ReportPage",
@@ -643,7 +645,7 @@ public sealed class ScreenContractsRendererTests
                     ],
                     ["use-case/spending.export-expenses"])),
             new(
-                "screen/claimwick-app.expense-decision",
+                "screen/spending-app.expense-decision",
                 "/expenses/{expenseId}/decision",
                 "workbench",
                 "WorkbenchPage",
@@ -665,8 +667,8 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var report = ScreenBlockOf(text, "screen/claimwick-app.report");
-        var workbench = ScreenBlockOf(text, "screen/claimwick-app.expense-decision");
+        var report = ScreenBlockOf(text, "screen/spending-app.report");
+        var workbench = ScreenBlockOf(text, "screen/spending-app.expense-decision");
 
         Assert.Contains("      query: \"use-case/reporting.list-reimbursed-expenses\",\n", report);
         Assert.Contains("      parameters: [\n        { name: \"from\", kind: \"date\", required: false },\n      ] as const,\n", report);
@@ -727,7 +729,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-list",
+                "screen/spending-app.expense-list",
                 "/expenses",
                 "list",
                 "ListPage",
@@ -768,8 +770,8 @@ public sealed class ScreenContractsRendererTests
             "export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =\n"
             + "  C[\"list\"][\"filters\"][number][\"name\"];",
             text);
-        Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
-        Assert.Contains("export type ExpenseListFilter = FilterFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
+        Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/spending-app.expense-list\"]>;", text);
+        Assert.Contains("export type ExpenseListFilter = FilterFor<(typeof screens)[\"screen/spending-app.expense-list\"]>;", text);
         Assert.True(
             text.IndexOf("export type ScreenContract", StringComparison.Ordinal)
                 < text.IndexOf("export type ExpenseListRow", StringComparison.Ordinal),
@@ -783,7 +785,7 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.home", "/", "home", "HomePage", [], [], [], ["empty"]),
+            new("screen/spending-app.home", "/", "home", "HomePage", [], [], [], ["empty"]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
@@ -821,7 +823,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-record",
+                "screen/spending-app.expense-record",
                 "/expenses/{expenseId}",
                 "detail",
                 "DetailPage",
@@ -834,7 +836,7 @@ public sealed class ScreenContractsRendererTests
                     "expenseId",
                     [new ScreenContractsRenderer.ScreenFact("expenseId", "id")])),
             new(
-                "screen/claimwick-app.new-expense",
+                "screen/spending-app.new-expense",
                 "/expenses/new",
                 "form",
                 "FormPage",
@@ -846,7 +848,7 @@ public sealed class ScreenContractsRendererTests
                     "use-case/spending.submit-expense",
                     [new ScreenContractsRenderer.ScreenFormField("amount", "decimal", true)])),
             new(
-                "screen/claimwick-app.report",
+                "screen/spending-app.report",
                 "/reports",
                 "report",
                 "ReportPage",
@@ -863,9 +865,9 @@ public sealed class ScreenContractsRendererTests
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
 
-        Assert.Contains("export type ExpenseRecordDetail = Record<(typeof screens)[\"screen/claimwick-app.expense-record\"][\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", text);
-        Assert.Contains("export type NewExpenseFormField = (typeof screens)[\"screen/claimwick-app.new-expense\"][\"form\"][\"fields\"][number][\"name\"];", text);
-        Assert.Contains("export type ReportRow = RowFor<(typeof screens)[\"screen/claimwick-app.report\"][\"report\"]>;", text);
+        Assert.Contains("export type ExpenseRecordDetail = Record<(typeof screens)[\"screen/spending-app.expense-record\"][\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", text);
+        Assert.Contains("export type NewExpenseFormField = (typeof screens)[\"screen/spending-app.new-expense\"][\"form\"][\"fields\"][number][\"name\"];", text);
+        Assert.Contains("export type ReportRow = RowFor<(typeof screens)[\"screen/spending-app.report\"][\"report\"]>;", text);
         Assert.DoesNotContain("ExpenseRecordRow", text);
         Assert.DoesNotContain("NewExpenseRow", text);
     }
@@ -877,13 +879,13 @@ public sealed class ScreenContractsRendererTests
     {
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], [], [new ScreenContractsRenderer.ScreenColumn("expenseId", "id")]),
+            new("screen/spending-app.expense-list", "/expenses", "list", "ListPage", [], [], [], [], [new ScreenContractsRenderer.ScreenColumn("expenseId", "id")]),
             new("screen/library-app.expense-list", "/loans", "list", "ListPage", [], [], [], [], [new ScreenContractsRenderer.ScreenColumn("loanId", "id")]),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
 
-        Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/claimwick-app.expense-list\"]>;", text);
+        Assert.Contains("export type ExpenseListRow = RowFor<(typeof screens)[\"screen/spending-app.expense-list\"]>;", text);
         Assert.Contains("export type ExpenseListRow2 = RowFor<(typeof screens)[\"screen/library-app.expense-list\"]>;", text);
     }
 
@@ -904,11 +906,11 @@ public sealed class ScreenContractsRendererTests
             ]);
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
-            new("screen/claimwick-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], list),
+            new("screen/spending-app.expense-list", "/expenses", "list", "ListPage", [], [], [], ["first-use"], [], list),
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var block = ScreenBlockOf(text, "screen/claimwick-app.expense-list");
+        var block = ScreenBlockOf(text, "screen/spending-app.expense-list");
 
         Assert.Contains(
             "      inputs: [\n"
@@ -936,7 +938,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.new-expense",
+                "screen/spending-app.new-expense",
                 "/expenses/new",
                 "form",
                 "FormPage",
@@ -953,7 +955,7 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var block = ScreenBlockOf(text, "screen/claimwick-app.new-expense");
+        var block = ScreenBlockOf(text, "screen/spending-app.new-expense");
         var formsAt = block.IndexOf("    forms: [", StringComparison.Ordinal);
 
         Assert.Contains("    form: {\n      command: \"use-case/spending.submit-expense\",\n", block);
@@ -981,7 +983,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.report",
+                "screen/spending-app.report",
                 "/reports",
                 "report",
                 "ReportPage",
@@ -1002,7 +1004,7 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var block = ScreenBlockOf(text, "screen/claimwick-app.report");
+        var block = ScreenBlockOf(text, "screen/spending-app.report");
         var reportsAt = block.IndexOf("    reports: [", StringComparison.Ordinal);
 
         Assert.Contains("    report: {\n      query: \"use-case/reporting.list-reimbursed-expenses\",\n", block);
@@ -1022,7 +1024,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-decision",
+                "screen/spending-app.expense-decision",
                 "/expenses/{expenseId}/decision",
                 "workbench",
                 "WorkbenchPage",
@@ -1045,7 +1047,7 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var block = ScreenBlockOf(text, "screen/claimwick-app.expense-decision");
+        var block = ScreenBlockOf(text, "screen/spending-app.expense-decision");
 
         Assert.Contains("    workbench: {\n      decisions: [\n", block);
         Assert.Contains("          command: \"use-case/spending.approve-expense\",\n", block);
@@ -1126,7 +1128,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-decision",
+                "screen/spending-app.expense-decision",
                 "/expenses/{expenseId}/decision",
                 "workbench",
                 "WorkbenchPage",
@@ -1180,13 +1182,13 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var decision = ScreenBlockOf(text, "screen/claimwick-app.expense-decision");
+        var decision = ScreenBlockOf(text, "screen/spending-app.expense-decision");
         var loan = ScreenBlockOf(text, "screen/library-app.loan-record");
         var emptyOps = ScreenBlockOf(text, "screen/library-app.empty-ops");
         var about = ScreenBlockOf(text, "screen/library-app.about");
 
         Assert.Contains("export type RefusalUnionFor<", text);
-        Assert.Contains("export type ExpenseDecisionRefusals = RefusalUnionFor<(typeof screens)[\"screen/claimwick-app.expense-decision\"]>;", text);
+        Assert.Contains("export type ExpenseDecisionRefusals = RefusalUnionFor<(typeof screens)[\"screen/spending-app.expense-decision\"]>;", text);
         Assert.Contains("export type LoanRecordRefusals = RefusalUnionFor<(typeof screens)[\"screen/library-app.loan-record\"]>;", text);
         Assert.DoesNotContain("EmptyOpsRefusals", text);
         Assert.DoesNotContain("AboutRefusals", text);
@@ -1291,7 +1293,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.target",
+                "screen/spending-app.target",
                 "/target",
                 archetype,
                 template,
@@ -1302,7 +1304,7 @@ public sealed class ScreenContractsRendererTests
                 Shell: shellSetting),
         };
 
-        var block = ScreenBlockOf(ScreenContractsRenderer.RenderTypeScript(screens), "screen/claimwick-app.target");
+        var block = ScreenBlockOf(ScreenContractsRenderer.RenderTypeScript(screens), "screen/spending-app.target");
         var expectedLine = expectedShell is null
             ? $"    template: \"{template}\",\n    shell: null,\n"
             : $"    template: \"{template}\",\n    shell: \"{expectedShell}\",\n";
@@ -1318,7 +1320,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.bff-offline",
+                "screen/spending-app.bff-offline",
                 "/offline",
                 "form",
                 "FormPage",
@@ -1329,7 +1331,7 @@ public sealed class ScreenContractsRendererTests
                 Transport: "server-session",
                 OfflineCapable: true),
             new(
-                "screen/claimwick-app.standard",
+                "screen/spending-app.standard",
                 "/standard",
                 "list",
                 "ListPage",
@@ -1340,7 +1342,7 @@ public sealed class ScreenContractsRendererTests
                 Transport: "api-client",
                 OfflineCapable: false),
             new(
-                "screen/claimwick-app.unknown-transport",
+                "screen/spending-app.unknown-transport",
                 "/unknown",
                 "detail",
                 "DetailPage",
@@ -1352,9 +1354,9 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var bff = ScreenBlockOf(text, "screen/claimwick-app.bff-offline");
-        var standard = ScreenBlockOf(text, "screen/claimwick-app.standard");
-        var unknown = ScreenBlockOf(text, "screen/claimwick-app.unknown-transport");
+        var bff = ScreenBlockOf(text, "screen/spending-app.bff-offline");
+        var standard = ScreenBlockOf(text, "screen/spending-app.standard");
+        var unknown = ScreenBlockOf(text, "screen/spending-app.unknown-transport");
 
         Assert.Contains("    transport: \"server-session\",\n    offlineCapable: true,\n", bff);
         Assert.Contains("    transport: \"api-client\",\n    offlineCapable: false,\n", standard);
@@ -1369,7 +1371,7 @@ public sealed class ScreenContractsRendererTests
         var screens = new List<ScreenContractsRenderer.ScreenContract>
         {
             new(
-                "screen/claimwick-app.expense-list",
+                "screen/spending-app.expense-list",
                 "/expenses",
                 "list",
                 "ListPage",
@@ -1389,7 +1391,7 @@ public sealed class ScreenContractsRendererTests
                         Default: "Submitted"),
                 ]),
             new(
-                "screen/claimwick-app.empty-params",
+                "screen/spending-app.empty-params",
                 "/empty-params",
                 "list",
                 "ListPage",
@@ -1401,8 +1403,8 @@ public sealed class ScreenContractsRendererTests
         };
 
         var text = ScreenContractsRenderer.RenderTypeScript(screens);
-        var expenses = ScreenBlockOf(text, "screen/claimwick-app.expense-list");
-        var emptyParams = ScreenBlockOf(text, "screen/claimwick-app.empty-params");
+        var expenses = ScreenBlockOf(text, "screen/spending-app.expense-list");
+        var emptyParams = ScreenBlockOf(text, "screen/spending-app.empty-params");
 
         Assert.Contains(
             "    searchParameters: [\n"
@@ -1414,6 +1416,247 @@ public sealed class ScreenContractsRendererTests
             expenses);
         Assert.DoesNotContain("ignored", expenses);
         Assert.Contains("    searchParameters: [] as const,\n", emptyParams);
+    }
+
+    /// <summary>The split render emits the thin barrel, the shared module, and one module per screen holding its contract object and named aliases.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SplitRenderEmitsBarrelSharedAndPerScreenModules()
+    {
+        var formats = new ScreenContractsRenderer.EntryPointFormats(
+            "code-and-the-currency-s-own-decimals",
+            "one-form-per-table-with-the-zone-stated-once");
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/library-app.loan-list",
+                "/loans",
+                "list",
+                "ListPage",
+                ["use-case/lending.list-loans"],
+                [],
+                [],
+                ["first-use"],
+                [new ScreenContractsRenderer.ScreenColumn("loanId", "id"), new ScreenContractsRenderer.ScreenColumn("amount", "money")],
+                new ScreenContractsRenderer.ScreenList(
+                    [new ScreenContractsRenderer.ScreenFilter("state", ["Active", "Returned"])],
+                    "loanId",
+                    null,
+                    25)),
+            new(
+                "screen/library-app.loan-record",
+                "/loans/{loanId}",
+                "detail",
+                "DetailPage",
+                ["use-case/lending.read-loan"],
+                [],
+                [],
+                ["loading"],
+                Detail: new ScreenContractsRenderer.ScreenDetail(
+                    "use-case/lending.read-loan",
+                    "loanId",
+                    [new ScreenContractsRenderer.ScreenFact("loanId", "id"), new ScreenContractsRenderer.ScreenFact("dueDate", "date")])),
+        };
+
+        var files = ScreenContractsRenderer.RenderFiles(screens, formats);
+
+        Assert.Equal(
+            [
+                "screen-contracts.generated.ts",
+                "screen-contracts/shared.generated.ts",
+                "screen-contracts/library-app-loan-list.generated.ts",
+                "screen-contracts/library-app-loan-record.generated.ts",
+            ],
+            files.Select(file => file.RelativePath).ToList());
+        var barrel = files[0].Content;
+        Assert.Contains("import { libraryAppLoanListContract } from \"./screen-contracts/library-app-loan-list.generated\";", barrel);
+        Assert.Contains("export { entryPointFormats } from \"./screen-contracts/shared.generated\";", barrel);
+        Assert.Contains("export type { ColumnValue, FilterFor, MoneyValue, RefusalUnionFor, RowFor, ScreenContract, ScreenId, TemplateValue } from \"./screen-contracts/shared.generated\";", barrel);
+        Assert.Contains("export const screens = {", barrel);
+        Assert.Contains("  \"screen/library-app.loan-list\": libraryAppLoanListContract,", barrel);
+        Assert.Contains("  \"screen/library-app.loan-record\": libraryAppLoanRecordContract,", barrel);
+        Assert.Contains("export type { LoanListRow, LoanListFilter, LoanListRefusals } from \"./screen-contracts/library-app-loan-list.generated\";", barrel);
+        Assert.Contains("export type { LoanRecordDetail, LoanRecordRefusals } from \"./screen-contracts/library-app-loan-record.generated\";", barrel);
+        Assert.DoesNotContain("href:", barrel);
+        Assert.DoesNotContain("= RowFor<", barrel);
+
+        var shared = files[1].Content;
+        Assert.Contains("import type { screens } from \"../screen-contracts.generated\";", shared);
+        Assert.Contains(
+            "export const entryPointFormats = {\n"
+            + "  money: \"code-and-the-currency-s-own-decimals\",\n"
+            + "  moment: \"one-form-per-table-with-the-zone-stated-once\",\n"
+            + "} as const;",
+            shared);
+        Assert.Contains("export type ScreenId = keyof typeof screens;", shared);
+        Assert.Contains("export type MoneyValue = { amount: string; currency: string };", shared);
+        Assert.DoesNotContain("href:", shared);
+
+        var listModule = files[2].Content;
+        Assert.Contains("import type { FilterFor, RefusalUnionFor, RowFor } from \"./shared.generated\";", listModule);
+        Assert.Contains("export const libraryAppLoanListContract = {", listModule);
+        Assert.Contains("  id: \"screen/library-app.loan-list\",", listModule);
+        Assert.Contains("  href: (): string => \"/loans\",", listModule);
+        Assert.Contains("export type LoanListRow = RowFor<typeof libraryAppLoanListContract>;", listModule);
+        Assert.Contains("export type LoanListFilter = FilterFor<typeof libraryAppLoanListContract>;", listModule);
+        Assert.DoesNotContain("loan-record", listModule);
+
+        var detailModule = files[3].Content;
+        Assert.Contains("import type { RefusalUnionFor, TemplateValue } from \"./shared.generated\";", detailModule);
+        Assert.Contains("export const libraryAppLoanRecordContract = {", detailModule);
+        Assert.Contains("export type LoanRecordDetail = Record<typeof libraryAppLoanRecordContract[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", detailModule);
+        Assert.DoesNotContain("LoanListRow", detailModule);
+    }
+
+    /// <summary>The split render is deterministic, distinct modules take distinct files for a repeated screen name, and an empty screen set renders only the barrel and the shared module.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SplitRenderIsDeterministicAndHandlesEmptyAndRepeatedNames()
+    {
+        var first = new ScreenContractsRenderer.ScreenContract(
+            "screen/library-app.expense-list",
+            "/expenses",
+            "list",
+            "ListPage",
+            [],
+            [],
+            [],
+            [],
+            [new ScreenContractsRenderer.ScreenColumn("expenseId", "id")]);
+        var second = new ScreenContractsRenderer.ScreenContract(
+            "screen/other-app.expense-list",
+            "/other-expenses",
+            "list",
+            "ListPage",
+            [],
+            [],
+            [],
+            [],
+            [new ScreenContractsRenderer.ScreenColumn("expenseId", "id")]);
+        var screens = new List<ScreenContractsRenderer.ScreenContract> { second, first };
+
+        var files = ScreenContractsRenderer.RenderFiles(screens);
+        var again = ScreenContractsRenderer.RenderFiles([first, second]);
+
+        Assert.Equal(files.Select(file => file.RelativePath).ToList(), again.Select(file => file.RelativePath).ToList());
+        Assert.All(files, (file, index) => Assert.Equal(file.Content, again[index].Content));
+        Assert.Equal(4, files.Count);
+        Assert.Contains("export type { ExpenseListRow } from \"./screen-contracts/library-app-expense-list.generated\";", files[0].Content);
+        Assert.Contains("export type { ExpenseListRow2 } from \"./screen-contracts/other-app-expense-list.generated\";", files[0].Content);
+        Assert.DoesNotContain("entryPointFormats", files[0].Content);
+        Assert.DoesNotContain("entryPointFormats", files[1].Content);
+
+        var empty = ScreenContractsRenderer.RenderFiles([]);
+        Assert.Equal(2, empty.Count);
+        Assert.Equal("screen-contracts.generated.ts", empty[0].RelativePath);
+        Assert.Equal("screen-contracts/shared.generated.ts", empty[1].RelativePath);
+        Assert.Contains("export const screens = {", empty[0].Content);
+        Assert.DoesNotContain("import {", empty[0].Content);
+    }
+
+    /// <summary>The split screen contract modules and barrel compile clean under strict TypeScript with noUncheckedIndexedAccess.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SplitRenderCompilesCleanUnderStrictTypeScript()
+    {
+        var formats = new ScreenContractsRenderer.EntryPointFormats(
+            "code-and-the-currency-s-own-decimals",
+            "one-form-per-table-with-the-zone-stated-once");
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/library-app.loan-list",
+                "/loans",
+                "list",
+                "ListPage",
+                ["use-case/lending.list-loans"],
+                [],
+                [],
+                ["first-use"],
+                [new ScreenContractsRenderer.ScreenColumn("loanId", "id"), new ScreenContractsRenderer.ScreenColumn("amount", "money")],
+                new ScreenContractsRenderer.ScreenList([], "loanId", null, 25)),
+            new(
+                "screen/library-app.loan-record",
+                "/loans/{loanId}",
+                "detail",
+                "DetailPage",
+                ["use-case/lending.read-loan"],
+                [],
+                [],
+                ["loading"],
+                Detail: new ScreenContractsRenderer.ScreenDetail(
+                    "use-case/lending.read-loan",
+                    "loanId",
+                    [new ScreenContractsRenderer.ScreenFact("loanId", "id")])),
+        };
+        var files = ScreenContractsRenderer.RenderFiles(screens, formats);
+        using var temp = TestCli.Temp("frontend-strict-ts");
+
+        foreach (var file in files)
+        {
+            var target = Path.Combine(temp.Path, "app", file.RelativePath.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.WriteAllText(target, file.Content);
+        }
+
+        var consumer = Path.Combine(temp.Path, "consumer.ts");
+        File.WriteAllText(
+            consumer,
+            "import { entryPointFormats, screens } from \"./app/screen-contracts.generated.ts\";\n"
+            + "import type { LoanListRow, LoanRecordDetail, ScreenContract, ScreenId } from \"./app/screen-contracts.generated.ts\";\n"
+            + "const id: ScreenId = \"screen/library-app.loan-list\";\n"
+            + "const contract: ScreenContract = screens[id];\n"
+            + "const route: string = screens[\"screen/library-app.loan-list\"].route;\n"
+            + "const money: string = entryPointFormats.money;\n"
+            + "const row: LoanListRow = { loanId: \"loan-1\", amount: { amount: \"12.50\", currency: \"EUR\" } };\n"
+            + "const detail: LoanRecordDetail = { loanId: \"loan-1\" };\n"
+            + "export { contract, detail, money, route, row };\n");
+        var (exitCode, output) = RunStrictTypeScript(consumer);
+
+        Assert.True(exitCode == 0, $"tsc failed (exit {exitCode}): {output}");
+    }
+
+    /// <summary>Runs the TypeScript compiler in strict mode with noUncheckedIndexedAccess over the entry file.</summary>
+    /// <param name="entry">The entry file the compiler checks.</param>
+    /// <returns>The exit code and the combined compiler output.</returns>
+    private static (int ExitCode, string Output) RunStrictTypeScript(string entry)
+    {
+        var candidates = new[]
+        {
+            Path.Combine(TestCli.Repository, "apps", "registry", "node_modules", "typescript", "bin", "tsc"),
+            Path.Combine(TestCli.Repository, "apps", "cli", "book", "node_modules", "typescript", "bin", "tsc"),
+        };
+        var tscPath = candidates.FirstOrDefault(File.Exists);
+
+        Assert.True(
+            tscPath is not null,
+            $"TypeScript compiler not found; expected one of: {string.Join(", ", candidates)}. Restore the registry or book node_modules to run this test.");
+        var psi = new ProcessStartInfo("node")
+        {
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+        };
+        psi.ArgumentList.Add(tscPath!);
+        psi.ArgumentList.Add("--noEmit");
+        psi.ArgumentList.Add("--strict");
+        psi.ArgumentList.Add("--noUncheckedIndexedAccess");
+        psi.ArgumentList.Add("--target");
+        psi.ArgumentList.Add("es2022");
+        psi.ArgumentList.Add("--lib");
+        psi.ArgumentList.Add("es2022,dom");
+        psi.ArgumentList.Add("--module");
+        psi.ArgumentList.Add("esnext");
+        psi.ArgumentList.Add("--moduleResolution");
+        psi.ArgumentList.Add("bundler");
+        psi.ArgumentList.Add("--allowImportingTsExtensions");
+        psi.ArgumentList.Add(entry);
+        using var process = Process.Start(psi)!;
+        var stdout = process.StandardOutput.ReadToEnd();
+        var stderr = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+
+        return (process.ExitCode, stderr + stdout);
     }
 
     /// <summary>The text of one screen's object in rendered contracts, from its key to its closing line.</summary>

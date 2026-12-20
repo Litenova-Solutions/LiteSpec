@@ -26,33 +26,6 @@ namespace Library.IntegrationTests.Support;
 /// </remarks>
 public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness
 {
-    /// <summary>Reads every staged envelope of the store as stored objects, in staged order.</summary>
-    /// <param name="tenantId">The tenant to read for, or null to read every tenant.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The staged envelopes as stored objects.</returns>
-    public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);
-
-    /// <summary>Reads every dead-lettered envelope of the store as stored objects, in dead-letter order.</summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The dead-lettered envelopes as stored objects.</returns>
-    public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);
-
-    /// <summary>Reads the event types of every staged envelope remaining in the store.</summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The staged event types, one per staged envelope.</returns>
-    public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);
-
-    /// <summary>Delivers one hop of staged envelopes through the store delivery API.</summary>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The number of envelopes the hop delivered.</returns>
-    public delegate Task<int> HopDelivery(CancellationToken cancellationToken);
-
-    /// <summary>Redelivers one envelope by its message identifier through the store delivery API.</summary>
-    /// <param name="messageId">The outbox message identifier to redeliver.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>A task that completes when the envelope has been redelivered once.</returns>
-    public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);
-
     /// <summary>The most delivery hops one drain may take before it reports the outbox unsettled.</summary>
     private const int MaximumHops = 1000;
 

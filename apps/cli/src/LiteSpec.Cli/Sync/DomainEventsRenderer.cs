@@ -3,13 +3,19 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Scaffold;
 using LiteSpec.Model;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the domain event of every domain event the records declare: one sealed
 ///     non-partial record per event, carrying the typed fields its record states and
-///     the <c>implements</c> mark of its record identifier beside it.
+///     the <c>implements</c> mark of its record identifier beside it. Every object
+///     field and every multi-field list row renders as its own standalone top-level
+///     sealed record in the same Events folder and namespace, named from the event
+///     type and its field path, so no generated file declares a nested type.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class DomainEventsRenderer
@@ -19,7 +25,7 @@ static class DomainEventsRenderer
     /// <param name="CSharpType">The C# type the field renders as, such as ExpenseId or Guid.</param>
     /// <param name="Identifies">The identifies value behind a typed identifier field, or null when the field identifies nothing.</param>
     /// <param name="NestedFields">The fields of the nested record an object field or a multi-field list row carries, or null when the field carries no nested record.</param>
-    /// <param name="NestedTypeName">The simple name of the nested record the field carries, such as Address or LineRow, or null.</param>
+    /// <param name="NestedTypeName">The name of the record the field carries: its simple nested name, such as Address or LineRow, in nested mode, or its standalone top-level name in standalone mode, or null.</param>
     /// <param name="Meaning">The meaning the field record states for the nested record, or null.</param>
     public sealed record DomainEventField(
         string Name,
@@ -39,8 +45,10 @@ static class DomainEventsRenderer
     /// <summary>
     ///     Renders one domain event as C#: an internal sealed record implementing
     ///     <c>IDomainEvent</c>, with one positional parameter per declared field in record
-    ///     order. An object field or a list of multi-field rows renders as a typed nested
-    ///     record inside the event record, named as the scaffold row records are named.
+    ///     order. An object field or a list of multi-field rows renders with the
+    ///     standalone top-level payload record type its field path names, such as
+    ///     <c>LoanLoanBorrowedDomainEventBorrower</c>; the payload record itself is
+    ///     rendered in its own generated file by <see cref="RenderStandalonePayloadDotnet" />.
     /// </summary>
     /// <param name="eventId">The domain event identifier, such as domain-event/expense.submitted.</param>
     /// <param name="aggregate">The aggregate name in kebab-case, the home segment of the event identifier.</param>
@@ -72,9 +80,7 @@ static class DomainEventsRenderer
 
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal) { root + ".Kernel.Domain" };
-        usings.UnionWith(model is not null
-            ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
-            : SyncPlan.FieldUsingsOf(fields, @namespace));
+        usings.UnionWith(DirectFieldUsingsOf(fields, @namespace, model, target));
 
         foreach (var usingName in usings)
         {
@@ -96,7 +102,6 @@ static class DomainEventsRenderer
         else
         {
             var taken = new HashSet<string>(StringComparer.Ordinal);
-            var hasNested = fields.Any(field => field.NestedFields is not null);
 
             lines.Add($"internal sealed record {typeName}(");
 
@@ -106,27 +111,163 @@ static class DomainEventsRenderer
                 var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
                 var comma = index + 1 < fields.Count
                     ? ","
-                    : hasNested ? ") : IDomainEvent" : ") : IDomainEvent;";
+                    : ") : IDomainEvent;";
 
                 lines.Add($"    {field.CSharpType} {parameter}{comma}");
-            }
-
-            if (hasNested)
-            {
-                lines.Add("{");
-                SyncPlan.AddNestedFieldRecords(lines, fields, "    ", typeName, "internal");
-                lines.Add("}");
             }
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>
+    ///     Renders one standalone payload record of a domain event as C#: an internal
+    ///     sealed record with one positional parameter per payload field in record
+    ///     order, in the event namespace and in its own generated file. A payload
+    ///     field that itself carries a payload renders with the standalone record
+    ///     its field path names; this file declares no nested type.
+    /// </summary>
+    /// <param name="field">The field carrying the payload record: its standalone type name, its meaning, and its payload fields.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its Domain and Events folders.</param>
+    /// <param name="model">The built project model holding sync targets and aggregate records, or null to use Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    /// <exception cref="ArgumentException">The field carries no payload record.</exception>
+    public static string RenderStandalonePayloadDotnet(
+        DomainEventField field,
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
+    {
+        if (field.NestedFields is null || field.NestedTypeName is not { Length: > 0 })
+        {
+            throw new ArgumentException("The field carries no payload record.", nameof(field));
+        }
+
+        var typeName = field.NestedTypeName;
+        var children = field.NestedFields;
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        var usings = DirectFieldUsingsOf(children, @namespace, model, target);
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+
+        var summary = field.Meaning is { Length: > 0 } meaning ? meaning : typeName + ".";
+        lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+
+        if (children.Count == 0)
+        {
+            lines.Add($"internal sealed record {typeName};");
+        }
+        else
+        {
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+
+            lines.Add($"internal sealed record {typeName}(");
+
+            for (var index = 0; index < children.Count; index++)
+            {
+                var child = children[index];
+                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(child.Name), taken);
+                var comma = index + 1 < children.Count ? "," : ");";
+
+                lines.Add($"    {child.CSharpType} {parameter}{comma}");
+            }
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The payload-carrying fields of a set of standalone domain event fields, in depth-first field order: each payload field before the payload fields it carries.</summary>
+    /// <param name="fields">The standalone typed fields of one domain event.</param>
+    /// <returns>The payload fields, each naming the standalone record its own generated file declares.</returns>
+    internal static List<DomainEventField> StandalonePayloadsOf(IReadOnlyList<DomainEventField> fields)
+    {
+        var payloads = new List<DomainEventField>();
+
+        foreach (var field in fields)
+        {
+            if (field.NestedFields is null)
+            {
+                continue;
+            }
+
+            payloads.Add(field);
+            payloads.AddRange(StandalonePayloadsOf(field.NestedFields));
+        }
+
+        return payloads;
+    }
+
+    /// <summary>The using namespaces the direct field types of one record need, in sorted order: a nested payload field contributes only its own rendered type, so the usings of the payload fields it carries stay in the payload files that use them.</summary>
+    /// <param name="fields">The typed fields one generated record carries directly.</param>
+    /// <param name="namespace">The C# namespace of the synced record, whose root segment names the Kernel.</param>
+    /// <param name="model">The built project model holding sync targets and aggregate records, or null to use Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    private static List<string> DirectFieldUsingsOf(
+        IReadOnlyList<DomainEventField> fields,
+        string @namespace,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var direct = fields
+            .Select(field => field.NestedFields is null ? field : field with { NestedFields = null })
+            .ToList();
+
+        return model is not null
+            ? SyncPlan.FieldUsingsOf(direct, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(direct, @namespace);
+    }
+
     /// <summary>The typed fields of the domain event field nodes, qualified by the record holding them: a scalar field as <see cref="FieldTypeOf" /> states it, an object field as its nested record under the holding record, and a list of multi-field rows as a list of its row record under the holding record.</summary>
     /// <param name="nodes">The field nodes as written, in record order.</param>
     /// <param name="ownerTypeName">The type name the nested records of these fields are referenced through, such as the domain event type name.</param>
     /// <returns>The typed fields, in record order, with fields that state no name left out.</returns>
-    internal static List<DomainEventField> FieldsOf(IEnumerable<JsonElement> nodes, string ownerTypeName)
+    internal static List<DomainEventField> FieldsOf(IEnumerable<JsonElement> nodes, string ownerTypeName) =>
+        FieldsCoreOf(nodes, ownerTypeName, standalone: false, reserved: null);
+
+    /// <summary>The typed fields of the domain event field nodes for standalone payload records: a scalar field as <see cref="FieldTypeOf" /> states it, an object field as the standalone top-level record named from the event type and its field path, and a list of multi-field rows as a list of its standalone row record. Every standalone name is unique in the event namespace and differs from the event type name and from every positional property name the event and its payload records declare.</summary>
+    /// <param name="nodes">The field nodes as written, in record order.</param>
+    /// <param name="eventTypeName">The domain event type name prefixing every standalone payload record name.</param>
+    /// <returns>The typed fields, in record order, with fields that state no name left out.</returns>
+    internal static List<DomainEventField> StandaloneFieldsOf(IEnumerable<JsonElement> nodes, string eventTypeName)
+    {
+        var materialized = nodes.ToList();
+        var reserved = new HashSet<string>(StringComparer.Ordinal) { eventTypeName };
+        ReservePropertyNamesOf(materialized, reserved);
+
+        return FieldsCoreOf(materialized, eventTypeName, standalone: true, reserved);
+    }
+
+    /// <summary>The typed fields of a set of field nodes under one holding record, in record order, with nested payload fields resolved through the holding record or as standalone records.</summary>
+    /// <param name="nodes">The field nodes as written, in record order.</param>
+    /// <param name="ownerName">The name the nested records of these fields are referenced through: the holding record name in nested mode, or the standalone prefix in standalone mode.</param>
+    /// <param name="standalone">Whether payload fields resolve to standalone top-level record names.</param>
+    /// <param name="reserved">The standalone names already taken in the event namespace, or null in nested mode.</param>
+    /// <returns>The typed fields, in record order, with fields that state no name left out.</returns>
+    private static List<DomainEventField> FieldsCoreOf(
+        IEnumerable<JsonElement> nodes,
+        string ownerName,
+        bool standalone,
+        HashSet<string>? reserved)
     {
         var fields = new List<DomainEventField>();
         var taken = new HashSet<string>(StringComparer.Ordinal);
@@ -138,18 +279,59 @@ static class DomainEventsRenderer
                 continue;
             }
 
-            fields.Add(FieldOf(node, ownerTypeName, taken));
+            fields.Add(FieldOf(node, ownerName, taken, standalone, reserved));
         }
 
         return fields;
     }
 
+    /// <summary>Reserves the positional property name of every field node and of every field inside a payload it carries, each rendered record deduping its own sibling names as the renderers do.</summary>
+    /// <param name="nodes">The field nodes of one holding record, in record order.</param>
+    /// <param name="reserved">The reserved name set receiving every positional property name.</param>
+    private static void ReservePropertyNamesOf(IEnumerable<JsonElement> nodes, HashSet<string> reserved)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var node in nodes)
+        {
+            var name = TextOf(node, RecordFields.Name);
+
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            reserved.Add(SyncNaming.UniqueName(SyncNaming.SanitizeConstName(name), taken));
+
+            var type = TextOf(node, RecordFields.Type);
+
+            if (type == "object")
+            {
+                ReservePropertyNamesOf(RowFieldsOf(node) ?? [], reserved);
+            }
+            else if (type == "list"
+                && ItemNodeOf(node) is { } item
+                && RowFieldsOf(item) is { } rows
+                && rows.Count != 1)
+            {
+                ReservePropertyNamesOf(rows, reserved);
+            }
+        }
+    }
+
     /// <summary>One typed field of an object, list row or scalar node: the nested record named from the field when the node carries rows or a group, else the scalar type of the node.</summary>
     /// <param name="node">The field node as written.</param>
-    /// <param name="ownerTypeName">The type name the nested record of this field is referenced through.</param>
+    /// <param name="ownerName">The name the nested record of this field is referenced through: the holding record name in nested mode, or the standalone prefix in standalone mode.</param>
     /// <param name="taken">The nested record names already taken among the sibling fields.</param>
+    /// <param name="standalone">Whether the payload record resolves to a standalone top-level record name.</param>
+    /// <param name="reserved">The standalone names already taken in the event namespace, or null in nested mode.</param>
     /// <returns>The typed field.</returns>
-    private static DomainEventField FieldOf(JsonElement node, string ownerTypeName, HashSet<string> taken)
+    private static DomainEventField FieldOf(
+        JsonElement node,
+        string ownerName,
+        HashSet<string> taken,
+        bool standalone,
+        HashSet<string>? reserved)
     {
         var name = TextOf(node, RecordFields.Name);
         var type = TextOf(node, RecordFields.Type);
@@ -159,13 +341,28 @@ static class DomainEventsRenderer
         if (type == "object")
         {
             var nestedName = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(name), taken);
-            var children = FieldsOf(RowFieldsOf(node) ?? [], nestedName);
+
+            if (standalone)
+            {
+                var standaloneName = SyncNaming.UniqueName(ownerName + nestedName, reserved!);
+                var children = FieldsCoreOf(RowFieldsOf(node) ?? [], standaloneName, standalone: true, reserved);
+
+                return new DomainEventField(
+                    name,
+                    WithOptionalNullable(node, standaloneName),
+                    null,
+                    children,
+                    standaloneName,
+                    meaningOrNull);
+            }
+
+            var nestedChildren = FieldsCoreOf(RowFieldsOf(node) ?? [], nestedName, standalone: false, reserved: null);
 
             return new DomainEventField(
                 name,
-                WithOptionalNullable(node, $"{ownerTypeName}.{nestedName}"),
+                WithOptionalNullable(node, $"{ownerName}.{nestedName}"),
                 null,
-                children,
+                nestedChildren,
                 nestedName,
                 meaningOrNull);
         }
@@ -176,13 +373,28 @@ static class DomainEventsRenderer
             && rows.Count != 1)
         {
             var nestedName = SyncNaming.UniqueName(RowNameOf(name), taken);
-            var children = FieldsOf(rows, nestedName);
+
+            if (standalone)
+            {
+                var standaloneName = SyncNaming.UniqueName(ownerName + nestedName, reserved!);
+                var children = FieldsCoreOf(rows, standaloneName, standalone: true, reserved);
+
+                return new DomainEventField(
+                    name,
+                    WithOptionalNullable(node, $"IReadOnlyList<{standaloneName}>"),
+                    null,
+                    children,
+                    standaloneName,
+                    meaningOrNull);
+            }
+
+            var nestedChildren = FieldsCoreOf(rows, nestedName, standalone: false, reserved: null);
 
             return new DomainEventField(
                 name,
-                WithOptionalNullable(node, $"IReadOnlyList<{ownerTypeName}.{nestedName}>"),
+                WithOptionalNullable(node, $"IReadOnlyList<{ownerName}.{nestedName}>"),
                 null,
-                children,
+                nestedChildren,
                 nestedName,
                 meaningOrNull);
         }
@@ -367,7 +579,7 @@ static class DomainEventsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated domain event shell files when linked: one sealed generated record per event, skipped for an event whose hand-written record already stands in the Events folder, unless suppression is bypassed or that file was deleted in the active adoption pass.</summary>
+    /// <summary>Collects generated domain event shell files when linked: one sealed generated record per event, then one sealed generated record per standalone payload the event carries, each in its own file. The event file is skipped when its hand-written record already stands in the Events folder, and each payload file is skipped when a hand-written non-generated file in that folder declares its payload type, unless suppression is bypassed or the suppressing file was deleted in the active adoption pass.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -401,28 +613,117 @@ static partial class SyncPlan
                 SyncNaming.ResolveModule(target.Namespace, module) + ".Domain." + plural + ".Events";
             var typeName = DomainEventsRenderer.TypeNameOf(aggregate, eventName);
             var handWrittenPath = Path.Combine(folder, $"{typeName}.cs");
+            var fields = DomainEventsRenderer.StandaloneFieldsOf(record.Objects(RecordFields.Fields), typeName);
+            var payloads = DomainEventsRenderer.StandalonePayloadsOf(fields);
 
-            if (!CurrentOptions.BypassSuppression
-                && File.Exists(handWrittenPath)
-                && !IsDeletedPath(handWrittenPath))
+            if (CurrentOptions.BypassSuppression
+                || !File.Exists(handWrittenPath)
+                || IsDeletedPath(handWrittenPath))
+            {
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, $"{typeName}.generated.cs"),
+                    DomainEventsRenderer.RenderDotnet(
+                        record.Id,
+                        aggregate,
+                        eventName,
+                        record.Field(RecordFields.Meaning) ?? record.Title,
+                        fields,
+                        eventNamespace,
+                        model,
+                        target)));
+            }
+
+            var suppressedPayloads = CurrentOptions.BypassSuppression
+                ? new HashSet<string>(StringComparer.Ordinal)
+                : HandWrittenPayloadSuppressorsOf(folder, payloads.Select(payload => payload.NestedTypeName!));
+
+            foreach (var payload in payloads)
+            {
+                var payloadTypeName = payload.NestedTypeName!;
+
+                if (suppressedPayloads.Contains(payloadTypeName))
+                {
+                    continue;
+                }
+
+                files.Add(new SyncedFile(
+                    Path.Combine(folder, $"{payloadTypeName}.generated.cs"),
+                    DomainEventsRenderer.RenderStandalonePayloadDotnet(
+                        payload,
+                        eventNamespace,
+                        model,
+                        target)));
+            }
+        }
+    }
+
+    /// <summary>The standalone payload type names a hand-written non-generated file in the Events folder declares, keyed by type name: generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="folder">The folder the generated domain event files land in.</param>
+    /// <param name="payloadTypeNames">The standalone payload type names the generated files declare.</param>
+    /// <returns>The payload type names a hand-written file in the folder declares; empty when no hand-written file declares a watched payload type.</returns>
+    private static HashSet<string> HandWrittenPayloadSuppressorsOf(string folder, IEnumerable<string> payloadTypeNames)
+    {
+        var suppressed = new HashSet<string>(StringComparer.Ordinal);
+
+        if (!Directory.Exists(folder))
+        {
+            return suppressed;
+        }
+
+        var watched = new HashSet<string>(payloadTypeNames, StringComparer.Ordinal);
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                         .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                suppressed.UnionWith(DeclaredPayloadTypesOf(file, watched));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        return suppressed;
+    }
+
+    /// <summary>Every watched top-level payload type one hand-written file declares, or an empty set when the file declares no watched payload type or cannot be read.</summary>
+    /// <param name="file">The hand-written file to read.</param>
+    /// <param name="watched">The standalone payload type names the generated files declare.</param>
+    /// <returns>The watched payload type names the file declares at its top level.</returns>
+    private static HashSet<string> DeclaredPayloadTypesOf(string file, HashSet<string> watched)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return declared;
+        }
+
+        foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !watched.Contains(declaration.Identifier.ValueText))
             {
                 continue;
             }
 
-            var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), typeName);
-
-            files.Add(new SyncedFile(
-                Path.Combine(folder, $"{typeName}.generated.cs"),
-                DomainEventsRenderer.RenderDotnet(
-                    record.Id,
-                    aggregate,
-                    eventName,
-                    record.Field(RecordFields.Meaning) ?? record.Title,
-                    fields,
-                    eventNamespace,
-                    model,
-                    target)));
+            declared.Add(declaration.Identifier.ValueText);
         }
+
+        return declared;
     }
 }
 #pragma warning restore SA1402

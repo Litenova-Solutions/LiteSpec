@@ -56,15 +56,15 @@ internal static partial class ClosedFolderChecks
                 }
                 else if (string.Equals(name, "Telemetry", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckTelemetryLevel(config, child, findings);
+                    CheckTelemetryLevel(config, child, moduleName, findings);
                 }
                 else if (string.Equals(name, "Security", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckSecurityLevel(config, child, findings);
+                    CheckSecurityLevel(config, child, moduleName, findings);
                 }
                 else if (string.Equals(name, "Refusals", StringComparison.OrdinalIgnoreCase))
                 {
-                    CheckRefusalsLevel(config, child, findings);
+                    CheckRefusalsLevel(config, child, moduleName, findings);
                 }
 
                 continue;
@@ -403,7 +403,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under a module Application Notifications folder that names no declared notification of the module, and every file directly in Notifications/ outside the generated registry.</summary>
+    /// <summary>Reports every folder under a module Application Notifications folder that names no declared notification of the module, and every file directly in Notifications/ outside the generated registry and its standalone expected template file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="notifications">The absolute Notifications folder under Application of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -434,7 +434,9 @@ internal static partial class ClosedFolderChecks
             var fileName = Path.GetFileName(file);
 
             if (!string.Equals(fileName, "NotificationRegistry.generated.cs", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(fileName, "NotificationJournalAssertions.generated.cs", StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(fileName, "NotificationJournalAssertions.generated.cs", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, "NotificationExpectedTemplate.generated.cs", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(fileName, "NotificationExpectedTemplate.cs", StringComparison.OrdinalIgnoreCase))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Notifications/, which holds only one '{{Notification}}/' folder per notification and 'NotificationRegistry.generated.cs'.", file, 1, null));
             }
@@ -766,31 +768,52 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under a module Telemetry folder, which holds files only, and every file in it other than the generated telemetry wiring file.</summary>
+    /// <summary>Reports every folder under a module Telemetry folder, which holds files only, and every file in it other than the module-prefixed generated telemetry wiring file and the module-prefixed standalone use case telemetry record file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="telemetry">The absolute Telemetry folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckTelemetryLevel(ConsumerConfig config, string telemetry, List<Finding> findings)
+    private static void CheckTelemetryLevel(ConsumerConfig config, string telemetry, string moduleName, List<Finding> findings)
     {
-        CheckGeneratedWiringLevel(config, telemetry, "Telemetry", ["TelemetryWiring.generated.cs"], findings);
+        foreach (var child in ChildFolders(telemetry, findings))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Telemetry/', which holds files only.", child, 1, null));
+        }
+
+        var held = $"'{moduleName}TelemetryWiring.generated.cs' and '{moduleName}UseCaseTelemetry.generated.cs'";
+
+        foreach (var file in ChildFiles(telemetry, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (string.Equals(fileName, moduleName + "TelemetryWiring.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(fileName, moduleName + "UseCaseTelemetry.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Telemetry/', which holds only {held}.", file, 1, null));
+        }
     }
 
-    /// <summary>Reports every folder under a module Security folder, which holds files only, and every file in it other than the generated permissions file.</summary>
+    /// <summary>Reports every folder under a module Security folder, which holds files only, and every file in it other than the module-prefixed generated permissions file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="security">The absolute Security folder of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckSecurityLevel(ConsumerConfig config, string security, List<Finding> findings)
+    private static void CheckSecurityLevel(ConsumerConfig config, string security, string moduleName, List<Finding> findings)
     {
-        CheckGeneratedWiringLevel(config, security, "Security", ["Permissions.generated.cs"], findings);
+        CheckGeneratedWiringLevel(config, security, "Security", [$"{moduleName}Permissions.generated.cs"], findings);
     }
 
-    /// <summary>Reports every folder under a module Application Refusals folder, which holds files only, and every file in it other than the generated refusal codes file.</summary>
+    /// <summary>Reports every folder under a module Application Refusals folder, which holds files only, and every file in it other than the module-prefixed generated refusal codes file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="refusals">The absolute Refusals folder under Application of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckRefusalsLevel(ConsumerConfig config, string refusals, List<Finding> findings)
+    private static void CheckRefusalsLevel(ConsumerConfig config, string refusals, string moduleName, List<Finding> findings)
     {
-        CheckGeneratedWiringLevel(config, refusals, "Refusals", ["RefusalCodes.generated.cs"], findings);
+        CheckGeneratedWiringLevel(config, refusals, "Refusals", [$"{moduleName}RefusalCodes.generated.cs"], findings);
     }
 
     /// <summary>Reports every folder under a WebApi Refusals folder, which holds files only, and every file in it that is not a refusal fields file.</summary>
@@ -854,6 +877,10 @@ internal static partial class ClosedFolderChecks
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckStartupLevel(ConsumerConfig config, string startup, List<Finding> findings)
     {
+        // Generated files sit here beside the startup validators: the module wiring
+        // files '{Module}ModuleWiring.generated.cs', '{Module}RefusalWiring.generated.cs',
+        // '{Module}MessageContracts.generated.cs' and the standalone records
+        // '{Module}MessageContract.generated.cs' and '{Module}RefusalProblemEntry.generated.cs'.
         foreach (var child in ChildFolders(startup, findings))
         {
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Startup/', which holds files only.", child, 1, null));
@@ -1121,7 +1148,7 @@ internal static partial class ClosedFolderChecks
         return true;
     }
 
-    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint and its endpoint contract, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
+    /// <summary>Reports the layout of one WebApi use case folder: any subfolder outside Requests and Responses, each file outside the endpoint, its endpoint contract and its standalone permissions and refusal codes files, each request or response beside the endpoint, each Mcp tool inside WebApi, and each nested record inside its transport models. Requests and Responses are the only allowed homes for transport sub-types, and each exists only when it holds a part.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="useCase">The absolute use case folder under WebApi.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -1160,6 +1187,10 @@ internal static partial class ClosedFolderChecks
         var generatedEndpoint = name + "Endpoint.generated.cs";
         var endpointContract = name + "EndpointContract.generated.cs";
         var handWrittenEndpointContract = name + "EndpointContract.cs";
+        var permissions = name + "Permissions.generated.cs";
+        var handWrittenPermissions = name + "Permissions.cs";
+        var refusalCodes = name + "RefusalCodes.generated.cs";
+        var handWrittenRefusalCodes = name + "RefusalCodes.cs";
 
         foreach (var file in files)
         {
@@ -1182,6 +1213,10 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(fileName, endpointContract, StringComparison.Ordinal)
                 || string.Equals(fileName, handWrittenEndpointContract, StringComparison.Ordinal)
+                || string.Equals(fileName, permissions, StringComparison.Ordinal)
+                || string.Equals(fileName, handWrittenPermissions, StringComparison.Ordinal)
+                || string.Equals(fileName, refusalCodes, StringComparison.Ordinal)
+                || string.Equals(fileName, handWrittenRefusalCodes, StringComparison.Ordinal)
                 || string.Equals(fileName, generatedEndpoint, StringComparison.Ordinal))
             {
                 continue;

@@ -40,12 +40,14 @@ public sealed class FrontendStrictSyncTests
         export declare const test: LiteSpecTest;
         """;
 
-    /// <summary>The browser harness render narrows every indexed array element before dereferencing it, so no <c>noUncheckedIndexedAccess</c> error can surface in <c>scenarios.generated.ts</c>.</summary>
+    /// <summary>The browser harness traffic-recorder module narrows every indexed array element before dereferencing it, so no <c>noUncheckedIndexedAccess</c> error can surface in the split harness modules.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Browser harness TypeScript narrows indexed access before dereferencing")]
     public void BrowserHarnessTypeScriptNarrowsIndexedAccessBeforeDereferencing()
     {
-        var text = ScenarioBrowserHarnessRenderer.RenderTypeScript([SampleOperation()]);
+        var text = ScenarioBrowserHarnessRenderer.RenderFiles([SampleOperation()])
+            .Single(splitFile => string.Equals(splitFile.FileName, "traffic-recorder.generated.ts", StringComparison.Ordinal))
+            .Content;
 
         Assert.DoesNotContain("actual[index].", text, StringComparison.Ordinal);
         Assert.Contains("const candidate = actual[index];", text);
@@ -56,7 +58,7 @@ public sealed class FrontendStrictSyncTests
         Assert.Contains("response.headers()[liteSpecUseCaseHeader] ?? null", text);
     }
 
-    /// <summary>The rendered browser harness compiles clean under strict TypeScript with <c>noUncheckedIndexedAccess</c>; the test fails when no TypeScript compiler is present in the repository instead of passing without compiling.</summary>
+    /// <summary>The rendered split browser harness modules and barrel compile clean under strict TypeScript with <c>noUncheckedIndexedAccess</c>; the test fails when no TypeScript compiler is present in the repository instead of passing without compiling.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Browser harness TypeScript compiles clean under noUncheckedIndexedAccess")]
     public void BrowserHarnessTypeScriptCompilesCleanUnderNoUncheckedIndexedAccess()
@@ -81,8 +83,16 @@ public sealed class FrontendStrictSyncTests
             "{\"name\":\"@playwright/test\",\"private\":true,\"types\":\"index.d.ts\",\"main\":\"index.js\"}\n");
         File.WriteAllText(Path.Combine(stubDir, "index.d.ts"), PlaywrightStubTypes);
         File.WriteAllText(Path.Combine(stubDir, "index.js"), "export {};\n");
-        var harnessPath = Path.Combine(temp.Path, "scenarios.generated.ts");
-        File.WriteAllText(harnessPath, ScenarioBrowserHarnessRenderer.RenderTypeScript([SampleOperation()]));
+        var splitFiles = ScenarioBrowserHarnessRenderer.RenderFiles([SampleOperation()]);
+        Assert.Equal(5, splitFiles.Count);
+        var harnessPaths = new List<string>();
+
+        foreach (var splitFile in splitFiles)
+        {
+            var harnessPath = Path.Combine(temp.Path, splitFile.FileName);
+            File.WriteAllText(harnessPath, splitFile.Content);
+            harnessPaths.Add(harnessPath);
+        }
 
         var psi = new ProcessStartInfo("node")
         {
@@ -102,7 +112,11 @@ public sealed class FrontendStrictSyncTests
         psi.ArgumentList.Add("esnext");
         psi.ArgumentList.Add("--moduleResolution");
         psi.ArgumentList.Add("bundler");
-        psi.ArgumentList.Add(harnessPath);
+        psi.ArgumentList.Add("--allowImportingTsExtensions");
+        foreach (var harnessPath in harnessPaths)
+        {
+            psi.ArgumentList.Add(harnessPath);
+        }
         using var process = Process.Start(psi)!;
         var stdout = process.StandardOutput.ReadToEnd();
         var stderr = process.StandardError.ReadToEnd();

@@ -126,6 +126,69 @@ public sealed class FrontendRefusalCheckTests
         Assert.Contains(findings, finding => finding.Subject == "lending.borrow-limit-reached");
     }
 
+    /// <summary>A generated per-use-case command slice switch resolves to its own use case, not to the screen: it is checked only against that use case's refusals.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact(DisplayName = "frontend split command slice switch resolves to its use case, not the screen")]
+    public void SplitCommandSliceResolvesToItsUseCaseNotScreen()
+    {
+        using var root = TestCli.Temp("frontend-refusals");
+        var model = LoanDetailModelWithTwoCommands(root.Path);
+
+        var findings = RunRefusals(model,
+            new RefusalSwitchFact(
+                Path.Combine(root.Path, "apps/web/src/lib/screens/loan-detail/commands/borrow-copy.generated.ts"),
+                29,
+                "refusalCopyForBorrowCopy",
+                ["lending.copy-not-available"],
+                false));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("lending.borrow-limit-reached", finding.Subject);
+        Assert.Contains("use-case/library.borrow-copy", finding.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("screen/library-app.loan-detail", finding.Message, StringComparison.Ordinal);
+
+        var complete = RunRefusals(model,
+            new RefusalSwitchFact(
+                Path.Combine(root.Path, "apps/web/src/lib/screens/loan-detail/commands/borrow-copy.generated.ts"),
+                29,
+                "refusalCopyForBorrowCopy",
+                ["lending.copy-not-available", "lending.borrow-limit-reached"],
+                false));
+
+        Assert.Empty(complete);
+    }
+
+    /// <summary>A generated per-use-case command slice switch whose enclosing name names no use case still resolves by its file stem to its own use case.</summary>
+    /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
+    [Fact(DisplayName = "frontend split command slice stem resolves to its use case without a helper name")]
+    public void SplitCommandSliceStemResolvesToItsUseCase()
+    {
+        using var root = TestCli.Temp("frontend-refusals");
+        var model = LoanDetailModelWithTwoCommands(root.Path);
+
+        var complete = RunRefusals(model,
+            new RefusalSwitchFact(
+                Path.Combine(root.Path, "apps/web/src/lib/screens/loan-detail/commands/borrow-copy.generated.ts"),
+                29,
+                "presentSliceRefusal",
+                ["lending.copy-not-available", "lending.borrow-limit-reached"],
+                false));
+
+        Assert.Empty(complete);
+
+        var findings = RunRefusals(model,
+            new RefusalSwitchFact(
+                Path.Combine(root.Path, "apps/web/src/lib/screens/loan-detail/commands/borrow-copy.generated.ts"),
+                29,
+                "presentSliceRefusal",
+                ["lending.copy-not-available"],
+                false));
+
+        var finding = Assert.Single(findings);
+        Assert.Equal("lending.borrow-limit-reached", finding.Subject);
+        Assert.Contains("use-case/library.borrow-copy", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A switch marked with an exact screen route facet resolves directly to that screen's offered use-case refusals even outside a screens folder.</summary>
     /// <proves>litespec/core/principles#enforce-every-claimed-layer-to-equal-depth</proves>
     [Fact(DisplayName = "frontend refusal switch with a screen route facet resolves its offered use case refusals")]
@@ -220,6 +283,21 @@ public sealed class FrontendRefusalCheckTests
             """{"type":"result","id":"result/borrow-copy.borrow-limit-reached","outcome":"refusal","refusal":"refusal/lending.borrow-limit-reached"}""",
             "use-case/library.borrow-copy"),
     ];
+
+    /// <summary>The loan-detail screen offering borrow-copy and extend-loan, each with its own declared refusals.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <returns>The project model.</returns>
+    static ProjectModel LoanDetailModelWithTwoCommands(string root) => ModelWith(
+        root,
+        [.. BorrowCopyModelRecords(),
+        RecordOf(
+            "use-case",
+            "use-case/library.extend-loan",
+            """{"type":"use-case","id":"use-case/library.extend-loan","title":"Extend loan","kind":"command","results":[{"id":"result/extend-loan.extended","outcome":"success"},{"id":"result/extend-loan.extend-not-allowed","outcome":"refusal","refusal":"refusal/lending.extend-not-allowed"}]}"""),
+        RecordOf(
+            "screen",
+            "screen/library-app.loan-detail",
+            """{"type":"screen","id":"screen/library-app.loan-detail","title":"Loan Detail","route":"/loans/{loanId}","offers":["use-case/library.borrow-copy","use-case/library.extend-loan"]}""")]);
 
     /// <summary>Builds one model record from its JSON fields.</summary>
     /// <param name="type">The record type.</param>

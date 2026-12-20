@@ -47,27 +47,27 @@ public sealed partial class TasksModule : IModule
     public void ContributeCommands(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        TasksModuleWiring.AddRecurringJobs(commands);
+        TasksRecurringJobWiring.AddRecurringJobs(commands);
     }
 
     /// <inheritdoc />
     public void ContributeRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        TasksModuleWiring.ContributeGeneratedRefusals(refusals);
+        TasksRefusalWiring.ContributeGeneratedRefusals(refusals);
     }
 
     /// <inheritdoc />
     public void ContributeRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        TasksModuleWiring.ContributeGeneratedRefusalProblems(catalog);
+        TasksRefusalWiring.ContributeGeneratedRefusalProblems(catalog);
     }
 
     /// <inheritdoc />
     public void ContributeOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        TasksModuleWiring.ConfigureGeneratedOutbox(outbox);
+        TasksOutboxWiring.ConfigureGeneratedOutbox(outbox);
     }
 }

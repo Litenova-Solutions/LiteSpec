@@ -312,4 +312,75 @@ public sealed class WebApiTransportRendererTests
         Assert.Contains("new CreateTodoListResponse(result.First, result.Second, result.Third, result.Fourth, result.Fifth, result.Sixth, result.Seventh, result.Eighth)", endpoint);
         Assert.DoesNotContain("new CreateTodoListResponse {", endpoint, StringComparison.Ordinal);
     }
+
+    /// <summary>The endpoint contract holds only the method, route pattern and success status: the granted permission and the declared refusal stay out of the contract file.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EndpointContractHoldsOnlyMethodPatternAndSuccessStatus()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Records(
+            "use-case", "use-case/lending.create-todo-list", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Create Todo List", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies"}, "access": {"grant": "permission/manage-copies", "tenant": "own"}, "inputs": [{"name": "title", "meaning": "The list title.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "copyId", "meaning": "The registered copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}], "results": [{"outcome": "refusal", "meaning": "The copy is already registered.", "refusal": "refusal/lending.copy-already-registered"}]}""")[0];
+
+        var contract = WebApiTransportRenderer.RenderEndpointContractDotnet(
+            record, "CreateTodoList", "Library.Lending.WebApi.Module.CreateTodoList");
+
+        Assert.Contains("namespace Library.Lending.WebApi.Module.CreateTodoList;", contract);
+        Assert.Contains("public static class CreateTodoListEndpointContract", contract);
+        Assert.Contains("public const string Method = \"POST\";", contract);
+        Assert.Contains("public const string Pattern = \"/api/lending/copies\";", contract);
+        Assert.Contains("public const int SuccessStatus = 201;", contract);
+        Assert.DoesNotContain("permission/manage-copies", contract, StringComparison.Ordinal);
+        Assert.DoesNotContain("lending.copy-already-registered", contract, StringComparison.Ordinal);
+        Assert.DoesNotContain("Permissions", contract, StringComparison.Ordinal);
+        Assert.DoesNotContain("RefusalCodes", contract, StringComparison.Ordinal);
+    }
+
+    /// <summary>Permissions and refusal codes render as standalone sibling types of the contract, and render nothing when the use case declares neither.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PermissionsAndRefusalCodesRenderStandaloneAndAbsentWhenUndeclared()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Records(
+            "use-case", "use-case/lending.create-todo-list", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Create Todo List", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies"}, "access": {"grant": "permission/manage-copies", "tenant": "own"}, "inputs": [{"name": "title", "meaning": "The list title.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "copyId", "meaning": "The registered copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}], "results": [{"outcome": "refusal", "meaning": "The copy is already registered.", "refusal": "refusal/lending.copy-already-registered"}]}""")[0];
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+        var bare = TestModel.Record(
+            "use-case", "use-case/lending.list-loans", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "List Loans", "kind": "query", "http": {"method": "GET", "route": "/api/lending/loans"}, "inputs": [{"name": "status", "meaning": "The loan status filter.", "type": "choice", "required": false, "origin": "caller"}], "outputs": {"include": {"rows": {"fields": [{"name": "loanId", "meaning": "The loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}}}}""");
+        var bareModel = TestModel.Model(TestModel.Config(temp.Path), bare);
+
+        var permissions = WebApiTransportRenderer.RenderPermissionsDotnet(
+            record, "CreateTodoList", "Library.Lending.WebApi.Module.CreateTodoList");
+        var refusalCodes = WebApiTransportRenderer.RenderRefusalCodesDotnet(
+            model, record, "CreateTodoList", "Library.Lending.WebApi.Module.CreateTodoList");
+
+        Assert.NotNull(permissions);
+        Assert.Contains("namespace Library.Lending.WebApi.Module.CreateTodoList;", permissions!);
+        Assert.Contains("public static class CreateTodoListPermissions", permissions!);
+        Assert.Contains("public const string ManageCopies = \"permission/manage-copies\";", permissions!);
+        Assert.NotNull(refusalCodes);
+        Assert.Contains("public static class CreateTodoListRefusalCodes", refusalCodes!);
+        Assert.Contains("public const string CopyAlreadyRegistered = \"lending.copy-already-registered\";", refusalCodes!);
+        Assert.Null(WebApiTransportRenderer.RenderPermissionsDotnet(bare, "ListLoans", "Library.Lending.WebApi.Loans.ListLoans"));
+        Assert.Null(WebApiTransportRenderer.RenderRefusalCodesDotnet(bareModel, bare, "ListLoans", "Library.Lending.WebApi.Loans.ListLoans"));
+    }
+
+    /// <summary>One refusal code renders as one standalone refusal-fields type in the module namespace, holding the code and the request fields of its declaring operations, with no aggregate or nested type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RefusalFieldsRenderOneStandaloneTypePerCode()
+    {
+        var content = WebApiTransportRenderer.RenderRefusalFieldsDotnet(
+            "Library.Lending", "lending.not-found", "NotFoundRefusalFields", ["Status"]);
+
+        Assert.Contains("namespace Library.Lending;", content);
+        Assert.Contains("public static class NotFoundRefusalFields", content);
+        Assert.Contains("public const string Code = \"lending.not-found\";", content);
+        Assert.Contains("public static readonly string[] Fields = [\"Status\"];", content);
+        Assert.DoesNotContain("LendingRefusalFields", content, StringComparison.Ordinal);
+        Assert.Equal(1, content.Split("public static class").Length - 1);
+    }
 }

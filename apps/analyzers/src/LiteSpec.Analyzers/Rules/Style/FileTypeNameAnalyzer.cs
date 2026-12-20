@@ -12,22 +12,40 @@ using Microsoft.CodeAnalysis.Diagnostics;
 namespace LiteSpec.Analyzers.Rules.Style;
 
 /// <summary>LS3003: a C# file holds one primary top-level type and takes its name.</summary>
+/// <remarks>LS3003 also checks generated sync files, so this analyzer opts into generated code analysis instead of inheriting the generated-code skip from <see cref="LayerAnalyzer"/>.</remarks>
 /// <follows>litespec/packs/dotnet/naming#match-c-files-and-primary-types</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
-public sealed class FileTypeNameAnalyzer : LayerAnalyzer
+public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
 {
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS3003);
 
+    /// <summary>Registers the analyzer, including generated sync files, behind the same layer claim gate as every other rule.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    public override void Initialize(AnalysisContext context)
+    {
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
+        context.EnableConcurrentExecution();
+        context.RegisterCompilationStartAction(start =>
+        {
+            if (!ClaimGate.Allows(ClaimGate.Declared(start.Options), SupportedDiagnostics))
+            {
+                return;
+            }
+
+            Register(start);
+        });
+    }
+
     /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
     /// <param name="layer">The architecture layer the file belongs to.</param>
     /// <returns>True when this analyzer applies to the layer; otherwise false.</returns>
-    private protected override bool AppliesTo(ArchitectureLayer layer) => layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
+    private static bool AppliesTo(ArchitectureLayer layer) => layer != ArchitectureLayer.None && layer != ArchitectureLayer.Test;
 
     /// <summary>Registers the analysis actions for the file type name analyzer rule with the compilation context.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
-    private protected override void Register(CompilationStartAnalysisContext context)
+    private static void Register(CompilationStartAnalysisContext context)
     {
         var scope = FileScope.For(context.Compilation, context.Options, AppliesTo);
         context.RegisterSyntaxTreeAction(tree => Analyze(tree, scope));
@@ -38,29 +56,24 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
     /// <param name="scope">Whether the rule applies to each file.</param>
     private static void Analyze(SyntaxTreeAnalysisContext context, FileScope scope)
     {
-        if (!scope.AppliesTo(context.Tree))
-        {
-            return;
-        }
+        var displayName = Path.GetFileName(context.Tree.FilePath);
 
-        // Generated dotted endings and EF Core timestamped migrations stay out of the file name check, as in LS4009.
-        if (IsGeneratedFileName(Path.GetFileName(context.Tree.FilePath))
+        // Other generated endings, conventional entry files, and EF Core timestamped migrations stay out of the file name check.
+        if (IsSkippedGeneratedFile(displayName)
             || IsMigrationFile(context.Tree.FilePath))
         {
             return;
         }
 
-        var fileName = Path.GetFileNameWithoutExtension(context.Tree.FilePath);
-        if (fileName.Length == 0)
+        if (!scope.AppliesTo(context.Tree) && !AppliesToGeneratedSyncFile(context, scope))
         {
             return;
         }
 
-        var expected = fileName;
-        var dot = fileName.IndexOf('.');
-        if (dot >= 0)
+        var expected = ExpectedTypeName(displayName);
+        if (expected.Length == 0)
         {
-            expected = fileName.Substring(0, dot);
+            return;
         }
 
         var found = new List<(string Name, int Arity, Location Location)>();
@@ -124,14 +137,79 @@ public sealed class FileTypeNameAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Returns true when the file name marks generated code; otherwise false.</summary>
+    /// <summary>Returns true when the file path names a generated sync file; otherwise false.</summary>
+    /// <param name="path">The file path of the tree under inspection, or null when it has none.</param>
+    /// <returns>True when the file name ends in the generated sync ending; otherwise false.</returns>
+    private static bool IsGeneratedSyncFile(string? path) =>
+        !string.IsNullOrEmpty(path)
+        && Path.GetFileName(path).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Returns true when the file name stays out of the file name check; otherwise false.</summary>
     /// <param name="fileName">The file name of the tree under inspection.</param>
-    /// <returns>True when the file name ends in a generated ending; otherwise false.</returns>
-    private static bool IsGeneratedFileName(string fileName) =>
-        fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+    /// <returns>True when the file ends in another generated ending or names a conventional entry file; otherwise false.</returns>
+    private static bool IsSkippedGeneratedFile(string fileName) =>
+        fileName.StartsWith("TemporaryGeneratedFile_", StringComparison.OrdinalIgnoreCase)
         || fileName.EndsWith(".g.cs", StringComparison.OrdinalIgnoreCase)
         || fileName.EndsWith(".g.i.cs", StringComparison.OrdinalIgnoreCase)
-        || fileName.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase);
+        || fileName.EndsWith(".designer.cs", StringComparison.OrdinalIgnoreCase)
+        || fileName.Equals("GlobalUsings.cs", StringComparison.OrdinalIgnoreCase)
+        || fileName.Equals("AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
+        || fileName.Equals("ModuleInitializer.cs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Returns the primary type name a file name states; otherwise an empty string.</summary>
+    /// <param name="fileName">The full file name, with its extension, of the tree under inspection.</param>
+    /// <returns>The stem before the generated sync ending, or the stem before the first dot in any other file name.</returns>
+    private static string ExpectedTypeName(string fileName)
+    {
+        const string generatedSyncEnding = ".generated.cs";
+        if (fileName.EndsWith(generatedSyncEnding, StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName.Substring(0, fileName.Length - generatedSyncEnding.Length);
+        }
+
+        var withoutExtension = Path.GetFileNameWithoutExtension(fileName);
+        var dot = withoutExtension.IndexOf('.');
+        return dot >= 0 ? withoutExtension.Substring(0, dot) : withoutExtension;
+    }
+
+    /// <summary>Returns true when a generated sync file classification leaves unplaced still falls in a claimed layer; otherwise false.</summary>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <returns>True when the file is a generated sync file in a project with a declared layer, or its stem or folder names a layer; otherwise false.</returns>
+    private static bool AppliesToGeneratedSyncFile(SyntaxTreeAnalysisContext context, FileScope scope)
+    {
+        if (!IsGeneratedSyncFile(context.Tree.FilePath) || scope.LayerOf(context.Tree) == ArchitectureLayer.Test)
+        {
+            return false;
+        }
+
+        var normalized = context.Tree.FilePath.Replace('\\', '/');
+        foreach (var segment in normalized.Split('/'))
+        {
+            if (segment.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                || segment.Equals("bin", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        var declared = ClaimGate.DeclaredLayer(context.Options.AnalyzerConfigOptionsProvider);
+        if (!string.IsNullOrWhiteSpace(declared))
+        {
+            var parsed = ArchitectureLayerResolver.Parse(declared!);
+            return parsed != ArchitectureLayer.None
+                && parsed != ArchitectureLayer.Test
+                && parsed != ArchitectureLayer.Unknown;
+        }
+
+        if (ArchitectureLayerResolver.FolderLayer(context.Tree.FilePath) is ArchitectureLayer folder
+            && folder != ArchitectureLayer.Test)
+        {
+            return true;
+        }
+
+        return ArchitectureLayerResolver.RoleLayer(ExpectedTypeName(Path.GetFileName(context.Tree.FilePath))) is not null;
+    }
 
     /// <summary>Returns true when the node is top level; otherwise false.</summary>
     /// <remarks>A nested sealed record payload inside a DomainEvent, like a nested state subtype inside a State record, stays with its owner and never counts as a top-level type.</remarks>

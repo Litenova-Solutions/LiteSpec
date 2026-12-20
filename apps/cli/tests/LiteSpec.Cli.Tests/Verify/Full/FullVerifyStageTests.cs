@@ -60,7 +60,7 @@ public sealed class FullVerifyStageTests
         // so the appended target alone reports no drift. Deleting the
         // rendered refusal codes file in this copy is the drift the
         // sync-check stage must fail on.
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "LendingRefusalCodes.generated.cs"));
         var result = FullVerifyCommandTests.RunFull(temp.Path);
 
         Assert.Equal(1, result.Status);

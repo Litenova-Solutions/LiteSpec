@@ -21,7 +21,10 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>Version</c> concurrency property when the closed EF Core binding
 ///     requires one. Under that binding the document is instead a sealed class
 ///     with private setters and an <c>ApplyUpdate</c> method for in-place
-///     projection updates.
+///     projection updates. Each object field or multi-field list row renders as
+///     its own standalone sealed record file beside the document, named for the
+///     document and the nested record, recursively, and the document references
+///     it by that standalone name.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReadModelsRenderer
@@ -47,6 +50,15 @@ static class ReadModelsRenderer
         bool RequiresVersion = false,
         bool UseClassStyle = false);
 
+    /// <summary>One standalone nested record a read-model document references: an object field or a multi-field list row of the document, or of another standalone nested record, rendered in its own file.</summary>
+    /// <param name="StandaloneName">The standalone type name, the document name followed by the nested record names along the nesting path.</param>
+    /// <param name="Summary">The meaning the nested record states, or the nested record of its holding record when it states none.</param>
+    /// <param name="Fields">The typed fields the nested record carries, in record order.</param>
+    public sealed record NestedFieldRecord(
+        string StandaloneName,
+        string Summary,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
+
     /// <summary>
     ///     Renders one read model as C#: a sealed record with one positional parameter
     ///     per declared field in record order, public when the model is keyed because
@@ -59,8 +71,10 @@ static class ReadModelsRenderer
     ///     <see cref="ReadModel.UseClassStyle" /> the document renders as a sealed
     ///     class with one private-set property per parameter and a
     ///     constructor taking every parameter, for EF Core projection updates. An
-    ///     object field or a list of multi-field rows renders as a typed nested
-    ///     record inside the document.
+    ///     object field or a list of multi-field rows renders as a standalone
+    ///     top-level record in its own file, named for the document and the
+    ///     nested record, through <see cref="RenderNestedFieldDotnet" />, and the
+    ///     document parameter carries that standalone name.
     /// </summary>
     /// <param name="model">The read model, its fields and its key.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
@@ -86,9 +100,7 @@ static class ReadModelsRenderer
         };
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
-        usings.UnionWith(projectModel is not null && target is not null
-            ? SyncPlan.FieldUsingsOf(model.Fields, @namespace, projectModel, target)
-            : SyncPlan.FieldUsingsOf(model.Fields, @namespace));
+        usings.UnionWith(UsingsOf(model.Fields, @namespace, projectModel, target));
 
         if (model.KeyNamespace is { Length: > 0 })
         {
@@ -124,23 +136,14 @@ static class ReadModelsRenderer
             return string.Join('\n', lines) + "\n";
         }
 
-        var hasNested = model.Fields.Any(field => field.NestedFields is not null);
-
         lines.Add($"{visibility} sealed record {pascal}(");
 
         for (var index = 0; index < parameters.Count; index++)
         {
             var parameter = parameters[index];
-            var suffix = index + 1 < parameters.Count ? "," : hasNested ? ")" : ");";
+            var suffix = index + 1 < parameters.Count ? "," : ");";
 
             lines.Add($"    {parameter.Type} {parameter.Name}{suffix}");
-        }
-
-        if (hasNested)
-        {
-            lines.Add("{");
-            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, visibility);
-            lines.Add("}");
         }
 
         return string.Join('\n', lines) + "\n";
@@ -177,9 +180,7 @@ static class ReadModelsRenderer
         };
         var usings = new SortedSet<string>(StringComparer.Ordinal);
 
-        usings.UnionWith(projectModel is not null && target is not null
-            ? SyncPlan.FieldUsingsOf(model.KeyFields, @namespace, projectModel, target)
-            : SyncPlan.FieldUsingsOf(model.KeyFields, @namespace));
+        usings.UnionWith(UsingsOf(model.KeyFields, @namespace, projectModel, target));
 
         foreach (var usingName in usings)
         {
@@ -204,7 +205,7 @@ static class ReadModelsRenderer
             var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), keyTaken);
             var comma = index + 1 < model.KeyFields.Count ? "," : ");";
 
-            lines.Add($"    {field.CSharpType} {parameter}{comma}");
+            lines.Add($"    {StandaloneTypeOf(field, pascal)} {parameter}{comma}");
         }
 
         if (model.KeyFields.Count == 0)
@@ -215,7 +216,79 @@ static class ReadModelsRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The visibility of one read-model document and its composite key: public when the model is keyed because its cross-module reader interface is public or when a Contracts placement applies, and internal otherwise. A keyed model is returned by the public cross-module reader interface in the Contracts namespace, so the document, its composite key struct, and its nested records must be public too; an internal document behind a public interface does not compile. An unkeyed model gets no reader, so it stays internal unless a Contracts placement applies.</summary>
+    /// <summary>
+    ///     Renders one standalone nested record of a read model as C#: a sealed
+    ///     record with one positional parameter per nested field in record order,
+    ///     in the document folder and namespace and with the document visibility.
+    ///     A nested field that carries its own nested record renders with the
+    ///     deeper standalone name, the document name followed by the nested
+    ///     record names along the nesting path, so this file declares no nested
+    ///     type.
+    /// </summary>
+    /// <param name="model">The read model the nested record belongs to.</param>
+    /// <param name="nested">The standalone nested record to render.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <param name="isPublic">Whether to emit public visibility for a separate Contracts project; a keyed model is public regardless, because its reader interface is public.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderNestedFieldDotnet(
+        ReadModel model,
+        NestedFieldRecord nested,
+        string @namespace,
+        ProjectModel? projectModel = null,
+        SyncTarget? target = null,
+        bool isPublic = false)
+    {
+        var visibility = VisibilityOf(model, @namespace, projectModel, isPublic);
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+
+        usings.UnionWith(UsingsOf(nested.Fields, @namespace, projectModel, target));
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(nested.Summary.Length > 0 ? nested.Summary : nested.StandaloneName, ""));
+
+        if (nested.Fields.Count == 0)
+        {
+            lines.Add($"{visibility} sealed record {nested.StandaloneName};");
+            return string.Join('\n', lines) + "\n";
+        }
+
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+
+        lines.Add($"{visibility} sealed record {nested.StandaloneName}(");
+
+        for (var index = 0; index < nested.Fields.Count; index++)
+        {
+            var field = nested.Fields[index];
+            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var suffix = index + 1 < nested.Fields.Count ? "," : ");";
+
+            lines.Add($"    {StandaloneTypeOf(field, nested.StandaloneName)} {parameter}{suffix}");
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The visibility of one read-model document and its composite key: public when the model is keyed because its cross-module reader interface is public or when a Contracts placement applies, and internal otherwise. A keyed model is returned by the public cross-module reader interface in the Contracts namespace, so the document, its composite key struct, and its standalone nested records must be public too; an internal document behind a public interface does not compile. An unkeyed model gets no reader, so it stays internal unless a Contracts placement applies.</summary>
     /// <param name="model">The read model being judged.</param>
     /// <param name="namespace">The C# namespace of the synced record.</param>
     /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
@@ -247,7 +320,6 @@ static class ReadModelsRenderer
         List<(string Type, string Name)> parameters,
         string visibility)
     {
-        var hasNested = model.Fields.Any(field => field.NestedFields is not null);
         var hasSyntheticId = model.KeyFields.Count > 0
             || (model.KeyType is not null && !CarriesKey(model));
         var updateParameters = hasSyntheticId && parameters.Count > 0
@@ -310,12 +382,6 @@ static class ReadModelsRenderer
             lines.Add($"    public {parameter.Type} {parameter.Name} {{ get; private set; }}");
         }
 
-        if (hasNested)
-        {
-            lines.Add("");
-            SyncPlan.AddNestedFieldRecords(lines, model.Fields, "    ", pascal, visibility);
-        }
-
         lines.Add("}");
     }
 
@@ -334,10 +400,11 @@ static class ReadModelsRenderer
     {
         var parameters = new List<(string Type, string Name)>();
         var taken = new HashSet<string>(StringComparer.Ordinal);
+        var pascal = SyncNaming.ModulePascal(model.Name);
 
         if (model.KeyFields.Count > 0)
         {
-            parameters.Add((SyncNaming.ModulePascal(model.Name) + "Key", SyncNaming.UniqueName("Id", taken)));
+            parameters.Add((pascal + "Key", SyncNaming.UniqueName("Id", taken)));
         }
         else if (model.KeyType is not null && !CarriesKey(model))
         {
@@ -346,7 +413,7 @@ static class ReadModelsRenderer
 
         foreach (var field in model.Fields)
         {
-            parameters.Add((field.CSharpType, SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken)));
+            parameters.Add((StandaloneTypeOf(field, pascal), SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken)));
         }
 
         if (HasSyntheticVersion(model))
@@ -355,6 +422,149 @@ static class ReadModelsRenderer
         }
 
         return parameters;
+    }
+
+    /// <summary>The standalone nested records of one read model, recursively, in field order: each object field and each multi-field list row of the document, and each such field of a standalone nested record, in the order the records declare them.</summary>
+    /// <param name="model">The read model being inspected.</param>
+    /// <returns>The standalone nested records, each named for the document and the nested record names along its nesting path.</returns>
+    internal static List<NestedFieldRecord> NestedRecordsOf(ReadModel model)
+    {
+        var pascal = SyncNaming.ModulePascal(model.Name);
+        var records = new List<NestedFieldRecord>();
+
+        CollectNestedRecordsOf(model.Fields, pascal, pascal, records);
+
+        return records;
+    }
+
+    /// <summary>Appends the standalone nested record of every field that carries one, and then the records nested inside it, in field order.</summary>
+    /// <param name="fields">The fields of the holding record.</param>
+    /// <param name="prefix">The standalone name of the holding record, the prefix every nested record under it carries.</param>
+    /// <param name="ownerName">The simple name of the holding record, for the summary fallback.</param>
+    /// <param name="records">The output list to append the standalone nested records to.</param>
+    private static void CollectNestedRecordsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string prefix,
+        string ownerName,
+        List<NestedFieldRecord> records)
+    {
+        foreach (var field in fields)
+        {
+            if (field.NestedFields is null)
+            {
+                continue;
+            }
+
+            var nestedName = NestedNameOf(field);
+            var standaloneName = prefix + nestedName;
+            var summary = field.Meaning is { Length: > 0 } meaning
+                ? meaning
+                : $"{nestedName} of {ownerName}.";
+
+            records.Add(new NestedFieldRecord(standaloneName, summary, field.NestedFields));
+            CollectNestedRecordsOf(field.NestedFields, standaloneName, nestedName, records);
+        }
+    }
+
+    /// <summary>The rendered type of one field of a holding record: the field type as written, or, when the field carries a nested record, the standalone top-level name for that nested record under the holding prefix, keeping a list wrapper and a nullable marker.</summary>
+    /// <param name="field">The field being rendered.</param>
+    /// <param name="prefix">The standalone name of the holding record.</param>
+    /// <returns>The rendered type text.</returns>
+    internal static string StandaloneTypeOf(DomainEventsRenderer.DomainEventField field, string prefix)
+    {
+        if (field.NestedFields is null)
+        {
+            return field.CSharpType;
+        }
+
+        var standaloneName = prefix + NestedNameOf(field);
+        var type = field.CSharpType;
+        var open = type.IndexOf("IReadOnlyList<", StringComparison.Ordinal);
+
+        if (open >= 0)
+        {
+            var start = open + "IReadOnlyList<".Length;
+            var end = type.LastIndexOf('>');
+
+            if (end > start)
+            {
+                var inner = type[start..end];
+                var innerNullable = inner.EndsWith('?');
+
+                return $"{type[..start]}{standaloneName}{(innerNullable ? "?" : "")}>{type[(end + 1)..]}";
+            }
+        }
+
+        var suffix = type.EndsWith('?') ? "?" : "";
+
+        return standaloneName + suffix;
+    }
+
+    /// <summary>The simple nested record name one field carries: the name the field states, else the simple name its rendered type writes, else the row or group name of the field.</summary>
+    /// <param name="field">The field carrying the nested record.</param>
+    /// <returns>The simple nested record name.</returns>
+    private static string NestedNameOf(DomainEventsRenderer.DomainEventField field)
+    {
+        if (field.NestedTypeName is { Length: > 0 } nestedName)
+        {
+            return nestedName;
+        }
+
+        var type = field.CSharpType;
+        var core = type;
+
+        var open = core.IndexOf("IReadOnlyList<", StringComparison.Ordinal);
+
+        if (open >= 0)
+        {
+            var end = core.LastIndexOf('>');
+
+            if (end > open)
+            {
+                core = core[(open + "IReadOnlyList<".Length)..end];
+            }
+        }
+
+        core = core.TrimEnd('?', '[', ']');
+        var simple = core[(core.LastIndexOf('.') + 1)..];
+
+        if (simple.Length > 0
+            && !string.Equals(simple, "object", StringComparison.Ordinal)
+            && !string.Equals(simple, "string", StringComparison.Ordinal))
+        {
+            return simple;
+        }
+
+        return type.Contains("IReadOnlyList<", StringComparison.Ordinal)
+            ? RowNameOf(field.Name)
+            : SyncNaming.SanitizeConstName(field.Name);
+    }
+
+    /// <summary>The row record name of a list field, such as LineRow for lines, named as the scaffold row records are named.</summary>
+    /// <param name="fieldName">The list field name as written.</param>
+    /// <returns>The row record name.</returns>
+    private static string RowNameOf(string fieldName) =>
+        SyncNaming.SanitizeConstName(SyncNaming.Singular(fieldName)) + "Row";
+
+    /// <summary>The using namespaces the direct field types of one record need, in sorted order: a nested record renders in its own file, so only the direct types of the holding record count here.</summary>
+    /// <param name="fields">The typed fields of the holding record.</param>
+    /// <param name="namespace">The C# namespace of the holding record.</param>
+    /// <param name="projectModel">Optional project model resolving typed identifier Contracts placement.</param>
+    /// <param name="target">Optional sync target resolving typed identifier placement.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    private static List<string> UsingsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        ProjectModel? projectModel,
+        SyncTarget? target)
+    {
+        var direct = fields
+            .Select(field => field.NestedFields is null ? field : field with { NestedFields = null })
+            .ToList();
+
+        return projectModel is not null && target is not null
+            ? SyncPlan.FieldUsingsOf(direct, @namespace, projectModel, target)
+            : SyncPlan.FieldUsingsOf(direct, @namespace);
     }
 
     /// <summary>Whether a declared field already carries the keyed aggregate's identity, by its typed identifier type or by the name Id.</summary>
@@ -450,7 +660,7 @@ static class ReadModelsRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated read-model document files when linked. Any hand-written read model declaring the document type in the target folder, partial or non-partial, suppresses its generated document, so the two never collide as duplicate types; the composite key file of a tuple-keyed model is suppressed independently by a hand-written type of its own name. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
+    /// <summary>Collects generated read-model document files when linked. Any hand-written read model declaring the document type in the target folder, partial or non-partial, suppresses its generated document, so the two never collide as duplicate types; the composite key file of a tuple-keyed model is suppressed independently by a hand-written type of its own name. Each standalone nested record file, one per object field and multi-field list row, recursively, is likewise suppressed independently by a hand-written type of its own standalone name. A suppressed record is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -534,6 +744,31 @@ static partial class SyncPlan
                     files.Add(new SyncedFile(
                         keyPath,
                         ReadModelsRenderer.RenderKeyDotnet(readModel, readModelNamespace, model, target, separateContracts)));
+                }
+            }
+
+            foreach (var nested in ReadModelsRenderer.NestedRecordsOf(readModel))
+            {
+                var nestedPath = Path.Combine(folder, $"{nested.StandaloneName}.generated.cs");
+
+                if (!bypass
+                    && HandWrittenSuppressorOf(folder, nested.StandaloneName) is { } nestedSuppressor)
+                {
+                    RecordAudit(new SyncAuditEntry(
+                        target.Kind,
+                        module,
+                        record.Id,
+                        RelativeTo(model.Config.Root, nestedPath),
+                        "suppressed",
+                        RelativeTo(model.Config.Root, nestedSuppressor.Path),
+                        nestedSuppressor.Trigger,
+                        $"Hand-written nested record '{nested.StandaloneName}' suppresses the generated nested record."));
+                }
+                else
+                {
+                    files.Add(new SyncedFile(
+                        nestedPath,
+                        ReadModelsRenderer.RenderNestedFieldDotnet(readModel, nested, readModelNamespace, model, target, separateContracts)));
                 }
             }
         }

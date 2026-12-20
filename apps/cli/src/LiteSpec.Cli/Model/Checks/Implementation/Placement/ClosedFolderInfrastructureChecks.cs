@@ -73,8 +73,12 @@ internal static partial class ClosedFolderChecks
 
             if (string.Equals(name, "Messaging", StringComparison.OrdinalIgnoreCase))
             {
-                // Files only: the outbox wiring and event decisions generated files sit here
-                // beside the hand-written message pipeline pieces.
+                // Files only: the generated wiring files sit here beside the hand-written
+                // message pipeline pieces: '{Module}OutboxWiring.generated.cs',
+                // '{Module}RecurringJobWiring.generated.cs', '{Module}EventDecisions.generated.cs'
+                // and the standalone records '{Module}OutboxHarvestEntry.generated.cs',
+                // '{Module}ReactionFailurePolicyEntry.generated.cs' and
+                // '{Module}RecurringJobPolicyEntry.generated.cs'.
                 CheckUseCaseFilesOnly(config, child, "folder", findings);
                 continue;
             }
@@ -250,7 +254,7 @@ internal static partial class ClosedFolderChecks
         return names;
     }
 
-    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModelMappings, every file directly at the root outside module-wide store setup, the module DbContext and the generated Marten document store base files, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup, the module DbContext, the Marten document store base files and one Upgrades folder; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModelMappings.</summary>
+    /// <summary>Reports every folder under a module Persistence folder that names no declared aggregate of the module and no declared read model of the module under ReadModelMappings, every file directly at the root outside module-wide store setup, the module DbContext, the generated Marten document store base files and the standalone persistence registry record files, at any count, every use case message, result or transport model under it, and every adapter file under it. The Persistence root holds only module-wide store setup, the module DbContext, the Marten document store base files, the standalone registry records and one Upgrades folder; each aggregate's repository implementation, entity configuration, stored documents and hybrid row mappings sit in its own aggregate folder, and each read model's table mapping, SQL indexes and optional reader or backfill source sit in its own folder under ReadModelMappings.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="persistence">The absolute Persistence folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -316,6 +320,9 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(fileName, "ChangedAggregateCollector.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "MartenDocumentRepository.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(fileName, "MartenDocumentRepositoryBase.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("StoredType.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("HierarchyCase.generated.cs", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith("Hierarchy.generated.cs", StringComparison.OrdinalIgnoreCase)
                 || IsProjectBuildFile(fileName)
                 || MessageUseCaseModelSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal))
                 || AdapterSuffixes.Any(suffix => fileName.EndsWith(suffix, StringComparison.Ordinal)))

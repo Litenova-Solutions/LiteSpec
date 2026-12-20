@@ -43,27 +43,27 @@ public sealed partial class RemindersModule : IModule
     public void ContributeCommands(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        RemindersModuleWiring.AddRecurringJobs(commands);
+        RemindersRecurringJobWiring.AddRecurringJobs(commands);
     }
 
     /// <inheritdoc />
     public void ContributeRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        RemindersModuleWiring.ContributeGeneratedRefusals(refusals);
+        RemindersRefusalWiring.ContributeGeneratedRefusals(refusals);
     }
 
     /// <inheritdoc />
     public void ContributeRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        RemindersModuleWiring.ContributeGeneratedRefusalProblems(catalog);
+        RemindersRefusalWiring.ContributeGeneratedRefusalProblems(catalog);
     }
 
     /// <inheritdoc />
     public void ContributeOutbox(OutboxModuleBuilder outbox)
     {
         ArgumentNullException.ThrowIfNull(outbox);
-        RemindersModuleWiring.ConfigureGeneratedOutbox(outbox);
+        RemindersOutboxWiring.ConfigureGeneratedOutbox(outbox);
     }
 }

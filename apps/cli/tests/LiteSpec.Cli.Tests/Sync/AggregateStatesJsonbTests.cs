@@ -116,41 +116,52 @@ public sealed class AggregateStatesJsonbTests
         CompileStates(text);
     }
 
-    /// <summary>A payload state carrying an object field pins the field's stable JSON name and round-trips the nested value with it.</summary>
+    /// <summary>A payload state carrying an object field pins the field's stable JSON name, renders the nested record as a standalone top-level record in its own file, and round-trips the nested value with it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PayloadStateWithNestedFieldRoundTrips()
     {
-        var text = AggregateStatesRenderer.RenderDotnet(
-            "loan",
-            [
-                new AggregateStatesRenderer.State("Active", "The loan is open."),
-                new AggregateStatesRenderer.State(
-                    "Held",
-                    "The loan is held for review.",
-                    Fields:
-                    [
-                        new DomainEventsRenderer.DomainEventField(
-                            "hold",
-                            "LoanHeldState.HoldDetails",
-                            NestedFields:
-                            [
-                                new DomainEventsRenderer.DomainEventField("expiresAt", "DateTimeOffset"),
-                                new DomainEventsRenderer.DomainEventField("note", "string"),
-                            ],
-                            NestedTypeName: "HoldDetails"),
-                    ]),
-            ],
-            "Library.Lending.Domain.Loans.States");
+        var states = new List<AggregateStatesRenderer.State>
+        {
+            new("Active", "The loan is open."),
+            new(
+                "Held",
+                "The loan is held for review.",
+                Fields:
+                [
+                    new DomainEventsRenderer.DomainEventField(
+                        "hold",
+                        "LoanHeldState.HoldDetails",
+                        NestedFields:
+                        [
+                            new DomainEventsRenderer.DomainEventField("expiresAt", "DateTimeOffset"),
+                            new DomainEventsRenderer.DomainEventField("note", "string"),
+                        ],
+                        NestedTypeName: "HoldDetails"),
+                ]),
+        };
 
-        Assert.Contains("    [property: JsonPropertyName(\"hold\")]", text);
-        Assert.Contains("    [property: JsonInclude]", text);
-        Assert.Contains("        [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", text);
-        Assert.Contains("        [property: JsonPropertyName(\"note\"), JsonInclude] string Note);", text);
+        var files = AggregateStatesRenderer.RenderFiles("loan", states, "Library.Lending.Domain.Loans.States");
 
-        var assembly = CompileStates(text);
+        Assert.Equal(4, files.Count);
+        var caseFile = Assert.Single(files, file => string.Equals(file.TypeName, "LoanHeldState", StringComparison.Ordinal));
+        var nestedFile = Assert.Single(files, file => string.Equals(file.TypeName, "LoanHeldStateHoldDetails", StringComparison.Ordinal));
+        Assert.Equal("LoanHeldStateHoldDetails.generated.cs", nestedFile.FileName);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.States;", nestedFile.Content);
+        Assert.Contains("internal sealed record LoanHeldStateHoldDetails(", nestedFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", nestedFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"note\"), JsonInclude] string Note);", nestedFile.Content);
+        Assert.DoesNotContain("LoanHeldState.HoldDetails", nestedFile.Content, StringComparison.Ordinal);
+        Assert.Contains("    [property: JsonPropertyName(\"hold\")]", caseFile.Content);
+        Assert.Contains("    [property: JsonInclude]", caseFile.Content);
+        Assert.Contains("    LoanHeldStateHoldDetails Hold) : LoanState", caseFile.Content);
+        Assert.DoesNotContain("LoanHeldState.HoldDetails", caseFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record HoldDetails", caseFile.Content, StringComparison.Ordinal);
+
+        var assembly = CompileStates([.. files.Select(file => file.Content)]);
         var stateType = assembly.GetType("Library.Lending.Domain.Loans.States.LoanHeldState")!;
-        var nestedType = stateType.GetNestedType("HoldDetails", BindingFlags.Public | BindingFlags.NonPublic)!;
+        Assert.Null(stateType.GetNestedType("HoldDetails", BindingFlags.Public | BindingFlags.NonPublic));
+        var nestedType = assembly.GetType("Library.Lending.Domain.Loans.States.LoanHeldStateHoldDetails")!;
         var nested = CreateInstance(
             nestedType,
             new DateTimeOffset(2026, 2, 1, 8, 0, 0, TimeSpan.Zero),

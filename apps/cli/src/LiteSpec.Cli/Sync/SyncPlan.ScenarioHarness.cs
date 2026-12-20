@@ -3,7 +3,7 @@ using LiteSpec.Cli.Model.Configuration;
 
 namespace LiteSpec.Cli.Sync;
 
-/// <summary>The scenario harness part of the sync plan: collects the generated harness files, one per top-level type, per target.</summary>
+/// <summary>The scenario harness part of the sync plan: collects the generated harness files, one per top-level type, per target, with the outbox store delegates in the OutboxDelegates folder.</summary>
 #pragma warning disable SA1649 // The partial sync plan hook lives in its own file by the wave contract.
 static partial class SyncPlan
 {
@@ -25,8 +25,21 @@ static partial class SyncPlan
             assertionScope: true,
             useWebApplicationFactory))
         {
-            files.Add(new SyncedFile(Path.Combine(folder, harnessFile.FileName), harnessFile.Content));
+            var fileFolder = IsOutboxDelegateFile(harnessFile.FileName)
+                ? Path.Combine(folder, "OutboxDelegates")
+                : folder;
+            files.Add(new SyncedFile(Path.Combine(fileFolder, harnessFile.FileName), harnessFile.Content));
         }
     }
+
+    /// <summary>Whether one harness file is an outbox store delegate that belongs in the OutboxDelegates folder.</summary>
+    /// <param name="fileName">The generated harness file name.</param>
+    /// <returns>True when the file is one of the five outbox store delegate files.</returns>
+    private static bool IsOutboxDelegateFile(string fileName) =>
+        fileName is "StagedRead.generated.cs"
+            or "DeadLetterRead.generated.cs"
+            or "StagedTypeRead.generated.cs"
+            or "HopDelivery.generated.cs"
+            or "EnvelopeRedelivery.generated.cs";
 }
 #pragma warning restore SA1649

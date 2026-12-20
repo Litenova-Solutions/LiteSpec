@@ -9,7 +9,7 @@ namespace LiteSpec.Maintain.Validate.Repository;
 ///     The bootstrap contract checks, with zero exemptions for either template:
 ///     each template declares the trimmed <c>schemaVersion: 2</c> project shape
 ///     for its persistence binding and no obsolete sync knob, its generated
-///     health-module files sit sealed under <c>Generated/</c>, its agent context
+///     health-module files sit sealed under <c>Generated/</c> with module-prefixed stems, its agent context
 ///     stays under 60 lines with <c>.agents/rules/</c> only, its test projects
 ///     hold the closed layout on <c>xunit.v3</c> and <c>AwesomeAssertions</c> with
 ///     no banned test package, its OpenAPI operation IDs are PascalCase and match
@@ -228,7 +228,7 @@ internal sealed class BootstrapContractValidator
         }
     }
 
-    /// <summary>Checks that generated health-module files sit sealed under Generated/ and that no other file sits there.</summary>
+    /// <summary>Checks that generated health-module files sit sealed under Generated/ with module-prefixed stems, and that no other file sits there.</summary>
     /// <param name="relative">The template path, relative to the repository root.</param>
     /// <param name="folder">The template folder.</param>
     private void CheckGeneratedLayout(string relative, string folder)
@@ -255,6 +255,24 @@ internal sealed class BootstrapContractValidator
             {
                 add(moduleRelative + "/Generated", 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, "module Generated/ catch-all folder is retired; place generated files in their architectural homes");
                 continue;
+            }
+
+            // The four module files carry the module name as their stem, so a bare
+            // file name drifts. Split wiring files beside them pass this check.
+            var moduleStem = moduleName[(moduleName.LastIndexOf('.') + 1)..];
+            foreach (var (home, bare, prefixed) in new (string Home, string Bare, string Prefixed)[]
+            {
+                ("Application/Refusals", "RefusalCodes.generated.cs", $"{moduleStem}RefusalCodes.generated.cs"),
+                ("Application/Security", "Permissions.generated.cs", $"{moduleStem}Permissions.generated.cs"),
+                ("Application/Telemetry", "TelemetryWiring.generated.cs", $"{moduleStem}TelemetryWiring.generated.cs"),
+                ("Infrastructure/Messaging", "EventDecisions.generated.cs", $"{moduleStem}EventDecisions.generated.cs"),
+            })
+            {
+                var bareFile = Path.Combine(moduleFolder, home.Replace('/', Path.DirectorySeparatorChar), bare);
+                if (File.Exists(bareFile))
+                {
+                    add(moduleRelative + "/" + home + "/" + bare, 1, MaintainerDiagnostics.Codes.BootstrapContractDrift, $"module file '{bare}' is retired; place '{prefixed}' in its architectural home");
+                }
             }
 
             var generatedFiles = Directory.GetFiles(moduleFolder, "*.generated.cs", SearchOption.AllDirectories);

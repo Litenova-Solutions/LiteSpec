@@ -192,7 +192,7 @@ public sealed class SyncRendererTests
         var plan = SyncPlan.Build(model);
         var file = Assert.Single(
             plan.Files,
-            candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Infrastructure", "Messaging", "EventDecisions.generated.cs"), StringComparison.Ordinal));
+            candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Infrastructure", "Messaging", "LendingEventDecisions.generated.cs"), StringComparison.Ordinal));
         var values = DecisionValues(file.Content);
         var events = model.Records
             .Where(record => record.Type == RecordTypes.DomainEvent && !record.Derived)
@@ -410,7 +410,7 @@ public sealed class SyncRendererTests
         Assert.Equal("a &amp; &lt;b&gt;", SyncNaming.EscapeXml("a & <b>"));
     }
 
-    /// <summary>Module wiring renders a refusal map pointing at the refusal constants with the message contracts in identifier order.</summary>
+    /// <summary>Refusal wiring renders a refusal map pointing at the refusal constants, message contracts render in identifier order, and module wiring delegates to both focused classes without duplicating their tables.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ModuleWiringRendersRefusalMapAndMessageContracts()
@@ -425,39 +425,62 @@ public sealed class SyncRendererTests
             new("use-case/lending.list-loans", "query"),
             new("use-case/lending.borrow-copy", "command"),
         };
+        var services = new ModuleWiringRenderer.GeneratedServices([], [], [], []);
 
-        var text = ModuleWiringRenderer.RenderDotnet("lending", entries, uses, "Library.Lending");
+        var refusalText = ModuleWiringRenderer.RenderRefusalWiringDotnet("lending", entries, "Library.Lending", services);
+        var contractsText = ModuleWiringRenderer.RenderMessageContractsDotnet("lending", uses, "Library.Lending");
+        var moduleText = ModuleWiringRenderer.RenderModuleWiringDotnet("lending", "Library.Lending", services);
 
-        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
-        Assert.Contains("using Microsoft.Extensions.DependencyInjection;", text);
-        Assert.Contains("namespace Library.Lending;", text);
-        Assert.Contains("public static class LendingModuleWiring", text);
-        Assert.Contains("[\"lending.copy-not-available\"] = LendingRefusalCodes.CopyNotAvailable,", text);
-        Assert.Contains("[\"lending.loan-not-active\"] = LendingRefusalCodes.LoanNotActive,", text);
-        Assert.Contains("new MessageContract(\"use-case/lending.borrow-copy\", \"command\"),", text);
-        Assert.Contains("new MessageContract(\"use-case/lending.list-loans\", \"query\"),", text);
-        Assert.Contains("public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)", text);
-        Assert.Contains("public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)", text);
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", refusalText);
+        Assert.Contains("namespace Library.Lending;", refusalText);
+        Assert.Contains("public static class LendingRefusalWiring", refusalText);
+        Assert.Contains("[\"lending.copy-not-available\"] = LendingRefusalCodes.CopyNotAvailable,", refusalText);
+        Assert.Contains("[\"lending.loan-not-active\"] = LendingRefusalCodes.LoanNotActive,", refusalText);
+        Assert.Contains("public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)", refusalText);
         Assert.True(
-            text.IndexOf("CopyNotAvailable", StringComparison.Ordinal) < text.IndexOf("LoanNotActive", StringComparison.Ordinal),
+            refusalText.IndexOf("CopyNotAvailable", StringComparison.Ordinal) < refusalText.IndexOf("LoanNotActive", StringComparison.Ordinal),
             "Refusals order by code.");
+
+        Assert.Contains("public static class LendingMessageContracts", contractsText);
+        Assert.Contains("new LendingMessageContract(\"use-case/lending.borrow-copy\", \"command\"),", contractsText);
+        Assert.Contains("new LendingMessageContract(\"use-case/lending.list-loans\", \"query\"),", contractsText);
+        Assert.Contains("public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)", contractsText);
         Assert.True(
-            text.IndexOf("use-case/lending.borrow-copy", StringComparison.Ordinal) < text.IndexOf("use-case/lending.list-loans", StringComparison.Ordinal),
+            contractsText.IndexOf("use-case/lending.borrow-copy", StringComparison.Ordinal) < contractsText.IndexOf("use-case/lending.list-loans", StringComparison.Ordinal),
             "Contracts order by identifier.");
+
+        Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", moduleText);
+        Assert.Contains("using Microsoft.Extensions.DependencyInjection;", moduleText);
+        Assert.Contains("namespace Library.Lending;", moduleText);
+        Assert.Contains("public static class LendingModuleWiring", moduleText);
+        Assert.Contains("LendingRefusalWiring.ContributeGeneratedRefusals(messaging.Refusals);", moduleText);
+        Assert.Contains("LendingRecurringJobWiring.AddRecurringJobs(commands);", moduleText);
+        Assert.Contains("liteBus.AddOutbox(LendingOutboxWiring.ConfigureGeneratedOutbox);", moduleText);
+        Assert.Contains("LendingMessageContracts.AddLendingMessageContracts(services);", moduleText);
+        Assert.DoesNotContain("[\"lending.copy-not-available\"] =", moduleText);
+        Assert.DoesNotContain("new LendingMessageContract(", moduleText);
+        Assert.DoesNotContain("LendingRefusalCodes.", moduleText);
     }
 
-    /// <summary>Module wiring renders empty tables when a module states no refusal and no use case.</summary>
+    /// <summary>Refusal wiring, message contracts, and module wiring render empty tables when a module states no refusal and no use case.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ModuleWiringRendersEmptyTables()
     {
-        var text = ModuleWiringRenderer.RenderDotnet("lending", [], [], "Library.Lending");
+        var services = new ModuleWiringRenderer.GeneratedServices([], [], [], []);
+        var refusalText = ModuleWiringRenderer.RenderRefusalWiringDotnet("lending", [], "Library.Lending", services);
+        var contractsText = ModuleWiringRenderer.RenderMessageContractsDotnet("lending", [], "Library.Lending");
+        var moduleText = ModuleWiringRenderer.RenderModuleWiringDotnet("lending", "Library.Lending", services);
 
-        Assert.Contains("public static class LendingModuleWiring", text);
-        Assert.Contains("RefusalMap", text);
-        Assert.Contains("MessageContracts", text);
-        Assert.DoesNotContain("LendingRefusalCodes.", text);
-        Assert.DoesNotContain("new MessageContract(", text);
+        Assert.Contains("public static class LendingRefusalWiring", refusalText);
+        Assert.Contains("public static class LendingMessageContracts", contractsText);
+        Assert.Contains("public static class LendingModuleWiring", moduleText);
+        Assert.Contains("RefusalMap", refusalText);
+        Assert.Contains("MessageContracts", contractsText);
+        Assert.DoesNotContain("LendingRefusalCodes.", refusalText);
+        Assert.DoesNotContain("new LendingMessageContract(", contractsText);
+        Assert.DoesNotContain("LendingRefusalCodes.", moduleText);
+        Assert.DoesNotContain("new LendingMessageContract(", moduleText);
     }
 
     /// <summary>A GET operation renders its route identities and query inputs as separate FromRoute and FromQuery records, binds them with AsParameters, constrains the typed route parameter to guid, and declares summary, description, authorization and endpoint metadata on the mapped route.</summary>

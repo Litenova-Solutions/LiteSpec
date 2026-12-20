@@ -15,18 +15,4 @@ public static class ExtendLoanEndpointContract
 
     /// <summary>Gets the HTTP status the endpoint returns on success.</summary>
     public const int SuccessStatus = 204;
-
-    /// <summary>The permission the endpoint requires.</summary>
-    public static class Permissions
-    {
-        /// <summary>Gets the permission identifier the endpoint requires.</summary>
-        public const string BorrowCopy = "permission/borrow-copy";
-    }
-
-    /// <summary>The refusal codes the endpoint answers.</summary>
-    public static class RefusalCodes
-    {
-        /// <summary>The lending.extension-refused refusal code.</summary>
-        public const string ExtensionRefused = "lending.extension-refused";
-    }
 }

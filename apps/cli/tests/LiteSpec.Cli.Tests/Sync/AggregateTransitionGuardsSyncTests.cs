@@ -462,9 +462,10 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
-    ///     Sync emits nested sealed records inside the aggregate root for
-    ///     object-typed and row-list data entries, brings the nested field usings, and
-    ///     produces a partial aggregate that compiles and runs cleanly.
+    ///     Sync emits standalone sealed records in the Values folder for object-typed and
+    ///     row-list data entries, references them unqualified from the root, brings the
+    ///     nested field usings into the standalone files, and produces a partial aggregate
+    ///     that compiles and runs cleanly.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -492,6 +493,18 @@ public sealed class AggregateTransitionGuardsSyncTests
               - name: note
                 type: text
                 required: false
+              - name: deliveryAddress
+                meaning: The delivery address for the pickup notice.
+                classification: internal
+                type: object
+                required: false
+                fields:
+                - name: city
+                  type: text
+                  required: true
+                - name: postcode
+                  type: text
+                  required: false
             - name: holdHistory
               meaning: The recorded hold events for the loan.
               classification: internal
@@ -521,32 +534,65 @@ public sealed class AggregateTransitionGuardsSyncTests
         var loanFile = Path.Combine(
             temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Loan.generated.cs");
         var text = File.ReadAllText(loanFile);
-        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", text);
+        Assert.Contains("using Library.Lending.Domain.Loans.Values;", text);
         Assert.Contains("using System.Collections.Generic;", text);
-        Assert.Contains("public Loan.PickupNoticeData? PickupNotice { get; private set; }", text);
-        Assert.Contains("public IReadOnlyList<Loan.HoldHistoryRow> HoldHistory { get; private set; } = [];", text);
-        Assert.Contains("public Loan.MetadataData? Metadata { get; private set; }", text);
+        Assert.Contains("public LoanPickupNoticeData? PickupNotice { get; private set; }", text);
+        Assert.Contains("public IReadOnlyList<LoanHoldHistoryRow> HoldHistory { get; private set; } = [];", text);
+        Assert.Contains("public LoanMetadataData? Metadata { get; private set; }", text);
+        Assert.DoesNotContain("internal sealed record", text);
+
+        var valuesFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Values");
+        var noticeFile = Path.Combine(valuesFolder, "LoanPickupNoticeData.generated.cs");
+        var rowFile = Path.Combine(valuesFolder, "LoanHoldHistoryRow.generated.cs");
+        var metadataFile = Path.Combine(valuesFolder, "LoanMetadataData.generated.cs");
+        var addressFile = Path.Combine(valuesFolder, "LoanPickupNoticeDataDeliveryAddressData.generated.cs");
+        Assert.True(File.Exists(noticeFile), "pickup notice standalone record file");
+        Assert.True(File.Exists(rowFile), "hold history standalone record file");
+        Assert.True(File.Exists(metadataFile), "metadata standalone record file");
+        Assert.True(File.Exists(addressFile), "delivery address standalone record file");
+
+        var noticeText = File.ReadAllText(noticeFile);
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Values;", noticeText);
+        Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", noticeText);
         Assert.Contains(
-            "    /// <summary>The pickup notice for the loan.</summary>\n"
-            + "    internal sealed record PickupNoticeData(\n"
-            + "        CopyId CopyId,\n"
-            + "        string? Note);",
-            text);
+            "/// <summary>The pickup notice for the loan.</summary>\n"
+            + "internal sealed record LoanPickupNoticeData(\n"
+            + "    CopyId CopyId,\n"
+            + "    string? Note,\n"
+            + "    LoanPickupNoticeDataDeliveryAddressData? DeliveryAddress);",
+            noticeText);
+        Assert.Equal(1, noticeText.Split("internal sealed record").Length - 1);
+
+        var rowText = File.ReadAllText(rowFile);
+        Assert.Contains("using System;", rowText);
         Assert.Contains(
-            "    /// <summary>The recorded hold events for the loan.</summary>\n"
-            + "    internal sealed record HoldHistoryRow(\n"
-            + "        DateTimeOffset RecordedAt,\n"
-            + "        string? Reason);",
-            text);
+            "/// <summary>The recorded hold events for the loan.</summary>\n"
+            + "internal sealed record LoanHoldHistoryRow(\n"
+            + "    DateTimeOffset RecordedAt,\n"
+            + "    string? Reason);",
+            rowText);
+
+        var metadataText = File.ReadAllText(metadataFile);
         Assert.Contains(
-            "    /// <summary>Extra loan metadata.</summary>\n"
-            + "    internal sealed record MetadataData;",
-            text);
+            "/// <summary>Extra loan metadata.</summary>\n"
+            + "internal sealed record LoanMetadataData;",
+            metadataText);
+
+        var addressText = File.ReadAllText(addressFile);
+        Assert.Contains(
+            "/// <summary>The delivery address for the pickup notice.</summary>\n"
+            + "internal sealed record LoanPickupNoticeDataDeliveryAddressData(\n"
+            + "    string City,\n"
+            + "    string? Postcode);",
+            addressText);
+        Assert.Equal(1, addressText.Split("internal sealed record").Length - 1);
 
         var handWritten = """
             using System;
             using Library.Lending.Domain.Copies.Identifiers;
             using Library.Lending.Domain.Loans.Identifiers;
+            using Library.Lending.Domain.Loans.Values;
 
             namespace Library.Lending.Domain.Loans;
 
@@ -554,8 +600,8 @@ public sealed class AggregateTransitionGuardsSyncTests
             {
                 partial void BorrowCopyBody(CopyId copyId, ReaderId? readerId)
                 {
-                    PickupNotice = new PickupNoticeData(copyId, "Front desk");
-                    HoldHistory = [new HoldHistoryRow(DateTimeOffset.UtcNow, null)];
+                    PickupNotice = new LoanPickupNoticeData(copyId, "Front desk", new LoanPickupNoticeDataDeliveryAddressData("Desk row", "12345"));
+                    HoldHistory = [new LoanHoldHistoryRow(DateTimeOffset.UtcNow, null)];
                 }
 
                 partial void ReturnCopyBody()
@@ -584,7 +630,7 @@ public sealed class AggregateTransitionGuardsSyncTests
                 public readonly record struct ReaderId(Guid Value);
             }
             """;
-        var assembly = CompileAssembly(text, handWritten, SharedStubs(), extraStubs);
+        var assembly = CompileAssembly(text, noticeText, rowText, metadataText, addressText, handWritten, SharedStubs(), extraStubs);
         var loanType = assembly.GetType("Library.Lending.Domain.Loans.Loan")!;
         var copyIdType = assembly.GetType("Library.Lending.Domain.Copies.Identifiers.CopyId")!;
         var copyValue = Guid.NewGuid();
@@ -593,8 +639,123 @@ public sealed class AggregateTransitionGuardsSyncTests
         var notice = loanType.GetProperty("PickupNotice")!.GetValue(loan)!;
         var history = (System.Collections.IList)loanType.GetProperty("HoldHistory")!.GetValue(loan)!;
 
+        Assert.Equal("Library.Lending.Domain.Loans.Values.LoanPickupNoticeData", notice.GetType().FullName);
         Assert.Equal("Front desk", (string?)notice.GetType().GetProperty("Note")!.GetValue(notice));
+        var address = notice.GetType().GetProperty("DeliveryAddress")!.GetValue(notice)!;
+        Assert.Equal("Desk row", (string?)address.GetType().GetProperty("City")!.GetValue(address));
         Assert.Single(history);
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>
+    ///     The root companion renders a nested data property with its hoisted standalone
+    ///     type name and no nested record declaration, and the standalone record renders
+    ///     as one top-level record in the Values namespace.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RootCompanionLeavesNestedDataRecordsToStandaloneFiles()
+    {
+        var nestedFields = new List<DomainEventsRenderer.DomainEventField>
+        {
+            new("copyId", "CopyId", "aggregate/lending.copy"),
+            new("note", "string?"),
+        };
+        var root = new AggregateTransitionGuardsRenderer.Root(
+            "aggregate/lending.loan",
+            "loan",
+            "Loan",
+            "Active",
+            [
+                new AggregateTransitionGuardsRenderer.DataProperty(
+                    "pickupNotice",
+                    "LoanPickupNoticeData",
+                    false,
+                    "The pickup notice for the loan.",
+                    nestedFields,
+                    "LoanPickupNoticeData"),
+            ],
+            []);
+        var text = AggregateTransitionGuardsRenderer.RenderDotnet(
+            root,
+            "Library.Lending.Domain.Loans",
+            [
+                "Library.Kernel.Domain",
+                "Library.Lending.Domain.Loans.Identifiers",
+                "Library.Lending.Domain.Loans.States",
+                "Library.Lending.Domain.Loans.Values",
+            ]);
+
+        Assert.Contains("public LoanPickupNoticeData? PickupNotice { get; private set; }", text);
+        Assert.DoesNotContain("internal sealed record", text);
+
+        var standalone = AggregateTransitionGuardsRenderer.RenderNestedRecordDotnet(
+            "LoanPickupNoticeData",
+            nestedFields,
+            "The pickup notice for the loan.",
+            "Library.Lending.Domain.Loans.Values",
+            ["System", "Library.Lending.Domain.Copies.Identifiers"]);
+
+        Assert.Contains("namespace Library.Lending.Domain.Loans.Values;", standalone);
+        Assert.Contains(
+            "/// <summary>The pickup notice for the loan.</summary>\n"
+            + "internal sealed record LoanPickupNoticeData(\n"
+            + "    CopyId CopyId,\n"
+            + "    string? Note);",
+            standalone);
+        Assert.DoesNotContain('\r', standalone);
+    }
+
+    /// <summary>
+    ///     Sync skips the standalone record for a hand-written Values type of the same
+    ///     name, writes no generated file beside it, and still references the type from
+    ///     the root companion.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncSkipsStandaloneRecordWhenHandWrittenValuesTypeExists()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var aggregate = Path.Combine(
+            temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        RestoreOverdueLoanState(temp.Path);
+        File.AppendAllText(
+            aggregate,
+            """
+
+            data:
+            - name: metadata
+              meaning: Extra loan metadata.
+              classification: internal
+              type: object
+              fields: []
+            """);
+        RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Loans", "Loan.generated.cs");
+        var valuesFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Values");
+        Directory.CreateDirectory(valuesFolder);
+        var handWrittenValues = Path.Combine(valuesFolder, "LoanMetadataData.cs");
+        File.WriteAllText(
+            handWrittenValues,
+            """
+            namespace Library.Lending.Domain.Loans.Values;
+
+            /// <summary>The hand-written metadata.</summary>
+            internal sealed record LoanMetadataData;
+            """);
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        Assert.False(File.Exists(Path.Combine(valuesFolder, "LoanMetadataData.generated.cs")), "no generated record beside the hand-written Values type");
+        Assert.True(File.Exists(handWrittenValues), "hand-written Values type still stands");
+
+        var loanFile = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Loan.generated.cs");
+        var text = File.ReadAllText(loanFile);
+        Assert.Contains("using Library.Lending.Domain.Loans.Values;", text);
+        Assert.Contains("public LoanMetadataData? Metadata { get; private set; }", text);
     }
 
     /// <summary>

@@ -23,7 +23,8 @@ namespace LiteSpec.Cli.Sync;
 ///     declaration-only <c>partial Task</c> method is ever emitted. The sync plan
 ///     writes one file per scenario class into the <c>{Product}.IntegrationTests</c>
 ///     module Scenarios folder, plus the clonable store interface in its own file
-///     beside them when a race scenario needs it.
+///     beside them when a race scenario needs it, and each outcome, field, step,
+///     request, row and race record the class uses in its own file beside it.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -149,16 +150,16 @@ static class ScenarioTestsRenderer
     ///     Renders the executable scenario tests as one generated file per scenario
     ///     that declares a probe, an examples table or a competing command, in scenario
     ///     identifier order: a file named after its partial xUnit test class holding
-    ///     that one class with its nested outcome and row records, its scenario and
-    ///     use-case identifiers, the probe request line with its expected status,
-    ///     refusal and fields, one typed row record per examples table, and the
-    ///     competing command of a race. When any scenario declares a race, the render
-    ///     opens with the clonable scenario store interface in its own file beside the
-    ///     scenario files. A scenario that declares none of the three renders no file.
+    ///     that one class with its scenario and use-case identifiers, the probe request
+    ///     line with its expected status, refusal and fields, and the competing command
+    ///     of a race, preceded by one standalone file per record the class uses. When
+    ///     any scenario declares a race, the render opens with the clonable scenario
+    ///     store interface in its own file beside the scenario files. A scenario that
+    ///     declares none of the three renders no file.
     /// </summary>
     /// <param name="namespace">The C# namespace of the synced test classes.</param>
     /// <param name="scenarios">The scenarios that declare a probe, examples or a race, in any order.</param>
-    /// <returns>The generated files: the clonable store file first when a race needs it, then one file per scenario in identifier order.</returns>
+    /// <returns>The generated files: the clonable store file first when a race needs it, then per scenario in identifier order its record files followed by its test class file.</returns>
     public static IReadOnlyList<GeneratedFile> RenderDotnetFiles(string @namespace, IReadOnlyList<ScenarioTestSpec> scenarios)
     {
         var planned = scenarios
@@ -177,8 +178,10 @@ static class ScenarioTestsRenderer
 
         foreach (var scenario in planned)
         {
-            var className = SyncNaming.UniqueName(StemOf(scenario.ScenarioId) + "ScenarioTests", taken);
-            files.Add(new GeneratedFile($"{className}.generated.cs", FileText(@namespace, scenario, className)));
+            var stem = SyncNaming.UniqueName(StemOf(scenario.ScenarioId), taken);
+            var className = stem + "ScenarioTests";
+            files.AddRange(RecordFiles(@namespace, scenario, stem));
+            files.Add(new GeneratedFile($"{className}.generated.cs", FileText(@namespace, scenario, className, stem)));
         }
 
         return files;
@@ -188,8 +191,9 @@ static class ScenarioTestsRenderer
     /// <param name="namespace">The C# namespace of the synced test class.</param>
     /// <param name="scenario">The scenario the class proves.</param>
     /// <param name="className">The unique class name of the scenario tests class.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
     /// <returns>The full generated file text with LF line endings and exactly one trailing newline.</returns>
-    private static string FileText(string @namespace, ScenarioTestSpec scenario, string className)
+    private static string FileText(string @namespace, ScenarioTestSpec scenario, string className, string stem)
     {
         var lines = new List<string>
         {
@@ -208,7 +212,7 @@ static class ScenarioTestsRenderer
             "",
         };
 
-        lines.AddRange(ClassLines(scenario, className));
+        lines.AddRange(ClassLines(scenario, className, stem));
 
         return string.Join('\n', lines) + "\n";
     }
@@ -249,13 +253,161 @@ static class ScenarioTestsRenderer
         return new GeneratedFile("IClonableScenarioStore.generated.cs", string.Join('\n', lines) + "\n");
     }
 
-    /// <summary>The lines of one generated scenario test class, with its nested outcome and row records first.</summary>
+    /// <summary>The standalone record files one scenario test class uses: its probe outcome, expected field, probe step or request, example row and race outcome records, each only when the scenario uses it.</summary>
+    /// <param name="namespace">The C# namespace of the synced test classes.</param>
+    /// <param name="scenario">The scenario the class proves.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
+    /// <returns>The record files in declaration order, before the scenario test class file.</returns>
+    private static List<GeneratedFile> RecordFiles(string @namespace, ScenarioTestSpec scenario, string stem)
+    {
+        var files = new List<GeneratedFile>();
+        var id = SyncNaming.EscapeXml(scenario.ScenarioId);
+
+        if (scenario.Probe is { } declaredProbe)
+        {
+            files.Add(RecordFile(
+                @namespace,
+                $"{stem}ProbeOutcome",
+                ["System.Collections.Generic"],
+                [
+                    "/// <summary>The outcome one probe run returns: its status, its refusal code and its response fields as text.</summary>",
+                    "/// <param name=\"Status\">The HTTP status the probe run received.</param>",
+                    "/// <param name=\"Refusal\">The refusal code the probe run received, or null on success.</param>",
+                    "/// <param name=\"Fields\">The response fields the probe run received, by JSON path, as text.</param>",
+                    $"public sealed record {stem}ProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);",
+                ]));
+
+            var hasAnyFields = declaredProbe.Fields.Count > 0
+                || (declaredProbe.Steps is { Count: > 0 } declaredSteps && declaredSteps.Any(step => step.Fields.Count > 0));
+
+            if (hasAnyFields)
+            {
+                files.Add(RecordFile(
+                    @namespace,
+                    $"{stem}ExpectedField",
+                    [],
+                    [
+                        "/// <summary>One response field the probe expects, by JSON path.</summary>",
+                        "/// <param name=\"Path\">The JSON path of the field.</param>",
+                        "/// <param name=\"EqualsValue\">The exact expected text, or null when only presence or absence is checked.</param>",
+                        "/// <param name=\"Present\">True when the field must exist, false when it must be absent.</param>",
+                        $"public sealed record {stem}ExpectedField(string Path, string? EqualsValue, bool Present);",
+                    ]));
+            }
+
+            if (declaredProbe.Steps is { Count: > 0 })
+            {
+                var fieldType = hasAnyFields ? $"{stem}ExpectedField" : "object";
+                files.Add(RecordFile(
+                    @namespace,
+                    $"{stem}ProbeStep",
+                    ["System.Collections.Generic"],
+                    [
+                        "/// <summary>One step of a multi-step probe, with its caller, request, expected ending and saved pointers.</summary>",
+                        "/// <param name=\"Index\">The one-based step index.</param>",
+                        "/// <param name=\"Actor\">The cast person identifier for this step, or null when anonymous.</param>",
+                        "/// <param name=\"Method\">The HTTP method in upper case.</param>",
+                        "/// <param name=\"Path\">The request path template.</param>",
+                        "/// <param name=\"BodyJson\">The compact JSON request body, or null when omitted.</param>",
+                        "/// <param name=\"ExpectedStatus\">The expected HTTP status, or null when omitted.</param>",
+                        "/// <param name=\"ExpectedRefusal\">The expected refusal code, or null when omitted.</param>",
+                        "/// <param name=\"ExpectedFields\">The expected response fields in declaration order.</param>",
+                        "/// <param name=\"Save\">Placeholder names mapped to response JSON pointers to capture.</param>",
+                        $"public sealed record {stem}ProbeStep(int Index, string? Actor, string Method, string Path, string? BodyJson, int? ExpectedStatus, string? ExpectedRefusal, IReadOnlyList<{fieldType}> ExpectedFields, IReadOnlyDictionary<string, string> Save);",
+                    ]));
+            }
+            else
+            {
+                files.Add(RecordFile(
+                    @namespace,
+                    $"{stem}ProbeRequest",
+                    [],
+                    [
+                        "/// <summary>The declared probe request passed to the companion runner: actor, method, path and optional JSON body.</summary>",
+                        "/// <param name=\"Actor\">The cast person identifier calling the probe, or null when anonymous.</param>",
+                        "/// <param name=\"Method\">The HTTP method in upper case.</param>",
+                        "/// <param name=\"Path\">The request path template.</param>",
+                        "/// <param name=\"BodyJson\">The compact JSON request body, or null when omitted.</param>",
+                        $"public sealed record {stem}ProbeRequest(string? Actor, string Method, string Path, string? BodyJson);",
+                    ]));
+            }
+        }
+
+        if (scenario.Examples.Count > 0)
+        {
+            var columns = ColumnsOf(scenario.Examples);
+            var recordLines = new List<string> { $"/// <summary>One example row of scenario <c>{id}</c>.</summary>" };
+
+            foreach (var column in columns)
+            {
+                recordLines.Add($"/// <param name=\"{column.PropertyName}\">The <c>{SyncNaming.EscapeXml(column.Name)}</c> column of scenario <c>{id}</c>.</param>");
+            }
+
+            recordLines.Add($"public sealed record {stem}ExampleRow({string.Join(", ", columns.Select(column => $"{TypeOf(column)} {column.PropertyName}"))});");
+            string[] usings = columns.Any(column => column.Kind == ColumnKind.DateOnly)
+                ? ["System"]
+                : [];
+            files.Add(RecordFile(@namespace, $"{stem}ExampleRow", usings, recordLines));
+        }
+
+        if (scenario.CompetesWithId.Length > 0)
+        {
+            files.Add(RecordFile(
+                @namespace,
+                $"{stem}RaceOutcome",
+                [],
+                [
+                    "/// <summary>One competing command result of the race: whether it won, its refusal code and the final state it observed.</summary>",
+                    "/// <param name=\"Succeeded\">Whether the command won the race.</param>",
+                    "/// <param name=\"Refusal\">The exact refusal code the losing command answered, or null when it won.</param>",
+                    "/// <param name=\"FinalState\">The final persisted state read after the race.</param>",
+                    $"public sealed record {stem}RaceOutcome(bool Succeeded, string? Refusal, string FinalState);",
+                ]));
+        }
+
+        return files;
+    }
+
+    /// <summary>Assembles one standalone record file: the sync header, the generated mark, the nullable context, the usings the record needs, the namespace and the one top-level record.</summary>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="typeName">The record type name, matching the file stem.</param>
+    /// <param name="usings">The using namespaces the record needs, in file order.</param>
+    /// <param name="recordLines">The doc comment and declaration lines of the record.</param>
+    /// <returns>The generated record file with LF line endings and exactly one trailing newline.</returns>
+    private static GeneratedFile RecordFile(string @namespace, string typeName, string[] usings, IReadOnlyList<string> recordLines)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Length > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(recordLines);
+
+        return new GeneratedFile($"{typeName}.generated.cs", string.Join('\n', lines) + "\n");
+    }
+
+    /// <summary>The lines of one generated scenario test class.</summary>
     /// <param name="scenario">The scenario the class proves.</param>
     /// <param name="className">The unique class name of the scenario tests class, already claimed by the caller.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
     /// <returns>The class lines without a trailing blank line.</returns>
-    private static List<string> ClassLines(ScenarioTestSpec scenario, string className)
+    private static List<string> ClassLines(ScenarioTestSpec scenario, string className, string stem)
     {
-        var stem = StemOf(scenario.ScenarioId);
         var id = SyncNaming.EscapeXml(scenario.ScenarioId);
         var reason = ReasonOf(scenario);
         var lines = new List<string>();
@@ -272,80 +424,6 @@ static class ScenarioTestsRenderer
             $"public sealed partial class {className}",
             "{",
         ]);
-
-        if (scenario.Probe is { } declaredProbe)
-        {
-            lines.Add("    /// <summary>The outcome one probe run returns: its status, its refusal code and its response fields as text.</summary>");
-            lines.Add("    /// <param name=\"Status\">The HTTP status the probe run received.</param>");
-            lines.Add("    /// <param name=\"Refusal\">The refusal code the probe run received, or null on success.</param>");
-            lines.Add("    /// <param name=\"Fields\">The response fields the probe run received, by JSON path, as text.</param>");
-            lines.Add("    public sealed record ProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);");
-            lines.Add("");
-
-            var hasAnyFields = declaredProbe.Fields.Count > 0
-                || (declaredProbe.Steps is { Count: > 0 } declaredSteps && declaredSteps.Any(step => step.Fields.Count > 0));
-
-            if (hasAnyFields)
-            {
-                lines.Add("    /// <summary>One response field the probe expects, by JSON path.</summary>");
-                lines.Add("    /// <param name=\"Path\">The JSON path of the field.</param>");
-                lines.Add("    /// <param name=\"EqualsValue\">The exact expected text, or null when only presence or absence is checked.</param>");
-                lines.Add("    /// <param name=\"Present\">True when the field must exist, false when it must be absent.</param>");
-                lines.Add("    public sealed record ExpectedField(string Path, string? EqualsValue, bool Present);");
-                lines.Add("");
-            }
-
-            if (declaredProbe.Steps is { Count: > 0 })
-            {
-                var fieldType = hasAnyFields ? "ExpectedField" : "object";
-                lines.Add("    /// <summary>One step of a multi-step probe, with its caller, request, expected ending and saved pointers.</summary>");
-                lines.Add("    /// <param name=\"Index\">The one-based step index.</param>");
-                lines.Add("    /// <param name=\"Actor\">The cast person identifier for this step, or null when anonymous.</param>");
-                lines.Add("    /// <param name=\"Method\">The HTTP method in upper case.</param>");
-                lines.Add("    /// <param name=\"Path\">The request path template.</param>");
-                lines.Add("    /// <param name=\"BodyJson\">The compact JSON request body, or null when omitted.</param>");
-                lines.Add("    /// <param name=\"ExpectedStatus\">The expected HTTP status, or null when omitted.</param>");
-                lines.Add("    /// <param name=\"ExpectedRefusal\">The expected refusal code, or null when omitted.</param>");
-                lines.Add("    /// <param name=\"ExpectedFields\">The expected response fields in declaration order.</param>");
-                lines.Add("    /// <param name=\"Save\">Placeholder names mapped to response JSON pointers to capture.</param>");
-                lines.Add($"    public sealed record ProbeStep(int Index, string? Actor, string Method, string Path, string? BodyJson, int? ExpectedStatus, string? ExpectedRefusal, IReadOnlyList<{fieldType}> ExpectedFields, IReadOnlyDictionary<string, string> Save);");
-                lines.Add("");
-            }
-            else
-            {
-                lines.Add("    /// <summary>The declared probe request passed to the companion runner: actor, method, path and optional JSON body.</summary>");
-                lines.Add("    /// <param name=\"Actor\">The cast person identifier calling the probe, or null when anonymous.</param>");
-                lines.Add("    /// <param name=\"Method\">The HTTP method in upper case.</param>");
-                lines.Add("    /// <param name=\"Path\">The request path template.</param>");
-                lines.Add("    /// <param name=\"BodyJson\">The compact JSON request body, or null when omitted.</param>");
-                lines.Add("    public sealed record ProbeRequest(string? Actor, string Method, string Path, string? BodyJson);");
-                lines.Add("");
-            }
-        }
-
-        if (scenario.Examples.Count > 0)
-        {
-            var columns = ColumnsOf(scenario.Examples);
-            lines.Add($"    /// <summary>One example row of scenario <c>{id}</c>.</summary>");
-
-            foreach (var column in columns)
-            {
-                lines.Add($"    /// <param name=\"{column.PropertyName}\">The <c>{SyncNaming.EscapeXml(column.Name)}</c> column of scenario <c>{id}</c>.</param>");
-            }
-
-            lines.Add($"    public sealed record {stem}ExampleRow({string.Join(", ", columns.Select(column => $"{TypeOf(column)} {column.PropertyName}"))});");
-            lines.Add("");
-        }
-
-        if (scenario.CompetesWithId.Length > 0)
-        {
-            lines.Add("    /// <summary>One competing command result of the race: whether it won, its refusal code and the final state it observed.</summary>");
-            lines.Add("    /// <param name=\"Succeeded\">Whether the command won the race.</param>");
-            lines.Add("    /// <param name=\"Refusal\">The exact refusal code the losing command answered, or null when it won.</param>");
-            lines.Add("    /// <param name=\"FinalState\">The final persisted state read after the race.</param>");
-            lines.Add("    public sealed record RaceOutcome(bool Succeeded, string? Refusal, string FinalState);");
-            lines.Add("");
-        }
 
         lines.Add("    /// <summary>The scenario record this class proves.</summary>");
         lines.Add($"    public const string ScenarioId = \"{SyncNaming.EscapeLiteral(scenario.ScenarioId)}\";");
@@ -387,10 +465,10 @@ static class ScenarioTestsRenderer
             lines.Add($"    public const string ExpectedFinalState = \"{SyncNaming.EscapeLiteral(scenario.ExpectedFinalState)}\";");
         }
 
-        lines.AddRange(ProbeConstantLines(scenario));
-        lines.AddRange(ProbeTestLines(scenario));
+        lines.AddRange(ProbeConstantLines(scenario, stem));
+        lines.AddRange(ProbeTestLines(scenario, stem));
         lines.AddRange(ExampleTestLines(scenario, stem));
-        lines.AddRange(RaceTestLines(scenario));
+        lines.AddRange(RaceTestLines(scenario, stem));
         lines.Add("}");
 
         return lines;
@@ -398,8 +476,9 @@ static class ScenarioTestsRenderer
 
     /// <summary>The probe request constants and expected fields of one class, or none when it declares no probe.</summary>
     /// <param name="scenario">The scenario the class proves.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
     /// <returns>The constant lines, each preceded by a blank line.</returns>
-    private static List<string> ProbeConstantLines(ScenarioTestSpec scenario)
+    private static List<string> ProbeConstantLines(ScenarioTestSpec scenario, string stem)
     {
         var lines = new List<string>();
 
@@ -444,14 +523,14 @@ static class ScenarioTestsRenderer
         {
             lines.Add("");
             lines.Add("    /// <summary>The response fields the probe expects, in declaration order.</summary>");
-            lines.Add("    public static readonly IReadOnlyList<ExpectedField> ExpectedFields =");
+            lines.Add($"    public static readonly IReadOnlyList<{stem}ExpectedField> ExpectedFields =");
             lines.Add("    [");
 
             foreach (var field in probe.Fields)
             {
                 var equals = field.EqualsValue is null ? "null" : $"\"{SyncNaming.EscapeLiteral(field.EqualsValue)}\"";
                 var present = field.Present ? "true" : "false";
-                lines.Add($"        new ExpectedField(\"{SyncNaming.EscapeLiteral(field.Path)}\", {equals}, {present}),");
+                lines.Add($"        new {stem}ExpectedField(\"{SyncNaming.EscapeLiteral(field.Path)}\", {equals}, {present}),");
             }
 
             lines.Add("    ];");
@@ -460,11 +539,11 @@ static class ScenarioTestsRenderer
         if (probe.Steps is { Count: > 0 } steps)
         {
             var hasAnyFields = probe.Fields.Count > 0 || steps.Any(step => step.Fields.Count > 0);
-            var fieldType = hasAnyFields ? "ExpectedField" : "object";
+            var fieldType = hasAnyFields ? $"{stem}ExpectedField" : "object";
 
             lines.Add("");
             lines.Add("    /// <summary>The ordered steps of the multi-step probe.</summary>");
-            lines.Add("    public static readonly IReadOnlyList<ProbeStep> ProbeSteps =");
+            lines.Add($"    public static readonly IReadOnlyList<{stem}ProbeStep> ProbeSteps =");
             lines.Add("    [");
 
             for (var index = 0; index < steps.Count; index++)
@@ -480,7 +559,7 @@ static class ScenarioTestsRenderer
                     {
                         var equals = field.EqualsValue is null ? "null" : $"\"{SyncNaming.EscapeLiteral(field.EqualsValue)}\"";
                         var present = field.Present ? "true" : "false";
-                        return $"new ExpectedField(\"{SyncNaming.EscapeLiteral(field.Path)}\", {equals}, {present})";
+                        return $"new {stem}ExpectedField(\"{SyncNaming.EscapeLiteral(field.Path)}\", {equals}, {present})";
                     })) + "]";
                 var stepSave = step.Save.Count == 0
                     ? "new Dictionary<string, string>(StringComparer.Ordinal)"
@@ -490,7 +569,7 @@ static class ScenarioTestsRenderer
                           .Select(entry => $"[\"{SyncNaming.EscapeLiteral(entry.Key)}\"] = \"{SyncNaming.EscapeLiteral(entry.Value)}\""))
                       + " }";
 
-                lines.Add($"        new ProbeStep({(index + 1).ToString(CultureInfo.InvariantCulture)}, {stepActor}, \"{SyncNaming.EscapeLiteral(step.Method)}\", \"{SyncNaming.EscapeLiteral(step.Path)}\", {stepBody}, {stepStatus}, {stepRefusal}, {stepFields}, {stepSave}),");
+                lines.Add($"        new {stem}ProbeStep({(index + 1).ToString(CultureInfo.InvariantCulture)}, {stepActor}, \"{SyncNaming.EscapeLiteral(step.Method)}\", \"{SyncNaming.EscapeLiteral(step.Path)}\", {stepBody}, {stepStatus}, {stepRefusal}, {stepFields}, {stepSave}),");
             }
 
             lines.Add("    ];");
@@ -499,7 +578,7 @@ static class ScenarioTestsRenderer
         {
             lines.Add("");
             lines.Add("    /// <summary>The declared request passed to the companion probe runner.</summary>");
-            lines.Add("    public static readonly ProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);");
+            lines.Add($"    public static readonly {stem}ProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);");
         }
 
         return lines;
@@ -507,8 +586,9 @@ static class ScenarioTestsRenderer
 
     /// <summary>The probe test of one class: it drives the companion run and asserts every declared expectation.</summary>
     /// <param name="scenario">The scenario the class proves.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
     /// <returns>The test lines, or none when it declares no probe.</returns>
-    private static List<string> ProbeTestLines(ScenarioTestSpec scenario)
+    private static List<string> ProbeTestLines(ScenarioTestSpec scenario, string stem)
     {
         var lines = new List<string>();
 
@@ -597,12 +677,12 @@ static class ScenarioTestsRenderer
             lines.Add("    /// <param name=\"saved\">Values saved by earlier probe steps.</param>");
             lines.Add("    /// <returns>The outcome returned by the product for this step.</returns>");
             lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no probe step run.</exception>");
-            lines.Add("    public async Task<ProbeOutcome> ExecuteProbeStepAsync(ProbeStep step, IReadOnlyDictionary<string, string> saved)");
+            lines.Add($"    public async Task<{stem}ProbeOutcome> ExecuteProbeStepAsync({stem}ProbeStep step, IReadOnlyDictionary<string, string> saved)");
             lines.Add("    {");
             lines.Add("        ArgumentNullException.ThrowIfNull(step);");
             lines.Add("        ArgumentNullException.ThrowIfNull(saved);");
             lines.Add("");
-            lines.Add("        Task<ProbeOutcome>? invocation = null;");
+            lines.Add($"        Task<{stem}ProbeOutcome>? invocation = null;");
             lines.Add("        ArrangeProbeStep(step, saved, ref invocation);");
             lines.Add("");
             lines.Add("        if (invocation is null)");
@@ -617,7 +697,7 @@ static class ScenarioTestsRenderer
             lines.Add("    /// <param name=\"step\">The probe step to execute.</param>");
             lines.Add("    /// <param name=\"saved\">Values saved by earlier probe steps.</param>");
             lines.Add("    /// <param name=\"invocation\">The probe step invocation the companion supplies.</param>");
-            lines.Add("    partial void ArrangeProbeStep(ProbeStep step, IReadOnlyDictionary<string, string> saved, ref Task<ProbeOutcome>? invocation);");
+            lines.Add($"    partial void ArrangeProbeStep({stem}ProbeStep step, IReadOnlyDictionary<string, string> saved, ref Task<{stem}ProbeOutcome>? invocation);");
 
             return lines;
         }
@@ -684,11 +764,11 @@ static class ScenarioTestsRenderer
         lines.Add("    /// <param name=\"request\">The declared probe request carrying actor, method, path and optional JSON body.</param>");
         lines.Add("    /// <returns>The outcome returned by the product.</returns>");
         lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no probe run.</exception>");
-        lines.Add("    public async Task<ProbeOutcome> ExecuteProbeAsync(ProbeRequest request)");
+        lines.Add($"    public async Task<{stem}ProbeOutcome> ExecuteProbeAsync({stem}ProbeRequest request)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(request);");
         lines.Add("");
-        lines.Add("        Task<ProbeOutcome>? invocation = null;");
+        lines.Add($"        Task<{stem}ProbeOutcome>? invocation = null;");
         lines.Add("        ArrangeProbeRun(request, ref invocation);");
         lines.Add("");
         lines.Add("        if (invocation is null)");
@@ -702,7 +782,7 @@ static class ScenarioTestsRenderer
         lines.Add("    /// <summary>Arranges the declared probe request against the cloned store and returns what it received; the hand-written companion implements it and supplies the run invocation.</summary>");
         lines.Add("    /// <param name=\"request\">The declared probe request carrying actor, method, path and optional JSON body.</param>");
         lines.Add("    /// <param name=\"invocation\">The probe run invocation the companion supplies.</param>");
-        lines.Add("    partial void ArrangeProbeRun(ProbeRequest request, ref Task<ProbeOutcome>? invocation);");
+        lines.Add($"    partial void ArrangeProbeRun({stem}ProbeRequest request, ref Task<{stem}ProbeOutcome>? invocation);");
 
         return lines;
     }
@@ -786,8 +866,9 @@ static class ScenarioTestsRenderer
 
     /// <summary>The race test of one class: it runs both competing commands and asserts one winner, the exact refusal and the final state.</summary>
     /// <param name="scenario">The scenario the class proves.</param>
+    /// <param name="stem">The unique PascalCase member stem of the scenario.</param>
     /// <returns>The race test lines, or none when it declares no competing command.</returns>
-    private static List<string> RaceTestLines(ScenarioTestSpec scenario)
+    private static List<string> RaceTestLines(ScenarioTestSpec scenario, string stem)
     {
         var lines = new List<string>();
 
@@ -842,7 +923,7 @@ static class ScenarioTestsRenderer
         lines.Add("    /// <summary>Runs the race through the generated runner: the companion arranges the seeded store, and the runner guards that an arrangement exists.</summary>");
         lines.Add("    /// <returns>The two competing command results, the scenario command first.</returns>");
         lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no seeded store.</exception>");
-        lines.Add("    public async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync()");
+        lines.Add($"    public async Task<IReadOnlyList<{stem}RaceOutcome>> ExecuteRaceAsync()");
         lines.Add("    {");
         lines.Add("        IClonableScenarioStore? store = null;");
         lines.Add("        ArrangeRaceStore(ref store);");
@@ -858,7 +939,7 @@ static class ScenarioTestsRenderer
         lines.Add("    /// <summary>Clones the seeded store, runs both competing commands in isolated invocations, and reads the final state.</summary>");
         lines.Add("    /// <param name=\"store\">The seeded store to clone for the race.</param>");
         lines.Add("    /// <returns>The two competing command results, the scenario command first.</returns>");
-        lines.Add("    public static async Task<IReadOnlyList<RaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)");
+        lines.Add($"    public static async Task<IReadOnlyList<{stem}RaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(store);");
         lines.Add("");
@@ -869,8 +950,8 @@ static class ScenarioTestsRenderer
         lines.Add("        var finalState = await cloned.ReadFinalStateAsync().ConfigureAwait(false);");
         lines.Add("        return");
         lines.Add("        [");
-        lines.Add("            new RaceOutcome(results[0].Succeeded, results[0].Refusal, finalState),");
-        lines.Add("            new RaceOutcome(results[1].Succeeded, results[1].Refusal, finalState),");
+        lines.Add($"            new {stem}RaceOutcome(results[0].Succeeded, results[0].Refusal, finalState),");
+        lines.Add($"            new {stem}RaceOutcome(results[1].Succeeded, results[1].Refusal, finalState),");
         lines.Add("        ];");
         lines.Add("    }");
         lines.Add("");

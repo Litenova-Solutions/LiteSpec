@@ -63,7 +63,7 @@ public sealed class SyncKindAndWiringTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "EventDecisions.generated.cs");
+        var file = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "LendingEventDecisions.generated.cs");
         Assert.True(File.Exists(file), "event decisions file");
 
         var text = File.ReadAllText(file);
@@ -157,7 +157,7 @@ public sealed class SyncKindAndWiringTests
         Assert.Equal(0, result.Status);
         Assert.False(Directory.Exists(Path.Combine(temp.Path, "apps", "web")));
         Assert.True(
-            File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs")),
+            File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "LendingRefusalCodes.generated.cs")),
             "derived refusal codes file");
     }
 
@@ -204,10 +204,21 @@ public sealed class SyncKindAndWiringTests
         var text = File.ReadAllText(file);
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
         Assert.Contains("public static class LendingModuleWiring", text);
-        Assert.Contains("[\"lending.copy-not-available\"] = LendingRefusalCodes.CopyNotAvailable,", text);
-        Assert.Contains("new MessageContract(\"use-case/lending.borrow-copy\", \"command\"),", text);
-        Assert.Contains("public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)", text);
-        Assert.Contains("public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)", text);
+        Assert.DoesNotContain("public sealed record", text);
+        var refusalText = File.ReadAllText(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Startup", "LendingRefusalWiring.generated.cs"));
+        Assert.Contains("public static class LendingRefusalWiring", refusalText);
+        Assert.Contains("[\"lending.copy-not-available\"] = LendingRefusalCodes.CopyNotAvailable,", refusalText);
+        Assert.Contains("public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)", refusalText);
+        var contractsText = File.ReadAllText(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Startup", "LendingMessageContracts.generated.cs"));
+        Assert.Contains("public static class LendingMessageContracts", contractsText);
+        Assert.Contains("new LendingMessageContract(\"use-case/lending.borrow-copy\", \"command\"),", contractsText);
+        Assert.Contains("public static IServiceCollection AddLendingMessageContracts(this IServiceCollection services)", contractsText);
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Startup", "LendingMessageContract.generated.cs")), "message contract record file");
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Startup", "LendingRefusalProblemEntry.generated.cs")), "refusal problem entry record file");
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "LendingOutboxHarvestEntry.generated.cs")), "outbox harvest entry record file");
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "LendingReactionFailurePolicyEntry.generated.cs")), "reaction failure policy entry record file");
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "LendingRecurringJobPolicyEntry.generated.cs")), "recurring job policy entry record file");
+        Assert.True(File.Exists(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Messaging", "LendingRecurringJobWiring.generated.cs")), "recurring job wiring file");
         Assert.Contains("LendingModuleWiring.generated.cs", result.Stdout);
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
     }

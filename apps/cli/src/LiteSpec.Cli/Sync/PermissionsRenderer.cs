@@ -5,7 +5,7 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the permission ids the records declare: per module a C# constant class, and
 ///     for a TypeScript client one file with the ids as a const object and their union type.
-///     The C# file lands at <c>{Module}/Application/Security/Permissions.generated.cs</c>
+///     The C# file lands at <c>{Module}/Application/Security/{Module}Permissions.generated.cs</c>
 ///     in namespace <c>{Module}</c>.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>

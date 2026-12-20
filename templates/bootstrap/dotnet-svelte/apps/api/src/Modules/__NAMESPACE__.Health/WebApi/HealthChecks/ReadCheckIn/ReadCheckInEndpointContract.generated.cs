@@ -15,11 +15,4 @@ public static class ReadCheckInEndpointContract
 
     /// <summary>Gets the HTTP status the endpoint returns on success.</summary>
     public const int SuccessStatus = 200;
-
-    /// <summary>The refusal codes the endpoint answers.</summary>
-    public static class RefusalCodes
-    {
-        /// <summary>The health.check-in-unknown refusal code.</summary>
-        public const string CheckInUnknown = "health.check-in-unknown";
-    }
 }

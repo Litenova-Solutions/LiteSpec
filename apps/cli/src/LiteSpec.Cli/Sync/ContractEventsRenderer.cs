@@ -27,7 +27,10 @@ namespace LiteSpec.Cli.Sync;
 ///     carries the domain <c>Money</c> type: a money field renders as a primitive decimal
 ///     amount and string currency code pair. The sync plan claims every emitted wire name
 ///     across both module and integration events and refuses a collision with a second
-///     record before any file is written.
+///     record before any file is written. Each nested payload record an event field
+///     carries renders as its own standalone record in a file beside the event record,
+///     named for the event type and the nested type together, recursively through
+///     deeper nested fields, so no generated file holds a nested type.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ContractEventsRenderer
@@ -142,6 +145,9 @@ static class ContractEventsRenderer
     ///     the <c>From</c> factory when the record translates a domain event its fields
     ///     match. On an integration event a money field renders as its primitive decimal
     ///     amount and string currency code pair instead of the domain <c>Money</c> type.
+    ///     A field carrying a nested record renders with the standalone payload record
+    ///     type name; the payload records themselves render in their own files beside
+    ///     the event record, as <see cref="PayloadFilesOf" /> states.
     /// </summary>
     /// <param name="contractEvent">The contract event, its fields and its translation.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
@@ -202,8 +208,8 @@ static class ContractEventsRenderer
         lines.Add(SyncNaming.ImplementsLine(contractEvent.RecordId));
         lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(contractName)}\", 1)]");
 
-        var hasNested = effectiveEvent.Fields.Any(field => field.NestedFields is not null);
         var bases = contractEvent.IsIntegrationEvent ? " : IEvent, IIntegrationEvent" : " : IEvent";
+        var hoistedFields = HoistedFieldsOf(effectiveEvent.Fields, contractEvent.TypeName);
         var taken = new HashSet<string>(StringComparer.Ordinal);
 
         if (effectiveEvent.Fields.Count == 0)
@@ -214,11 +220,11 @@ static class ContractEventsRenderer
         {
             lines.Add($"public sealed record {contractEvent.TypeName}(");
 
-            for (var index = 0; index < effectiveEvent.Fields.Count; index++)
+            for (var index = 0; index < hoistedFields.Count; index++)
             {
-                var field = effectiveEvent.Fields[index];
+                var field = hoistedFields[index];
                 var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-                var suffix = index + 1 < effectiveEvent.Fields.Count ? "," : $"){bases}";
+                var suffix = index + 1 < hoistedFields.Count ? "," : $"){bases}";
 
                 lines.Add($"    {field.CSharpType} {parameter}{suffix}");
             }
@@ -231,16 +237,212 @@ static class ContractEventsRenderer
         AddEnvelopeOf(lines, contractEvent, contractName, eventTypeMember, positionalNames);
         AddFromFactoryOf(lines, contractEvent);
 
-        if (hasNested)
-        {
-            AddBlankBefore(lines);
-            SyncPlan.AddNestedFieldRecords(lines, effectiveEvent.Fields, "    ", contractEvent.TypeName, "public");
-        }
-
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
     }
+
+    /// <summary>One standalone payload record a contract event field carries: its type name, its meaning, and its fields.</summary>
+    /// <param name="TypeName">The standalone payload record type name, such as LoanBorrowedIntegrationEventBorrower.</param>
+    /// <param name="Meaning">The meaning the carrying field record states for the payload record.</param>
+    /// <param name="Fields">The fields of the payload record, in record order, with any deeper nested field types rendered as their standalone payload names.</param>
+    private sealed record PayloadPart(
+        string TypeName,
+        string Meaning,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
+
+    /// <summary>The standalone payload record files of one contract event: one top-level record per nested object or list row field, recursively through deeper nested fields, each named for the event type and the nested type path together and rendered in the event namespace with the usings its own fields need. An integration event expands its nested money fields to primitive pairs in the payload records, as it does on the event record.</summary>
+    /// <param name="contractEvent">The contract event whose nested payload records are rendered.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The payload record type names and file texts, in traversal order.</returns>
+    internal static IReadOnlyList<(string TypeName, string Content)> PayloadFilesOf(
+        ContractEvent contractEvent,
+        string @namespace,
+        ProjectModel? model = null,
+        SyncTarget? target = null)
+    {
+        var effectiveEvent = contractEvent with { Fields = PrimitiveMoneyFieldsOf(contractEvent) };
+        var hoistedFields = HoistedFieldsOf(effectiveEvent.Fields, contractEvent.TypeName);
+        var parts = new List<PayloadPart>();
+        AddPayloadPartsOf(hoistedFields, contractEvent.TypeName, contractEvent.TypeName, "", parts);
+
+        var files = new List<(string TypeName, string Content)>(parts.Count);
+
+        foreach (var part in parts)
+        {
+            files.Add((part.TypeName, RenderPayloadDotnet(part.TypeName, part.Meaning, part.Fields, @namespace, model, target)));
+        }
+
+        return files;
+    }
+
+    /// <summary>Renders one standalone payload record as C#: a public sealed non-partial record in its own file, with one positional parameter per carried field in record order, or a parameterless record when it carries none.</summary>
+    /// <param name="typeName">The standalone payload record type name, matching its file stem.</param>
+    /// <param name="meaning">The meaning the payload record summary states.</param>
+    /// <param name="fields">The fields the payload record carries, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
+    /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string RenderPayloadDotnet(
+        string typeName,
+        string meaning,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        usings.UnionWith(model is not null
+            ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(fields, @namespace));
+
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated/>",
+            "#nullable enable",
+            "",
+        };
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(SyncNaming.XmlDocLines(meaning.Length > 0 ? meaning : typeName, ""));
+
+        if (fields.Count == 0)
+        {
+            lines.Add($"public sealed record {typeName};");
+        }
+        else
+        {
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+
+            lines.Add($"public sealed record {typeName}(");
+
+            for (var index = 0; index < fields.Count; index++)
+            {
+                var field = fields[index];
+                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+                var suffix = index + 1 < fields.Count ? "," : ");";
+
+                lines.Add($"    {field.CSharpType} {parameter}{suffix}");
+            }
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The fields of one contract event with every nested field type rendered as its standalone payload record name, unqualified: an object field as the payload name, a list row field as a list of the payload name, recursively through deeper nested fields.</summary>
+    /// <param name="fields">The typed fields the contract event carries, with their nested fields.</param>
+    /// <param name="eventTypeName">The contract event type name, prefixing every standalone payload record name.</param>
+    /// <returns>The typed fields with standalone payload type names, in record order.</returns>
+    private static List<DomainEventsRenderer.DomainEventField> HoistedFieldsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string eventTypeName) =>
+        HoistedFieldsOf(fields, eventTypeName, eventTypeName, "");
+
+    /// <summary>The fields of one record with every nested field type rendered as its standalone payload record name, unqualified, where the owner name qualifies the nested reference as written and the path concatenates the nested type names above the fields.</summary>
+    /// <param name="fields">The typed fields the holding record carries, with their nested fields.</param>
+    /// <param name="eventTypeName">The contract event type name, prefixing every standalone payload record name.</param>
+    /// <param name="ownerName">The record name qualifying a nested reference as written: the event type name at the top level, the carrying nested type name below it.</param>
+    /// <param name="path">The nested type names above these fields, concatenated in traversal order.</param>
+    /// <returns>The typed fields with standalone payload type names, in record order.</returns>
+    private static List<DomainEventsRenderer.DomainEventField> HoistedFieldsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string eventTypeName,
+        string ownerName,
+        string path)
+    {
+        var result = new List<DomainEventsRenderer.DomainEventField>(fields.Count);
+
+        foreach (var field in fields)
+        {
+            if (field.NestedFields is null || field.NestedTypeName is null)
+            {
+                result.Add(field);
+                continue;
+            }
+
+            var standaloneName = PayloadTypeNameOf(eventTypeName, path, field.NestedTypeName);
+            var qualifiedName = ownerName + "." + field.NestedTypeName;
+            var typeText = field.CSharpType.Replace(qualifiedName, standaloneName, StringComparison.Ordinal);
+
+            if (string.Equals(typeText, field.CSharpType, StringComparison.Ordinal))
+            {
+                typeText = Regex.Replace(
+                    field.CSharpType,
+                    $@"(?<![\w.]){Regex.Escape(field.NestedTypeName)}(?![\w])",
+                    standaloneName);
+            }
+
+            var children = HoistedFieldsOf(
+                field.NestedFields,
+                eventTypeName,
+                field.NestedTypeName,
+                path + field.NestedTypeName);
+
+            result.Add(field with { CSharpType = typeText, NestedFields = children });
+        }
+
+        return result;
+    }
+
+    /// <summary>Collects the standalone payload records the fields carry, in traversal order: one part per object or list row field, then the parts those parts carry.</summary>
+    /// <param name="fields">The typed fields of the holding record, with standalone payload type names.</param>
+    /// <param name="eventTypeName">The contract event type name, prefixing every standalone payload record name.</param>
+    /// <param name="ownerName">The simple name of the record holding the fields, for the summary fallback.</param>
+    /// <param name="path">The nested type names above these fields, concatenated in traversal order.</param>
+    /// <param name="parts">The payload parts collected so far, appended in traversal order.</param>
+    private static void AddPayloadPartsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string eventTypeName,
+        string ownerName,
+        string path,
+        List<PayloadPart> parts)
+    {
+        foreach (var field in fields)
+        {
+            if (field.NestedFields is null || field.NestedTypeName is null)
+            {
+                continue;
+            }
+
+            var meaning = field.Meaning is { Length: > 0 } fieldMeaning
+                ? fieldMeaning
+                : $"{field.NestedTypeName} of {ownerName}.";
+
+            parts.Add(new PayloadPart(
+                PayloadTypeNameOf(eventTypeName, path, field.NestedTypeName),
+                meaning,
+                field.NestedFields));
+            AddPayloadPartsOf(
+                field.NestedFields,
+                eventTypeName,
+                field.NestedTypeName,
+                path + field.NestedTypeName,
+                parts);
+        }
+    }
+
+    /// <summary>The standalone type name of one nested payload record: the event type name and the nested type path together, such as LoanBorrowedIntegrationEventLineRowCondition for a condition inside a line row of a loan borrowed integration event.</summary>
+    /// <param name="eventTypeName">The contract event type name.</param>
+    /// <param name="path">The nested type names above the payload record, concatenated in traversal order.</param>
+    /// <param name="nestedTypeName">The simple name of the nested record the field carries.</param>
+    /// <returns>The standalone payload record type name.</returns>
+    private static string PayloadTypeNameOf(string eventTypeName, string path, string nestedTypeName) =>
+        eventTypeName + path + nestedTypeName;
 
     /// <summary>The fields an integration event renders: every money field expanded to its primitive decimal amount and string currency code pair, recursively through nested object and list row fields, and every field unchanged on a module event.</summary>
     /// <param name="contractEvent">The contract event whose declared fields are read.</param>
@@ -1141,6 +1343,112 @@ static partial class SyncPlan
         CollectIntegrationEvents(model, target, files, emittedWireNames);
     }
 
+    /// <summary>Adds the standalone payload record files of one contract event beside its event file, in traversal order, skipping a payload record a hand-written file in the same folder already defines, by file name of its type or by a top-level type declaration of its name in any non-generated file there, unless suppression is bypassed or that file was deleted in the active adoption pass.</summary>
+    /// <param name="contractEvent">The contract event whose nested payload records are added.</param>
+    /// <param name="folder">The Contracts Events folder holding the event file and its payload files.</param>
+    /// <param name="eventNamespace">The C# namespace of the event record and its payload records.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="files">The output list to append generated files to.</param>
+    private static void AddPayloadFiles(
+        ContractEventsRenderer.ContractEvent contractEvent,
+        string folder,
+        string eventNamespace,
+        ProjectModel model,
+        SyncTarget target,
+        List<SyncedFile> files)
+    {
+        var payloads = ContractEventsRenderer.PayloadFilesOf(contractEvent, eventNamespace, model, target);
+        var suppressedPayloads = CurrentOptions.BypassSuppression
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : HandWrittenContractPayloadSuppressorsOf(folder, payloads.Select(payload => payload.TypeName));
+
+        foreach (var payload in payloads)
+        {
+            var handWrittenPath = Path.Combine(folder, payload.TypeName + ".cs");
+
+            if (!CurrentOptions.BypassSuppression
+                && ((File.Exists(handWrittenPath) && !IsDeletedPath(handWrittenPath))
+                    || suppressedPayloads.Contains(payload.TypeName)))
+            {
+                continue;
+            }
+
+            files.Add(new SyncedFile(
+                Path.Combine(folder, payload.TypeName + ".generated.cs"),
+                payload.Content));
+        }
+    }
+
+    /// <summary>The standalone payload type names a hand-written non-generated file in the folder declares, keyed by type name: generated files from an earlier sync are the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="folder">The Contracts Events folder holding the event file and its payload files.</param>
+    /// <param name="payloadTypeNames">The standalone payload type names the generated files declare.</param>
+    /// <returns>The payload type names a hand-written file in the folder declares; empty when no hand-written file declares a watched payload type.</returns>
+    private static HashSet<string> HandWrittenContractPayloadSuppressorsOf(string folder, IEnumerable<string> payloadTypeNames)
+    {
+        var suppressed = new HashSet<string>(StringComparer.Ordinal);
+
+        if (!Directory.Exists(folder))
+        {
+            return suppressed;
+        }
+
+        var watched = new HashSet<string>(payloadTypeNames, StringComparer.Ordinal);
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                         .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
+                {
+                    continue;
+                }
+
+                suppressed.UnionWith(DeclaredContractPayloadTypesOf(file, watched));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        return suppressed;
+    }
+
+    /// <summary>Every watched top-level payload type one hand-written file declares, or an empty set when the file declares no watched payload type or cannot be read.</summary>
+    /// <param name="file">The hand-written file to read.</param>
+    /// <param name="watched">The standalone payload type names the generated files declare.</param>
+    /// <returns>The watched payload type names the file declares at its top level.</returns>
+    private static HashSet<string> DeclaredContractPayloadTypesOf(string file, HashSet<string> watched)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        string text;
+
+        try
+        {
+            text = File.ReadAllText(file);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return declared;
+        }
+
+        foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+        {
+            if (declaration.Parent is TypeDeclarationSyntax
+                || !watched.Contains(declaration.Identifier.ValueText))
+            {
+                continue;
+            }
+
+            declared.Add(declaration.Identifier.ValueText);
+        }
+
+        return declared;
+    }
+
     /// <summary>Collects the generated module event files of the target module.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
@@ -1243,6 +1551,7 @@ static partial class SyncPlan
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
                 ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
+            AddPayloadFiles(contractEvent, folder, eventNamespace, model, target, files);
         }
     }
 
@@ -1351,6 +1660,7 @@ static partial class SyncPlan
             files.Add(new SyncedFile(
                 Path.Combine(folder, $"{typeName}.generated.cs"),
                 ContractEventsRenderer.RenderDotnet(contractEvent, eventNamespace, model, target)));
+            AddPayloadFiles(contractEvent, folder, eventNamespace, model, target, files);
         }
     }
 

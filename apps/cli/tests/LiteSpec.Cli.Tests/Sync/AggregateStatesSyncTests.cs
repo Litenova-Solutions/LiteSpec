@@ -9,6 +9,7 @@ using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
@@ -606,6 +607,20 @@ public sealed class AggregateStatesSyncTests
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
     }
 
+    /// <summary>Asserts one generated file declares exactly one top-level type named for the file stem and no nested type.</summary>
+    /// <param name="file">The generated file to inspect.</param>
+    static void AssertSingleTopLevelType(AggregateStatesRenderer.GeneratedStateFile file)
+    {
+        var declarations = CSharpSyntaxTree.ParseText(file.Content)
+            .GetRoot()
+            .DescendantNodes()
+            .OfType<TypeDeclarationSyntax>()
+            .ToList();
+        Assert.Single(declarations);
+        Assert.Equal(file.TypeName, declarations[0].Identifier.ValueText);
+        Assert.Equal(file.TypeName + ".generated.cs", file.FileName);
+    }
+
     /// <summary>Compiles C# sources with warnings treated as errors and loads the resulting assembly.</summary>
     /// <param name="sources">The C# source texts.</param>
     /// <returns>The compiled assembly.</returns>
@@ -759,5 +774,170 @@ public sealed class AggregateStatesSyncTests
         Assert.DoesNotContain("new LoanOverdueState()", file.Content);
         Assert.DoesNotContain(" FromCode(", baseFile.Content);
         CompileStates([.. plan.Files.Where(candidate => candidate.AbsolutePath.EndsWith("State.generated.cs", StringComparison.Ordinal)).Select(candidate => candidate.Content)]);
+    }
+
+    /// <summary>Nested payload records render recursively as standalone top-level files named for their case and nested path, the case names them unqualified, every file declares one top-level type, and the whole set compiles.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NestedPayloadRecordsRenderAsStandaloneFilesRecursivelyAndCompile()
+    {
+        var states = new List<AggregateStatesRenderer.State>
+        {
+            new("Active", "The loan is open."),
+            new(
+                "Held",
+                "The loan is held for review.",
+                Fields:
+                [
+                    new DomainEventsRenderer.DomainEventField(
+                        "holdDetails",
+                        "LoanHeldState.HoldDetails",
+                        NestedFields:
+                        [
+                            new DomainEventsRenderer.DomainEventField("expiresAt", "DateTimeOffset"),
+                            new DomainEventsRenderer.DomainEventField(
+                                "address",
+                                "HoldDetails.AddressDetails",
+                                NestedFields:
+                                [
+                                    new DomainEventsRenderer.DomainEventField("street", "string"),
+                                    new DomainEventsRenderer.DomainEventField("postalCode", "string"),
+                                ],
+                                NestedTypeName: "AddressDetails"),
+                        ],
+                        NestedTypeName: "HoldDetails"),
+                    new DomainEventsRenderer.DomainEventField(
+                        "lines",
+                        "IReadOnlyList<LoanHeldState.LineRow>",
+                        NestedFields:
+                        [
+                            new DomainEventsRenderer.DomainEventField("sku", "string"),
+                            new DomainEventsRenderer.DomainEventField("quantity", "int"),
+                        ],
+                        NestedTypeName: "LineRow"),
+                ]),
+        };
+
+        var files = AggregateStatesRenderer.RenderFiles("loan", states, "Library.Lending.Domain.Loans.States");
+
+        Assert.Equal(6, files.Count);
+        Assert.Equal("LoanState", files[0].TypeName);
+        Assert.Equal("LoanActiveState", files[1].TypeName);
+        Assert.Equal("LoanHeldState", files[2].TypeName);
+        Assert.Equal("LoanHeldStateHoldDetails", files[3].TypeName);
+        Assert.Equal("LoanHeldStateHoldDetailsAddressDetails", files[4].TypeName);
+        Assert.Equal("LoanHeldStateLineRow", files[5].TypeName);
+
+        foreach (var file in files)
+        {
+            AssertSingleTopLevelType(file);
+        }
+
+        var caseFile = files[2];
+        Assert.Contains("    LoanHeldStateHoldDetails HoldDetails,", caseFile.Content);
+        Assert.Contains("    IReadOnlyList<LoanHeldStateLineRow> Lines) : LoanState", caseFile.Content);
+        Assert.DoesNotContain("LoanHeldState.HoldDetails", caseFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("LoanHeldState.LineRow", caseFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record HoldDetails", caseFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record LineRow", caseFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("using System;", caseFile.Content, StringComparison.Ordinal);
+        Assert.Contains("using System.Collections.Generic;", caseFile.Content);
+
+        var holdDetailsFile = files[3];
+        Assert.Contains("namespace Library.Lending.Domain.Loans.States;", holdDetailsFile.Content);
+        Assert.Contains("using System;", holdDetailsFile.Content);
+        Assert.Contains("using System.Text.Json.Serialization;", holdDetailsFile.Content);
+        Assert.Contains("internal sealed record LoanHeldStateHoldDetails(", holdDetailsFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", holdDetailsFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"address\"), JsonInclude] LoanHeldStateHoldDetailsAddressDetails Address);", holdDetailsFile.Content);
+        Assert.DoesNotContain("HoldDetails.AddressDetails", holdDetailsFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record AddressDetails", holdDetailsFile.Content, StringComparison.Ordinal);
+
+        var addressFile = files[4];
+        Assert.Contains("internal sealed record LoanHeldStateHoldDetailsAddressDetails(", addressFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"street\"), JsonInclude] string Street,", addressFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"postalCode\"), JsonInclude] string PostalCode);", addressFile.Content);
+        Assert.DoesNotContain("using System;", addressFile.Content, StringComparison.Ordinal);
+
+        var lineRowFile = files[5];
+        Assert.Contains("internal sealed record LoanHeldStateLineRow(", lineRowFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"sku\"), JsonInclude] string Sku,", lineRowFile.Content);
+        Assert.Contains("    [property: JsonPropertyName(\"quantity\"), JsonInclude] int Quantity);", lineRowFile.Content);
+
+        CompileStates([.. files.Select(file => file.Content)]);
+    }
+
+    /// <summary>The combined render hoists nested payload records to standalone top-level records, names them unqualified in the case, and compiles on its own.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void CombinedRenderHoistsNestedPayloadRecordsToTopLevelAndCompiles()
+    {
+        var text = AggregateStatesRenderer.RenderDotnet(
+            "loan",
+            [
+                new AggregateStatesRenderer.State("Active", "The loan is open."),
+                new AggregateStatesRenderer.State(
+                    "Held",
+                    "The loan is held for review.",
+                    Fields:
+                    [
+                        new DomainEventsRenderer.DomainEventField(
+                            "hold",
+                            "LoanHeldState.HoldDetails",
+                            NestedFields:
+                            [
+                                new DomainEventsRenderer.DomainEventField("expiresAt", "DateTimeOffset"),
+                                new DomainEventsRenderer.DomainEventField("note", "string"),
+                            ],
+                            NestedTypeName: "HoldDetails"),
+                    ]),
+            ],
+            "Library.Lending.Domain.Loans.States");
+
+        Assert.Contains("internal sealed record LoanHeldStateHoldDetails(", text);
+        Assert.Contains("    LoanHeldStateHoldDetails Hold) : LoanState", text);
+        Assert.Contains("    [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", text);
+        Assert.DoesNotContain("LoanHeldState.HoldDetails", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record HoldDetails", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("        [property: JsonPropertyName(\"expiresAt\"), JsonInclude]", text, StringComparison.Ordinal);
+
+        CompileStates(text);
+    }
+
+    /// <summary>A hand-written standalone nested payload record beside the generated home suppresses only its own generated payload file, while the base and case files still generate and the case still names the standalone type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenNestedPayloadRecordSuppressesOnlyItsStandaloneFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+
+        var domainStates = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "States");
+        Directory.CreateDirectory(domainStates);
+        File.WriteAllText(
+            Path.Combine(domainStates, "LoanOverdueStateHoldDetails.cs"),
+            "namespace Library.Lending.Domain.Loans.States;\npublic sealed record LoanOverdueStateHoldDetails;\n");
+
+        var model = TestModel.Model(
+            ConsumerConfig.Load(temp.Path),
+            ModelRecord(
+                RecordTypes.Aggregate,
+                "aggregate/lending.loan",
+                "lending",
+                """{"title": "Loan", "states": [{"name": "Active", "meaning": "The loan is open."}, {"name": "Overdue", "meaning": "The loan passed its due date.", "fields": [{"name": "holdDetails", "meaning": "The hold terms.", "type": "object", "fields": [{"name": "expiresAt", "type": "date-time"}, {"name": "note", "type": "text"}]}]}]}"""));
+
+        var sink = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: sink));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanOverdueStateHoldDetails.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
+        var caseFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanOverdueState.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("LoanOverdueStateHoldDetails HoldDetails) : LoanState", caseFile.Content);
+        Assert.Contains(
+            sink,
+            entry => string.Equals(entry.Status, "suppressed", StringComparison.Ordinal)
+                && entry.TargetPath.EndsWith("LoanOverdueStateHoldDetails.generated.cs", StringComparison.Ordinal)
+                && entry.SuppressorPath is { } suppressorPath
+                && suppressorPath.EndsWith("LoanOverdueStateHoldDetails.cs", StringComparison.Ordinal));
     }
 }

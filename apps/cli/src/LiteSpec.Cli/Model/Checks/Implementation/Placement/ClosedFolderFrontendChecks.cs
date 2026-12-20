@@ -729,7 +729,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every file under one frontend screen folder outside its hand-written commands, queries, view and cell files and its generated slice files, and every subfolder under it, which holds files only: a dev-only gallery screen instead presents its components as plain Svelte files.</summary>
+    /// <summary>Reports every file under one frontend screen folder outside its hand-written commands, queries, view and cell files and its generated slice files, every subfolder under it outside its generated queries, commands and forms slice folders, and every file in a slice folder outside its generated files: a dev-only gallery screen instead presents its components as plain Svelte files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="screen">The absolute screen folder under screens.</param>
     /// <param name="devGalleryScreens">The folder names that back a dev-only gallery route.</param>
@@ -741,6 +741,16 @@ internal static partial class ClosedFolderChecks
 
         foreach (var child in ChildFolders(screen))
         {
+            var part = Path.GetFileName(child);
+
+            if (string.Equals(part, "queries", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(part, "commands", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(part, "forms", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckFrontendScreenSliceFolder(config, child, name, findings);
+                continue;
+            }
+
             findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in screen '{name}', which holds only 'commands.ts', 'queries.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts', '<part>-cell.svelte', 'queries.generated.ts', 'commands.generated.ts', 'prefetch.generated.ts' and 'forms.generated.svelte.ts'.", child, 1, null));
         }
 
@@ -783,6 +793,7 @@ internal static partial class ClosedFolderChecks
                 || string.Equals(fileName, "prefetch.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "queries.generated.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "commands.generated.ts", StringComparison.Ordinal)
+                || string.Equals(fileName, "permissions.generated.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "prefetch.generated.ts", StringComparison.Ordinal)
                 || string.Equals(fileName, "forms.generated.svelte.ts", StringComparison.Ordinal)
                 || fileName.EndsWith("-cell.svelte", StringComparison.Ordinal)
@@ -793,6 +804,34 @@ internal static partial class ClosedFolderChecks
             }
 
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in screen '{name}', which holds only 'commands.ts', 'commands.svelte.ts', 'queries.ts', 'queries.svelte.ts', 'view.ts', 'state.svelte.ts', 'prefetch.ts', '<part>-cell.svelte', 'queries.generated.ts', 'commands.generated.ts', 'prefetch.generated.ts' and 'forms.generated.svelte.ts'.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder under one frontend screen slice folder, which holds files only, and every file in it outside the generated slice files: each queries, commands or forms part of one screen sits in its own generated file in its slice folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute slice folder under one screen folder.</param>
+    /// <param name="screen">The screen folder name as written on disk.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckFrontendScreenSliceFolder(ConsumerConfig config, string folder, string screen, List<Finding> findings)
+    {
+        var part = Path.GetFileName(folder);
+
+        foreach (var child in ChildFolders(folder))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in '{part}/' of screen '{screen}', which holds only '*.generated.ts' and '*.generated.svelte.ts' files.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith(".generated.ts", StringComparison.OrdinalIgnoreCase)
+                || fileName.EndsWith(".generated.svelte.ts", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in '{part}/' of screen '{screen}', which holds only '*.generated.ts' and '*.generated.svelte.ts' files.", file, 1, null));
         }
     }
 
@@ -896,6 +935,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "screen-contracts", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckScreenContractsFolder(config, child, findings);
+                continue;
+            }
+
             if (AppGroups.Contains(name) || castSyncFolders.Contains(Path.GetFullPath(child)))
             {
                 CheckUseCaseFilesOnly(config, child, "grouping", findings);
@@ -916,6 +961,30 @@ internal static partial class ClosedFolderChecks
             }
 
             findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in the shared app folder, which holds only the generated 'litespec-records.ts', 'navigation.generated.ts' and 'screen-contracts.generated.ts' beside its area folders; move it into session/, i18n/, api/ or ui/.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder under the shared app screen-contracts folder, which holds files only, and every file in it outside the generated screen contract files: each screen contract sits in its own generated file beside the shared contracts file, under the barrel file at the app root.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute screen-contracts folder under the shared app folder.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckScreenContractsFolder(ConsumerConfig config, string folder, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(folder))
+        {
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'screen-contracts/', which holds only '*.generated.ts' files.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(folder))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith(".generated.ts", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'screen-contracts/', which holds only '*.generated.ts' files.", file, 1, null));
         }
     }
 

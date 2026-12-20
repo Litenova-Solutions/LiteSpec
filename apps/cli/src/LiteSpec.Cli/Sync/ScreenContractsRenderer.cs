@@ -113,6 +113,11 @@ static class ScreenContractsRenderer
     /// <param name="Moment">The moment pattern name the entry point declares.</param>
     public sealed record EntryPointFormats(string Money, string Moment);
 
+    /// <summary>One rendered screen-contract file: its path relative to the frontend frame root and its TypeScript content.</summary>
+    /// <param name="RelativePath">The POSIX path relative to the frame root, such as <c>screen-contracts/shared.generated.ts</c>.</param>
+    /// <param name="Content">The file text with LF line endings.</param>
+    public sealed record RenderedContractFile(string RelativePath, string Content);
+
     /// <summary>One use case offered by a screen, with its operation id, kind, refusal codes, and optional query key.</summary>
     /// <param name="UseCaseId">The use-case record identifier, such as use-case/lending.list-loans.</param>
     /// <param name="OperationId">The PascalCase OpenAPI operationId, such as ListLoans.</param>
@@ -280,116 +285,315 @@ static class ScreenContractsRenderer
 
         foreach (var screen in ordered)
         {
-            var shellComponent = ShellComponentOf(screen.Archetype, screen.Shell);
             lines.Add($"  \"{SyncNaming.EscapeLiteral(screen.Id)}\": {{");
-            lines.Add($"    id: \"{SyncNaming.EscapeLiteral(screen.Id)}\",");
-            lines.Add($"    route: \"{SyncNaming.EscapeLiteral(screen.Route)}\",");
-            lines.Add($"    archetype: \"{SyncNaming.EscapeLiteral(screen.Archetype)}\",");
-            lines.Add($"    template: \"{SyncNaming.EscapeLiteral(screen.Template)}\",");
-            lines.Add(shellComponent is null
-                ? "    shell: null,"
-                : $"    shell: \"{SyncNaming.EscapeLiteral(shellComponent)}\",");
-            lines.Add($"    transport: \"{TransportOf(screen.Transport)}\",");
-            lines.Add($"    offlineCapable: {(screen.OfflineCapable ? "true" : "false")},");
-            lines.AddRange(SearchParametersLines(screen.SearchParameters));
-            lines.Add($"    href: {HrefBuilder(screen.Route)},");
-            lines.Add($"    offers: [{OffersList(screen.Offers)}] as const,");
-            lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");
-
-            lines.Add($"    states: [{OffersList(screen.States)}] as const,");
-            lines.AddRange(OperationsLines(OperationsOf(screen)));
-
-            if (screen.Columns is not null)
-            {
-                lines.AddRange(ColumnsLines(screen.Columns));
-            }
-
-            if (screen.List is not null)
-            {
-                lines.AddRange(ListLines(screen.List));
-            }
-
-            if (screen.Detail is not null)
-            {
-                lines.AddRange(DetailLines(screen.Detail));
-            }
-
-            if (screen.Form is not null)
-            {
-                lines.AddRange(FormLines(screen.Form));
-            }
-
-            if (screen.Forms is { Count: > 0 } forms)
-            {
-                lines.AddRange(CommandListLines("forms", forms, "    "));
-            }
-
-            if (screen.Settings is not null)
-            {
-                lines.AddRange(SettingsLines(screen.Settings));
-            }
-
-            if (screen.Report is not null)
-            {
-                lines.AddRange(ReportLines(screen.Report));
-            }
-
-            if (screen.Reports is { Count: > 0 } reports)
-            {
-                lines.AddRange(ReportsLines(reports));
-            }
-
-            if (screen.Workbench is not null)
-            {
-                lines.AddRange(WorkbenchLines(screen.Workbench));
-            }
-
-            if (screen.LeadsTo.Count == 0)
-            {
-                lines.Add("    leadsTo: {} as const,");
-            }
-            else
-            {
-                lines.Add("    leadsTo: {");
-
-                foreach (var target in screen.LeadsTo.OrderBy(entry => entry.Id, StringComparer.Ordinal))
-                {
-                    lines.Add($"      \"{SyncNaming.EscapeLiteral(target.Id)}\": {HrefBuilder(target.Route)},");
-                }
-
-                lines.Add("    } as const,");
-            }
-
+            lines.AddRange(ScreenBodyLines(screen));
             lines.Add("  },");
         }
 
         lines.Add("} as const;");
-        lines.Add("export type ScreenId = keyof typeof screens;");
-        lines.Add("export type ScreenContract = (typeof screens)[ScreenId];");
-        lines.Add($"export type MoneyValue = {moneyType};");
-        lines.Add("export type TemplateValue = string | number | boolean | MoneyValue | null;");
-        lines.Add("export type ColumnValue<Kind extends string, Money = MoneyValue> =");
-        lines.Add("  Kind extends \"money\" ? Money | null :");
-        lines.Add("  Kind extends \"number\" ? number | null :");
-        lines.Add("  Kind extends \"quantity\" ? string | number | null :");
-        lines.Add("  Kind extends \"status\" ? string | boolean | null :");
-        lines.Add("  Kind extends \"id\" | \"date\" | \"date-time\" | \"text\" ? string | null :");
-        lines.Add("  TemplateValue;");
-        lines.Add("export type RowFor<");
-        lines.Add("  C extends { columns: readonly { name: string; kind: string }[] },");
-        lines.Add("  Money = MoneyValue");
-        lines.Add("> = {");
-        lines.Add("  [Col in C[\"columns\"][number] as Col[\"name\"]]: ColumnValue<Col[\"kind\"], Money>;");
-        lines.Add("};");
-        lines.Add("export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =");
-        lines.Add("  C[\"list\"][\"filters\"][number][\"name\"];");
-        lines.Add("export type RefusalUnionFor<");
-        lines.Add("  C extends { operations: Record<string, { refusals: readonly string[] }> },");
-        lines.Add("  U extends keyof C[\"operations\"] = keyof C[\"operations\"]");
-        lines.Add("> = C[\"operations\"][U][\"refusals\"][number];");
+        lines.AddRange(SharedTypeLines(moneyType));
         lines.AddRange(TypedScreenTypeLines(ordered));
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The properties of one screen contract object, at the indentation of an object literal nested in the screens map.</summary>
+    /// <param name="screen">The screen contract.</param>
+    /// <returns>The property lines of the contract object, without its key or closing brace.</returns>
+    private static List<string> ScreenBodyLines(ScreenContract screen)
+    {
+        var lines = new List<string>();
+        var shellComponent = ShellComponentOf(screen.Archetype, screen.Shell);
+        lines.Add($"    id: \"{SyncNaming.EscapeLiteral(screen.Id)}\",");
+        lines.Add($"    route: \"{SyncNaming.EscapeLiteral(screen.Route)}\",");
+        lines.Add($"    archetype: \"{SyncNaming.EscapeLiteral(screen.Archetype)}\",");
+        lines.Add($"    template: \"{SyncNaming.EscapeLiteral(screen.Template)}\",");
+        lines.Add(shellComponent is null
+            ? "    shell: null,"
+            : $"    shell: \"{SyncNaming.EscapeLiteral(shellComponent)}\",");
+        lines.Add($"    transport: \"{TransportOf(screen.Transport)}\",");
+        lines.Add($"    offlineCapable: {(screen.OfflineCapable ? "true" : "false")},");
+        lines.AddRange(SearchParametersLines(screen.SearchParameters));
+        lines.Add($"    href: {HrefBuilder(screen.Route)},");
+        lines.Add($"    offers: [{OffersList(screen.Offers)}] as const,");
+        lines.Add($"    permissions: [{OffersList(screen.Permissions)}] as const,");
+
+        lines.Add($"    states: [{OffersList(screen.States)}] as const,");
+        lines.AddRange(OperationsLines(OperationsOf(screen)));
+
+        if (screen.Columns is not null)
+        {
+            lines.AddRange(ColumnsLines(screen.Columns));
+        }
+
+        if (screen.List is not null)
+        {
+            lines.AddRange(ListLines(screen.List));
+        }
+
+        if (screen.Detail is not null)
+        {
+            lines.AddRange(DetailLines(screen.Detail));
+        }
+
+        if (screen.Form is not null)
+        {
+            lines.AddRange(FormLines(screen.Form));
+        }
+
+        if (screen.Forms is { Count: > 0 } forms)
+        {
+            lines.AddRange(CommandListLines("forms", forms, "    "));
+        }
+
+        if (screen.Settings is not null)
+        {
+            lines.AddRange(SettingsLines(screen.Settings));
+        }
+
+        if (screen.Report is not null)
+        {
+            lines.AddRange(ReportLines(screen.Report));
+        }
+
+        if (screen.Reports is { Count: > 0 } reports)
+        {
+            lines.AddRange(ReportsLines(reports));
+        }
+
+        if (screen.Workbench is not null)
+        {
+            lines.AddRange(WorkbenchLines(screen.Workbench));
+        }
+
+        if (screen.LeadsTo.Count == 0)
+        {
+            lines.Add("    leadsTo: {} as const,");
+        }
+        else
+        {
+            lines.Add("    leadsTo: {");
+
+            foreach (var target in screen.LeadsTo.OrderBy(entry => entry.Id, StringComparer.Ordinal))
+            {
+                lines.Add($"      \"{SyncNaming.EscapeLiteral(target.Id)}\": {HrefBuilder(target.Route)},");
+            }
+
+            lines.Add("    } as const,");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The shared contract types every screen contract file carries: the screen id and contract types, the money and template values, and the row, filter and refusal helpers.</summary>
+    /// <param name="moneyType">The TypeScript money value type text.</param>
+    /// <returns>The shared type lines, in emission order.</returns>
+    private static List<string> SharedTypeLines(string moneyType) =>
+        [
+            "export type ScreenId = keyof typeof screens;",
+            "export type ScreenContract = (typeof screens)[ScreenId];",
+            $"export type MoneyValue = {moneyType};",
+            "export type TemplateValue = string | number | boolean | MoneyValue | null;",
+            "export type ColumnValue<Kind extends string, Money = MoneyValue> =",
+            "  Kind extends \"money\" ? Money | null :",
+            "  Kind extends \"number\" ? number | null :",
+            "  Kind extends \"quantity\" ? string | number | null :",
+            "  Kind extends \"status\" ? string | boolean | null :",
+            "  Kind extends \"id\" | \"date\" | \"date-time\" | \"text\" ? string | null :",
+            "  TemplateValue;",
+            "export type RowFor<",
+            "  C extends { columns: readonly { name: string; kind: string }[] },",
+            "  Money = MoneyValue",
+            "> = {",
+            "  [Col in C[\"columns\"][number] as Col[\"name\"]]: ColumnValue<Col[\"kind\"], Money>;",
+            "};",
+            "export type FilterFor<C extends { list: { filters: readonly { name: string }[] } }> =",
+            "  C[\"list\"][\"filters\"][number][\"name\"];",
+            "export type RefusalUnionFor<",
+            "  C extends { operations: Record<string, { refusals: readonly string[] }> },",
+            "  U extends keyof C[\"operations\"] = keyof C[\"operations\"]",
+            "> = C[\"operations\"][U][\"refusals\"][number];",
+        ];
+
+    /// <summary>
+    ///     Renders every screen contract as a split TypeScript file set, paths relative to the frontend
+    ///     frame root: one module per screen holding its contract object and its named row, filter,
+    ///     detail, form-field and refusal aliases, one shared module holding the entry point formats
+    ///     and the shared contract types, and the thin compatibility barrel
+    ///     <c>screen-contracts.generated.ts</c> assembling the <c>screens</c> map and re-exporting the
+    ///     entry point formats and every shared and per-screen type, so existing imports keep working.
+    ///     The single-file monolith remains available from <see cref="RenderTypeScript" />.
+    /// </summary>
+    /// <param name="screens">Every screen contract in route then identifier order.</param>
+    /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
+    /// <param name="moneyWireAmount">Optional JSON wire format of money amounts: <c>string</c> (default) or <c>number</c>.</param>
+    /// <returns>The rendered files: the barrel first, then the shared module, then one module per screen in contract order.</returns>
+    public static List<RenderedContractFile> RenderFiles(
+        IReadOnlyList<ScreenContract> screens,
+        EntryPointFormats? formats = null,
+        string? moneyWireAmount = null)
+    {
+        var amountType = string.Equals(moneyWireAmount, "number", StringComparison.OrdinalIgnoreCase)
+            ? "number"
+            : "string";
+        var moneyType = $"{{ amount: {amountType}; currency: string }}";
+        var ordered = screens
+            .OrderBy(screen => screen.Route, StringComparer.Ordinal)
+            .ThenBy(screen => screen.Id, StringComparer.Ordinal)
+            .ToList();
+        var takenStems = new HashSet<string>(StringComparer.Ordinal);
+        var takenVars = new HashSet<string>(StringComparer.Ordinal);
+        var takenAliases = SharedAliasTaken();
+        var perScreen = new List<(ScreenContract Screen, string Stem, string Var, List<string> AliasLines, List<string> AliasNames, HashSet<string> UsedShared)>();
+
+        foreach (var screen in ordered)
+        {
+            var stem = SyncNaming.UniqueName(ScreenFileStem(screen.Id), takenStems);
+            var variable = SyncNaming.UniqueName(SyncNaming.Camel(SyncNaming.SanitizeConstName(stem)) + "Contract", takenVars);
+            var (aliasLines, aliasNames, usedShared) = AliasLinesFor(screen, $"typeof {variable}", takenAliases);
+            perScreen.Add((screen, stem, variable, aliasLines, aliasNames, usedShared));
+        }
+
+        var files = new List<RenderedContractFile>
+        {
+            new("screen-contracts.generated.ts", BarrelText(perScreen, formats)),
+            new("screen-contracts/shared.generated.ts", SharedText(formats, moneyType)),
+        };
+
+        foreach (var entry in perScreen)
+        {
+            files.Add(new($"screen-contracts/{entry.Stem}.generated.ts", PerScreenText(entry)));
+        }
+
+        return files;
+    }
+
+    /// <summary>The thin compatibility barrel of the split screen contracts: the screens map assembled from the per-screen contract objects, with the entry point formats and every shared and per-screen type re-exported.</summary>
+    /// <param name="perScreen">Every screen with its file stem, contract variable, alias lines and alias names, in contract order.</param>
+    /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
+    /// <returns>The barrel file text with LF line endings.</returns>
+    private static string BarrelText(
+        List<(ScreenContract Screen, string Stem, string Var, List<string> AliasLines, List<string> AliasNames, HashSet<string> UsedShared)> perScreen,
+        EntryPointFormats? formats)
+    {
+        var lines = new List<string> { SyncNaming.HeaderLine };
+
+        foreach (var entry in perScreen)
+        {
+            lines.Add($"import {{ {entry.Var} }} from \"./screen-contracts/{entry.Stem}.generated\";");
+        }
+
+        if (perScreen.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        if (formats is not null)
+        {
+            lines.Add("export { entryPointFormats } from \"./screen-contracts/shared.generated\";");
+        }
+
+        lines.Add("export type { ColumnValue, FilterFor, MoneyValue, RefusalUnionFor, RowFor, ScreenContract, ScreenId, TemplateValue } from \"./screen-contracts/shared.generated\";");
+        lines.Add("");
+        lines.Add("export const screens = {");
+
+        foreach (var entry in perScreen)
+        {
+            lines.Add($"  \"{SyncNaming.EscapeLiteral(entry.Screen.Id)}\": {entry.Var},");
+        }
+
+        lines.Add("} as const;");
+
+        foreach (var entry in perScreen)
+        {
+            if (entry.AliasNames.Count > 0)
+            {
+                lines.Add("");
+                lines.Add($"export type {{ {string.Join(", ", entry.AliasNames)} }} from \"./screen-contracts/{entry.Stem}.generated\";");
+            }
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The shared module of the split screen contracts: a type-only import of the barrel screens map, the entry point formats when declared, and the shared contract types.</summary>
+    /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
+    /// <param name="moneyType">The TypeScript money value type text.</param>
+    /// <returns>The shared module text with LF line endings.</returns>
+    private static string SharedText(EntryPointFormats? formats, string moneyType)
+    {
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "import type { screens } from \"../screen-contracts.generated\";",
+            "",
+        };
+
+        if (formats is not null)
+        {
+            lines.Add("export const entryPointFormats = {");
+            lines.Add($"  money: \"{SyncNaming.EscapeLiteral(formats.Money)}\",");
+            lines.Add($"  moment: \"{SyncNaming.EscapeLiteral(formats.Moment)}\",");
+            lines.Add("} as const;");
+            lines.Add("");
+        }
+
+        lines.AddRange(SharedTypeLines(moneyType));
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The module of one screen of the split screen contracts: its contract object and its named aliases, importing the shared types its aliases use.</summary>
+    /// <param name="entry">The screen with its file stem, contract variable, alias lines and alias names.</param>
+    /// <returns>The per-screen module text with LF line endings.</returns>
+    private static string PerScreenText(
+        (ScreenContract Screen, string Stem, string Var, List<string> AliasLines, List<string> AliasNames, HashSet<string> UsedShared) entry)
+    {
+        var lines = new List<string> { SyncNaming.HeaderLine };
+
+        if (entry.UsedShared.Count > 0)
+        {
+            var sharedNames = entry.UsedShared.OrderBy(name => name, StringComparer.Ordinal);
+            lines.Add($"import type {{ {string.Join(", ", sharedNames)} }} from \"./shared.generated\";");
+            lines.Add("");
+        }
+
+        lines.Add($"export const {entry.Var} = {{");
+
+        foreach (var line in ScreenBodyLines(entry.Screen))
+        {
+            lines.Add(line.StartsWith("  ", StringComparison.Ordinal) ? line[2..] : line);
+        }
+
+        lines.Add("} as const;");
+
+        if (entry.AliasLines.Count > 0)
+        {
+            lines.Add("");
+            lines.AddRange(entry.AliasLines);
+        }
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The file stem of one screen module: the record name after the screen prefix, lowercased with every non-alphanumeric character as a hyphen.</summary>
+    /// <param name="screenId">The screen record id.</param>
+    /// <returns>The file stem without extension.</returns>
+    private static string ScreenFileStem(string screenId)
+    {
+        var tail = screenId.StartsWith("screen/", StringComparison.Ordinal)
+            ? screenId["screen/".Length..]
+            : screenId[(screenId.LastIndexOf('/') + 1)..];
+        var built = new System.Text.StringBuilder(tail.Length);
+
+        foreach (var character in tail)
+        {
+            built.Append(char.IsLetterOrDigit(character) ? char.ToLowerInvariant(character) : '-');
+        }
+
+        var stem = built.ToString().Trim('-');
+
+        return stem.Length == 0 ? "screen" : stem;
     }
 
     /// <summary>
@@ -401,7 +605,23 @@ static class ScreenContractsRenderer
     /// <returns>The alias lines, in screen order.</returns>
     private static List<string> TypedScreenTypeLines(IReadOnlyList<ScreenContract> screens)
     {
-        var taken = new HashSet<string>(StringComparer.Ordinal)
+        var taken = SharedAliasTaken();
+        var lines = new List<string>();
+
+        foreach (var screen in screens)
+        {
+            var contractOf = $"(typeof screens)[\"{SyncNaming.EscapeLiteral(screen.Id)}\"]";
+            var (aliasLines, _, _) = AliasLinesFor(screen, contractOf, taken);
+            lines.AddRange(aliasLines);
+        }
+
+        return lines;
+    }
+
+    /// <summary>The alias names the shared contract types already take, so a per-screen alias never shadows one.</summary>
+    /// <returns>The seeded taken-name set.</returns>
+    private static HashSet<string> SharedAliasTaken() =>
+        new(StringComparer.Ordinal)
         {
             "MoneyValue",
             "TemplateValue",
@@ -412,57 +632,78 @@ static class ScreenContractsRenderer
             "ScreenId",
             "ScreenContract",
         };
+
+    /// <summary>The named row, filter, detail, form-field and refusal aliases of one screen, derived from the given contract expression.</summary>
+    /// <param name="screen">The screen contract.</param>
+    /// <param name="contractOf">The TypeScript expression naming the screen contract type.</param>
+    /// <param name="taken">The alias names already taken, appended in place.</param>
+    /// <returns>The alias lines, the alias names in order, and the shared type names the aliases use.</returns>
+    private static (List<string> Lines, List<string> Names, HashSet<string> UsedShared) AliasLinesFor(
+        ScreenContract screen,
+        string contractOf,
+        HashSet<string> taken)
+    {
         var lines = new List<string>();
+        var names = new List<string>();
+        var usedShared = new HashSet<string>(StringComparer.Ordinal);
+        var baseName = ScreenTypeBaseName(screen.Id);
 
-        foreach (var screen in screens)
+        if (screen.Columns is not null)
         {
-            var contractOf = $"(typeof screens)[\"{SyncNaming.EscapeLiteral(screen.Id)}\"]";
-            var baseName = ScreenTypeBaseName(screen.Id);
-
-            if (screen.Columns is not null)
-            {
-                var rowName = SyncNaming.UniqueName(baseName + "Row", taken);
-                lines.Add($"export type {rowName} = RowFor<{contractOf}>;");
-            }
-
-            if (screen.Report is not null)
-            {
-                var rowName = SyncNaming.UniqueName(baseName + "Row", taken);
-                lines.Add($"export type {rowName} = RowFor<{contractOf}[\"report\"]>;");
-            }
-
-            if (screen.List is not null)
-            {
-                var filterName = SyncNaming.UniqueName(baseName + "Filter", taken);
-                lines.Add($"export type {filterName} = FilterFor<{contractOf}>;");
-            }
-
-            if (screen.Detail is not null)
-            {
-                var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
-                lines.Add($"export type {detailName} = Record<{contractOf}[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;");
-            }
-
-            if (screen.Workbench?.Detail is not null)
-            {
-                var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
-                lines.Add($"export type {detailName} = Record<{contractOf}[\"workbench\"][\"facts\"][number][\"name\"], TemplateValue>;");
-            }
-
-            if (screen.Form is not null)
-            {
-                var fieldName = SyncNaming.UniqueName(baseName + "FormField", taken);
-                lines.Add($"export type {fieldName} = {contractOf}[\"form\"][\"fields\"][number][\"name\"];");
-            }
-
-            if ((screen.Operations?.Count ?? screen.Offers.Count) > 0)
-            {
-                var refusalName = SyncNaming.UniqueName(baseName + "Refusals", taken);
-                lines.Add($"export type {refusalName} = RefusalUnionFor<{contractOf}>;");
-            }
+            var rowName = SyncNaming.UniqueName(baseName + "Row", taken);
+            names.Add(rowName);
+            usedShared.Add("RowFor");
+            lines.Add($"export type {rowName} = RowFor<{contractOf}>;");
         }
 
-        return lines;
+        if (screen.Report is not null)
+        {
+            var rowName = SyncNaming.UniqueName(baseName + "Row", taken);
+            names.Add(rowName);
+            usedShared.Add("RowFor");
+            lines.Add($"export type {rowName} = RowFor<{contractOf}[\"report\"]>;");
+        }
+
+        if (screen.List is not null)
+        {
+            var filterName = SyncNaming.UniqueName(baseName + "Filter", taken);
+            names.Add(filterName);
+            usedShared.Add("FilterFor");
+            lines.Add($"export type {filterName} = FilterFor<{contractOf}>;");
+        }
+
+        if (screen.Detail is not null)
+        {
+            var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
+            names.Add(detailName);
+            usedShared.Add("TemplateValue");
+            lines.Add($"export type {detailName} = Record<{contractOf}[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;");
+        }
+
+        if (screen.Workbench?.Detail is not null)
+        {
+            var detailName = SyncNaming.UniqueName(baseName + "Detail", taken);
+            names.Add(detailName);
+            usedShared.Add("TemplateValue");
+            lines.Add($"export type {detailName} = Record<{contractOf}[\"workbench\"][\"facts\"][number][\"name\"], TemplateValue>;");
+        }
+
+        if (screen.Form is not null)
+        {
+            var fieldName = SyncNaming.UniqueName(baseName + "FormField", taken);
+            names.Add(fieldName);
+            lines.Add($"export type {fieldName} = {contractOf}[\"form\"][\"fields\"][number][\"name\"];");
+        }
+
+        if ((screen.Operations?.Count ?? screen.Offers.Count) > 0)
+        {
+            var refusalName = SyncNaming.UniqueName(baseName + "Refusals", taken);
+            names.Add(refusalName);
+            usedShared.Add("RefusalUnionFor");
+            lines.Add($"export type {refusalName} = RefusalUnionFor<{contractOf}>;");
+        }
+
+        return (lines, names, usedShared);
     }
 
     /// <summary>The PascalCase base of one screen's named types: the record name after the last dot of its id, or Screen when no word survives.</summary>

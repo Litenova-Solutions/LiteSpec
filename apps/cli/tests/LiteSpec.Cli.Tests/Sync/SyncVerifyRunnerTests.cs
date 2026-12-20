@@ -247,7 +247,7 @@ public sealed class SyncVerifyRunnerTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "LendingRefusalCodes.generated.cs"));
 
         var fake = new RecordingRunner { Respond = _ => (0, "fuse-check-ok", "") };
         var previous = SyncVerifyRunner.TestRunner.Value;
@@ -262,7 +262,7 @@ public sealed class SyncVerifyRunnerTests
             Assert.NotEmpty(fake.Calls);
 
             var checkedPaths = fake.Calls.SelectMany(call => call.Arguments.Skip(1).SkipLast(1)).ToArray();
-            Assert.Contains(checkedPaths, path => path.EndsWith("RefusalCodes.generated.cs", StringComparison.Ordinal));
+            Assert.Contains(checkedPaths, path => path.EndsWith("LendingRefusalCodes.generated.cs", StringComparison.Ordinal));
             Assert.All(checkedPaths, path => Assert.EndsWith(".cs", path, StringComparison.OrdinalIgnoreCase));
             Assert.All(fake.Calls, call => Assert.Equal(temp.Path, call.WorkingDirectory));
         }
@@ -285,7 +285,7 @@ public sealed class SyncVerifyRunnerTests
               path: apps/api/src/Modules/Library.{Module}
               namespace: Library.{Module}
             """);
-        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "RefusalCodes.generated.cs"));
+        File.Delete(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Application", "Refusals", "LendingRefusalCodes.generated.cs"));
 
         var fake = new RecordingRunner { Respond = _ => (1, "", "error CS9999: generated code does not compile") };
         var previous = SyncVerifyRunner.TestRunner.Value;

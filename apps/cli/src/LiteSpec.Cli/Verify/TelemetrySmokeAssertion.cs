@@ -120,26 +120,36 @@ internal static class TelemetrySmokeAssertion
                 var actual = File.ReadAllText(expected.AbsolutePath).Replace("\r\n", "\n", StringComparison.Ordinal);
                 var contractMissing = false;
 
-                foreach (var attribute in RequiredAttributes)
+                // The wiring file carries the attribute names and helpers; the companion
+                // use-case record file declares only the record the wiring references, so
+                // the attribute and helper contract applies to the wiring file alone. Both
+                // files still fall through to the exact content check below.
+                var isWiringFile = Path.GetFileName(expected.AbsolutePath)
+                    .EndsWith("TelemetryWiring.generated.cs", StringComparison.Ordinal);
+
+                if (isWiringFile)
                 {
-                    if (!actual.Contains($"\"{attribute}\"", StringComparison.Ordinal))
+                    foreach (var attribute in RequiredAttributes)
+                    {
+                        if (!actual.Contains($"\"{attribute}\"", StringComparison.Ordinal))
+                        {
+                            findings.Add(new TelemetryFinding(
+                                expected.AbsolutePath,
+                                attribute,
+                                $"Generated telemetry wiring '{relativePath}' does not declare the '{attribute}' attribute contract."));
+                            contractMissing = true;
+                        }
+                    }
+
+                    if (!actual.Contains("TagActivity(", StringComparison.Ordinal)
+                        || !actual.Contains("Tags(", StringComparison.Ordinal))
                     {
                         findings.Add(new TelemetryFinding(
                             expected.AbsolutePath,
-                            attribute,
-                            $"Generated telemetry wiring '{relativePath}' does not declare the '{attribute}' attribute contract."));
+                            relativePath,
+                            $"Generated telemetry wiring '{relativePath}' does not expose both TagActivity and Tags helpers."));
                         contractMissing = true;
                     }
-                }
-
-                if (!actual.Contains("TagActivity(", StringComparison.Ordinal)
-                    || !actual.Contains("Tags(", StringComparison.Ordinal))
-                {
-                    findings.Add(new TelemetryFinding(
-                        expected.AbsolutePath,
-                        relativePath,
-                        $"Generated telemetry wiring '{relativePath}' does not expose both TagActivity and Tags helpers."));
-                    contractMissing = true;
                 }
 
                 if (!contractMissing && !string.Equals(actual, expected.Content, StringComparison.Ordinal))

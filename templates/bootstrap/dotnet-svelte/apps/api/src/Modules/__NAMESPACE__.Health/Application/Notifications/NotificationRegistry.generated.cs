@@ -9,14 +9,8 @@ namespace __NAMESPACE__.Health.Application.Notifications;
 /// <summary>The module-level registry of the notification templates the module declares.</summary>
 internal static class NotificationRegistry
 {
-    /// <summary>One expected notification template: its key, its required parameter names, and its channels.</summary>
-    /// <param name="TemplateKey">The declared template key.</param>
-    /// <param name="RequiredParameters">The required parameter names.</param>
-    /// <param name="Channels">The delivery channels.</param>
-    internal sealed record ExpectedTemplate(string TemplateKey, IReadOnlyList<string> RequiredParameters, IReadOnlyList<string> Channels);
-
     /// <summary>Gets every notification template the module expects.</summary>
-    internal static IReadOnlyList<ExpectedTemplate> ExpectedTemplates { get; } =
+    internal static IReadOnlyList<NotificationExpectedTemplate> ExpectedTemplates { get; } =
     [
         new("check-in-recorded-health-visitor", ["checkInId", "recordedAt"], ["email"]),
     ];

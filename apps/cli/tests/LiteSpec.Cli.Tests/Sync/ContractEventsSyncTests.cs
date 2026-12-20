@@ -272,7 +272,7 @@ public sealed class ContractEventsSyncTests
         Assert.DoesNotContain("Contracts.Loans.Identifiers", renderedIntegrationEvent.Content);
     }
 
-    /// <summary>Optional leaf fields inside nested object and list-row records render with nullable markers on both integration and module events.</summary>
+    /// <summary>Optional leaf fields inside nested object and list-row records render with nullable markers in their standalone payload records on both integration and module events, and the event records name the payload types unqualified.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanRendersNestedOptionalFieldsWithNullableMarker()
@@ -351,13 +351,100 @@ public sealed class ContractEventsSyncTests
         var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "contract-events"));
 
         Assert.Empty(plan.Errors);
+        Assert.Equal(6, plan.Files.Count);
+
         var renderedIntegration = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("        string DisplayName,\n        string? Nickname);", renderedIntegration.Content);
-        Assert.Contains("        CopyId CopyId,\n        string? Note,\n        LineRow.Condition Condition)", renderedIntegration.Content);
-        Assert.Contains("            string Grade,\n            string? Comment);", renderedIntegration.Content);
+        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower,\n", renderedIntegration.Content);
+        Assert.Contains("    IReadOnlyList<LoanBorrowedIntegrationEventLineRow> Lines) : IEvent, IIntegrationEvent\n", renderedIntegration.Content);
+        Assert.DoesNotContain("record Borrower", renderedIntegration.Content);
+        Assert.DoesNotContain("LoanBorrowedIntegrationEvent.Borrower", renderedIntegration.Content);
+        Assert.DoesNotContain("LoanBorrowedIntegrationEvent.LineRow", renderedIntegration.Content);
+
+        var borrower = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventBorrower.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed record LoanBorrowedIntegrationEventBorrower(\n    string DisplayName,\n    string? Nickname);", borrower.Content);
+
+        var lineRow = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventLineRow.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed record LoanBorrowedIntegrationEventLineRow(\n    CopyId CopyId,\n    string? Note,\n    LoanBorrowedIntegrationEventLineRowCondition Condition);", lineRow.Content);
+
+        var condition = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventLineRowCondition.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed record LoanBorrowedIntegrationEventLineRowCondition(\n    string Grade,\n    string? Comment);", condition.Content);
 
         var renderedModule = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanReturnedModuleEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("        bool Passed,\n        string? Remarks);", renderedModule.Content);
+        Assert.Contains("    LoanReturnedModuleEventInspection Inspection) : IEvent\n", renderedModule.Content);
+        Assert.DoesNotContain("record Inspection", renderedModule.Content);
+
+        var inspection = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanReturnedModuleEventInspection.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed record LoanReturnedModuleEventInspection(\n    bool Passed,\n    string? Remarks);", inspection.Content);
+    }
+
+    /// <summary>A hand-written payload record file beside the event suppresses only that payload file, while the event record and its other payload records still render.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanSuppressesPayloadFileWithHandWrittenRecord()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var handDir = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Contracts", "Loans", "Events");
+        Directory.CreateDirectory(handDir);
+        File.WriteAllText(
+            Path.Combine(handDir, "LoanBorrowedIntegrationEventBorrower.cs"),
+            """
+            namespace Library.Lending.Contracts.Loans.Events;
+
+            /// <summary>Hand-written borrower payload.</summary>
+            public sealed record LoanBorrowedIntegrationEventBorrower(string DisplayName);
+            """);
+
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "domain-events", "borrowed", "borrowed.yaml"),
+            """{"title": "Loan borrowed", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """
+            {
+              "title": "Loan borrowed",
+              "summary": "A copy was lent.",
+              "direction": "send",
+              "eventType": "loan.borrowed",
+              "source": "/lending/loans",
+              "subject": "loans",
+              "translates": "domain-event/loan.borrowed",
+              "fields": [
+                {
+                  "name": "borrower",
+                  "meaning": "The borrower details.",
+                  "classification": "business",
+                  "type": "object",
+                  "fields": [
+                    {"name": "displayName", "type": "text", "required": true}
+                  ]
+                },
+                {
+                  "name": "inspection",
+                  "meaning": "The inspection details.",
+                  "classification": "business",
+                  "type": "object",
+                  "fields": [
+                    {"name": "passed", "type": "boolean", "required": true}
+                  ]
+                }
+              ],
+              "via": "entry-point/library-app",
+              "compatibility": "v1"
+            }
+            """);
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, integrationEvent);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "contract-events"));
+
+        Assert.Empty(plan.Errors);
+        var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower,\n", rendered.Content);
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventBorrower.generated.cs", StringComparison.Ordinal));
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventInspection.generated.cs", StringComparison.Ordinal));
     }
 
     /// <summary>The schema fingerprint changes whenever EventType, Source, Subject, or any nested record field changes.</summary>

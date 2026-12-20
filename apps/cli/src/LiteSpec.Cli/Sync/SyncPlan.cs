@@ -2762,6 +2762,7 @@ static partial class SyncPlan
 
     /// <summary>
     ///     Every generated file left in a legacy <c>Generated</c> folder, the legacy projector file beside each read model,
+    ///     the legacy unprefixed refusal codes, permissions, and event decisions files beside each module,
     ///     the stale generated product DbContext in module <c>Infrastructure/Persistence</c> folders the current plan no longer
     ///     produces, and the stale aggregate companion files in <c>Domain</c> folders no rendered file lands in any more, so
     ///     <c>sync</c> removes them and <c>sync --check</c> reports them. The current homes outside <c>Generated</c> folders are
@@ -2780,6 +2781,7 @@ static partial class SyncPlan
     {
         CollectLegacyGeneratedFolderDeletions(model, produced, deleted, deletions);
         CollectLegacyProjectorDeletions(model, produced, deleted, deletions);
+        CollectLegacyUnprefixedStemDeletions(model, produced, deleted, deletions);
 
         if (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
             || string.Equals(CurrentOptions.FilterKind, "persistence-registry", StringComparison.OrdinalIgnoreCase))
@@ -3242,6 +3244,113 @@ static partial class SyncPlan
         }
     }
 
+    /// <summary>Appends the legacy unprefixed refusal codes, permissions, and event decisions files beside each module to the deletion list, so sync replaces them with the module-prefixed files whose stems match the types they declare.</summary>
+    /// <param name="model">The built project model holding the refusal sets and the permission and domain event records.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the legacy files to.</param>
+    private static void CollectLegacyUnprefixedStemDeletions(
+        ProjectModel model,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+
+        AddLegacyUnprefixedStemDeletions(
+            model,
+            targets,
+            "refusal-codes",
+            model.RefusalSets.Select(entry => entry.Module),
+            ["Application", "Refusals"],
+            "RefusalCodes.generated.cs",
+            produced,
+            deleted,
+            deletions);
+        AddLegacyUnprefixedStemDeletions(
+            model,
+            targets,
+            "permissions",
+            model.Records
+                .Where(record => record.Type == RecordTypes.Permission && !record.Derived && record.Module is { Length: > 0 })
+                .Select(record => record.Module!),
+            ["Application", "Security"],
+            "Permissions.generated.cs",
+            produced,
+            deleted,
+            deletions);
+        AddLegacyUnprefixedStemDeletions(
+            model,
+            targets,
+            "event-decisions",
+            model.Records
+                .Where(record => record.Type == RecordTypes.DomainEvent && !record.Derived && record.Module is { Length: > 0 })
+                .Select(record => record.Module!),
+            ["Infrastructure", "Messaging"],
+            "EventDecisions.generated.cs",
+            produced,
+            deleted,
+            deletions);
+    }
+
+    /// <summary>Appends one legacy unprefixed generated file per module for one sync kind to the deletion list, when the file exists and the current plan no longer produces it.</summary>
+    /// <param name="model">The built project model used to resolve module folders.</param>
+    /// <param name="targets">The declared sync targets, or the derived targets when none are declared.</param>
+    /// <param name="kind">The sync kind whose legacy file this call collects.</param>
+    /// <param name="modules">The modules that declare records of the kind.</param>
+    /// <param name="segments">The folder segments from the module folder to the legacy file.</param>
+    /// <param name="legacyFileName">The legacy unprefixed generated file name.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the legacy files to.</param>
+    private static void AddLegacyUnprefixedStemDeletions(
+        ProjectModel model,
+        IReadOnlyList<SyncTarget> targets,
+        string kind,
+        IEnumerable<string> modules,
+        string[] segments,
+        string legacyFileName,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        if (!string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+            && !string.Equals(CurrentOptions.FilterKind, kind, StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var target = targets.FirstOrDefault(
+            candidate => string.Equals(candidate.Kind, kind, StringComparison.OrdinalIgnoreCase));
+
+        if (target is null)
+        {
+            return;
+        }
+
+        foreach (var module in modules.Distinct(StringComparer.Ordinal).OrderBy(module => module, StringComparer.Ordinal))
+        {
+            if (!MatchesModuleFilter(module))
+            {
+                continue;
+            }
+
+            var folder = DotnetFolder(model.Config.Root, target, module);
+
+            foreach (var segment in segments)
+            {
+                folder = Path.Combine(folder, segment);
+            }
+
+            var candidate = Path.GetFullPath(Path.Combine(folder, legacyFileName));
+
+            if (!produced.Contains(candidate) && File.Exists(candidate) && deleted.Add(candidate))
+            {
+                deletions.Add(new DeletedFile(candidate, candidate));
+            }
+        }
+    }
+
     /// <summary>Renders one C# file per module holding refusals.</summary>
     /// <param name="model">The built project model holding the refusal sets.</param>
     /// <param name="target">The validated target.</param>
@@ -3260,7 +3369,7 @@ static partial class SyncPlan
             var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Application", "Refusals");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, "RefusalCodes.generated.cs"),
+                Path.Combine(folder, $"{SyncNaming.ModulePascal(module)}RefusalCodes.generated.cs"),
                 RefusalCodesRenderer.RenderDotnet(module, [.. entries], SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
@@ -3288,7 +3397,7 @@ static partial class SyncPlan
             var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Application", "Security");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, "Permissions.generated.cs"),
+                Path.Combine(folder, $"{SyncNaming.ModulePascal(module)}Permissions.generated.cs"),
                 PermissionsRenderer.RenderDotnet(module, entries, SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
@@ -3338,7 +3447,7 @@ static partial class SyncPlan
             var folder = Path.Combine(DotnetFolder(model.Config.Root, target, module), "Infrastructure", "Messaging");
 
             files.Add(new SyncedFile(
-                Path.Combine(folder, "EventDecisions.generated.cs"),
+                Path.Combine(folder, $"{SyncNaming.ModulePascal(module)}EventDecisions.generated.cs"),
                 EventDecisionsRenderer.RenderDotnet(module, decisions, SyncNaming.ResolveModule(target.Namespace, module))));
         }
 
@@ -3385,9 +3494,25 @@ static partial class SyncPlan
                 ? generated
                 : new ModuleWiringRenderer.GeneratedServices([], [], [], []);
 
+            var startupFolder = Path.Combine(moduleFolder, "Application", "Startup");
+            var contractTarget = model.Config.Sync.FirstOrDefault(item => item.Kind == "contract-events" && item.Stack == "dotnet") ?? target;
+            var inboundEventTypes = OutboxWiringRenderer.InboundEventTypesOf(model, contractTarget, module);
+
             files.Add(new SyncedFile(
-                Path.Combine(moduleFolder, "Application", "Startup", $"{name}ModuleWiring.generated.cs"),
-                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], resolvedNamespace, services)));
+                Path.Combine(startupFolder, $"{name}ModuleWiring.generated.cs"),
+                ModuleWiringRenderer.RenderDotnet(module, [.. entries], [.. uses], resolvedNamespace, services, liteBus: null, inboundEventTypes)));
+            files.Add(new SyncedFile(
+                Path.Combine(startupFolder, $"{name}RefusalWiring.generated.cs"),
+                ModuleWiringRenderer.RenderRefusalWiringDotnet(module, [.. entries], resolvedNamespace, services)));
+            files.Add(new SyncedFile(
+                Path.Combine(startupFolder, $"{name}MessageContracts.generated.cs"),
+                ModuleWiringRenderer.RenderMessageContractsDotnet(module, [.. uses], resolvedNamespace)));
+            files.Add(new SyncedFile(
+                Path.Combine(startupFolder, $"{name}MessageContract.generated.cs"),
+                ModuleWiringRenderer.RenderMessageContractRecordDotnet(module, resolvedNamespace)));
+            files.Add(new SyncedFile(
+                Path.Combine(startupFolder, $"{name}RefusalProblemEntry.generated.cs"),
+                ModuleWiringRenderer.RenderRefusalProblemEntryRecordDotnet(module, resolvedNamespace)));
 
             if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name))
             {
@@ -4053,7 +4178,7 @@ static partial class SyncPlan
     /// <summary>Renders the cast record as C# or TypeScript into the target folder when the project declares a cast.</summary>
     /// <param name="model">The built project model holding the cast record and its entries.</param>
     /// <param name="target">The validated cast target.</param>
-    /// <returns>The rendered file, or empty when the project declares no cast.</returns>
+    /// <returns>The rendered files, or empty when the project declares no cast.</returns>
     private static List<SyncedFile> RenderCast(ProjectModel model, SyncTarget target)
     {
         var cast = model.Records.FirstOrDefault(record => record.Type == RecordTypes.Cast && !record.Derived);
@@ -4070,7 +4195,7 @@ static partial class SyncPlan
             return [new SyncedFile(Path.Combine(folder, "cast.generated.ts"), CastRenderer.RenderTypeScript(cast, model))];
         }
 
-        return [new SyncedFile(Path.Combine(folder, "CastData.generated.cs"), CastRenderer.RenderDotnet(cast, model, target.Namespace))];
+        return CastRenderer.CollectDotnet(cast, model, target.Namespace, folder);
     }
 
     /// <summary>Groups entries by module in module order, skipping empty groups.</summary>

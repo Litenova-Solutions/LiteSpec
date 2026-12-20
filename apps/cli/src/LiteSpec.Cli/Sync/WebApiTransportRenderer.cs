@@ -17,8 +17,10 @@ namespace LiteSpec.Cli.Sync;
 /// <summary>
 ///     Renders the WebApi transport files of every HTTP-reachable use case: the
 ///     request model from its HTTP-bound inputs, the response model from its
-///     outputs, and the endpoint contract holding its method, route pattern,
-///     success status and declared permission and refusal constants. A use case
+///     outputs, the endpoint contract holding its method, route pattern and
+///     success status, the standalone permission and refusal-code constants of
+///     the use case, and one refusal-fields file per refusal code of each
+///     module. A use case
 ///     is reachable over HTTP when it declares an <c>http</c> block or a web
 ///     entry point reaches it, matching the HTTP resolution the scaffold plan
 ///     uses. Server-derived inputs never travel in the request: an input the
@@ -139,8 +141,10 @@ static class WebApiTransportRenderer
     ///     has them, each when no hand-written file of the same name stands in its
     ///     Requests folder, the response
     ///     model when it declares outputs and no hand-written response file stands in
-    ///     its Responses folder, and the endpoint contract when no hand-written
-    ///     contract file stands in its WebApi folder. An aggregate-scoped use case
+    ///     its Responses folder, the endpoint contract when no hand-written
+    ///     contract file stands in its WebApi folder, the standalone permission
+    ///     and refusal-code files under the same rule, and one refusal-fields
+    ///     file per refusal code of each module. An aggregate-scoped use case
     ///     writes under the aggregate plural folder, WebApi/{Aggregates}/{Stem}/, and
     ///     a module-level use case writes under the Module folder,
     ///     WebApi/Module/{Stem}/; the namespace follows the folder,
@@ -293,17 +297,53 @@ static class WebApiTransportRenderer
                 RecordSuppressed(model, target.Kind, module, record.Id, responseGeneratedPath, responseHandFile, "file-name");
             }
 
+            var refusalCodes = RefusalCodesOf(model, record);
             var contractHandFile = Path.Combine(webFolder, stem + "EndpointContract.cs");
+            var contractGeneratedPath = Path.Combine(webFolder, stem + "EndpointContract.generated.cs");
 
             if (bypassSuppression || !File.Exists(contractHandFile))
             {
                 files.Add(new SyncPlan.SyncedFile(
-                    Path.Combine(webFolder, stem + "EndpointContract.generated.cs"),
-                    RenderEndpointContractDotnet(model, record, stem, webNamespace)));
+                    contractGeneratedPath,
+                    RenderEndpointContractDotnet(record, stem, webNamespace)));
             }
             else
             {
-                RecordSuppressed(model, target.Kind, module, record.Id, Path.Combine(webFolder, stem + "EndpointContract.generated.cs"), contractHandFile, "file-name");
+                RecordSuppressed(model, target.Kind, module, record.Id, contractGeneratedPath, contractHandFile, "file-name");
+            }
+
+            if (DeclaredPermissionOf(record) is not null)
+            {
+                var permissionsHandFile = Path.Combine(webFolder, stem + "Permissions.cs");
+                var permissionsGeneratedPath = Path.Combine(webFolder, stem + "Permissions.generated.cs");
+
+                if (bypassSuppression || !File.Exists(permissionsHandFile))
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        permissionsGeneratedPath,
+                        RenderPermissionsDotnet(record, stem, webNamespace)!));
+                }
+                else
+                {
+                    RecordSuppressed(model, target.Kind, module, record.Id, permissionsGeneratedPath, permissionsHandFile, "file-name");
+                }
+            }
+
+            if (refusalCodes.Count > 0)
+            {
+                var refusalCodesHandFile = Path.Combine(webFolder, stem + "RefusalCodes.cs");
+                var refusalCodesGeneratedPath = Path.Combine(webFolder, stem + "RefusalCodes.generated.cs");
+
+                if (bypassSuppression || !File.Exists(refusalCodesHandFile))
+                {
+                    files.Add(new SyncPlan.SyncedFile(
+                        refusalCodesGeneratedPath,
+                        RenderRefusalCodesDotnet(model, record, stem, webNamespace)!));
+                }
+                else
+                {
+                    RecordSuppressed(model, target.Kind, module, record.Id, refusalCodesGeneratedPath, refusalCodesHandFile, "file-name");
+                }
             }
 
             var suppressingEndpoint = FindSuppressingEndpoint(model, scanCache, webApiRoot, stem, record.Id);
@@ -345,8 +385,6 @@ static class WebApiTransportRenderer
                 RecordSuppressed(model, target.Kind, module, record.Id, endpointPath, suppressingEndpoint, "file-name");
             }
 
-            var refusalCodes = RefusalCodesOf(model, record);
-
             if (refusalCodes.Count > 0)
             {
                 if (!refusalFieldsByModule.TryGetValue(module, out var refusalEntry))
@@ -380,40 +418,63 @@ static class WebApiTransportRenderer
         {
             var modulePascal = SyncNaming.ModulePascal(module);
             var refusalsFolder = Path.Combine(refusalEntry.ModuleFolder, "WebApi", "Refusals");
-            var generatedPath = Path.Combine(refusalsFolder, modulePascal + "RefusalFields.generated.cs");
-            var handFile = Path.Combine(refusalsFolder, modulePascal + "RefusalFields.cs");
+            var refusalsRelativeFolder = Path.GetRelativePath(model.Config.Root, refusalsFolder).Replace('\\', '/');
+            var taken = new HashSet<string>(StringComparer.Ordinal);
+            var emittedPaths = new List<string>();
+
+            foreach (var (code, fields) in refusalEntry.FieldsByCode.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                var key = code.Contains('.', StringComparison.Ordinal)
+                    ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                    : code;
+                var typeName = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(key), taken) + "RefusalFields";
+                var generatedPath = Path.Combine(refusalsFolder, typeName + ".generated.cs");
+                var handFile = Path.Combine(refusalsFolder, typeName + ".cs");
+                emittedPaths.Add(generatedPath);
+
+                if (!bypassSuppression && File.Exists(handFile))
+                {
+                    RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, handFile, "file-name");
+                    continue;
+                }
+
+                files.Add(new SyncPlan.SyncedFile(
+                    generatedPath,
+                    RenderRefusalFieldsDotnet(refusalEntry.ModuleNamespace, code, typeName, [.. fields])));
+            }
+
+            if (emittedPaths.Count == 0)
+            {
+                continue;
+            }
+
+            var firstGeneratedRelative = Path.GetRelativePath(model.Config.Root, emittedPaths[0]).Replace('\\', '/');
             string[] legacyGeneratedPaths =
             [
                 Path.Combine(refusalEntry.ModuleFolder, "Generated", "RefusalFields.generated.cs"),
                 Path.Combine(refusalEntry.ModuleFolder, modulePascal + "RefusalFields.generated.cs"),
+                Path.Combine(refusalsFolder, modulePascal + "RefusalFields.generated.cs"),
             ];
-
-            if (!bypassSuppression && File.Exists(handFile))
-            {
-                RecordSuppressed(model, target.Kind, module, $"module/{module}", generatedPath, handFile, "file-name");
-                continue;
-            }
-
-            files.Add(new SyncPlan.SyncedFile(
-                generatedPath,
-                RenderRefusalFieldsDotnet(modulePascal, refusalEntry.ModuleNamespace, refusalEntry.FieldsByCode)));
 
             foreach (var legacyGeneratedPath in legacyGeneratedPaths)
             {
-                if (File.Exists(legacyGeneratedPath) && !SyncPlan.IsDeletedPath(legacyGeneratedPath))
+                if (emittedPaths.Contains(legacyGeneratedPath, StringComparer.OrdinalIgnoreCase)
+                    || !File.Exists(legacyGeneratedPath)
+                    || SyncPlan.IsDeletedPath(legacyGeneratedPath))
                 {
-                    var legacyRelative = Path.GetRelativePath(model.Config.Root, legacyGeneratedPath).Replace('\\', '/');
-                    var generatedRelative = Path.GetRelativePath(model.Config.Root, generatedPath).Replace('\\', '/');
-                    SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
-                        target.Kind,
-                        module,
-                        $"module/{module}",
-                        legacyRelative,
-                        "deleted",
-                        generatedRelative,
-                        "moved",
-                        $"The refusal-fields file now renders at '{generatedRelative}'; the former file at '{legacyRelative}' is stale and is registered for deletion."));
+                    continue;
                 }
+
+                var legacyRelative = Path.GetRelativePath(model.Config.Root, legacyGeneratedPath).Replace('\\', '/');
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    target.Kind,
+                    module,
+                    $"module/{module}",
+                    legacyRelative,
+                    "deleted",
+                    firstGeneratedRelative,
+                    "moved",
+                    $"The refusal-fields files now render under '{refusalsRelativeFolder}'; the former file at '{legacyRelative}' is stale and is registered for deletion."));
             }
         }
     }
@@ -888,16 +949,15 @@ static class WebApiTransportRenderer
     /// <summary>
     ///     Renders the endpoint contract of one HTTP-reachable use case as C#: a static class
     ///     holding the HTTP method, the route pattern with each route
-    ///     identity as a parameter, the success status, and one nested constant class
-    ///     per declared permission and refusal, so a Minimal API endpoint binds the
-    ///     compiled constants instead of repeating magic strings.
+    ///     identity as a parameter, and the success status, so a Minimal API endpoint binds the
+    ///     compiled constants instead of repeating magic strings. The declared permission and
+    ///     refusal-code constants render as standalone sibling files beside this contract.
     /// </summary>
-    /// <param name="model">The built project model holding the result records.</param>
     /// <param name="useCase">The use case record.</param>
     /// <param name="stem">The use case stem in PascalCase.</param>
     /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderEndpointContractDotnet(ProjectModel model, Record useCase, string stem, string webNamespace)
+    public static string RenderEndpointContractDotnet(Record useCase, string stem, string webNamespace)
     {
         var kind = useCase.Field(RecordFields.Kind) ?? "query";
         Identifiers.TrySplit(useCase.Id, out _, out var module, out var useCaseName);
@@ -926,41 +986,92 @@ static class WebApiTransportRenderer
         lines.Add("    /// <summary>Gets the HTTP status the endpoint returns on success.</summary>");
         lines.Add($"    public const int SuccessStatus = {status};");
 
-        if (UseCaseQueries.GrantedPermission(useCase) is { Length: > 0 } permission)
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the standalone permission constants of one HTTP-reachable use case as C#:
+    ///     a static class holding the one permission the endpoint requires, or null when the
+    ///     use case declares no granted permission and no file renders.
+    /// </summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
+    /// <returns>The file text with LF line endings, or null when the use case declares no permission.</returns>
+    public static string? RenderPermissionsDotnet(Record useCase, string stem, string webNamespace)
+    {
+        if (DeclaredPermissionOf(useCase) is not { } permission)
         {
-            var key = permission.StartsWith("permission/", StringComparison.Ordinal)
-                ? permission["permission/".Length..]
-                : permission;
-            lines.Add("");
-            lines.Add("    /// <summary>The permission the endpoint requires.</summary>");
-            lines.Add("    public static class Permissions");
-            lines.Add("    {");
-            lines.Add("        /// <summary>Gets the permission identifier the endpoint requires.</summary>");
-            lines.Add($"        public const string {SyncNaming.ConstName(key)} = \"{SyncNaming.EscapeLiteral(permission)}\";");
-            lines.Add("    }");
+            return null;
         }
 
+        var key = permission.StartsWith("permission/", StringComparison.Ordinal)
+            ? permission["permission/".Length..]
+            : permission;
+        var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated />",
+            "#nullable enable",
+            "",
+            $"namespace {webNamespace};",
+            "",
+        };
+        lines.AddRange(SyncNaming.XmlDocLines(title + " permissions.", ""));
+        lines.Add($"public static class {stem}Permissions");
+        lines.Add("{");
+        lines.Add("    /// <summary>Gets the permission identifier the endpoint requires.</summary>");
+        lines.Add($"    public const string {SyncNaming.ConstName(key)} = \"{SyncNaming.EscapeLiteral(permission)}\";");
+        lines.Add("}");
+
+        return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>
+    ///     Renders the standalone refusal-code constants of one HTTP-reachable use case as C#:
+    ///     a static class holding one constant per declared refusal code, or null when the
+    ///     use case declares no refusal code and no file renders.
+    /// </summary>
+    /// <param name="model">The built project model holding the result records, or null when the caller renders one record alone.</param>
+    /// <param name="useCase">The use case record.</param>
+    /// <param name="stem">The use case stem in PascalCase.</param>
+    /// <param name="webNamespace">The C# namespace of the WebApi use case folder.</param>
+    /// <returns>The file text with LF line endings, or null when the use case declares no refusal code.</returns>
+    public static string? RenderRefusalCodesDotnet(ProjectModel? model, Record useCase, string stem, string webNamespace)
+    {
         var refusals = RefusalCodesOf(model, useCase);
 
-        if (refusals.Count > 0)
+        if (refusals.Count == 0)
         {
-            var taken = new HashSet<string>(StringComparer.Ordinal);
-            lines.Add("");
-            lines.Add("    /// <summary>The refusal codes the endpoint answers.</summary>");
-            lines.Add("    public static class RefusalCodes");
-            lines.Add("    {");
+            return null;
+        }
 
-            foreach (var code in refusals)
-            {
-                var key = code.Contains('.', StringComparison.Ordinal)
-                    ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
-                    : code;
-                var name = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(key), taken);
-                lines.Add($"        /// <summary>The {SyncNaming.EscapeXml(code)} refusal code.</summary>");
-                lines.Add($"        public const string {name} = \"{SyncNaming.EscapeLiteral(code)}\";");
-            }
+        var title = useCase.Title.Length > 0 ? useCase.Title : useCase.Id;
+        var lines = new List<string>
+        {
+            SyncNaming.HeaderLine,
+            "// <auto-generated />",
+            "#nullable enable",
+            "",
+            $"namespace {webNamespace};",
+            "",
+        };
+        lines.AddRange(SyncNaming.XmlDocLines(title + " refusal codes.", ""));
+        lines.Add($"public static class {stem}RefusalCodes");
+        lines.Add("{");
+        var taken = new HashSet<string>(StringComparer.Ordinal);
 
-            lines.Add("    }");
+        foreach (var code in refusals)
+        {
+            var key = code.Contains('.', StringComparison.Ordinal)
+                ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                : code;
+            var name = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(key), taken);
+            lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(code)} refusal code.</summary>");
+            lines.Add($"    public const string {name} = \"{SyncNaming.EscapeLiteral(code)}\";");
         }
 
         lines.Add("}");
@@ -968,18 +1079,25 @@ static class WebApiTransportRenderer
         return string.Join('\n', lines) + "\n";
     }
 
+    /// <summary>The permission the use case grants, or null when it declares none or an empty grant.</summary>
+    /// <param name="useCase">The use case record.</param>
+    /// <returns>The granted permission identifier, or null.</returns>
+    private static string? DeclaredPermissionOf(Record useCase) =>
+        UseCaseQueries.GrantedPermission(useCase) is { Length: > 0 } permission ? permission : null;
+
     /// <summary>
-    ///     Renders the refusal-fields map of one module as C#: a static class
-    ///     holding one nested static class per refusal code the module's HTTP-reachable
-    ///     use cases declare. Each nested class carries the refusal <c>Code</c> constant
-    ///     and the <c>Fields</c> names of the request fields of the operations that
-    ///     declare the refusal, so a client maps a refusal back to the fields it sent.
+    ///     Renders the refusal-fields file of one refusal code of one module as C#: a standalone
+    ///     static class, named for the code, holding the refusal <c>Code</c> constant and the
+    ///     <c>Fields</c> names of the request fields of the operations that declare the refusal,
+    ///     so a client maps a refusal back to the fields it sent. One file renders per code;
+    ///     the type name matches the file stem.
     /// </summary>
-    /// <param name="modulePascal">The module name in PascalCase, such as Lending.</param>
     /// <param name="moduleNamespace">The C# namespace of the module.</param>
-    /// <param name="fieldsByCode">Each refusal code with the sorted request field names of its declaring operations.</param>
+    /// <param name="code">The refusal code, such as lending.not-found.</param>
+    /// <param name="typeName">The standalone type name, which is also the file stem, such as NotFoundRefusalFields.</param>
+    /// <param name="fields">The sorted request field names of the declaring operations.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderRefusalFieldsDotnet(string modulePascal, string moduleNamespace, IReadOnlyDictionary<string, SortedSet<string>> fieldsByCode)
+    public static string RenderRefusalFieldsDotnet(string moduleNamespace, string code, string typeName, IReadOnlyList<string> fields)
     {
         var lines = new List<string>
         {
@@ -990,35 +1108,14 @@ static class WebApiTransportRenderer
             $"namespace {moduleNamespace};",
             "",
         };
-        lines.AddRange(SyncNaming.XmlDocLines($"The refusal codes of the {modulePascal} module and the request fields of the operations that declare them.", ""));
-        lines.Add($"public static class {modulePascal}RefusalFields");
+        lines.AddRange(SyncNaming.XmlDocLines($"The {code} refusal and the request fields of its declaring operations.", ""));
+        lines.Add($"public static class {typeName}");
         lines.Add("{");
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-        var first = true;
-
-        foreach (var (code, fields) in fieldsByCode.OrderBy(pair => pair.Key, StringComparer.Ordinal))
-        {
-            if (!first)
-            {
-                lines.Add("");
-            }
-
-            first = false;
-            var key = code.Contains('.', StringComparison.Ordinal)
-                ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
-                : code;
-            var name = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(key), taken);
-            lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(code)} refusal and the request fields of its declaring operations.</summary>");
-            lines.Add($"    public static class {name}");
-            lines.Add("    {");
-            lines.Add("        /// <summary>Gets the refusal code.</summary>");
-            lines.Add($"        public const string Code = \"{SyncNaming.EscapeLiteral(code)}\";");
-            lines.Add("");
-            lines.Add("        /// <summary>Gets the request field names the declaring operations accept.</summary>");
-            lines.Add($"        public static readonly string[] Fields = {StringArrayOf(fields)};");
-            lines.Add("    }");
-        }
-
+        lines.Add("    /// <summary>Gets the refusal code.</summary>");
+        lines.Add($"    public const string Code = \"{SyncNaming.EscapeLiteral(code)}\";");
+        lines.Add("");
+        lines.Add("    /// <summary>Gets the request field names the declaring operations accept.</summary>");
+        lines.Add($"    public static readonly string[] Fields = {StringArrayOf(fields)};");
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";

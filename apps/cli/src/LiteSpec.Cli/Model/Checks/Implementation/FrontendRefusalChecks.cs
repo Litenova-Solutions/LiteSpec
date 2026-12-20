@@ -176,7 +176,7 @@ internal static class FrontendRefusalChecks
         return codes;
     }
 
-    /// <summary>The use case or screen one switch serves: by its exact identifier, by its frontend marks, by the name it reports, by its module folder, or by its screen slice folder.</summary>
+    /// <summary>The use case or screen one switch serves: by its exact identifier, by its frontend marks, by the name it reports, by the refusal copy helper name it reports, by its module folder, by a generated per-use-case slice file under its screen folder, or by its screen slice folder.</summary>
     /// <param name="model">The loaded project model that holds every record by identifier.</param>
     /// <param name="fact">The refusal switch the frontend reader found.</param>
     /// <param name="useCaseByToken">The use case identifiers by their name tokens.</param>
@@ -227,6 +227,11 @@ internal static class FrontendRefusalChecks
             return new RefusalTarget("use-case:" + byName, byName, false);
         }
 
+        if (TryResolveRefusalCopyName(fact.UseCase, useCaseByToken, out var byCopyName))
+        {
+            return byCopyName;
+        }
+
         var segments = fact.File.Split(
             [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar, '/'],
             StringSplitOptions.RemoveEmptyEntries);
@@ -246,11 +251,101 @@ internal static class FrontendRefusalChecks
             if (screensAt >= 0 && screensAt + 1 < segments.Length - 1
                 && screenByToken.TryGetValue(segments[screensAt + 1], out var screenId))
             {
+                if (TryResolveSplitSlice(model, screenId, segments, useCaseByToken, out var sliceTarget))
+                {
+                    return sliceTarget;
+                }
+
                 return new RefusalTarget("screen:" + screenId, screenId, true);
             }
         }
 
         return null;
+    }
+
+    /// <summary>Resolves a generated refusal copy helper name to the use case it serves: the name after the <c>refusalCopyFor</c> prefix is the Pascal form of the use-case name.</summary>
+    /// <param name="useCase">The enclosing function name the frontend reader reports for the switch.</param>
+    /// <param name="useCaseByToken">The use case identifiers by their name tokens.</param>
+    /// <param name="target">The resolved refusal target when found.</param>
+    /// <returns>True when the helper name names a declared use case; otherwise false.</returns>
+    private static bool TryResolveRefusalCopyName(
+        string useCase,
+        Dictionary<string, string> useCaseByToken,
+        out RefusalTarget? target)
+    {
+        target = null;
+        const string prefix = "refusalCopyFor";
+
+        if (!useCase.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var remainder = useCase[prefix.Length..];
+
+        if (remainder.Length == 0
+            || !useCaseByToken.TryGetValue(remainder, out var useCaseId))
+        {
+            return false;
+        }
+
+        target = new RefusalTarget("use-case:" + useCaseId, useCaseId, false);
+        return true;
+    }
+
+    /// <summary>Resolves a generated per-use-case slice file under a screen folder to that use case: a <c>commands/{stem}.generated.ts</c> or <c>queries/{stem}.generated.ts</c> file serves only the use case its stem names, which the screen offers, rather than every offered use case of the screen.</summary>
+    /// <param name="model">The loaded project model that holds the screen and use case records.</param>
+    /// <param name="screenId">The screen identifier the slice folder sits in.</param>
+    /// <param name="segments">The file path segments of the switch file.</param>
+    /// <param name="useCaseByToken">The use case identifiers by their name tokens.</param>
+    /// <param name="target">The resolved refusal target when found.</param>
+    /// <returns>True when the file is a generated per-use-case slice naming a declared use case; otherwise false.</returns>
+    private static bool TryResolveSplitSlice(
+        ProjectModel model,
+        string screenId,
+        string[] segments,
+        Dictionary<string, string> useCaseByToken,
+        out RefusalTarget? target)
+    {
+        target = null;
+        const string suffix = ".generated.ts";
+        var folder = segments[^2];
+        var fileName = segments[^1];
+
+        if ((folder != "commands" && folder != "queries")
+            || !fileName.EndsWith(suffix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var stem = fileName[..^suffix.Length];
+
+        if (stem.Length > 0
+            && model.ById.TryGetValue(screenId, out var screen))
+        {
+            foreach (var offeredId in screen.Ids(RecordFields.Offers))
+            {
+                if (Identifiers.TrySplit(offeredId, out _, out _, out var offeredName)
+                    && offeredName.Length > 0
+                    && model.ById.TryGetValue(offeredId, out var offered)
+                    && offered.Type == RecordTypes.UseCase
+                    && (offeredName == stem
+                        || Naming.Camel(offeredName) == stem
+                        || Naming.Pascal(offeredName) == stem))
+                {
+                    target = new RefusalTarget("use-case:" + offeredId, offeredId, false);
+                    return true;
+                }
+            }
+        }
+
+        if (stem.Length > 0 && useCaseByToken.TryGetValue(stem, out var byStem))
+        {
+            target = new RefusalTarget("use-case:" + byStem, byStem, false);
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>Resolves a raw mark or identifier string to an exact declared use case or screen target.</summary>

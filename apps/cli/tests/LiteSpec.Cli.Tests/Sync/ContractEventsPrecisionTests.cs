@@ -140,39 +140,44 @@ public sealed class ContractEventsPrecisionTests
         Assert.Contains("            domainEvent.Total?.Amount,\n            domainEvent.Total?.Currency);", text);
     }
 
-    /// <summary>A money field inside a nested object of an integration event renders as primitives inside the nested record.</summary>
+    /// <summary>A money field inside a nested object of an integration event renders as primitives inside the standalone payload record, and the event record names that payload type unqualified.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void IntegrationEventNestedMoneyFieldExpandsInsideNestedRecord()
     {
-        var text = ContractEventsRenderer.RenderDotnet(
-            new ContractEventsRenderer.ContractEvent(
-                "integration-event/lending.loan-borrowed",
-                "LoanBorrowedIntegrationEvent",
-                "A copy was lent to a reader, published to other contexts.",
-                [
-                    new DomainEventsRenderer.DomainEventField(
-                        "borrower",
-                        "LoanBorrowedIntegrationEvent.Borrower",
-                        NestedFields:
-                        [
-                            new DomainEventsRenderer.DomainEventField("displayName", "string"),
-                            new DomainEventsRenderer.DomainEventField("total", "Money"),
-                        ],
-                        NestedTypeName: "Borrower"),
-                ],
-                EventType: "loan.borrowed",
-                Source: "/lending/loans",
-                Subject: null,
-                DomainEventType: null,
-                DomainEventNamespace: null,
-                TranslatedFields: [],
-                IsIntegrationEvent: true),
-            "Library.Lending.Contracts.Loans.Events");
+        var contractEvent = new ContractEventsRenderer.ContractEvent(
+            "integration-event/lending.loan-borrowed",
+            "LoanBorrowedIntegrationEvent",
+            "A copy was lent to a reader, published to other contexts.",
+            [
+                new DomainEventsRenderer.DomainEventField(
+                    "borrower",
+                    "LoanBorrowedIntegrationEvent.Borrower",
+                    NestedFields:
+                    [
+                        new DomainEventsRenderer.DomainEventField("displayName", "string"),
+                        new DomainEventsRenderer.DomainEventField("total", "Money"),
+                    ],
+                    NestedTypeName: "Borrower"),
+            ],
+            EventType: "loan.borrowed",
+            Source: "/lending/loans",
+            Subject: null,
+            DomainEventType: null,
+            DomainEventNamespace: null,
+            TranslatedFields: [],
+            IsIntegrationEvent: true);
+        var text = ContractEventsRenderer.RenderDotnet(contractEvent, "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("decimal TotalAmount", text);
-        Assert.Contains("string TotalCurrencyCode", text);
+        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower) : IEvent, IIntegrationEvent\n", text);
         Assert.DoesNotContain("Money", text);
+        Assert.DoesNotContain("record Borrower", text);
+
+        var payload = Assert.Single(ContractEventsRenderer.PayloadFilesOf(contractEvent, "Library.Lending.Contracts.Loans.Events"));
+
+        Assert.Equal("LoanBorrowedIntegrationEventBorrower", payload.TypeName);
+        Assert.Contains("public sealed record LoanBorrowedIntegrationEventBorrower(\n    string DisplayName,\n    decimal TotalAmount,\n    string TotalCurrencyCode);", payload.Content);
+        Assert.DoesNotContain("Money", payload.Content);
     }
 
     /// <summary>An integration field holding money inside a composite type is refused instead of rendering the domain type.</summary>

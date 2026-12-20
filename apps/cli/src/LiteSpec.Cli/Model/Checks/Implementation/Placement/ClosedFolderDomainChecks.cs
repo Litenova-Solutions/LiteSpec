@@ -391,7 +391,7 @@ internal static partial class ClosedFolderChecks
             ? fileName[..^".generated.cs".Length] + ".cs"
             : fileName;
 
-    /// <summary>Reports every subfolder under one aggregate Events folder, which stays flat, every exception file under it, and every event file that names no aggregate root prefix or domain event suffix.</summary>
+    /// <summary>Reports every subfolder under one aggregate Events folder, which stays flat, every exception file under it, every event file that names no aggregate root prefix or domain event suffix, and every nested type in an event or payload file: payload records stand alone as top-level files beside their event.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="events">The absolute Events folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
@@ -400,13 +400,34 @@ internal static partial class ClosedFolderChecks
     {
         foreach (var child in ChildFolders(events, findings))
         {
-            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Events/', which stays flat and holds only '<Root><Fact>DomainEvent.cs' files.", child, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Events/', which stays flat and holds only '<Root><Fact>DomainEvent.cs' files and their standalone payload files.", child, 1, null));
         }
 
         CheckEventsFiles(config, events, root, findings);
     }
 
-    /// <summary>Reports every exception file under one aggregate Events folder, which holds domain events only, and every event file that names no aggregate root prefix or domain event suffix.</summary>
+    /// <summary>Whether a file name is a standalone domain event payload file: a generated or hand-written file starting with the aggregate root, containing DomainEvent, and naming a part beyond the root, such as a payload record hoisted out of its event. Every hoisted payload record takes its event type name plus a part, and every event type name contains DomainEvent, so a file without DomainEvent in its name is never a payload file.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <returns>True when the file is a standalone payload file of the aggregate; otherwise false.</returns>
+    private static bool IsDomainEventPayloadFile(string fileName, string root)
+    {
+        if (!fileName.StartsWith(root, StringComparison.Ordinal)
+            || !fileName.Contains("DomainEvent", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName.Length > root.Length + ".generated.cs".Length;
+        }
+
+        return fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            && fileName.Length > root.Length + ".cs".Length;
+    }
+
+    /// <summary>Reports every exception file under one aggregate Events folder, which holds domain events and their standalone payload files only, every event or payload file that names no aggregate root prefix or no DomainEvent, and every nested type in those files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="events">The absolute Events folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
@@ -415,7 +436,13 @@ internal static partial class ClosedFolderChecks
     {
         foreach (var file in ChildFiles(events, findings))
         {
-            var fileName = CheckedFileName(Path.GetFileName(file));
+            foreach (var nested in NestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into a standalone top-level file in 'Events/' under '{root}'.", file, 1, null));
+            }
+
+            var rawName = Path.GetFileName(file);
+            var fileName = CheckedFileName(rawName);
 
             if (fileName.EndsWith("Exception.cs", StringComparison.Ordinal))
             {
@@ -423,14 +450,38 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (!fileName.EndsWith("DomainEvent.cs", StringComparison.Ordinal) || !fileName.StartsWith(root, StringComparison.Ordinal))
+            var isEvent = fileName.EndsWith("DomainEvent.cs", StringComparison.Ordinal)
+                && fileName.StartsWith(root, StringComparison.Ordinal);
+
+            if (!isEvent && !IsDomainEventPayloadFile(rawName, root))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Events/', which holds only '<Root><Fact>DomainEvent.cs' files starting with '{root}'.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Events/', which holds only '<Root><Fact>DomainEvent.cs' files starting with '{root}' and their standalone payload files '<Root>*DomainEvent*.generated.cs' and '<Root>*DomainEvent*.cs'.", file, 1, null));
             }
         }
     }
 
-    /// <summary>Reports every subfolder under one aggregate States folder, which stays flat, and every state file that names no aggregate root prefix or state suffix. The generated transitions file for the aggregate sits here beside its state files.</summary>
+    /// <summary>Whether a file name is a standalone state payload file: a generated or hand-written file starting with the aggregate root, naming a state, and naming a part beyond the state file, such as a payload record hoisted out of its state case.</summary>
+    /// <param name="fileName">The file name as written on disk.</param>
+    /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <returns>True when the file is a standalone state payload file of the aggregate; otherwise false.</returns>
+    private static bool IsStatePayloadFile(string fileName, string root)
+    {
+        if (!fileName.StartsWith(root, StringComparison.Ordinal)
+            || !fileName.Contains("State", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (fileName.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return fileName.Length > root.Length + ".generated.cs".Length;
+        }
+
+        return fileName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
+            && fileName.Length > root.Length + ".cs".Length;
+    }
+
+    /// <summary>Reports every subfolder under one aggregate States folder, which stays flat, every state file that names no aggregate root prefix or state suffix, and every nested type in a state or payload file. The generated transitions file for the aggregate sits here beside its state files, and each state case and payload record stands alone as a top-level file.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="states">The absolute States folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
@@ -442,7 +493,13 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(states, findings))
         {
-            var fileName = CheckedFileName(Path.GetFileName(file));
+            foreach (var nested in NestedTypesOf(file))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Type '{nested}' in '{PathText.Relative(config.Root, file)}' is nested; its record moves into a standalone top-level file in 'States/' under '{root}'.", file, 1, null));
+            }
+
+            var rawName = Path.GetFileName(file);
+            var fileName = CheckedFileName(rawName);
 
             if (fileName.EndsWith("Exception.cs", StringComparison.Ordinal) || fileName.EndsWith("Event.cs", StringComparison.Ordinal))
             {
@@ -455,9 +512,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
-            if (!fileName.EndsWith("State.cs", StringComparison.Ordinal) || !fileName.StartsWith(root, StringComparison.Ordinal))
+            var isState = fileName.EndsWith("State.cs", StringComparison.Ordinal)
+                && fileName.StartsWith(root, StringComparison.Ordinal);
+
+            if (!isState && !IsStatePayloadFile(rawName, root))
             {
-                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'States/', which holds only '<Root>State.cs' files starting with '{root}' and the '<Root>Transitions.generated.cs' file.", file, 1, null));
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'States/', which holds only '<Root>State.cs' files starting with '{root}', their standalone payload files '<Root>*State*.generated.cs', and the '<Root>Transitions.generated.cs' file.", file, 1, null));
             }
         }
     }
@@ -569,7 +629,7 @@ internal static partial class ClosedFolderChecks
         CheckUngrouped(config, values, children, "group them into one folder per concept", findings, [".cs"]);
     }
 
-    /// <summary>Reports every value file directly in one Values folder or concept folder that names no aggregate root prefix.</summary>
+    /// <summary>Reports every value file directly in one Values folder or concept folder that names no aggregate root prefix. Standalone transition data and row records hoisted out of the aggregate root stand beside the values under their root-prefixed data and row names.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="values">The absolute Values folder or concept folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
@@ -588,6 +648,15 @@ internal static partial class ClosedFolderChecks
             }
 
             if (fileName.EndsWith("ClosedSet.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (fileName.StartsWith(root, StringComparison.Ordinal)
+                && (fileName.EndsWith("Data.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || fileName.EndsWith("Row.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || fileName.EndsWith("Data.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("Row.cs", StringComparison.Ordinal)))
             {
                 continue;
             }

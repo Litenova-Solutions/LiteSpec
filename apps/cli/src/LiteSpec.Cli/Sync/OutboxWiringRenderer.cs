@@ -24,15 +24,12 @@ namespace LiteSpec.Cli.Sync;
 ///     under <c>Infrastructure/Messaging/{DomainEvent}Translator.generated.cs</c>
 ///     delegating to <see cref="ContractEventsRenderer"/>'s <c>From</c> factory while
 ///     preserving domain-event or deterministic message identities across retries, plus
-///     one sealed generated <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> per module
-///     carrying <c>ConfigureGeneratedOutbox</c>, <c>AddRecurringJobs</c>, and
-///     <c>VerifyEventProducers</c>, and delegating refusal contribution to the module
-///     wiring class of the same module when that class is generated, which alone
-///     registers the refusal map, the refusal problem catalog, and the module
-///     extension methods (<c>Add{Module}GeneratedServices</c>,
-///     <c>AddGeneratedServices</c>, <c>ConfigureGeneratedLiteBus</c>, and
-///     <c>Add{Module}MessageContracts</c>); a module with no module wiring class
-///     keeps those extension methods on its outbox class as the standalone owner.
+///     per module the sealed generated outbox wiring class carrying harvest entries,
+///     outbox decisions, and contract registrations, the recurring job wiring class
+///     carrying failure policies and job registration, and the three standalone
+///     messaging entry records. Refusal registration lives only in the refusal
+///     wiring class, and DI registration and LiteBus mediation live only in the
+///     module wiring class.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class OutboxWiringRenderer
@@ -549,7 +546,7 @@ static class OutboxWiringRenderer
         return translators;
     }
 
-    /// <summary>Collects per-module <c>Infrastructure/Messaging/{Module}OutboxWiring.generated.cs</c> files combining refusals, outbox decisions, contracts, failure policies, jobs, and services.</summary>
+    /// <summary>Collects per-module outbox wiring, recurring job wiring, and messaging entry record files under <c>Infrastructure/Messaging/</c> from outbox decisions, contracts, failure policies, jobs, and services.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated <c>outbox-wiring</c> sync target.</param>
     /// <param name="translatorsByDomainEvent">The active translators keyed by domain-event identifier.</param>
@@ -687,20 +684,23 @@ static class OutboxWiringRenderer
                 inboundEvents,
                 refusalCodesNs);
 
-            var rendered = ModuleWiringRenderer.RenderWiringClass(
-                module,
-                className: $"{moduleName}OutboxWiring",
-                emitGeneratedCodeAttribute: true,
-                moduleRefusals,
-                useCases,
-                wiringNs,
-                mergedServices,
-                spec,
-                isOutboxWiring: true);
+            var messagingFolder = Path.Combine(moduleFolder, "Infrastructure", "Messaging");
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(moduleFolder, "Infrastructure", "Messaging", $"{moduleName}OutboxWiring.generated.cs"),
-                rendered));
+                Path.Combine(messagingFolder, $"{moduleName}OutboxWiring.generated.cs"),
+                ModuleWiringRenderer.RenderOutboxWiringDotnet(module, wiringNs, mergedServices, spec)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(messagingFolder, $"{moduleName}RecurringJobWiring.generated.cs"),
+                ModuleWiringRenderer.RenderRecurringJobWiringDotnet(module, wiringNs, spec)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(messagingFolder, $"{moduleName}OutboxHarvestEntry.generated.cs"),
+                ModuleWiringRenderer.RenderOutboxHarvestEntryRecordDotnet(module, wiringNs)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(messagingFolder, $"{moduleName}ReactionFailurePolicyEntry.generated.cs"),
+                ModuleWiringRenderer.RenderReactionFailurePolicyEntryRecordDotnet(module, wiringNs)));
+            files.Add(new SyncPlan.SyncedFile(
+                Path.Combine(messagingFolder, $"{moduleName}RecurringJobPolicyEntry.generated.cs"),
+                ModuleWiringRenderer.RenderRecurringJobPolicyEntryRecordDotnet(module, wiringNs)));
         }
     }
 
@@ -844,12 +844,20 @@ static class OutboxWiringRenderer
         return (decisions, harvests.Select(pair => (pair.Key, pair.Value)).ToList());
     }
 
+    /// <summary>Collects the inbound integration event type names originating outside local producers for one module.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="contractTarget">The resolved <c>contract-events</c> or fallback target.</param>
+    /// <param name="module">The owning module name.</param>
+    /// <returns>The inbound event type names in ordinal order.</returns>
+    internal static List<string> InboundEventTypesOf(ProjectModel model, SyncTarget contractTarget, string module) =>
+        CollectContractAndInboundEvents(model, contractTarget, module).InboundEvents;
+
     /// <summary>Collects contract event registrations and inbound integration event type names for one module.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="contractTarget">The resolved <c>contract-events</c> or fallback target.</param>
     /// <param name="module">The owning module name.</param>
     /// <returns>The contract event registrations and inbound event type names.</returns>
-    private static (
+    internal static (
         List<ModuleWiringRenderer.ContractRegistrationEntry> Contracts,
         List<string> InboundEvents) CollectContractAndInboundEvents(
         ProjectModel model,
@@ -1823,7 +1831,7 @@ static class OutboxWiringRenderer
 
         var legacyFile = Path.Combine(moduleFolder, $"{moduleName}RefusalCodes.cs");
         var generatedFile = Path.Combine(moduleFolder, $"{moduleName}RefusalCodes.generated.cs");
-        var refusalCodesFile = Path.Combine(moduleFolder, "Application", "Refusals", "RefusalCodes.generated.cs");
+        var refusalCodesFile = Path.Combine(moduleFolder, "Application", "Refusals", $"{moduleName}RefusalCodes.generated.cs");
 
         if (File.Exists(legacyFile) || File.Exists(generatedFile) || File.Exists(refusalCodesFile))
         {

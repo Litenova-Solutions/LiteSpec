@@ -22,7 +22,7 @@ static class ScenarioHarnessRenderer
 
     /// <summary>
     ///     Renders the scenario harness as one generated file per top-level type in the target namespace: the staged
-    ///     and dead-letter envelope records, the outbox test contract, the concrete deterministic outbox test harness,
+    ///     and dead-letter envelope records, the outbox test contract, the outbox store delegates, the concrete deterministic outbox test harness,
     ///     the pooled resource slot hook, the Given, When, and Then phase scopes over one world, the scenario context
     ///     that sequences the phases, the runner that acquires the slot and disposes the context for a whole scenario,
     ///     and the outbox test harness self-check. Every file carries the sync header, the auto-generated mark,
@@ -44,6 +44,11 @@ static class ScenarioHarnessRenderer
             HarnessFileOf("StagedEnvelope.generated.cs", StagedEnvelopeTemplate, @namespace, "System"),
             HarnessFileOf("DeadLetterEnvelope.generated.cs", DeadLetterEnvelopeTemplate, @namespace, "System"),
             HarnessFileOf("IOutboxTestHarness.generated.cs", IOutboxTestHarnessTemplate, @namespace, "System", "System.Collections.Generic", "System.Threading", "System.Threading.Tasks"),
+            HarnessFileOf("StagedRead.generated.cs", StagedReadTemplate, @namespace, "System.Collections.Generic", "System.Threading", "System.Threading.Tasks"),
+            HarnessFileOf("DeadLetterRead.generated.cs", DeadLetterReadTemplate, @namespace, "System.Collections.Generic", "System.Threading", "System.Threading.Tasks"),
+            HarnessFileOf("StagedTypeRead.generated.cs", StagedTypeReadTemplate, @namespace, "System", "System.Collections.Generic", "System.Threading", "System.Threading.Tasks"),
+            HarnessFileOf("HopDelivery.generated.cs", HopDeliveryTemplate, @namespace, "System.Threading", "System.Threading.Tasks"),
+            HarnessFileOf("EnvelopeRedelivery.generated.cs", EnvelopeRedeliveryTemplate, @namespace, "System", "System.Threading", "System.Threading.Tasks"),
             HarnessFileOf("DeterministicOutboxTestHarness.generated.cs", DeterministicOutboxTestHarnessTemplate, @namespace, "System", "System.Collections.Generic", "System.Threading", "System.Threading.Tasks"),
             HarnessFileOf("IScenarioResourceSlot.generated.cs", IScenarioResourceSlotTemplate, @namespace, "System", "System.Threading", "System.Threading.Tasks"),
             HarnessFileOf("IGivenScope.generated.cs", IGivenScopeTemplate, @namespace),
@@ -276,7 +281,49 @@ static class ScenarioHarnessRenderer
         }
         """;
 
-    /// <summary>The fixed concrete deterministic outbox test harness text, with its store delegates nested.</summary>
+    /// <summary>The fixed staged read delegate text.</summary>
+    private const string StagedReadTemplate = """
+        /// <summary>Reads every staged envelope of the store as stored objects, in staged order.</summary>
+        /// <param name="tenantId">The tenant to read for, or null to read every tenant.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The staged envelopes as stored objects.</returns>
+        public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);
+        """;
+
+    /// <summary>The fixed dead-letter read delegate text.</summary>
+    private const string DeadLetterReadTemplate = """
+        /// <summary>Reads every dead-lettered envelope of the store as stored objects, in dead-letter order.</summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The dead-lettered envelopes as stored objects.</returns>
+        public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);
+        """;
+
+    /// <summary>The fixed staged type read delegate text.</summary>
+    private const string StagedTypeReadTemplate = """
+        /// <summary>Reads the event types of every staged envelope remaining in the store.</summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The staged event types, one per staged envelope.</returns>
+        public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);
+        """;
+
+    /// <summary>The fixed hop delivery delegate text.</summary>
+    private const string HopDeliveryTemplate = """
+        /// <summary>Delivers one hop of staged envelopes through the store delivery API.</summary>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The number of envelopes the hop delivered.</returns>
+        public delegate Task<int> HopDelivery(CancellationToken cancellationToken);
+        """;
+
+    /// <summary>The fixed envelope redelivery delegate text.</summary>
+    private const string EnvelopeRedeliveryTemplate = """
+        /// <summary>Redelivers one envelope by its message identifier through the store delivery API.</summary>
+        /// <param name="messageId">The outbox message identifier to redeliver.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>A task that completes when the envelope has been redelivered once.</returns>
+        public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);
+        """;
+
+    /// <summary>The fixed concrete deterministic outbox test harness text.</summary>
     private const string DeterministicOutboxTestHarnessTemplate = """
         /// <summary>
         ///     The concrete deterministic <see cref="IOutboxTestHarness"/> implementation: it reads and
@@ -295,33 +342,6 @@ static class ScenarioHarnessRenderer
         /// </remarks>
         public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness
         {
-            /// <summary>Reads every staged envelope of the store as stored objects, in staged order.</summary>
-            /// <param name="tenantId">The tenant to read for, or null to read every tenant.</param>
-            /// <param name="cancellationToken">The cancellation token.</param>
-            /// <returns>The staged envelopes as stored objects.</returns>
-            public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);
-
-            /// <summary>Reads every dead-lettered envelope of the store as stored objects, in dead-letter order.</summary>
-            /// <param name="cancellationToken">The cancellation token.</param>
-            /// <returns>The dead-lettered envelopes as stored objects.</returns>
-            public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);
-
-            /// <summary>Reads the event types of every staged envelope remaining in the store.</summary>
-            /// <param name="cancellationToken">The cancellation token.</param>
-            /// <returns>The staged event types, one per staged envelope.</returns>
-            public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);
-
-            /// <summary>Delivers one hop of staged envelopes through the store delivery API.</summary>
-            /// <param name="cancellationToken">The cancellation token.</param>
-            /// <returns>The number of envelopes the hop delivered.</returns>
-            public delegate Task<int> HopDelivery(CancellationToken cancellationToken);
-
-            /// <summary>Redelivers one envelope by its message identifier through the store delivery API.</summary>
-            /// <param name="messageId">The outbox message identifier to redeliver.</param>
-            /// <param name="cancellationToken">The cancellation token.</param>
-            /// <returns>A task that completes when the envelope has been redelivered once.</returns>
-            public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);
-
             /// <summary>The most delivery hops one drain may take before it reports the outbox unsettled.</summary>
             private const int MaximumHops = 1000;
 

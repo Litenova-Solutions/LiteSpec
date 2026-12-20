@@ -391,6 +391,54 @@ public sealed class DomainFolderCheckTests
         Assert.Contains("DomainEvent.cs", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>An event file under Events whose name carries no DomainEvent at all reports the Events home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EventsFileWithoutDomainEventInNameReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanOpened.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Events", "LoanOpened");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("DomainEvent.cs", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A stray file under Events that names neither the aggregate root nor DomainEvent reports the Events home.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EventsStrayFileWithoutDomainEventReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "StrayHelper.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Events", "StrayHelper");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+    }
+
+    /// <summary>Standalone payload files beside their event, named for the event type plus a part, report nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void EventsPayloadFilesWithDomainEventReportNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanBorrowedDomainEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedDomainEvent");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanLoanBorrowedDomainEventAddress.generated.cs"), "Library.Lending.Domain.Loans.Events", "LoanLoanBorrowedDomainEventAddress");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanBorrowedDomainEventLineRow.generated.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedDomainEventLineRow");
+
+        Assert.Empty(Run(model));
+    }
+
     /// <summary>A subfolder under Events reports that Events stays flat.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]

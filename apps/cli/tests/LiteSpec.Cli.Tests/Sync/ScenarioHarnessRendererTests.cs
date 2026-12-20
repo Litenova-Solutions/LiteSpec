@@ -76,7 +76,12 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public interface IOutboxTestHarness", byName["IOutboxTestHarness.generated.cs"].Content);
         Assert.DoesNotContain("DeterministicOutboxTestHarness : IOutboxTestHarness", byName["IOutboxTestHarness.generated.cs"].Content);
         Assert.Contains("public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness", byName["DeterministicOutboxTestHarness.generated.cs"].Content);
-        Assert.Contains("public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);", byName["DeterministicOutboxTestHarness.generated.cs"].Content);
+        Assert.DoesNotContain("public delegate", byName["DeterministicOutboxTestHarness.generated.cs"].Content);
+        Assert.Contains("public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);", byName["StagedRead.generated.cs"].Content);
+        Assert.Contains("public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);", byName["DeadLetterRead.generated.cs"].Content);
+        Assert.Contains("public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);", byName["StagedTypeRead.generated.cs"].Content);
+        Assert.Contains("public delegate Task<int> HopDelivery(CancellationToken cancellationToken);", byName["HopDelivery.generated.cs"].Content);
+        Assert.Contains("public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);", byName["EnvelopeRedelivery.generated.cs"].Content);
         Assert.Contains("public interface IScenarioResourceSlot : IAsyncDisposable", byName["IScenarioResourceSlot.generated.cs"].Content);
         Assert.Contains("public interface IGivenScope<TWorld>", byName["IGivenScope.generated.cs"].Content);
         Assert.DoesNotContain("using System;", byName["IGivenScope.generated.cs"].Content);
@@ -210,9 +215,11 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ScenarioHarness.generated.cs", StringComparison.Ordinal));
         foreach (var file in files)
         {
-            Assert.EndsWith(
-                Path.Combine(".IntegrationTests", "Support", Path.GetFileName(file.AbsolutePath)),
-                file.AbsolutePath);
+            var fileName = Path.GetFileName(file.AbsolutePath);
+            var expectedPath = OutboxDelegateFileNames().Contains(fileName)
+                ? Path.Combine(".IntegrationTests", "Support", "OutboxDelegates", fileName)
+                : Path.Combine(".IntegrationTests", "Support", fileName);
+            Assert.EndsWith(expectedPath, file.AbsolutePath);
             Assert.Contains(".IntegrationTests.Support;", file.Content);
         }
 
@@ -271,7 +278,10 @@ public sealed class ScenarioHarnessRendererTests
         Assert.False(File.Exists(Path.Combine(supportFolder, "ScenarioHarness.generated.cs")), "sync removes the bundled harness file");
         foreach (var name in HarnessFileNamesWithoutFactory())
         {
-            Assert.True(File.Exists(Path.Combine(supportFolder, name)), name + " is written in the Support folder");
+            var folder = OutboxDelegateFileNames().Contains(name)
+                ? Path.Combine(supportFolder, "OutboxDelegates")
+                : supportFolder;
+            Assert.True(File.Exists(Path.Combine(folder, name)), name + " is written at its harness path");
         }
 
         Assert.Contains(".IntegrationTests.Support;", File.ReadAllText(Path.Combine(supportFolder, "IOutboxTestHarness.generated.cs")));
@@ -472,8 +482,13 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Equal(
             [
                 "IClonableScenarioStore.generated.cs",
+                "BorrowCopyBorrowRaceHoldsRaceOutcome.generated.cs",
                 "BorrowCopyBorrowRaceHoldsScenarioTests.generated.cs",
+                "BorrowCopyCopyUnavailableProbeOutcome.generated.cs",
+                "BorrowCopyCopyUnavailableExpectedField.generated.cs",
+                "BorrowCopyCopyUnavailableProbeRequest.generated.cs",
                 "BorrowCopyCopyUnavailableScenarioTests.generated.cs",
+                "BorrowCopyLateFeeExamplesHoldExampleRow.generated.cs",
                 "BorrowCopyLateFeeExamplesHoldScenarioTests.generated.cs",
             ],
             files.Select(file => file.FileName));
@@ -483,6 +498,11 @@ public sealed class ScenarioHarnessRendererTests
         var examplesText = byName["BorrowCopyLateFeeExamplesHoldScenarioTests.generated.cs"].Content;
         var raceText = byName["BorrowCopyBorrowRaceHoldsScenarioTests.generated.cs"].Content;
         var clonableText = byName["IClonableScenarioStore.generated.cs"].Content;
+        var probeOutcomeText = byName["BorrowCopyCopyUnavailableProbeOutcome.generated.cs"].Content;
+        var expectedFieldText = byName["BorrowCopyCopyUnavailableExpectedField.generated.cs"].Content;
+        var probeRequestText = byName["BorrowCopyCopyUnavailableProbeRequest.generated.cs"].Content;
+        var exampleRowText = byName["BorrowCopyLateFeeExamplesHoldExampleRow.generated.cs"].Content;
+        var raceOutcomeText = byName["BorrowCopyBorrowRaceHoldsRaceOutcome.generated.cs"].Content;
 
         foreach (var file in files)
         {
@@ -506,24 +526,27 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public const string RequestBodyJson = \"{\\\"copyId\\\":\\\"copy-1\\\"}\";", probeText);
         Assert.Contains("public const int ExpectedStatus = 409;", probeText);
         Assert.Contains("public const string ExpectedRefusal = \"lending.copy-not-available\";", probeText);
-        Assert.Contains("new ExpectedField(\"/code\", \"lending.copy-not-available\", true),", probeText);
-        Assert.Contains("new ExpectedField(\"/loanId\", null, true),", probeText);
-        Assert.Contains("new ExpectedField(\"/internalNote\", null, false),", probeText);
-        Assert.Contains("public sealed record ProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);", probeText);
-        Assert.Contains("public sealed record ProbeRequest(string? Actor, string Method, string Path, string? BodyJson);", probeText);
-        Assert.Contains("public static readonly ProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);", probeText);
+        Assert.Contains("new BorrowCopyCopyUnavailableExpectedField(\"/code\", \"lending.copy-not-available\", true),", probeText);
+        Assert.Contains("new BorrowCopyCopyUnavailableExpectedField(\"/loanId\", null, true),", probeText);
+        Assert.Contains("new BorrowCopyCopyUnavailableExpectedField(\"/internalNote\", null, false),", probeText);
+        Assert.Contains("public sealed record BorrowCopyCopyUnavailableProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);", probeOutcomeText);
+        Assert.Contains("public sealed record BorrowCopyCopyUnavailableExpectedField(string Path, string? EqualsValue, bool Present);", expectedFieldText);
+        Assert.DoesNotContain("public sealed record", probeText);
+        Assert.Contains("public sealed record BorrowCopyCopyUnavailableProbeRequest(string? Actor, string Method, string Path, string? BodyJson);", probeRequestText);
+        Assert.Contains("public static readonly BorrowCopyCopyUnavailableProbeRequest DeclaredRequest = new(ExpectedActor, ProbeMethod, ProbePath, RequestBodyJson);", probeText);
         Assert.Contains("    /// <proves>scenario/borrow-copy.copy-unavailable#http</proves>\n    [Fact]\n    public async Task ProbeHoldsAsync()", probeText);
         Assert.Contains("var outcome = await ExecuteProbeAsync(DeclaredRequest).ConfigureAwait(false);", probeText);
         Assert.Contains("outcome.Status.Should().Be(ExpectedStatus);", probeText);
         Assert.Contains("outcome.Refusal.Should().Be(ExpectedRefusal);", probeText);
         Assert.Contains("hasField.Should().BeFalse($\"The probe result omits field '{field.Path}'.\");", probeText);
-        Assert.Contains("public async Task<ProbeOutcome> ExecuteProbeAsync(ProbeRequest request)", probeText);
-        Assert.Contains("partial void ArrangeProbeRun(ProbeRequest request, ref Task<ProbeOutcome>? invocation);", probeText);
+        Assert.Contains("public async Task<BorrowCopyCopyUnavailableProbeOutcome> ExecuteProbeAsync(BorrowCopyCopyUnavailableProbeRequest request)", probeText);
+        Assert.Contains("partial void ArrangeProbeRun(BorrowCopyCopyUnavailableProbeRequest request, ref Task<BorrowCopyCopyUnavailableProbeOutcome>? invocation);", probeText);
         Assert.DoesNotContain("partial Task", probeText);
 
         Assert.Contains("public sealed partial class BorrowCopyLateFeeExamplesHoldScenarioTests", examplesText);
         Assert.Contains("/// <proves>scenario/borrow-copy.late-fee-examples-hold#domain</proves>", examplesText);
-        Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldExampleRow(int DaysOverdue, decimal Fee);", examplesText);
+        Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldExampleRow(int DaysOverdue, decimal Fee);", exampleRowText);
+        Assert.DoesNotContain("public sealed record", examplesText);
         Assert.Contains("DaysOverdue: 3, Fee: 1.5m", examplesText);
         Assert.Contains("[Theory]", examplesText);
         Assert.Contains("[MemberData(nameof(ExampleRowsData))]", examplesText);
@@ -533,7 +556,8 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("partial void ArrangeExample(BorrowCopyLateFeeExamplesHoldExampleRow row, ref Task? invocation);", examplesText);
 
         var examplesOnlyFiles = ScenarioTestsRenderer.RenderDotnetFiles("Library.IntegrationTests.Lending.Scenarios", [examplesSpec]);
-        var examplesOnly = Assert.Single(examplesOnlyFiles).Content;
+        Assert.Equal(2, examplesOnlyFiles.Count);
+        var examplesOnly = Assert.Single(examplesOnlyFiles, file => file.FileName == "BorrowCopyLateFeeExamplesHoldScenarioTests.generated.cs").Content;
         Assert.Contains("using AwesomeAssertions.Execution;", examplesOnly);
         Assert.Contains("public async Task ExecuteExampleAsync(BorrowCopyLateFeeExamplesHoldExampleRow row)\n    {\n        ArgumentNullException.ThrowIfNull(row);\n        using var scope = new AssertionScope();", examplesOnly);
 
@@ -548,14 +572,15 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public sealed partial class BorrowCopyBorrowRaceHoldsScenarioTests", raceText);
         Assert.Contains("/// <proves>scenario/borrow-copy.borrow-race-holds#integration</proves>", raceText);
         Assert.Contains("public const string CompetesWithId = \"use-case/lending.extend-loan\";", raceText);
-        Assert.Contains("public sealed record RaceOutcome(bool Succeeded, string? Refusal, string FinalState);", raceText);
+        Assert.Contains("public sealed record BorrowCopyBorrowRaceHoldsRaceOutcome(bool Succeeded, string? Refusal, string FinalState);", raceOutcomeText);
+        Assert.DoesNotContain("public sealed record", raceText);
         Assert.Contains("    /// <proves>scenario/borrow-copy.borrow-race-holds#integration</proves>\n    [Fact]\n    public async Task RaceHasOneWinnerAsync()", raceText);
         Assert.Contains("outcomes.Count.Should().Be(2);", raceText);
         Assert.Contains("(outcomes[0].Succeeded != outcomes[1].Succeeded).Should().BeTrue(\"Exactly one competing command wins the race.\");", raceText);
         Assert.Contains("refused.Refusal.Should().Be(ExpectedRefusal);", raceText);
         Assert.Contains("outcomes[1].FinalState.Should().Be(outcomes[0].FinalState);", raceText);
-        Assert.Contains("public async Task<IReadOnlyList<RaceOutcome>> ExecuteRaceAsync()", raceText);
-        Assert.Contains("public static async Task<IReadOnlyList<RaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)", raceText);
+        Assert.Contains("public async Task<IReadOnlyList<BorrowCopyBorrowRaceHoldsRaceOutcome>> ExecuteRaceAsync()", raceText);
+        Assert.Contains("public static async Task<IReadOnlyList<BorrowCopyBorrowRaceHoldsRaceOutcome>> RunRaceOnClonedStoreAsync(IClonableScenarioStore store)", raceText);
         Assert.Contains("partial void ArrangeRaceStore(ref IClonableScenarioStore? store);", raceText);
 
         Assert.Contains("using AwesomeAssertions;", text);
@@ -648,7 +673,7 @@ public sealed class ScenarioHarnessRendererTests
         Assert.DoesNotContain('\r', text);
     }
 
-    /// <summary>Sync collects one scenario test file per scenario, plus the clonable store file for a race, at the derived IntegrationTests Scenarios folder.</summary>
+    /// <summary>Sync collects one scenario test file per scenario, plus the clonable store file for a race and each record file the class uses, at the derived IntegrationTests Scenarios folder.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SyncPlanCollectsScenarioTestsAtDerivedPlane()
@@ -692,6 +717,21 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public const string ExpectedRefusal = \"lending.copy-not-available\";", probeFile.Content);
         Assert.Contains("public async Task RaceHasOneWinnerAsync()", raceFile.Content);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LendingScenarioTests.generated.cs", StringComparison.Ordinal));
+
+        var hoistedFiles = plan.Files
+            .Where(file => file.AbsolutePath.EndsWith("ProbeOutcome.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ExpectedField.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ProbeRequest.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("RaceOutcome.generated.cs", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(4, hoistedFiles.Count);
+        foreach (var file in hoistedFiles)
+        {
+            Assert.EndsWith(
+                Path.Combine(".IntegrationTests", "Lending", "Scenarios", Path.GetFileName(file.AbsolutePath)),
+                file.AbsolutePath);
+            Assert.Contains(".IntegrationTests.Lending.Scenarios;", file.Content);
+        }
 
     }
 
@@ -814,6 +854,9 @@ public sealed class ScenarioHarnessRendererTests
         var multiStepFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyMultiStepScenarioTests.generated.cs", StringComparison.Ordinal));
         var refusalFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyProbeRefusalWinsScenarioTests.generated.cs", StringComparison.Ordinal));
         var clonableFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("IClonableScenarioStore.generated.cs", StringComparison.Ordinal));
+        var multiStepOutcome = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyMultiStepProbeOutcome.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("public sealed record BorrowCopyMultiStepProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);", multiStepOutcome.Content);
+        Assert.DoesNotContain("public sealed record", multiStepFile.Content);
 
         Assert.Contains("public interface IClonableScenarioStore", clonableFile.Content);
         Assert.DoesNotContain("public sealed partial class", clonableFile.Content);
@@ -827,11 +870,11 @@ public sealed class ScenarioHarnessRendererTests
 
         var multiStepSection = multiStepFile.Content;
         Assert.Contains("public const string ExpectedActor = \"person/ava\";", multiStepSection);
-        Assert.Contains("public static readonly IReadOnlyList<ProbeStep> ProbeSteps =", multiStepSection);
-        Assert.Contains("new ProbeStep(1, \"person/ava\", \"POST\", \"/api/lending/borrow-copy\", \"{\\\"copyId\\\":\\\"copy-1\\\"}\", 201, null, [new ExpectedField(\"/loanId\", null, true), new ExpectedField(\"/internalSecret\", null, false)], new Dictionary<string, string>(StringComparer.Ordinal) { [\"loanId\"] = \"/loanId\" }),", multiStepSection);
-        Assert.Contains("new ProbeStep(2, \"person/ada\", \"GET\", \"/api/lending/loans/{loanId}\", null, 200, null, [new ExpectedField(\"/state\", \"lent\", true)], new Dictionary<string, string>(StringComparer.Ordinal)),", multiStepSection);
-        Assert.Contains("public async Task<ProbeOutcome> ExecuteProbeStepAsync(ProbeStep step, IReadOnlyDictionary<string, string> saved)", multiStepSection);
-        Assert.Contains("partial void ArrangeProbeStep(ProbeStep step, IReadOnlyDictionary<string, string> saved, ref Task<ProbeOutcome>? invocation);", multiStepSection);
+        Assert.Contains("public static readonly IReadOnlyList<BorrowCopyMultiStepProbeStep> ProbeSteps =", multiStepSection);
+        Assert.Contains("new BorrowCopyMultiStepProbeStep(1, \"person/ava\", \"POST\", \"/api/lending/borrow-copy\", \"{\\\"copyId\\\":\\\"copy-1\\\"}\", 201, null, [new BorrowCopyMultiStepExpectedField(\"/loanId\", null, true), new BorrowCopyMultiStepExpectedField(\"/internalSecret\", null, false)], new Dictionary<string, string>(StringComparer.Ordinal) { [\"loanId\"] = \"/loanId\" }),", multiStepSection);
+        Assert.Contains("new BorrowCopyMultiStepProbeStep(2, \"person/ada\", \"GET\", \"/api/lending/loans/{loanId}\", null, 200, null, [new BorrowCopyMultiStepExpectedField(\"/state\", \"lent\", true)], new Dictionary<string, string>(StringComparer.Ordinal)),", multiStepSection);
+        Assert.Contains("public async Task<BorrowCopyMultiStepProbeOutcome> ExecuteProbeStepAsync(BorrowCopyMultiStepProbeStep step, IReadOnlyDictionary<string, string> saved)", multiStepSection);
+        Assert.Contains("partial void ArrangeProbeStep(BorrowCopyMultiStepProbeStep step, IReadOnlyDictionary<string, string> saved, ref Task<BorrowCopyMultiStepProbeOutcome>? invocation);", multiStepSection);
 
         var refusalSection = refusalFile.Content;
         Assert.Contains("public sealed partial class BorrowCopyProbeRefusalWinsScenarioTests", refusalSection);
@@ -839,7 +882,7 @@ public sealed class ScenarioHarnessRendererTests
         Assert.Contains("public const string RequestBodyJson = \"{\\\"copyId\\\":\\\"copy-2\\\"}\";", refusalSection);
         Assert.Contains("public const string ExpectedRefusal = \"lending.probe-refusal\";", refusalSection);
         Assert.DoesNotContain("lending.result-refusal", refusalSection);
-        Assert.Contains("new ExpectedField(\"/secret\", null, false),", refusalSection);
+        Assert.Contains("new BorrowCopyProbeRefusalWinsExpectedField(\"/secret\", null, false),", refusalSection);
 
         foreach (var file in new[] { raceFile, multiStepFile, refusalFile, clonableFile })
         {
@@ -913,9 +956,15 @@ public sealed class ScenarioHarnessRendererTests
         var plan = SyncPlan.Build(model);
         var generated = plan.Files
             .Where(file => file.AbsolutePath.EndsWith("ScenarioTests.generated.cs", StringComparison.Ordinal)
-                || file.AbsolutePath.EndsWith("IClonableScenarioStore.generated.cs", StringComparison.Ordinal))
+                || file.AbsolutePath.EndsWith("IClonableScenarioStore.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ProbeOutcome.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ExpectedField.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ProbeRequest.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ProbeStep.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("ExampleRow.generated.cs", StringComparison.Ordinal)
+                || file.AbsolutePath.EndsWith("RaceOutcome.generated.cs", StringComparison.Ordinal))
             .ToList();
-        Assert.Equal(4, generated.Count);
+        Assert.Equal(8, generated.Count);
 
         foreach (var file in generated)
         {
@@ -1102,6 +1151,11 @@ public sealed class ScenarioHarnessRendererTests
         "StagedEnvelope.generated.cs",
         "DeadLetterEnvelope.generated.cs",
         "IOutboxTestHarness.generated.cs",
+        "StagedRead.generated.cs",
+        "DeadLetterRead.generated.cs",
+        "StagedTypeRead.generated.cs",
+        "HopDelivery.generated.cs",
+        "EnvelopeRedelivery.generated.cs",
         "DeterministicOutboxTestHarness.generated.cs",
         "IScenarioResourceSlot.generated.cs",
         "IGivenScope.generated.cs",
@@ -1113,6 +1167,17 @@ public sealed class ScenarioHarnessRendererTests
         "ScenarioContext.generated.cs",
         "ScenarioRunner.generated.cs",
         "OutboxTestHarnessSelfCheck.generated.cs",
+    ];
+
+    /// <summary>The outbox store delegate harness file names that belong in the OutboxDelegates folder.</summary>
+    /// <returns>The delegate file names.</returns>
+    static string[] OutboxDelegateFileNames() =>
+    [
+        "StagedRead.generated.cs",
+        "DeadLetterRead.generated.cs",
+        "StagedTypeRead.generated.cs",
+        "HopDelivery.generated.cs",
+        "EnvelopeRedelivery.generated.cs",
     ];
 
     /// <summary>The text between two markers of the rendered harness, as printed.</summary>

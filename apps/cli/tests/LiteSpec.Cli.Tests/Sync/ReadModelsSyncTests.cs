@@ -3,6 +3,8 @@ using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
@@ -1334,4 +1336,263 @@ public sealed class ReadModelsSyncTests
             Path.Combine("Projections", "ProjectLoanLedgerOnLoanNotedEventHandler.generated.cs"),
             noted.AbsolutePath);
     }
+
+    /// <summary>A read model keyed by an aggregate with an object field, a nested object field, and a list of rows renders the document with standalone nested type names and no nested record inside it, and each nested record renders as its own standalone file content.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NestedFieldsRenderAsStandaloneRecordFiles()
+    {
+        var model = NestedModel();
+        var text = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans");
+        var nested = ReadModelsRenderer.NestedRecordsOf(model);
+
+        Assert.Equal(
+            ["ReimbursedLoanAddress", "ReimbursedLoanAddressGeo", "ReimbursedLoanLineRow"],
+            nested.Select(record => record.StandaloneName).ToArray());
+        Assert.Contains("    ReimbursedLoanAddress Address,\n", text);
+        Assert.Contains("    IReadOnlyList<ReimbursedLoanLineRow> Lines);\n", text);
+        Assert.DoesNotContain("ReimbursedLoan.Address", text);
+        Assert.DoesNotContain("ReimbursedLoan.LineRow", text);
+        Assert.DoesNotContain("    public sealed record", text);
+        Assert.Equal(1, text.Split("sealed record").Length - 1);
+
+        var address = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested[0],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+        var geo = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested[1],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+        var lineRow = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested[2],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", address);
+        Assert.Contains("/// <summary>The address the loan was reimbursed at.</summary>", address);
+        Assert.Contains(
+            "public sealed record ReimbursedLoanAddress(\n"
+            + "    string Street,\n"
+            + "    ReimbursedLoanAddressGeo Geo);\n",
+            address);
+        Assert.DoesNotContain("    public sealed record", address);
+        Assert.Equal(1, address.Split("sealed record").Length - 1);
+        Assert.Contains("/// <summary>Where the address sits.</summary>", geo);
+        Assert.Contains(
+            "public sealed record ReimbursedLoanAddressGeo(\n"
+            + "    decimal Latitude,\n"
+            + "    decimal Longitude);\n",
+            geo);
+        Assert.Equal(1, geo.Split("sealed record").Length - 1);
+        Assert.Contains("/// <summary>LineRow of ReimbursedLoan.</summary>", lineRow);
+        Assert.Contains("using Library.Kernel.Values;", lineRow);
+        Assert.Contains(
+            "public sealed record ReimbursedLoanLineRow(\n"
+            + "    string Label,\n"
+            + "    Money Price);\n",
+            lineRow);
+        Assert.Equal(1, lineRow.Split("sealed record").Length - 1);
+    }
+
+    /// <summary>The EF Core class style renders document properties with standalone nested type names and no nested record inside the class, while the nested records still render as standalone records.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EfCoreClassStyleNestedFieldsRenderAsStandaloneRecords()
+    {
+        var model = NestedModel(useClassStyle: true);
+        var text = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans");
+        var nested = ReadModelsRenderer.NestedRecordsOf(model);
+        var address = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested[0],
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
+        Assert.Contains("        ReimbursedLoanAddress address,\n", text);
+        Assert.Contains("        IReadOnlyList<ReimbursedLoanLineRow> lines,\n", text);
+        Assert.Contains("    public ReimbursedLoanAddress Address { get; private set; }", text);
+        Assert.Contains("    public IReadOnlyList<ReimbursedLoanLineRow> Lines { get; private set; }", text);
+        Assert.DoesNotContain("ReimbursedLoan.Address", text);
+        Assert.DoesNotContain("ReimbursedLoan.LineRow", text);
+        Assert.DoesNotContain("sealed record", text);
+        Assert.Contains("public sealed record ReimbursedLoanAddress(", address);
+    }
+
+    /// <summary>The document and its standalone nested records together compile with no errors.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StandaloneNestedRecordsCompileWithTheDocument()
+    {
+        var model = NestedModel();
+        var sources = new List<string>
+        {
+            ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans"),
+            """
+            namespace Library.Lending.Domain.Loans.Identifiers
+            {
+                /// <summary>A loan identifier stub for the compilation probe.</summary>
+                public readonly record struct LoanId(string Value);
+            }
+
+            namespace Library.Kernel.Values
+            {
+                /// <summary>A money stub for the compilation probe.</summary>
+                public readonly record struct Money(decimal Amount, string Currency);
+            }
+            """,
+        };
+
+        sources.AddRange(ReadModelsRenderer.NestedRecordsOf(model).Select(nested =>
+            ReadModelsRenderer.RenderNestedFieldDotnet(model, nested, "Library.Lending.ReadModels.ReimbursedLoans")));
+
+        var trees = sources.Select(source => CSharpSyntaxTree.ParseText(source)).ToArray();
+        var references = new List<MetadataReference>();
+        var platformAssemblies = AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") as string;
+
+        if (!string.IsNullOrEmpty(platformAssemblies))
+        {
+            foreach (var path in platformAssemblies.Split(Path.PathSeparator))
+            {
+                references.Add(MetadataReference.CreateFromFile(path));
+            }
+        }
+
+        var compilation = CSharpCompilation.Create(
+            "ReadModelsNestedProbe",
+            trees,
+            references,
+            new CSharpCompilationOptions(
+                OutputKind.DynamicallyLinkedLibrary,
+                generalDiagnosticOption: ReportDiagnostic.Error,
+                nullableContextOptions: NullableContextOptions.Enable));
+
+        Assert.Empty(compilation.GetDiagnostics(TestContext.Current.CancellationToken).Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error));
+    }
+
+    /// <summary>The sync plan collects the document file and one standalone file per nested record, recursively, in the same read-model folder and namespace.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanCollectsStandaloneNestedRecordFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "address", "meaning": "The address the loan was reimbursed at.", "type": "object", "required": true, "fields": [{"name": "street", "meaning": "The street.", "type": "text", "required": true}, {"name": "geo", "meaning": "Where the address sits.", "type": "object", "required": true, "fields": [{"name": "latitude", "meaning": "The latitude.", "type": "decimal", "required": true}, {"name": "longitude", "meaning": "The longitude.", "type": "decimal", "required": true}]}]}, {"name": "lines", "meaning": "The reimbursed lines.", "type": "list", "required": true, "items": {"fields": [{"name": "label", "meaning": "The line label.", "type": "text", "required": true}, {"name": "price", "meaning": "The line price.", "type": "money", "required": true}]}}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models"));
+
+        Assert.Empty(plan.Errors);
+        Assert.Equal(4, plan.Files.Count);
+        var document = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        var address = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoanAddress.generated.cs", StringComparison.Ordinal));
+        var geo = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoanAddressGeo.generated.cs", StringComparison.Ordinal));
+        var lineRow = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoanLineRow.generated.cs", StringComparison.Ordinal));
+
+        Assert.EndsWith(
+            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanAddress.generated.cs"),
+            address.AbsolutePath);
+        Assert.EndsWith(
+            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanAddressGeo.generated.cs"),
+            geo.AbsolutePath);
+        Assert.EndsWith(
+            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanLineRow.generated.cs"),
+            lineRow.AbsolutePath);
+        Assert.Contains("    ReimbursedLoanAddress Address,\n", document.Content);
+        Assert.Contains("    IReadOnlyList<ReimbursedLoanLineRow> Lines);\n", document.Content);
+        Assert.DoesNotContain("ReimbursedLoan.Address", document.Content);
+        Assert.DoesNotContain("ReimbursedLoan.LineRow", document.Content);
+        Assert.DoesNotContain("    public sealed record", document.Content);
+        Assert.Equal(1, document.Content.Split("sealed record").Length - 1);
+        Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", address.Content);
+        Assert.Contains("    ReimbursedLoanAddressGeo Geo);\n", address.Content);
+        Assert.Equal(1, address.Content.Split("sealed record").Length - 1);
+        Assert.Contains(
+            "public sealed record ReimbursedLoanAddressGeo(\n"
+            + "    decimal Latitude,\n"
+            + "    decimal Longitude);\n",
+            geo.Content);
+        Assert.Contains("using Library.Kernel.Values;", lineRow.Content);
+        Assert.Contains("    Money Price);\n", lineRow.Content);
+    }
+
+    /// <summary>A hand-written standalone nested record suppresses only its own generated file; the document and the remaining nested records still generate.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenNestedRecordSuppressesOnlyItsStandaloneFile()
+    {
+        using var temp = SuppressionModel(out var folder);
+        WriteHandReadModel(folder, "ReimbursedLoanAddress.cs", "internal sealed record ReimbursedLoanAddress(string Street);");
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}, {"name": "address", "meaning": "The address the loan was reimbursed at.", "type": "object", "required": true, "fields": [{"name": "street", "meaning": "The street.", "type": "text", "required": true}]}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), record);
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-models", AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoan.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("ReimbursedLoanAddress.generated.cs", StringComparison.Ordinal));
+        var suppressed = Assert.Single(audit, entry => entry.Status == "suppressed");
+        Assert.Equal("read-models", suppressed.Kind);
+        Assert.Equal("read-model/lending.reimbursed-loan", suppressed.RecordId);
+        Assert.Equal("file-name", suppressed.Trigger);
+        Assert.EndsWith(
+            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanAddress.generated.cs").Replace('\\', '/'),
+            suppressed.TargetPath);
+        Assert.EndsWith(
+            Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanAddress.cs").Replace('\\', '/'),
+            suppressed.SuppressorPath ?? "");
+    }
+
+    /// <summary>Builds the keyed reimbursed-loan read model carrying an object field with a nested object field and a list of multi-field rows, in the shapes the record fields produce.</summary>
+    /// <param name="useClassStyle">Whether the document renders in EF Core class style.</param>
+    /// <returns>The read model.</returns>
+    static ReadModelsRenderer.ReadModel NestedModel(bool useClassStyle = false) =>
+        new ReadModelsRenderer.ReadModel(
+            "read-model/lending.reimbursed-loan",
+            "reimbursed-loan",
+            "Loans reimbursed to their readers.",
+            [
+                new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                new DomainEventsRenderer.DomainEventField(
+                    "address",
+                    "ReimbursedLoan.Address",
+                    null,
+                    [
+                        new DomainEventsRenderer.DomainEventField("street", "string"),
+                        new DomainEventsRenderer.DomainEventField(
+                            "geo",
+                            "Address.Geo",
+                            null,
+                            [
+                                new DomainEventsRenderer.DomainEventField("latitude", "decimal"),
+                                new DomainEventsRenderer.DomainEventField("longitude", "decimal"),
+                            ],
+                            "Geo",
+                            "Where the address sits."),
+                    ],
+                    "Address",
+                    "The address the loan was reimbursed at."),
+                new DomainEventsRenderer.DomainEventField(
+                    "lines",
+                    "IReadOnlyList<ReimbursedLoan.LineRow>",
+                    null,
+                    [
+                        new DomainEventsRenderer.DomainEventField("label", "string"),
+                        new DomainEventsRenderer.DomainEventField("price", "Money"),
+                    ],
+                    "LineRow"),
+            ],
+            KeyType: "LoanId",
+            KeyNamespace: "Library.Lending.Domain.Loans.Identifiers",
+            KeyFields: [],
+            RequiresVersion: useClassStyle,
+            UseClassStyle: useClassStyle);
 }
