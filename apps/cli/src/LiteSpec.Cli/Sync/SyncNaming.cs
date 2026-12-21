@@ -639,6 +639,14 @@ static class SyncNaming
             lines.Add($"{memberIndent}/// <summary>Creates an empty <see cref=\"{spec.Name}\"/> for binding.</summary>");
             lines.Add($"{memberIndent}public {spec.Name}()");
             lines.Add($"{memberIndent}{{");
+            foreach (var property in spec.Properties)
+            {
+                if (DefaultBindingInitializerOf(property.CSharpType) is { } initializer)
+                {
+                    lines.Add($"{memberIndent}    {property.Name} = {initializer};");
+                }
+            }
+
             lines.Add($"{memberIndent}}}");
             lines.Add("");
         }
@@ -696,6 +704,40 @@ static class SyncNaming
 
         lines.Add($"{indent}}}");
         return lines;
+    }
+
+    /// <summary>Returns a CS8618-safe default initializer for non-nullable reference types in a parameterless binding constructor, or null for nullable and known value types.</summary>
+    /// <param name="csharpType">The declared C# property type.</param>
+    /// <returns>The initializer expression, or null when no assignment is needed.</returns>
+    private static string? DefaultBindingInitializerOf(string csharpType)
+    {
+        var type = csharpType.Trim();
+
+        if (type.Length == 0 || type.EndsWith('?'))
+        {
+            return null;
+        }
+
+        if (string.Equals(type, "string", StringComparison.Ordinal))
+        {
+            return "string.Empty";
+        }
+
+        if (type.EndsWith("[]", StringComparison.Ordinal)
+            || type.StartsWith("IReadOnlyList<", StringComparison.Ordinal)
+            || type.StartsWith("IReadOnlyCollection<", StringComparison.Ordinal)
+            || type.StartsWith("List<", StringComparison.Ordinal))
+        {
+            return "[]";
+        }
+
+        return type is "bool" or "byte" or "sbyte" or "short" or "ushort" or "int" or "uint"
+            or "long" or "ulong" or "float" or "double" or "decimal" or "char"
+            or "Guid" or "DateOnly" or "DateTime" or "DateTimeOffset" or "TimeOnly" or "TimeSpan"
+            or "Money"
+            || type.EndsWith("Id", StringComparison.Ordinal)
+            ? null
+            : "default!";
     }
 
     /// <summary>Wraps a call's argument list across lines when the single-line form exceeds <paramref name="maxWidth" />.</summary>

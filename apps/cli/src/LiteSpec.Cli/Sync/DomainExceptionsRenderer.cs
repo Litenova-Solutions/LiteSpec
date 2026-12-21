@@ -74,15 +74,23 @@ static class DomainExceptionsRenderer
             : shell.Message is { Length: > 0 } message
                 ? FormattedMessageOf(message, parameters, parameter => SyncNaming.SanitizeConstName(parameter.Name), invariant: true)
                 : $"\"{SyncNaming.EscapeLiteral(sentence)}\"";
+        var absentExpression = shell.MessageWhenAbsent is { Length: > 0 } whenAbsent
+            ? FormattedMessageOf(whenAbsent, parameters, parameter => SyncNaming.SanitizeConstName(parameter.Name), invariant: true)
+            : null;
+        var absentReturn = absentExpression is null || (sentence is not null && absentExpression == $"\"{SyncNaming.EscapeLiteral(sentence)}\"")
+            ? "Sentence"
+            : absentExpression;
         var parameterizedBase = parameters.Count > 0
             ? FormattedMessageOf(shell.Meaning, parameters, parameter => SyncNaming.EscapeIdentifier(parameter.Name), invariant: false)
             : null;
         var fallbackBase = "\"" + SyncNaming.EscapeLiteral(FallbackTextOf(shell)) + "\"";
         var needsCulture = (parameterizedBase?.Contains("CultureInfo", StringComparison.Ordinal) ?? false)
-            || (detailExpression?.Contains("CultureInfo", StringComparison.Ordinal) ?? false);
+            || (detailExpression?.Contains("CultureInfo", StringComparison.Ordinal) ?? false)
+            || (absentExpression?.Contains("CultureInfo", StringComparison.Ordinal) ?? false);
         var parameterlessEmitted = parameters.Count == 0 || (allOptional && !anyRequired);
         var needsSystem = parameters.Any(parameter => BaseTypeOf(EffectiveTypeOf(parameter)) is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeSpan" or "DateTime")
             || (detailExpression?.Contains("Convert.", StringComparison.Ordinal) ?? false)
+            || (absentExpression?.Contains("Convert.", StringComparison.Ordinal) ?? false)
             || (parameterlessEmitted && parameters.Any(parameter => ParameterlessInitOf(EffectiveTypeOf(parameter))?.Contains("Array.", StringComparison.Ordinal) ?? false));
 
         var root = @namespace.Split('.')[0];
@@ -189,7 +197,7 @@ static class DomainExceptionsRenderer
                 {
                     lines.Add($"        if ({SyncNaming.SanitizeConstName(parameter.Name)} is null)");
                     lines.Add("        {");
-                    lines.Add("            return Sentence;");
+                    lines.Add($"            return {absentReturn};");
                     lines.Add("        }");
                 }
             }

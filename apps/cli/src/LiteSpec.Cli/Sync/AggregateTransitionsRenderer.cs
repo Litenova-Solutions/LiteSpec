@@ -475,7 +475,7 @@ static class AggregateTransitionsRenderer
     private static List<string> IsAllowedLines(string kebab) =>
     [
         "",
-        $"        /// <summary>Whether a {SyncNaming.EscapeXml(kebab)} transition allows one movement.</summary>",
+        $"        /// <summary>Whether {SyncNaming.IndefiniteArticle(kebab)} {SyncNaming.EscapeXml(kebab)} transition allows one movement.</summary>",
         "        /// <param name=\"fromState\">The source state code, or the creation marker <c>-</c>.</param>",
         "        /// <param name=\"toState\">The target state code, or empty for any target.</param>",
         "        /// <param name=\"movedBy\">The trigger, empty for a transition that names none, or null for any trigger.</param>",
