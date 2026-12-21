@@ -202,6 +202,7 @@ export type ProofTargetId =
   | "requirement/borrowing.max-active-loans"
   | "requirement/borrowing.reader-signs-in"
   | "rule/copy.has-one-home-shelf"
+  | "rule/copy.retired-off-loan"
   | "rule/hold.names-one-copy"
   | "rule/hold.waiting-before-cancel"
   | "rule/lending.copy-barcode-unique"

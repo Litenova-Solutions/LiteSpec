@@ -12,12 +12,10 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using TodoReference.Tasks.Contracts.TodoItems.Events;
 using TodoReference.Tasks.Domain.TodoItems;
 using TodoReference.Tasks.Domain.TodoItems.Events;
@@ -27,7 +25,10 @@ using TodoReference.Tasks.Infrastructure.Persistence;
 
 namespace TodoReference.Tasks;
 
-/// <summary>The generated outbox wiring of the tasks module: its harvest entries, decisions, contract registrations, and reaction retry policies.</summary>
+/// <summary>The generated outbox wiring of the tasks module: its harvest entries, decisions, contract registrations, and reaction
+/// retry policies.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class TasksOutboxWiring
 {
@@ -37,7 +38,8 @@ public static class TasksOutboxWiring
         new TasksOutboxHarvestEntry("TodoReference.Tasks.Domain.TodoItems.TodoItem"),
     };
 
-    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
+    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations,
+    /// aggregate event harvesting, and reaction retry policies.</summary>
     /// <param name="outbox">The outbox module builder.</param>
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {
@@ -45,7 +47,7 @@ public static class TasksOutboxWiring
         outbox.HarvestDomainEvents<TodoReference.Tasks.Domain.TodoItems.TodoItem>(
             aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
             aggregate => aggregate.DrainDomainEvents());
-        outbox.TranslateDomainEvent<TodoItemTodoItemAddedDomainEvent, TodoItemTodoItemAddedTranslator>();
+        outbox.TranslateDomainEvent<TodoItemAddedDomainEvent, TodoItemAddedTranslator>();
         outbox.Contracts.Register<TodoItemAddedIntegrationEvent>("tasks.todo-item-added", 1);
     }
 }

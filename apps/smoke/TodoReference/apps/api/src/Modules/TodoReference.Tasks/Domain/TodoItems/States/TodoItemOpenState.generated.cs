@@ -5,6 +5,7 @@
 namespace TodoReference.Tasks.Domain.TodoItems.States;
 
 /// <summary>The todo item is awaiting completion.</summary>
+/// <implements>aggregate/tasks.todo-item#state</implements>
 internal sealed record TodoItemOpenState : TodoItemState
 {
     /// <inheritdoc />

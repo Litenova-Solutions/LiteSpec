@@ -7,6 +7,8 @@ using System;
 namespace Library.Lending;
 
 /// <summary>One declared recurring job registration summary of the lending module.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="JobId">The job identifier.</param>
 /// <param name="Interval">The repeat interval, or null.</param>
 /// <param name="Cron">The cron expression, or null.</param>

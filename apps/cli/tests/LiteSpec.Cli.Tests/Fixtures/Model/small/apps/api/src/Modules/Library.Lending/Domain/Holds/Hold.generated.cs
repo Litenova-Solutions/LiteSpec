@@ -11,7 +11,7 @@ using Library.Lending.Domain.Loans.Identifiers;
 
 namespace Library.Lending.Domain.Holds;
 
-/// <summary>Hold.</summary>
+/// <summary>The hold aggregate root.</summary>
 /// <implements>aggregate/lending.hold</implements>
 internal sealed partial class Hold : AggregateRoot<HoldId>
 {

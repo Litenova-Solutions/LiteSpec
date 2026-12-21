@@ -17,7 +17,10 @@ using TodoReference.Tasks.Infrastructure.Persistence.TodoLists;
 
 namespace TodoReference.Tasks;
 
-/// <summary>The generated entry type of the tasks module: it registers the module services, store, commands, refusals and outbox decisions through the platform <c>IModule</c> contract.</summary>
+/// <summary>The generated entry type of the tasks module: it registers the module services,
+/// store, commands, refusals and outbox decisions through the platform <c>IModule</c> contract.</summary>
+/// <implements>module/tasks</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public sealed partial class TasksModule : IModule
 {
     /// <inheritdoc />
@@ -29,7 +32,8 @@ public sealed partial class TasksModule : IModule
         ConfigureCustomAdapters(services, configuration);
     }
 
-    /// <summary>Registers the custom adapters the hand-written module file wires; the generated entry calls it from <see cref="AddServices" />.</summary>
+    /// <summary>Registers the custom adapters the hand-written module file wires; the generated entry calls it from
+    /// <see cref="AddServices" />.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The host configuration.</param>
     partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);

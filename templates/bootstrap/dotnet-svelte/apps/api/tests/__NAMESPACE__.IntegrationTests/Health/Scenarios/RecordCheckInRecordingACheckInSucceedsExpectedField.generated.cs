@@ -5,7 +5,29 @@
 namespace __NAMESPACE__.IntegrationTests.Health.Scenarios;
 
 /// <summary>One response field the probe expects, by JSON path.</summary>
-/// <param name="Path">The JSON path of the field.</param>
-/// <param name="EqualsValue">The exact expected text, or null when only presence or absence is checked.</param>
-/// <param name="Present">True when the field must exist, false when it must be absent.</param>
-public sealed record RecordCheckInRecordingACheckInSucceedsExpectedField(string Path, string? EqualsValue, bool Present);
+/// <proves>scenario/record-check-in.recording-a-check-in-succeeds#http</proves>
+public sealed class RecordCheckInRecordingACheckInSucceedsExpectedField
+{
+    /// <summary>Creates a new <see cref="RecordCheckInRecordingACheckInSucceedsExpectedField"/>.</summary>
+    /// <param name="path">The JSON path of the field.</param>
+    /// <param name="equalsValue">The exact expected text, or null when only presence or absence is checked.</param>
+    /// <param name="present">True when the field must exist, false when it must be absent.</param>
+    public RecordCheckInRecordingACheckInSucceedsExpectedField(
+        string path,
+        string? equalsValue,
+        bool present)
+    {
+        Path = path;
+        EqualsValue = equalsValue;
+        Present = present;
+    }
+
+    /// <summary>The JSON path of the field.</summary>
+    public string Path { get; init; }
+
+    /// <summary>The exact expected text, or null when only presence or absence is checked.</summary>
+    public string? EqualsValue { get; init; }
+
+    /// <summary>True when the field must exist, false when it must be absent.</summary>
+    public bool Present { get; init; }
+}

@@ -170,8 +170,8 @@ public sealed class ReactionProcessJobSyncTests
         var borrowedFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FollowUpCirculationOnLoanBorrowedEventHandler.generated.cs", StringComparison.Ordinal));
         var transferredFile = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("FollowUpCirculationOnLoanTransferredEventHandler.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("internal sealed class FollowUpCirculationOnLoanBorrowedEventHandler : IEventHandler<LoanLoanBorrowedDomainEvent>", borrowedFile.Content);
-        Assert.Contains("internal sealed class FollowUpCirculationOnLoanTransferredEventHandler : IEventHandler<LoanLoanTransferredDomainEvent>", transferredFile.Content);
+        Assert.Contains("internal sealed class FollowUpCirculationOnLoanBorrowedEventHandler : IEventHandler<LoanBorrowedDomainEvent>", borrowedFile.Content);
+        Assert.Contains("internal sealed class FollowUpCirculationOnLoanTransferredEventHandler : IEventHandler<LoanTransferredDomainEvent>", transferredFile.Content);
         Assert.DoesNotContain("partial class", borrowedFile.Content);
         Assert.DoesNotContain("partial class", transferredFile.Content);
         Assert.Contains("new PlaceHoldCommand(@event.BorrowedCopyId, default)", borrowedFile.Content);
@@ -192,8 +192,8 @@ public sealed class ReactionProcessJobSyncTests
                 using Library.Lending.Domain.Copies.Identifiers;
                 using Library.Lending.Domain.Loans.Identifiers;
                 using Library.Tenancy.Domain.Tenants.Identifiers;
-                public sealed record LoanLoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
-                public sealed record LoanLoanTransferredDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanTransferredDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
             }
             namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs
             {
@@ -222,7 +222,7 @@ public sealed class ReactionProcessJobSyncTests
         var copyIdVal = CreateTypedId(assembly, "Library.Lending.Domain.Copies.Identifiers.CopyId", copyId);
         var tenantIdVal = CreateTypedId(assembly, "Library.Tenancy.Domain.Tenants.Identifiers.TenantId", tenantId);
 
-        var borrowedEvtType = assembly.GetType("Library.Lending.Domain.Loans.Events.LoanLoanBorrowedDomainEvent")!;
+        var borrowedEvtType = assembly.GetType("Library.Lending.Domain.Loans.Events.LoanBorrowedDomainEvent")!;
         var borrowedEvt = Activator.CreateInstance(borrowedEvtType, loanIdVal, copyIdVal, 14, tenantIdVal)!;
 
         var handlerType = assembly.GetType("Library.Lending.Application.Reactions.OnLoanBorrowed.FollowUpCirculationOnLoanBorrowedEventHandler")!;
@@ -642,7 +642,7 @@ public sealed class ReactionProcessJobSyncTests
                 using Library.Lending.Domain.Copies.Identifiers;
                 using Library.Lending.Domain.Loans.Identifiers;
                 using Library.Tenancy.Domain.Tenants.Identifiers;
-                public sealed record LoanLoanBorrowedDomainEvent(LoanId LoanId, CopyId CopyId, int Days, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanBorrowedDomainEvent(LoanId LoanId, CopyId CopyId, int Days, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
             }
             namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs
             {
@@ -662,7 +662,7 @@ public sealed class ReactionProcessJobSyncTests
         var loanId = Guid.NewGuid();
         var copyId = Guid.NewGuid();
         var tenantId = Guid.NewGuid();
-        var evtType = assembly.GetType("Library.Lending.Domain.Loans.Events.LoanLoanBorrowedDomainEvent")!;
+        var evtType = assembly.GetType("Library.Lending.Domain.Loans.Events.LoanBorrowedDomainEvent")!;
         var evt = Activator.CreateInstance(
             evtType,
             CreateTypedId(assembly, "Library.Lending.Domain.Loans.Identifiers.LoanId", loanId),
@@ -1115,7 +1115,7 @@ public sealed class ReactionProcessJobSyncTests
                 using Library.Lending.Domain.Copies.Identifiers;
                 using Library.Lending.Domain.Loans.Identifiers;
                 using Library.Tenancy.Domain.Tenants.Identifiers;
-                public sealed record LoanLoanBorrowedDomainEvent(LoanId LoanId, CopyId CopyId, int Days, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanBorrowedDomainEvent(LoanId LoanId, CopyId CopyId, int Days, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
             }
             namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs
             {
@@ -1427,7 +1427,7 @@ public sealed class ReactionProcessJobSyncTests
                 using Library.Lending.Domain.Copies.Identifiers;
                 using Library.Lending.Domain.Loans.Identifiers;
                 using Library.Tenancy.Domain.Tenants.Identifiers;
-                public sealed record LoanLoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
             }
             namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs
             {
@@ -1438,7 +1438,7 @@ public sealed class ReactionProcessJobSyncTests
 
         var assembly = CompileProbe("ReactionSubscriberProbe", supportCode, handler.Content);
         var mediator = CreateMediatorInstance(assembly, out var dispatched);
-        var eventType = assembly.GetType("Library.Lending.Domain.Loans.Events.LoanLoanBorrowedDomainEvent")!;
+        var eventType = assembly.GetType("Library.Lending.Domain.Loans.Events.LoanBorrowedDomainEvent")!;
         var tenantGuid = Guid.NewGuid();
         var @event = Activator.CreateInstance(
             eventType,
@@ -1598,7 +1598,7 @@ public sealed class ReactionProcessJobSyncTests
                 using Library.Lending.Domain.Copies.Identifiers;
                 using Library.Lending.Domain.Loans.Identifiers;
                 using Library.Tenancy.Domain.Tenants.Identifiers;
-                public sealed record LoanLoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
+                public sealed record LoanBorrowedDomainEvent(LoanId FromLoanId, CopyId BorrowedCopyId, int TermDays, TenantId TenantId) : LiteBus.Events.Abstractions.IEvent;
             }
             namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs
             {

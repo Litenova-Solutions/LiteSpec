@@ -33,6 +33,9 @@ static class ScreenShellsRenderer
     /// <summary>The ordered CRUD archetypes eligible for generated screen shells.</summary>
     private static readonly string[] CrudArchetypes = ["list", "detail", "form", "settings"];
 
+    /// <summary>The provision identifier every generated archetype shell implements.</summary>
+    private const string ShellTraceId = "litespec/packs/svelte/ui-package#generate-shells-for-page-placed-crud-screens-only";
+
     /// <summary>The default money format pattern when a frontend entry point declares none.</summary>
     private const string DefaultMoneyPattern = "code-and-the-currency-s-own-decimals";
 
@@ -1228,6 +1231,7 @@ static class ScreenShellsRenderer
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
+            $"<!-- @implements {ShellTraceId} -->",
             "<script lang=\"ts\" module>",
             $"\timport type {{ TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
@@ -1538,6 +1542,7 @@ static class ScreenShellsRenderer
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
+            $"<!-- @implements {ShellTraceId} -->",
             "<script lang=\"ts\" module>",
             $"\timport type {{ TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
@@ -1759,6 +1764,7 @@ static class ScreenShellsRenderer
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
+            $"<!-- @implements {ShellTraceId} -->",
             "<script lang=\"ts\" module>",
             $"\timport type {{ FormRefusal, FormValues, TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",
@@ -2022,6 +2028,7 @@ static class ScreenShellsRenderer
         var lines = new List<string>
         {
             $"<!-- {SyncNaming.HeaderText} -->",
+            $"<!-- @implements {ShellTraceId} -->",
             "<script lang=\"ts\" module>",
             $"\timport type {{ FormValues, TemplateState }} from '{SyncNaming.EscapeLiteral(imports.TemplateHelpers)}';",
             "",

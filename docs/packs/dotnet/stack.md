@@ -14,7 +14,9 @@ A mark is the link between a code element and the record it implements, proves, 
 
 Claimwick's reimburse-expense handler carries `/// <implements>use-case/spending.reimburse-expense</implements>`. Its approver-reminder event handler carries `/// <implements>reaction/spending.send-approver-reminder-on-expense-submitted</implements>`.
 
-Supporting artifacts carry facet-qualified marks. A primary implementation mark stays bare and asserts proof. A supporting artifact names the facet it implements with a closed facet vocabulary, so reverse traceability reaches definitions, validators, message parts, persistence parts, event translators (`IDomainEventTranslator<T>` with `domain-event/<id>#translation`), module contexts (`ModulePart` with `module/<id>#context`), and module entries (`IModule` with bare `module/<id>`) without tripping `use-case-unimplemented`: `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#validation`, `#translation`, `#context`, and the rest of the closed facet set. Process step methods carry `process/<id>#step-<act>`, SQL migrations carry `-- <follows>migration/<id></follows>`, and `dotnet build` reports `LS5016` for an invalid facet or proof plane and `LS2072` for raw cross-module command construction outside generated dispatch factories.
+Supporting artifacts carry facet-qualified marks. A primary implementation mark stays bare and asserts proof. A supporting artifact names the facet it implements with a closed facet vocabulary, so reverse traceability reaches definitions, validators, message parts, persistence parts, standalone payload and row files, split state files, event translators (`IDomainEventTranslator<T>` with `domain-event/<id>#translation`), module contexts (`ModulePart` with `module/<id>#context`), and module entries (`IModule` with bare `module/<id>`) without tripping `use-case-unimplemented`.
+
+The closed facet vocabulary includes `#authorization`, `#audit`, `#tenancy`, `#idempotency`, `#hold`, `#validation`, `#translation`, `#context`, `#payload` on a domain-event or contract-event payload file, `#state` on an aggregate state base, case, or payload file, `#closed-set` on a closed-set file, and `#identifier` on a typed identifier file. Process step methods carry `process/<id>#step-<act>`, SQL migrations carry `-- <follows>migration/<id></follows>`, and `dotnet build` reports `LS5016` for an invalid facet or proof plane and `LS2072` for raw cross-module command construction outside generated dispatch factories.
 
 A `proves` mark on a test proving `scenario/*` or `rule/*` accepts an optional closed proof-plane facet (`#domain`, `#integration`, `#http`, or `#live`), enforcing `minPlane` when the scenario declares one, while keeping `#` intact on `litespec/<page>#<slug>` and `<project>/conventions#<slug>` targets.
 
@@ -34,9 +36,11 @@ The .NET 11 stack supports exactly two closed persistence bindings: `postgresql`
 
 ### Generated Values and Tables
 
-The record states each identifier and refusal code once. Generated domain events and rule exceptions are sealed non-partial `*.generated.cs` types, and the generator writes the value into the generated type from the mark and the record, so no hand-written partial companion and no hand-written copy of the value exists beside it. The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names.
+The record states each identifier and refusal code once. Generated domain events and rule exceptions are internal sealed non-partial `sealed class` types in the flat generated-only `Events/` and `Exceptions/` folders with zero subfolders and zero hand-written files, each complex payload part is a standalone top-level `sealed class` file beside its owner with zero nested types, and the generator writes the value into the generated type from the mark and the record, so no hand-written partial companion and no hand-written copy of the value exists beside it. The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names.
 
 Each generated table has one source: `LiteSpecRegistry` answers a message type's use case, a marked type's use case, a message type's grant, and an operation name's use case, while compile-time `LiteSpecHostOperations` gives host assemblies `OperationUseCases`, `OperationPermissions`, `OperationRefusals`, and `DomainEventTranslations` without runtime assembly scanning. `LiteSpecPermissions` holds one constant and one entry per `permission/` record, and `LiteSpecRoles` holds each role's scope and the permissions its record allows. When the team adds a permission to Claimwick's `role/finance` record, `LiteSpecRoles.Of("role/finance").Permissions` carries it at the next build with no hand-written table to update.
+
+A C# file with zero type declarations is forbidden in a claimed layer: `dotnet build` reports `LS3011` at Error severity and `litespec check` reports `comment-only-file`, except for `AssemblyInfo.cs`, `GlobalUsings.cs`, and assembly-attribute-only files, so a comment-only file never stands in for a generated or hand-written type.
 
 ### Test Runners and the Mutation Gate
 
@@ -102,7 +106,7 @@ Each closed host is therefore a source root of the read. A host project outside 
 
 **Statement:** A domain event `Classification` and a domain exception `Code` MUST equal the values their records state.
 
-**Rationale:** The record states each identifier and refusal code once. A second hand-written copy in code is a second source that drifts. Generated domain events and rule exceptions are sealed non-partial `*.generated.cs` types, and the generator writes the value into the generated type from the mark and the record, so no hand-written partial companion and no hand-written copy exists beside it.
+**Rationale:** The record states each identifier and refusal code once. A second hand-written copy in code is a second source that drifts. Generated domain events and rule exceptions are internal sealed non-partial `sealed class` types in flat generated-only `Events/` and `Exceptions/` folders, and the generator writes the value into the generated type from the mark and the record, so no hand-written partial companion and no hand-written copy exists beside it.
 
 The event `Classification` is the event identifier, and the exception `Code` is the `code` of the refusal result its rule names.
 
@@ -110,13 +114,23 @@ The event `Classification` is the event identifier, and the exception `Code` is 
 
 ```csharp
 /// <implements>domain-event/expense.submitted</implements>
-internal sealed record ExpenseSubmittedDomainEvent(ExpenseId ExpenseId, Money Amount) : IDomainEvent
+internal sealed class ExpenseSubmittedDomainEvent : IDomainEvent
 {
+    public ExpenseSubmittedDomainEvent(ExpenseId expenseId, Money amount)
+    {
+        ExpenseId = expenseId;
+        Amount = amount;
+    }
+
+    public ExpenseId ExpenseId { get; init; }
+
+    public Money Amount { get; init; }
+
     public const string Classification = "domain-event/expense.submitted";
 }
 ```
 
-**Checked by:** `litespec check` reports `runtime-value-drift` (level S) when the generated `Classification` or `Code` differs from its record, and `dotnet build` reports `LS5005` for the same value.
+**Checked by:** `litespec check` reports `runtime-value-drift` (level S) when the generated `Classification` or `Code` differs from its record, and `dotnet build` reports `LS5005` for the same value and `LS1007` for a domain event that is not an internal sealed immutable class with an explicit constructor.
 
 ### Generate the Registry, Permissions, and Roles from the Records
 

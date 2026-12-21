@@ -3,6 +3,8 @@ using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
@@ -166,6 +168,175 @@ public sealed class CeilingSyncWiringTests
         Assert.Contains(config.Sync, t => t.Kind == "screen-shells");
         Assert.Contains(config.Sync, t => t.Kind == "withheld-tests");
         Assert.Contains(config.Sync, t => t.Kind == "stored-contracts");
+    }
+
+    /// <summary>Nested field types at every depth hoist to standalone sealed classes at one indentation with explicit constructors, documented init properties, a composed summary fallback, holder-qualified references rewritten to the hoisted names, and the payload trace mark, so the emitted text declares zero nested types.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Deeper nested field types hoist to sealed classes with marks and zero nested types")]
+    public void DeeperNestedFieldTypesHoistToSealedClassesWithMarks()
+    {
+        var geo = new DomainEventsRenderer.DomainEventField(
+            "geo",
+            "Address.Geo",
+            NestedFields: [new DomainEventsRenderer.DomainEventField("latitude", "decimal", Meaning: "The latitude.")],
+            NestedTypeName: "Geo");
+        var address = new DomainEventsRenderer.DomainEventField(
+            "address",
+            "Borrower.Address",
+            NestedFields:
+            [
+                new DomainEventsRenderer.DomainEventField("city", "string", Meaning: "The city."),
+                geo,
+            ],
+            NestedTypeName: "Address");
+        var linesRow = new DomainEventsRenderer.DomainEventField(
+            "lines",
+            "IReadOnlyList<Borrower.LineRow>",
+            NestedFields:
+            [
+                new DomainEventsRenderer.DomainEventField("note", "string", Meaning: "The line note."),
+                new DomainEventsRenderer.DomainEventField("quantity", "int", Meaning: "The line quantity."),
+            ],
+            NestedTypeName: "LineRow",
+            Meaning: "The lines of the loan.");
+        var borrower = new DomainEventsRenderer.DomainEventField(
+            "borrower",
+            "LoanBorrowedDomainEvent.Borrower",
+            NestedFields:
+            [
+                new DomainEventsRenderer.DomainEventField("readerId", "string", Meaning: "The reader id."),
+                address,
+                linesRow,
+            ],
+            NestedTypeName: "Borrower",
+            Meaning: "The borrower who took the copy.");
+
+        var emitted = new List<string>();
+        SyncPlan.AddNestedFieldRecords(
+            emitted,
+            [borrower],
+            "",
+            "LoanBorrowedDomainEvent",
+            "internal",
+            emitJsonAttributes: false,
+            recordId: "domain-event/loan.loan-borrowed",
+            traceFacet: "payload");
+        var text = string.Join("\n", emitted);
+
+        Assert.Contains("/// <summary>The borrower who took the copy.</summary>", text);
+        Assert.Contains("/// <summary>One address entry carried by Borrower.</summary>", text);
+        Assert.Contains("/// <summary>One geo entry carried by Address.</summary>", text);
+        Assert.Equal(4, CountOf(text, "/// <implements>domain-event/loan.loan-borrowed#payload</implements>"));
+        Assert.Contains("internal sealed class Borrower\n{", text);
+        Assert.Contains("internal sealed class Address\n{", text);
+        Assert.Contains("internal sealed class Geo\n{", text);
+        Assert.Contains("internal sealed class LineRow\n{", text);
+        Assert.Contains(
+            "    public Borrower(\n"
+            + "        string readerId,\n"
+            + "        Address address,\n"
+            + "        IReadOnlyList<LineRow> lines)\n"
+            + "    {\n"
+            + "        ReaderId = readerId;\n"
+            + "        Address = address;\n"
+            + "        Lines = lines;\n"
+            + "    }",
+            text);
+        Assert.Contains("/// <param name=\"address\">The address.</param>", text);
+        Assert.Contains("public Address Address { get; init; }", text);
+        Assert.Contains("public IReadOnlyList<LineRow> Lines { get; init; }", text);
+        Assert.Contains("public Geo Geo { get; init; }", text);
+        Assert.Contains("public decimal Latitude { get; init; }", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Borrower.Address", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Address.Geo", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Borrower.LineRow", text, StringComparison.Ordinal);
+
+        var tree = CSharpSyntaxTree.ParseText("namespace Claimwick.Test;\n" + text, cancellationToken: TestContext.Current.CancellationToken);
+        var declarations = tree.GetRoot(TestContext.Current.CancellationToken).DescendantNodes().OfType<TypeDeclarationSyntax>().ToList();
+        Assert.Equal(4, declarations.Count);
+        Assert.All(declarations, declaration => Assert.IsNotType<RecordDeclarationSyntax>(declaration));
+        Assert.All(declarations, declaration => Assert.IsNotType<TypeDeclarationSyntax>(declaration.Parent, exactMatch: false));
+    }
+
+    /// <summary>JSON attributes land on the properties of a hoisted sealed class, never on record parameters, and no trace mark renders when the caller states no record.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Hoisted nested types carry JSON attributes on properties and no mark without a record")]
+    public void HoistedNestedTypesCarryJsonAttributesOnProperties()
+    {
+        var borrower = new DomainEventsRenderer.DomainEventField(
+            "borrower",
+            "LoanBorrowedDomainEvent.Borrower",
+            NestedFields: [new DomainEventsRenderer.DomainEventField("readerId", "string", Meaning: "The reader id.")],
+            NestedTypeName: "Borrower",
+            Meaning: "The borrower who took the copy.");
+
+        var emitted = new List<string>();
+        SyncPlan.AddNestedFieldRecords(emitted, [borrower], "", "LoanBorrowedDomainEvent", "internal", emitJsonAttributes: true);
+        var text = string.Join("\n", emitted);
+
+        Assert.Contains("internal sealed class Borrower\n{", text);
+        Assert.Contains("    [JsonPropertyName(\"readerId\")]", text);
+        Assert.Contains("    [JsonInclude]", text);
+        Assert.Contains("    public string ReaderId { get; init; }", text);
+        Assert.DoesNotContain("[property:", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("<implements>", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>An empty nested field type renders as a sealed class with a parameterless constructor, and a scalar field beside it renders no type.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Empty nested field types render parameterless sealed classes and scalar fields render none")]
+    public void EmptyNestedFieldTypesRenderParameterlessSealedClasses()
+    {
+        var receipt = new DomainEventsRenderer.DomainEventField(
+            "receipt",
+            "LoanBorrowedDomainEvent.Receipt",
+            NestedFields: [],
+            NestedTypeName: "Receipt",
+            Meaning: "The receipt of the loan.");
+
+        var emitted = new List<string>();
+        SyncPlan.AddNestedFieldRecords(
+            emitted,
+            [new DomainEventsRenderer.DomainEventField("loanId", "string", Meaning: "The loan id."), receipt],
+            "",
+            "LoanBorrowedDomainEvent",
+            "internal",
+            recordId: "domain-event/loan.loan-borrowed",
+            traceFacet: "payload");
+        var text = string.Join("\n", emitted);
+
+        Assert.Contains("/// <implements>domain-event/loan.loan-borrowed#payload</implements>", text);
+        Assert.Contains(
+            "internal sealed class Receipt\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"Receipt\"/>.</summary>\n"
+            + "    public Receipt()\n"
+            + "    {\n"
+            + "    }\n"
+            + "}",
+            text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealed class LoanId", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>Counts the non-overlapping occurrences of a marker in emitted text.</summary>
+    /// <param name="text">The emitted text.</param>
+    /// <param name="marker">The marker text.</param>
+    /// <returns>The occurrence count.</returns>
+    private static int CountOf(string text, string marker)
+    {
+        var count = 0;
+        var index = 0;
+
+        while ((index = text.IndexOf(marker, index, StringComparison.Ordinal)) >= 0)
+        {
+            count++;
+            index += marker.Length;
+        }
+
+        return count;
     }
 
     /// <summary>Adds the svelte stack to the fixture project declaration so target derivation yields the frontend sync kinds.</summary>

@@ -3,13 +3,14 @@ using System.Collections.Immutable;
 using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Style;
 
-/// <summary>LS3009: a type in an Application Inputs or Outputs folder stays a pure record, with no non-trivial method and no injected service.</summary>
+/// <summary>LS3009: a type in an Application Inputs or Outputs folder stays a pure data type, with no non-trivial method and no injected service.</summary>
 /// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PureMessagePartRecordAnalyzer : LayerAnalyzer
@@ -48,7 +49,7 @@ public sealed class PureMessagePartRecordAnalyzer : LayerAnalyzer
         }
 
         var type = (INamedTypeSymbol)context.Symbol;
-        if (type.IsImplicitlyDeclared || !InMessagePartFolder(type) || IsGenerated(type))
+        if (type.IsImplicitlyDeclared || !IsMessagePart(type) || IsGenerated(type))
         {
             return;
         }
@@ -63,7 +64,7 @@ public sealed class PureMessagePartRecordAnalyzer : LayerAnalyzer
                 var location = NameLocationOf(method) ?? type.Locations[0];
                 context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.LS3009, location, type.Name,
-                    "declares non-trivial method '" + method.Name + "'; Inputs and Outputs stay pure records"));
+                    "declares non-trivial method '" + method.Name + "'; Inputs and Outputs stay pure data types"));
             }
         }
 
@@ -81,27 +82,24 @@ public sealed class PureMessagePartRecordAnalyzer : LayerAnalyzer
                 {
                     context.ReportDiagnostic(Diagnostic.Create(
                         Descriptors.LS3009, location, type.Name,
-                        "injects service '" + taken.Name + "'; Inputs and Outputs stay pure records"));
+                        "injects service '" + taken.Name + "'; Inputs and Outputs stay pure data types"));
                 }
             }
         }
     }
 
-    /// <summary>Returns true when any declaring file sits under an Inputs or Outputs folder; otherwise false.</summary>
+    /// <summary>Returns true when the type is a pure data class or record: a top-level class that KindReader recognizes as an input or output part; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when one declaring path carries an Inputs or Outputs segment.</returns>
-    private static bool InMessagePartFolder(INamedTypeSymbol type)
+    /// <returns>True when the type is a top-level class or record that KindReader classifies as an input or output part.</returns>
+    private static bool IsMessagePart(INamedTypeSymbol type)
     {
-        foreach (var reference in type.DeclaringSyntaxReferences)
+        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null)
         {
-            var segments = (reference.SyntaxTree.FilePath?.Replace('\\', '/') ?? string.Empty).Split('/');
-            if (segments.Any(segment => segment is "Inputs" or "Outputs"))
-            {
-                return true;
-            }
+            return false;
         }
 
-        return false;
+        var kind = KindReader.KindOf(type, KindContext.Empty, containingProject: null, containingLayer: "Application");
+        return kind == CodeKind.InputPart || kind == CodeKind.OutputPart;
     }
 
     /// <summary>Returns true when the type is generated: its file ends in .generated.cs or it carries a GeneratedCode attribute; otherwise false.</summary>
@@ -129,7 +127,7 @@ public sealed class PureMessagePartRecordAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the method is a cross-module command dispatch factory returning the command and its mediation settings; otherwise false.</summary>
     /// <param name="method">The method under inspection.</param>
-    /// <param name="owner">The declaring command record.</param>
+    /// <param name="owner">The declaring command type.</param>
     /// <returns>True when the static method returns a tuple of the command and CommandMediationSettings without loops.</returns>
     private static bool IsCrossModuleDispatchFactory(IMethodSymbol method, INamedTypeSymbol owner) =>
         method.IsStatic
@@ -150,7 +148,7 @@ public sealed class PureMessagePartRecordAnalyzer : LayerAnalyzer
 
     /// <summary>Returns true when the method is non-trivial: async, more than one statement, a loop, or a throw; otherwise false.</summary>
     /// <param name="method">The method under inspection.</param>
-    /// <returns>True when the method carries behavior a pure record must not hold.</returns>
+    /// <returns>True when the method carries behavior a pure data type must not hold.</returns>
     private static bool IsNonTrivial(IMethodSymbol method)
     {
         if (method.IsAsync)

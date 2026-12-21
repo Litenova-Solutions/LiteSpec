@@ -309,7 +309,7 @@ static class CommandHandlersRenderer
             var contractsFolder = SyncPlan.ResolveContractsFolder(moduleFolder);
             var useCaseFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Application", "UseCases", segment, stem);
             var domainFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Domain", segment);
-            var handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs");
+            var handlerPath = Path.Combine(useCaseFolder, $"{SyncNaming.AppendSuffixOnce(messageName, "Handler")}.generated.cs");
 
             var customHandler = record.Flag(CustomHandlerField);
 
@@ -700,7 +700,7 @@ static class CommandHandlersRenderer
                     ?? "has no matching command input";
                 var unmappableWarning = $"Use case '{record.Id}' act '{actName}' argument {unmappableDetail} cannot be mapped from the command inputs; command-handlers generates only handlers whose Domain arguments map from a command input, a single-string value factory, the clock, a message context, or a generated identity.";
                 shapeWarnings.Add(unmappableWarning);
-                RecordAudit(model, module, record.Id, Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs"), "shape-refused", inspection.SuppressorPath, "shape-gate", unmappableWarning);
+                RecordAudit(model, module, record.Id, Path.Combine(useCaseFolder, $"{SyncNaming.AppendSuffixOnce(messageName, "Handler")}.generated.cs"), "shape-refused", inspection.SuppressorPath, "shape-gate", unmappableWarning);
                 continue;
             }
 
@@ -852,9 +852,72 @@ static class CommandHandlersRenderer
                 ConditionalUsesOutcome: !creation && actSignature.ReturnsBool && result!.Contains("outcome", StringComparison.Ordinal),
                 CustomHandler: customHandler);
 
-            handlerPath = Path.Combine(useCaseFolder, $"{messageName}Handler.generated.cs");
+            handlerPath = Path.Combine(useCaseFolder, $"{SyncNaming.AppendSuffixOnce(messageName, "Handler")}.generated.cs");
             files.Add(new SyncPlan.SyncedFile(handlerPath, RenderDotnet(spec)));
             RecordAudit(model, module, record.Id, handlerPath, "generated", null, "file-name");
+        }
+    }
+
+    /// <summary>
+    ///     Rewrites the using block of one rendered file in place, keeping only the namespaces
+    ///     <see cref="SyncNaming.TrimUsings" /> retains for the rendered body beyond the using block.
+    /// </summary>
+    /// <param name="lines">The rendered file lines, opening with the unified file header.</param>
+    /// <param name="currentNamespace">The namespace the file declares.</param>
+    private static void TrimRenderedUsings(List<string> lines, string currentNamespace)
+    {
+        const int headerLineCount = 4;
+
+        if (lines.Count <= headerLineCount)
+        {
+            return;
+        }
+
+        var candidates = new List<string>();
+        var index = headerLineCount;
+
+        while (index < lines.Count
+            && lines[index].StartsWith("using ", StringComparison.Ordinal)
+            && lines[index].EndsWith(';'))
+        {
+            candidates.Add(lines[index]["using ".Length..^1].Trim());
+            index++;
+        }
+
+        if (candidates.Count == 0)
+        {
+            return;
+        }
+
+        var restStart = index;
+
+        if (restStart < lines.Count && lines[restStart].Length == 0)
+        {
+            restStart++;
+        }
+
+        var body = string.Join("\n", lines.Skip(restStart));
+        var trimmed = SyncNaming.TrimUsings(candidates, body, currentNamespace).ToList();
+
+        // TimeProvider is missing from the trimmer representative lists, so a body that
+        // names it keeps the System using its clock field resolves through.
+        if (candidates.Contains("System")
+            && !trimmed.Contains("System")
+            && body.Contains("TimeProvider", StringComparison.Ordinal))
+        {
+            trimmed.Add("System");
+            trimmed.Sort(StringComparer.Ordinal);
+        }
+        lines.RemoveRange(headerLineCount, restStart - headerLineCount);
+
+        for (var position = 0; position < trimmed.Count; position++)
+        {
+            lines.Insert(headerLineCount + position, $"using {trimmed[position]};");
+        }
+
+        if (trimmed.Count > 0)
+        {
+            lines.Insert(headerLineCount + trimmed.Count, "");
         }
     }
 
@@ -871,6 +934,8 @@ static class CommandHandlersRenderer
     public static string RenderDotnet(HandlerSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
+
+        var handlerName = SyncNaming.AppendSuffixOnce(spec.MessageName, "Handler");
 
         var usings = new SortedSet<string>(StringComparer.Ordinal)
         {
@@ -926,13 +991,7 @@ static class CommandHandlersRenderer
             usings.Add(mappingsNamespace);
         }
 
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
@@ -944,9 +1003,20 @@ static class CommandHandlersRenderer
         lines.Add("");
         lines.AddRange(SyncNaming.XmlDocLines(spec.Summary, ""));
         lines.Add(SyncNaming.ImplementsLine(spec.UseCaseId));
-        lines.Add(spec.CustomHandler
-            ? $"internal sealed partial class {spec.MessageName}Handler : ICommandHandler<{spec.MessageName}, {spec.ResultName}>"
-            : $"internal sealed class {spec.MessageName}Handler : ICommandHandler<{spec.MessageName}, {spec.ResultName}>");
+        var classDeclaration = spec.CustomHandler
+            ? $"internal sealed partial class {handlerName} : ICommandHandler<{spec.MessageName}, {spec.ResultName}>"
+            : $"internal sealed class {handlerName} : ICommandHandler<{spec.MessageName}, {spec.ResultName}>";
+        if (classDeclaration.Length <= 140)
+        {
+            lines.Add(classDeclaration);
+        }
+        else
+        {
+            lines.Add(spec.CustomHandler
+                ? $"internal sealed partial class {handlerName}"
+                : $"internal sealed class {handlerName}");
+            lines.Add($"    : ICommandHandler<{spec.MessageName}, {spec.ResultName}>");
+        }
         lines.Add("{");
         lines.Add($"    /// <summary>The {spec.AggregateName} store the handler loads and stages.</summary>");
         lines.Add($"    private readonly {spec.RepositoryType} {SyncNaming.EscapeIdentifier(spec.RepositoryField)};");
@@ -1002,7 +1072,16 @@ static class CommandHandlersRenderer
         }
 
         lines.Add("");
-        lines.Add($"    /// <summary>Initializes a new instance of the <see cref=\"{spec.MessageName}Handler\"/> class.</summary>");
+        var constructorSummary = $"    /// <summary>Initializes a new instance of the <see cref=\"{handlerName}\"/> class.</summary>";
+        if (constructorSummary.Length <= 140)
+        {
+            lines.Add(constructorSummary);
+        }
+        else
+        {
+            lines.Add("    /// <summary>Initializes a new instance of the");
+            lines.Add($"    /// <see cref=\"{handlerName}\"/> class.</summary>");
+        }
         lines.Add($"    /// <param name=\"{spec.RepositoryParameter.TrimStart('@')}\">The {spec.AggregateName} store the handler loads and stages.</param>");
 
         foreach (var guardSpec in spec.GuardList)
@@ -1025,7 +1104,11 @@ static class CommandHandlersRenderer
             lines.Add("    /// <param name=\"context\">The message context the handler passes to the act.</param>");
         }
 
-        lines.Add($"    public {spec.MessageName}Handler({string.Join(", ", parameters)})");
+        lines.AddRange(SyncNaming.WrapArguments(
+            $"public {handlerName}(",
+            parameters,
+            ")",
+            "    "));
         lines.Add("    {");
         lines.Add($"        {SyncNaming.EscapeIdentifier(spec.RepositoryField)} = {SyncNaming.EscapeIdentifier(spec.RepositoryParameter)};");
 
@@ -1057,19 +1140,42 @@ static class CommandHandlersRenderer
         lines.Add("    /// <returns>The command result.</returns>");
         if (spec.CustomHandler)
         {
-            lines.Add($"    public Task<{spec.ResultName}> HandleAsync({spec.MessageName} command, CancellationToken cancellationToken) =>");
+            var handleDeclaration = $"    public Task<{spec.ResultName}> HandleAsync({spec.MessageName} command, CancellationToken cancellationToken) =>";
+            if (handleDeclaration.Length <= 140)
+            {
+                lines.Add(handleDeclaration);
+            }
+            else
+            {
+                lines.Add($"    public Task<{spec.ResultName}> HandleAsync(");
+                lines.Add($"        {spec.MessageName} command,");
+                lines.Add("        CancellationToken cancellationToken) =>");
+            }
             lines.Add("        ExecuteAsync(command, cancellationToken);");
             lines.Add("");
-            lines.Add("    /// <summary>Executes the command; implemented by the hand-written handler companion because the record sets <c>customHandler: true</c>.</summary>");
+            lines.Add("    /// <summary>");
+            lines.Add("    ///     Executes the command; implemented by the hand-written handler companion");
+            lines.Add("    ///     because the record sets <c>customHandler: true</c>.");
+            lines.Add("    /// </summary>");
             lines.Add("    /// <param name=\"command\">The command to handle.</param>");
             lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the operation.</param>");
             lines.Add("    /// <returns>The command result.</returns>");
-            lines.Add($"    private partial Task<{spec.ResultName}> ExecuteAsync({spec.MessageName} command, CancellationToken cancellationToken);");
+            lines.AddRange(SyncNaming.WrapArguments(
+                $"private partial Task<{spec.ResultName}> ExecuteAsync(",
+                [$"{spec.MessageName} command", "CancellationToken cancellationToken"],
+                ");",
+                "    "));
             lines.Add("}");
+            TrimRenderedUsings(lines, spec.AppNamespace);
+
             return string.Join('\n', lines) + "\n";
         }
 
-        lines.Add($"    public async Task<{spec.ResultName}> HandleAsync({spec.MessageName} command, CancellationToken cancellationToken)");
+        lines.AddRange(SyncNaming.WrapArguments(
+            $"public async Task<{spec.ResultName}> HandleAsync(",
+            [$"{spec.MessageName} command", "CancellationToken cancellationToken"],
+            ")",
+            "    "));
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(command);");
 
@@ -1103,6 +1209,8 @@ static class CommandHandlersRenderer
         lines.Add($"        return {spec.ResultExpression};");
         lines.Add("    }");
         lines.Add("}");
+
+        TrimRenderedUsings(lines, spec.AppNamespace);
 
         return string.Join('\n', lines) + "\n";
     }
@@ -3698,7 +3806,7 @@ static class CommandHandlersRenderer
                     continue;
                 }
 
-                var isHandlerForMessage = string.Equals(declaration.Identifier.ValueText, messageName + "Handler", StringComparison.OrdinalIgnoreCase);
+                var isHandlerForMessage = string.Equals(declaration.Identifier.ValueText, SyncNaming.AppendSuffixOnce(messageName, "Handler"), StringComparison.OrdinalIgnoreCase);
 
                 if (declaration.BaseList is not null)
                 {

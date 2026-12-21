@@ -7,9 +7,23 @@ using TodoReference.Tasks.Domain.TodoItems.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.AddTodoItem.Outputs;
 
 /// <summary>Add Todo Item.</summary>
-/// <param name="TodoItemId">The created todo item identifier.</param>
-/// <param name="State">The Open state code.</param>
 /// <implements>use-case/tasks.add-todo-item#outputs</implements>
-internal sealed record AddTodoItemCommandResult(
-    TodoItemId TodoItemId,
-    string State);
+internal sealed class AddTodoItemCommandResult
+{
+    /// <summary>Creates a new <see cref="AddTodoItemCommandResult"/>.</summary>
+    /// <param name="todoItemId">The created todo item identifier.</param>
+    /// <param name="state">The Open state code.</param>
+    public AddTodoItemCommandResult(
+        TodoItemId todoItemId,
+        string state)
+    {
+        TodoItemId = todoItemId;
+        State = state;
+    }
+
+    /// <summary>The created todo item identifier.</summary>
+    public TodoItemId TodoItemId { get; init; }
+
+    /// <summary>The Open state code.</summary>
+    public string State { get; init; }
+}

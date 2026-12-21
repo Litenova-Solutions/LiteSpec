@@ -12,6 +12,7 @@ namespace TodoReference.Reminders.Application.Jobs.SendDueReminders;
 
 /// <summary>Registers the send-due-reminders recurring job (Send Due Reminders).</summary>
 /// <implements>job/reminders.send-due-reminders</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [SingleInstancePass]
 internal static class SendDueRemindersRecurringRegistration
 {

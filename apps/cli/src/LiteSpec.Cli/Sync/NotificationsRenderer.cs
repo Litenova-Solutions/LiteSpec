@@ -12,13 +12,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the typed notifications the records declare: one zero-reflection
-///     notification record per notification carrying its typed parameters, its
+///     Renders the typed notifications the records declare: one sealed
+///     notification class per notification carrying its typed parameters, its
 ///     audience and its locale, its compile-checked deduplication key builder, and
-///     its typed dispatcher over the configured messenger interface, plus the
-///     module-level registry of expected templates and the structured journal
-///     assertions over captured envelopes. Every generated type is sealed and
-///     non-partial with no hand-written companion allowed.
+///     its typed dispatcher over the configured messenger interface that formats
+///     the template values without reflection, plus the module-level registry of
+///     expected templates and the structured journal assertions over captured
+///     envelopes. Every generated type is sealed and non-partial with no
+///     hand-written companion allowed.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class NotificationsRenderer
@@ -63,13 +64,15 @@ static class NotificationsRenderer
     /// <param name="Identifies">The identifies value behind a typed identifier parameter, or null.</param>
     /// <param name="Required">Whether the record marks the parameter required; an absent mark reads as required.</param>
     /// <param name="PropertyName">The unique PascalCase property name the rendered record carries.</param>
+    /// <param name="Meaning">The meaning the parameter record states, or null when it states none.</param>
     public sealed record NotificationParameter(
         string Name,
         string RecordType,
         string CSharpType,
         string? Identifies,
         bool Required,
-        string PropertyName);
+        string PropertyName,
+        string? Meaning = null);
 
     /// <summary>
     ///     One notification the records determine: its typed parameters in
@@ -115,14 +118,16 @@ static class NotificationsRenderer
     /// <summary>The notification record type name of one notification name, such as LoanDueReminderNotification.</summary>
     /// <param name="name">The notification name in kebab-case.</param>
     /// <returns>The notification type name.</returns>
-    internal static string TypeNameOf(string name) => SyncNaming.ModulePascal(name) + "Notification";
+    internal static string TypeNameOf(string name) => SyncNaming.JoinPascalNames(SyncNaming.ModulePascal(name), "Notification");
 
     /// <summary>
-    ///     Renders one notification as C#: an internal sealed record with one
-    ///     positional parameter per typed parameter in <c>typedParameters</c> order,
-    ///     the audience and the locale last, and a zero-reflection
-    ///     <c>ToTemplateValues</c> method formatting every parameter by its declared
-    ///     type.
+    ///     Renders one notification as C#: an internal sealed class with an
+    ///     explicit constructor holding one documented parameter per typed
+    ///     parameter in <c>typedParameters</c> order, the audience and the locale
+    ///     last, one documented <c>{ get; init; }</c> property per member, and
+    ///     the <c>implements</c> mark of its record identifier. The class is a
+    ///     pure data carrier: the zero-reflection template formatting lives on
+    ///     the dispatcher that sends the notification.
     /// </summary>
     /// <param name="spec">The notification being rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Application, Notifications and notification folders.</param>
@@ -143,99 +148,104 @@ static class NotificationsRenderer
                 parameter.CSharpType,
                 parameter.Identifies))
             .ToList();
-        var usings = new SortedSet<string>(StringComparer.Ordinal) { "System.Collections.Generic" };
+        var properties = spec.Parameters
+            .Select(parameter => new SyncNaming.DataClassProperty(
+                parameter.PropertyName,
+                ParameterNameOf(parameter.PropertyName),
+                parameter.CSharpType,
+                MeaningOf(parameter)))
+            .Append(new SyncNaming.DataClassProperty(
+                "Audience",
+                "audience",
+                $"IReadOnlyList<{spec.ActorTypeName}>",
+                "The audience actors the notification is sent to."))
+            .Append(new SyncNaming.DataClassProperty(
+                "Locale",
+                "locale",
+                "string",
+                "The locale the notification template renders in."))
+            .ToList();
+        var summary = spec.Summary.Length > 0 ? spec.Summary : $"One {Humanized(spec.Name)} notification.";
+        var classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "internal",
+            typeName,
+            summary,
+            [
+                SyncNaming.ImplementsLine(spec.RecordId),
+                "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
+            ],
+            properties));
+
+        var candidates = new List<string> { "System.Collections.Generic" };
 
         if (spec.ActorTypeNamespace is { Length: > 0 } actorNamespace)
         {
-            usings.Add(actorNamespace);
+            candidates.Add(actorNamespace);
         }
         else if (model is null && !string.Equals(spec.ActorTypeName, "string", StringComparison.Ordinal))
         {
-            usings.Add(root + ".Kernel.Values");
+            candidates.Add(root + ".Kernel.Values");
         }
 
-        usings.UnionWith(model is not null
+        candidates.AddRange(model is not null
             ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
             : SyncPlan.FieldUsingsOf(fields, @namespace));
-        usings.Remove(@namespace);
+        var usings = SyncNaming.TrimUsings(candidates, string.Join('\n', classLines), @namespace);
 
-        if (spec.Parameters.Any(NeedsCulture))
-        {
-            usings.Add("System.Globalization");
-        }
-
-        if (spec.Parameters.Any(parameter => parameter.RecordType == "list"))
-        {
-            usings.Add("System.Linq");
-        }
-
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
             lines.Add($"using {usingName};");
         }
 
-        lines.Add("");
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines(spec.Summary.Length > 0 ? spec.Summary : spec.RecordId, ""));
-        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal sealed record {typeName}(");
+        lines.AddRange(classLines);
 
-        var parameters = spec.Parameters
-            .Select(parameter => (parameter.CSharpType, parameter.PropertyName))
-            .Append(($"IReadOnlyList<{spec.ActorTypeName}>", "Audience"))
-            .Append(("string", "Locale"))
-            .ToList();
+        return SyncNaming.JoinLines(lines);
+    }
 
-        for (var index = 0; index < parameters.Count; index++)
+    /// <summary>The camelCase constructor parameter name of one notification property, escaped when it is a C# keyword and prefixed when it opens with a digit.</summary>
+    /// <param name="propertyName">The PascalCase property name.</param>
+    /// <returns>The constructor parameter name.</returns>
+    private static string ParameterNameOf(string propertyName)
+    {
+        var parameterName = SyncNaming.Camel(propertyName);
+
+        if (parameterName.Length == 0 || char.IsDigit(parameterName[0]))
         {
-            var suffix = index + 1 < parameters.Count ? "," : ")";
-
-            lines.Add($"    {parameters[index].Item1} {parameters[index].Item2}{suffix}");
+            parameterName = "_" + parameterName;
         }
 
-        lines.Add("{");
-        lines.Add("    /// <summary>Formats every parameter as a template value, without reflection.</summary>");
-        lines.Add("    /// <returns>The template values by parameter name.</returns>");
+        return SyncNaming.EscapeIdentifier(parameterName);
+    }
 
-        if (spec.Parameters.Count == 0)
-        {
-            lines.Add("    public IReadOnlyDictionary<string, string> ToTemplateValues() => new Dictionary<string, string>();");
-        }
-        else
-        {
-            lines.Add("    public IReadOnlyDictionary<string, string> ToTemplateValues() =>");
-            lines.Add("        new Dictionary<string, string>");
-            lines.Add("        {");
+    /// <summary>The documented meaning of one notification property: the meaning its parameter states, or a composed sentence from its humanized name when it states none.</summary>
+    /// <param name="parameter">The typed parameter behind the property.</param>
+    /// <returns>The property meaning text.</returns>
+    private static string MeaningOf(NotificationParameter parameter) =>
+        parameter.Meaning is { Length: > 0 } meaning ? meaning : $"The {Humanized(parameter.Name)}.";
 
-            for (var index = 0; index < spec.Parameters.Count; index++)
-            {
-                var parameter = spec.Parameters[index];
-                var comma = index + 1 < spec.Parameters.Count ? "," : "";
-
-                lines.Add($"            [\"{SyncNaming.EscapeLiteral(parameter.Name)}\"] = {FormatExpression(parameter, parameter.PropertyName)}{comma}");
-            }
-
-            lines.Add("        };");
-        }
-
-        lines.Add("}");
-        return string.Join('\n', lines) + "\n";
+    /// <summary>The name as spaced lowercase words, such as loan due reminder for loan-due-reminder, or value when no word survives.</summary>
+    /// <param name="name">The notification or parameter name as written.</param>
+    /// <returns>The humanized name text.</returns>
+    private static string Humanized(string name)
+    {
+        var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
+        return humanized.Length > 0 ? humanized : "value";
     }
 
     /// <summary>
     ///     Renders the deduplication key builder of one notification as C#: an
     ///     internal static class whose <c>Of</c> method interpolates the validated
     ///     placeholders of the declared key template with the same per-type
-    ///     formatter <c>ToTemplateValues</c> uses.
+    ///     formatter the dispatcher <c>ToTemplateValues</c> method uses.
     /// </summary>
     /// <param name="spec">The notification being rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Application, Notifications and notification folders.</param>
@@ -244,44 +254,52 @@ static class NotificationsRenderer
     public static string RenderDeduplicationKeyDotnet(NotificationSpec spec, string @namespace, bool includeOf = true)
     {
         var typeName = TypeNameOf(spec.Name);
-        var lines = new List<string>
+        var body = new List<string>();
+        body.AddRange(SyncNaming.XmlDocLines($"The deduplication key builder of {typeName}.", ""));
+        body.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        body.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        body.Add($"internal static class {typeName}DeduplicationKey");
+        body.Add("{");
+
+        if (includeOf)
         {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
+            body.Add("    /// <summary>Builds the deduplication key of the notification from its validated parameters.</summary>");
+            body.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} whose parameters the key interpolates.</param>");
+            body.Add("    /// <returns>The deduplication key.</returns>");
+            body.Add($"    public static string Of({typeName} notification) =>");
+            body.Add($"        {InterpolatedKeyOf(spec)};");
+        }
+
+        body.Add("}");
+        var candidates = new List<string>();
 
         if (spec.Parameters.Any(NeedsCulture))
         {
-            lines.Add("using System.Globalization;");
-            lines.Add("");
+            candidates.Add("System.Globalization");
         }
 
         if (spec.Parameters.Any(parameter => parameter.RecordType == "list"))
         {
-            lines.Add("using System.Linq;");
+            candidates.Add("System.Linq");
+        }
+
+        var usings = SyncNaming.TrimUsings(candidates, string.Join('\n', body), @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
             lines.Add("");
         }
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines($"The deduplication key builder of {typeName}.", ""));
-        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal static class {typeName}DeduplicationKey");
-        lines.Add("{");
-
-        if (includeOf)
-        {
-            lines.Add("    /// <summary>Builds the deduplication key of the notification from its validated parameters.</summary>");
-            lines.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} whose parameters the key interpolates.</param>");
-            lines.Add("    /// <returns>The deduplication key.</returns>");
-            lines.Add($"    public static string Of({typeName} notification) =>");
-            lines.Add($"        {InterpolatedKeyOf(spec)};");
-        }
-
-        lines.Add("}");
-        return string.Join('\n', lines) + "\n";
+        lines.AddRange(body);
+        return SyncNaming.JoinLines(lines);
     }
 
     /// <summary>The interpolated string literal of one deduplication key template: literal segments escaped, each placeholder replaced by its parameter formatted through <c>notification</c>.</summary>
@@ -377,6 +395,8 @@ static class NotificationsRenderer
     ///     sealed class injecting the configured messenger interface, building the
     ///     platform envelope from the literal template key, channels, consent rule,
     ///     locale, deduplication key, audience and template values, and sending it.
+    ///     The dispatcher also carries the static template-value formatter the
+    ///     notification class itself does not declare.
     /// </summary>
     /// <param name="spec">The notification being rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Application, Notifications and notification folders.</param>
@@ -404,48 +424,20 @@ static class NotificationsRenderer
         var envelopeNamespace = model is not null
             ? PlatformTypeLocator.ResolveNamespace(model, "NotificationEnvelope", defaultMessagingNamespace)
             : defaultMessagingNamespace;
-        var usings = new SortedSet<string>(StringComparer.Ordinal)
-        {
-            "System",
-            "System.Linq",
-            "System.Threading",
-            "System.Threading.Tasks",
-            envelopeNamespace,
-        };
-
-        if (messengerNamespace.Length > 0)
-        {
-            usings.Add(messengerNamespace);
-        }
-
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-
-        foreach (var usingName in usings)
-        {
-            lines.Add($"using {usingName};");
-        }
-
-        lines.Add("");
-        lines.Add($"namespace {@namespace};");
-        lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines($"The dispatcher of {typeName}.", ""));
-        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
-        lines.Add($"internal sealed class {typeName}Dispatcher");
-        lines.Add("{");
-        lines.Add($"    private readonly {messengerInterface} _messenger;");
-        lines.Add("");
-        lines.Add("    /// <summary>Creates the dispatcher over the configured messenger.</summary>");
-        lines.Add($"    /// <param name=\"messenger\">The {SyncNaming.EscapeXml(messengerInterface)} that sends the envelope.</param>");
-        lines.Add($"    internal {typeName}Dispatcher({messengerInterface} messenger)");
-        lines.Add("    {");
-        lines.Add("        _messenger = messenger;");
-        lines.Add("    }");
+        var body = new List<string>();
+        body.AddRange(SyncNaming.XmlDocLines($"The dispatcher of {typeName}.", ""));
+        body.Add(SyncNaming.ImplementsLine(spec.RecordId));
+        body.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        body.Add($"internal sealed class {typeName}Dispatcher");
+        body.Add("{");
+        body.Add($"    private readonly {messengerInterface} _messenger;");
+        body.Add("");
+        body.Add("    /// <summary>Creates the dispatcher over the configured messenger.</summary>");
+        body.Add($"    /// <param name=\"messenger\">The {SyncNaming.EscapeXml(messengerInterface)} that sends the envelope.</param>");
+        body.Add($"    internal {typeName}Dispatcher({messengerInterface} messenger)");
+        body.Add("    {");
+        body.Add("        _messenger = messenger;");
+        body.Add("    }");
 
         if (includeSendAsync)
         {
@@ -456,45 +448,110 @@ static class NotificationsRenderer
                 ? $"\"{SyncNaming.EscapeLiteral(rule)}\""
                 : "null";
 
-            lines.Add("");
-            lines.Add($"    /// <summary>Sends the {SyncNaming.EscapeXml(typeName)}.</summary>");
-            lines.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} to send.</param>");
-            lines.Add("    /// <param name=\"cancellationToken\">The token to cancel the send.</param>");
-            lines.Add("    /// <returns>The task of the send.</returns>");
-            lines.Add($"    internal async Task SendAsync({typeName} notification, CancellationToken cancellationToken = default)");
-            lines.Add("    {");
-            lines.Add("        ArgumentNullException.ThrowIfNull(notification);");
-            lines.Add("");
+            body.Add("");
+            body.Add($"    /// <summary>Sends the {SyncNaming.EscapeXml(typeName)}.</summary>");
+            body.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} to send.</param>");
+            body.Add("    /// <param name=\"cancellationToken\">The token to cancel the send.</param>");
+            body.Add("    /// <returns>The task of the send.</returns>");
+            body.Add($"    internal async Task SendAsync({typeName} notification, CancellationToken cancellationToken = default)");
+            body.Add("    {");
+            body.Add("        ArgumentNullException.ThrowIfNull(notification);");
+            body.Add("");
             var audienceExpression = string.Equals(spec.ActorTypeName, "string", StringComparison.Ordinal)
                 ? "notification.Audience.ToArray()"
                 : "notification.Audience.Select(audience => audience.Value.ToString()).ToArray()";
 
-            lines.Add("        var envelope = new NotificationEnvelope(");
-            lines.Add($"            TemplateKey: \"{SyncNaming.EscapeLiteral(spec.TemplateKey)}\",");
-            lines.Add($"            Channels: {channels},");
-            lines.Add($"            ConsentRule: {consent},");
-            lines.Add($"            Locale: \"{SyncNaming.EscapeLiteral(spec.Locale)}\",");
-            lines.Add($"            DeduplicationKey: {typeName}DeduplicationKey.Of(notification),");
-            lines.Add($"            Audience: {audienceExpression},");
-            lines.Add("            Parameters: notification.ToTemplateValues());");
-            lines.Add("");
-            lines.Add("        await _messenger.SendAsync(envelope, cancellationToken).ConfigureAwait(false);");
-            lines.Add("    }");
+            body.Add("        var envelope = new NotificationEnvelope(");
+            body.Add($"            TemplateKey: \"{SyncNaming.EscapeLiteral(spec.TemplateKey)}\",");
+            body.Add($"            Channels: {channels},");
+            body.Add($"            ConsentRule: {consent},");
+            body.Add($"            Locale: \"{SyncNaming.EscapeLiteral(spec.Locale)}\",");
+            body.Add($"            DeduplicationKey: {typeName}DeduplicationKey.Of(notification),");
+            body.Add($"            Audience: {audienceExpression},");
+            body.Add("            Parameters: ToTemplateValues(notification));");
+            body.Add("");
+            body.Add("        await _messenger.SendAsync(envelope, cancellationToken).ConfigureAwait(false);");
+            body.Add("    }");
+            body.Add("");
+            body.Add("    /// <summary>Formats every parameter of the notification as a template value, without reflection.</summary>");
+            body.Add($"    /// <param name=\"notification\">The {SyncNaming.EscapeXml(typeName)} whose parameters are formatted.</param>");
+            body.Add("    /// <returns>The template values by parameter name.</returns>");
+
+            if (spec.Parameters.Count == 0)
+            {
+                body.Add($"    internal static IReadOnlyDictionary<string, string> ToTemplateValues({typeName} notification) => new Dictionary<string, string>();");
+            }
+            else
+            {
+                body.Add($"    internal static IReadOnlyDictionary<string, string> ToTemplateValues({typeName} notification) =>");
+                body.Add("        new Dictionary<string, string>");
+                body.Add("        {");
+
+                for (var index = 0; index < spec.Parameters.Count; index++)
+                {
+                    var parameter = spec.Parameters[index];
+                    var comma = index + 1 < spec.Parameters.Count ? "," : "";
+
+                    body.Add($"            [\"{SyncNaming.EscapeLiteral(parameter.Name)}\"] = {FormatExpression(parameter, $"notification.{parameter.PropertyName}")}{comma}");
+                }
+
+                body.Add("        };");
+            }
         }
 
-        lines.Add("}");
-        return string.Join('\n', lines) + "\n";
+        body.Add("}");
+        var candidates = new List<string>
+        {
+            "System",
+            "System.Collections.Generic",
+            "System.Linq",
+            "System.Threading",
+            "System.Threading.Tasks",
+        };
+
+        if (includeSendAsync)
+        {
+            candidates.Add(envelopeNamespace);
+
+            if (spec.Parameters.Any(NeedsCulture))
+            {
+                candidates.Add("System.Globalization");
+            }
+        }
+
+        if (messengerNamespace.Length > 0)
+        {
+            candidates.Add(messengerNamespace);
+        }
+
+        var usings = SyncNaming.TrimUsings(candidates, string.Join('\n', body), @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(body);
+        return SyncNaming.JoinLines(lines);
     }
 
     /// <summary>
     ///     Renders the module-level notification registry as C#: the expected
     ///     templates of one module, each with its required parameter names and its
     ///     channels, and the template keys of the notifications that declare the
-    ///     <c>sms</c> channel. The expected-template record itself renders into its
+    ///     <c>sms</c> channel. The expected-template class itself renders into its
     ///     own standalone file through <see cref="RenderExpectedTemplateDotnet" />,
     ///     so this file holds the single <c>NotificationRegistry</c> type and no
-    ///     nested type. The file carries no implements mark of its own because it
-    ///     lists many records at once.
+    ///     nested type. The file carries a follows mark because it lists many
+    ///     records at once.
     /// </summary>
     /// <param name="entries">The expected templates of one module in record order.</param>
     /// <param name="namespace">The C# namespace of the synced file, the module Notifications folder.</param>
@@ -512,6 +569,7 @@ static class NotificationsRenderer
             $"namespace {@namespace};",
             "",
             "/// <summary>The module-level registry of the notification templates the module declares.</summary>",
+            "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
             "internal static class NotificationRegistry",
             "{",
             "    /// <summary>Gets every notification template the module expects.</summary>",
@@ -562,35 +620,47 @@ static class NotificationsRenderer
     }
 
     /// <summary>
-    ///     Renders the standalone expected-template record of one module registry
-    ///     as C#: one sealed record carrying the template key, the required
-    ///     parameter names, and the channels of one expected template. The record
-    ///     renders beside <c>NotificationRegistry.generated.cs</c> in the same
-    ///     module Notifications namespace, with the same internal visibility the
-    ///     nested record carried inside the registry.
+    ///     Renders the standalone expected-template class of one module registry
+    ///     as C#: one sealed class with an explicit constructor carrying the
+    ///     template key, the required parameter names, and the channels of one
+    ///     expected template, each as a documented <c>{ get; init; }</c>
+    ///     property. The class renders beside
+    ///     <c>NotificationRegistry.generated.cs</c> in the same module
+    ///     Notifications namespace and carries internal visibility.
     /// </summary>
     /// <param name="namespace">The C# namespace of the synced file, the module Notifications folder.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderExpectedTemplateDotnet(string @namespace)
     {
-        var lines = new List<string>
+        var classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "internal",
+            "NotificationExpectedTemplate",
+            "One expected notification template: its template key, its required parameter names, and its channels.",
+            ["/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>"],
+            [
+                new SyncNaming.DataClassProperty("TemplateKey", "templateKey", "string", "The declared template key."),
+                new SyncNaming.DataClassProperty("RequiredParameters", "requiredParameters", "IReadOnlyList<string>", "The required parameter names."),
+                new SyncNaming.DataClassProperty("Channels", "channels", "IReadOnlyList<string>", "The delivery channels."),
+            ]));
+        var usings = SyncNaming.TrimUsings(["System.Collections.Generic"], string.Join('\n', classLines), @namespace);
+
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
         {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-            "using System.Collections.Generic;",
-            "",
-            $"namespace {@namespace};",
-            "",
-            "/// <summary>One expected notification template: its template key, its required parameter names, and its channels.</summary>",
-            "/// <param name=\"TemplateKey\">The declared template key.</param>",
-            "/// <param name=\"RequiredParameters\">The required parameter names.</param>",
-            "/// <param name=\"Channels\">The delivery channels.</param>",
-            "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
-            "internal sealed record NotificationExpectedTemplate(string TemplateKey, IReadOnlyList<string> RequiredParameters, IReadOnlyList<string> Channels);",
-        };
-        return string.Join('\n', lines) + "\n";
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(classLines);
+
+        return SyncNaming.JoinLines(lines);
     }
 
     /// <summary>The collection expression literal of one string list as written in a generated registry entry.</summary>
@@ -643,6 +713,7 @@ static class NotificationsRenderer
         lines.Add("");
         lines.AddRange([
             "/// <summary>Structured assertions over the notification envelopes a test captured.</summary>",
+            "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
             "internal static class NotificationJournalAssertions",
             "{",
             "    /// <summary>Asserts exactly one captured envelope carries the template key and the deduplication key.</summary>",
@@ -881,7 +952,8 @@ static class NotificationsRenderer
                 field.CSharpType,
                 field.Identifies,
                 required,
-                SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken)));
+                SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken),
+                field.Meaning));
         }
 
         var names = parameters.Select(parameter => parameter.Name).ToList();
@@ -1657,13 +1729,13 @@ static partial class SyncPlan
 {
     /// <summary>
     ///     Collects generated typed notification files when linked: the notification
-    ///     record, its deduplication key builder and its dispatcher per notification
+    ///     class, its deduplication key builder and its dispatcher per notification
     ///     record, the module registry of expected templates with its standalone
-    ///     expected-template record file, and the journal
+    ///     expected-template class file, and the journal
     ///     assertions when a port stub path is configured. A notification whose
     ///     record refuses reports one error and emits nothing; a non-partial
     ///     hand-written notification suppresses its three files silently; a missing
-    ///     messenger interface still emits the record and the key builder while
+    ///     messenger interface still emits the class and the key builder while
     ///     reporting one error for the suppressed dispatchers.
     /// </summary>
     /// <param name="model">The built project model.</param>
@@ -1698,7 +1770,7 @@ static partial class SyncPlan
             }
             var moduleNamespace = SyncNaming.ResolveModule(target.Namespace, module);
             var pascal = SyncNaming.ModulePascal(name);
-            var typeName = pascal + "Notification";
+            var typeName = NotificationsRenderer.TypeNameOf(name);
 
             if (!NotificationsRenderer.TryBuildSpec(record, model, errors, out var spec, target) || spec is null)
             {

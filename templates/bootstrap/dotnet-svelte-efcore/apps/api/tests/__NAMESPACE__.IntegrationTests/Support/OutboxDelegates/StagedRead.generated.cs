@@ -12,4 +12,5 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 /// <param name="tenantId">The tenant to read for, or null to read every tenant.</param>
 /// <param name="cancellationToken">The cancellation token.</param>
 /// <returns>The staged envelopes as stored objects.</returns>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public delegate Task<IReadOnlyList<StagedEnvelope<object>>> StagedRead(string? tenantId, CancellationToken cancellationToken);

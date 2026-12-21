@@ -10,8 +10,17 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Holds.CancelHold.Inputs;
 
 /// <summary>Cancel hold.</summary>
-/// <param name="HoldId">The waiting hold the reader cancels.</param>
 /// <implements>use-case/lending.cancel-hold#inputs</implements>
 [MessageContract("lending.cancel-hold", 1)]
-internal sealed record CancelHoldCommand(
-    HoldId HoldId) : ICommand<CancelHoldCommandResult>;
+internal sealed class CancelHoldCommand : ICommand<CancelHoldCommandResult>
+{
+    /// <summary>Creates a new <see cref="CancelHoldCommand"/>.</summary>
+    /// <param name="holdId">The waiting hold the reader cancels.</param>
+    public CancelHoldCommand(HoldId holdId)
+    {
+        HoldId = holdId;
+    }
+
+    /// <summary>The waiting hold the reader cancels.</summary>
+    public HoldId HoldId { get; init; }
+}

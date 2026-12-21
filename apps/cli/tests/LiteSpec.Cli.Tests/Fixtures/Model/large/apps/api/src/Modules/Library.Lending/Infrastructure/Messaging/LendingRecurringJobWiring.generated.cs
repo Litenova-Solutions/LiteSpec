@@ -16,30 +16,61 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 
 namespace Library.Lending;
 
 /// <summary>The generated recurring job wiring of the lending module: its failure policies, job policies, and job registrations.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class LendingRecurringJobWiring
 {
     /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<LendingReactionFailurePolicyEntry> ReactionFailurePolicies = new List<LendingReactionFailurePolicyEntry>
+    public static readonly IReadOnlyList<LendingReactionFailurePolicyEntry> ReactionFailurePolicies =
+        new List<LendingReactionFailurePolicyEntry>
     {
-        new LendingReactionFailurePolicyEntry("job/lending.nightly-due-scan", "job", "retry", 3, TimeSpan.FromMinutes(5), TimeSpan.FromHours(1), "exponential", "dead-letter", TimeSpan.FromDays(1), "The loans stay on the list, and the next nightly run selects them again.", "entry-point/library-app", null),
-        new LendingReactionFailurePolicyEntry("reaction/lending.send-due-notice-on-loan-borrowed", "reaction", "retry", 5, TimeSpan.FromMinutes(1), TimeSpan.FromHours(1), "exponential", "dead-letter", TimeSpan.FromDays(1), "The notice is dropped and the drop is logged; the loan still shows its due date.", "entry-point/library-app", null),
+        new LendingReactionFailurePolicyEntry(
+            "job/lending.nightly-due-scan",
+            "job",
+            "retry",
+            3,
+            TimeSpan.FromMinutes(5),
+            TimeSpan.FromHours(1),
+            "exponential",
+            "dead-letter",
+            TimeSpan.FromDays(1),
+            "The loans stay on the list, and the next nightly run selects them again.",
+            "entry-point/library-app",
+            null),
+        new LendingReactionFailurePolicyEntry(
+            "reaction/lending.send-due-notice-on-loan-borrowed",
+            "reaction",
+            "retry",
+            5,
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromHours(1),
+            "exponential",
+            "dead-letter",
+            TimeSpan.FromDays(1),
+            "The notice is dropped and the drop is logged; the loan still shows its due date.",
+            "entry-point/library-app",
+            null),
     };
 
     /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>
     public static readonly IReadOnlyList<LendingRecurringJobPolicyEntry> RecurringJobPolicies = new List<LendingRecurringJobPolicyEntry>
     {
-        new LendingRecurringJobPolicyEntry("job/lending.nightly-due-scan", TimeSpan.FromDays(1), null, "Europe/Amsterdam", false, null, null),
+        new LendingRecurringJobPolicyEntry(
+            "job/lending.nightly-due-scan",
+            TimeSpan.FromDays(1),
+            null,
+            "Europe/Amsterdam",
+            false,
+            null,
+            null),
     };
 
     /// <summary>Configures the module recurring jobs and lease policies on the LiteBus command builder.</summary>

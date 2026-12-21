@@ -8,7 +8,8 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Domain.HealthChecks.States;
 
 /// <summary>The transition matrix of one health-check.</summary>
-public static class HealthCheckTransitions
+/// <implements>aggregate/health.health-check#transitions</implements>
+internal static class HealthCheckTransitions
 {
 
     /// <summary>Every declared state code of the health-check aggregate, in declaration order.</summary>

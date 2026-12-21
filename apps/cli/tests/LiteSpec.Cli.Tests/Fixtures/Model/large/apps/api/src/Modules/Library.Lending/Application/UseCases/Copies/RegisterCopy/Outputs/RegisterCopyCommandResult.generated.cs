@@ -7,7 +7,16 @@ using Library.Lending.Domain.Copies.Identifiers;
 namespace Library.Lending.Application.UseCases.Copies.RegisterCopy.Outputs;
 
 /// <summary>The copy is registered.</summary>
-/// <param name="CopyId">The identity of the copy.</param>
 /// <implements>use-case/lending.register-copy#outputs</implements>
-internal sealed record RegisterCopyCommandResult(
-    CopyId CopyId);
+internal sealed class RegisterCopyCommandResult
+{
+    /// <summary>Creates a new <see cref="RegisterCopyCommandResult"/>.</summary>
+    /// <param name="copyId">The identity of the copy.</param>
+    public RegisterCopyCommandResult(CopyId copyId)
+    {
+        CopyId = copyId;
+    }
+
+    /// <summary>The identity of the copy.</summary>
+    public CopyId CopyId { get; init; }
+}

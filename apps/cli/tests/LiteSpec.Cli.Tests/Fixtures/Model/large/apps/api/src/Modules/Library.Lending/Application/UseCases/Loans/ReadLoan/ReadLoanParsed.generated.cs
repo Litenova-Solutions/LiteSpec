@@ -7,5 +7,16 @@ using Library.Lending.Domain.Loans.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ReadLoan;
 
 /// <summary>The parsed, strongly typed inputs of Read Loan.</summary>
-/// <param name="LoanId">The parsed loan id value.</param>
-internal sealed record ReadLoanParsed(LoanId LoanId);
+/// <implements>use-case/lending.read-loan#parsed</implements>
+internal sealed class ReadLoanParsed
+{
+    /// <summary>Creates a new <see cref="ReadLoanParsed"/>.</summary>
+    /// <param name="loanId">The loan to read.</param>
+    public ReadLoanParsed(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The loan to read.</summary>
+    public LoanId LoanId { get; init; }
+}

@@ -250,6 +250,149 @@ public sealed class ArchitecturalSuffixAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS2061 accepts a port signature with a sealed class data carrier from an Events folder and no AggregateRoot base in reach.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2061 accepts a sealed class data carrier from an Events folder as a port parameter")]
+    public Task AcceptsASealedClassDataCarrierFromAnEventsFolderAsAPortParameter() =>
+        Verify.AnalyzerAsync<ArchitecturalSuffixAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Expenses/Events/ExpenseSubmitted.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Events;
+
+                    public sealed class ExpenseSubmitted
+                    {
+                        public int Step { get; init; }
+                    }
+                    """),
+                ("Claimwick.Spending/Ports/MailSender/IMailSender.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Events;
+
+                    namespace Claimwick.Spending.Ports.MailSender;
+
+                    public interface IMailSender
+                    {
+                        void Send(ExpenseSubmitted submitted);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2061 accepts a port signature with a sealed class domain event and no AggregateRoot base in reach.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2061 accepts a sealed class domain event as a port parameter")]
+    public Task AcceptsASealedClassDomainEventAsAPortParameter() =>
+        Verify.AnalyzerAsync<ArchitecturalSuffixAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", """
+                    namespace Claimwick.Spending.Domain;
+
+                    public interface IDomainEvent
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ExpenseSubmitted.cs", """
+                    using Claimwick.Spending.Domain;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class ExpenseSubmitted : IDomainEvent
+                    {
+                        public int Step { get; init; }
+                    }
+                    """),
+                ("Claimwick.Spending/Ports/MailSender/IMailSender.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Ports.MailSender;
+
+                    public interface IMailSender
+                    {
+                        void Send(ExpenseSubmitted submitted);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2061 reports a record standing in for an aggregate root as a port parameter when no AggregateRoot base is in reach.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2061 reports a record aggregate stand-in as a port parameter")]
+    public Task ReportsARecordAggregateStandInAsAPortParameter() =>
+        Verify.AnalyzerAsync<ArchitecturalSuffixAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed record Expense(int Step);
+                    """),
+                ("Claimwick.Spending/Ports/MailSender/IMailSender.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Ports.MailSender;
+
+                    public interface {|LS2061:IMailSender|}
+                    {
+                        void Send(Expense expense);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2061 reports a record struct standing in for an aggregate root as a port parameter when no AggregateRoot base is in reach.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2061 reports a record struct aggregate stand-in as a port parameter")]
+    public Task ReportsARecordStructAggregateStandInAsAPortParameter() =>
+        Verify.AnalyzerAsync<ArchitecturalSuffixAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public readonly record struct Expense(int Step);
+                    """),
+                ("Claimwick.Spending/Ports/MailSender/IMailSender.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Ports.MailSender;
+
+                    public interface {|LS2061:IMailSender|}
+                    {
+                        void Send(Expense expense);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2061 accepts a port signature with a sealed class aggregate part from an Entities folder and no AggregateRoot base in reach.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>
+    [Fact(DisplayName = "LS2061 accepts a sealed class aggregate part from an Entities folder as a port parameter")]
+    public Task AcceptsASealedClassAggregatePartFromAnEntitiesFolderAsAPortParameter() =>
+        Verify.AnalyzerAsync<ArchitecturalSuffixAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Expenses/Entities/ExpenseLine.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Entities;
+
+                    public sealed class ExpenseLine
+                    {
+                        public int Step { get; init; }
+                    }
+                    """),
+                ("Claimwick.Spending/Ports/MailSender/IMailSender.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Entities;
+
+                    namespace Claimwick.Spending.Ports.MailSender;
+
+                    public interface IMailSender
+                    {
+                        void Send(ExpenseLine line);
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS2061 accepts a read-model reader interface in its ReadModels folder.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/workspace/naming#use-architectural-suffixes</proves>

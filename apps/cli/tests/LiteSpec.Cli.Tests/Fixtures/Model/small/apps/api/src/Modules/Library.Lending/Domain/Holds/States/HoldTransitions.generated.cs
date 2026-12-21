@@ -8,7 +8,8 @@ using System.Collections.Generic;
 namespace Library.Lending.Domain.Holds.States;
 
 /// <summary>The transition matrix of one hold.</summary>
-public static class HoldTransitions
+/// <implements>aggregate/lending.hold#transitions</implements>
+internal static class HoldTransitions
 {
 
     /// <summary>Every declared state code of the hold aggregate, in declaration order.</summary>

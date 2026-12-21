@@ -22,7 +22,7 @@ public sealed class FactoryEnforcementMetaTests
     const string BorrowCopyPath = ".litespec/behavior/modules/lending/aggregates/loans/use-cases/borrow-copy/borrow-copy.yaml";
     const string BorrowCopyHandlerPath = "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/BorrowCopyCommandHandler.cs";
     const string BorrowCopyEndpointPath = "apps/api/src/Modules/Library.Lending/WebApi/Loans/BorrowCopy/BorrowCopyEndpoint.generated.cs";
-    const string LoanBorrowedEventPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedDomainEvent.cs";
+    const string LoanBorrowedEventPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedDomainEvent.generated.cs";
     const string LoanGeneratedPath = "apps/api/src/Modules/Library.Lending/Domain/Loans/Loan.generated.cs";
     const string LendingModulePath = "apps/api/src/Modules/Library.Lending/LendingModule.cs";
     const string LendingModuleWiringPath = "apps/api/src/Modules/Library.Lending/Application/Startup/LendingModuleWiring.generated.cs";
@@ -177,11 +177,11 @@ public sealed class FactoryEnforcementMetaTests
     public void UndeclaredEventPropertyReportsFieldDrift()
     {
         using var temp = ModelFixture.Prepare("small");
-        ReplaceInFile(
+        File.Delete(Path.Combine(temp.Path, LoanBorrowedEventPath.Replace('/', Path.DirectorySeparatorChar)));
+        Write(
             temp.Path,
-            LoanBorrowedEventPath,
-            "DateOnly DueDate)",
-            "DateOnly DueDate, string ShelfMark)");
+            "apps/api/src/Modules/Library.Lending/Domain/Loans/Events/LoanBorrowedDomainEvent.cs",
+            "namespace Library.Lending.Domain.Loans.Events;\n\n/// <implements>domain-event/loan.loan-borrowed</implements>\npublic sealed record LoanBorrowedDomainEvent(Guid LoanId, Guid CopyId, Guid ReaderId, DateOnly DueDate, string ShelfMark) : IDomainEvent;\n");
 
         var findings = FindingsOf(temp.Path);
 

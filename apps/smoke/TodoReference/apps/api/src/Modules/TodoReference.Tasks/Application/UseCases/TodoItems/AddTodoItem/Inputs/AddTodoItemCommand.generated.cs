@@ -11,18 +11,39 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.AddTodoItem.Inputs;
 
 /// <summary>Add Todo Item.</summary>
-/// <param name="TodoListId">The target todo list identifier.</param>
-/// <param name="Title">The todo item title.</param>
-/// <param name="Priority">Numeric priority from 1 to 5.</param>
-/// <param name="Tags">Optional list of tags for grouping items.</param>
 /// <implements>use-case/tasks.add-todo-item#inputs</implements>
 [MessageContract("tasks.add-todo-item", 1)]
-internal sealed record AddTodoItemCommand(
-    TodoListId TodoListId,
-    string Title,
-    int Priority,
-    IReadOnlyList<string>? Tags) : ICommand<AddTodoItemCommandResult>
+internal sealed class AddTodoItemCommand : ICommand<AddTodoItemCommandResult>
 {
+    /// <summary>Creates a new <see cref="AddTodoItemCommand"/>.</summary>
+    /// <param name="todoListId">The target todo list identifier.</param>
+    /// <param name="title">The todo item title.</param>
+    /// <param name="priority">Numeric priority from 1 to 5.</param>
+    /// <param name="tags">Optional list of tags for grouping items.</param>
+    public AddTodoItemCommand(
+        TodoListId todoListId,
+        string title,
+        int priority,
+        IReadOnlyList<string>? tags)
+    {
+        TodoListId = todoListId;
+        Title = title;
+        Priority = priority;
+        Tags = tags;
+    }
+
+    /// <summary>The target todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>The todo item title.</summary>
+    public string Title { get; init; }
+
+    /// <summary>Numeric priority from 1 to 5.</summary>
+    public int Priority { get; init; }
+
+    /// <summary>Optional list of tags for grouping items.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+
     /// <summary>The idempotency key the command declares.</summary>
     public string IdempotencyKey => $"{TodoListId}:{Title}";
 }

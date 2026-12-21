@@ -10,8 +10,17 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Loans.ReturnCopy.Inputs;
 
 /// <summary>Return copy.</summary>
-/// <param name="LoanId">The loan whose copy the reader returns.</param>
 /// <implements>use-case/lending.return-copy#inputs</implements>
 [MessageContract("lending.return-copy", 1)]
-internal sealed record ReturnCopyCommand(
-    LoanId LoanId) : ICommand<ReturnCopyCommandResult>;
+internal sealed class ReturnCopyCommand : ICommand<ReturnCopyCommandResult>
+{
+    /// <summary>Creates a new <see cref="ReturnCopyCommand"/>.</summary>
+    /// <param name="loanId">The loan whose copy the reader returns.</param>
+    public ReturnCopyCommand(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The loan whose copy the reader returns.</summary>
+    public LoanId LoanId { get; init; }
+}

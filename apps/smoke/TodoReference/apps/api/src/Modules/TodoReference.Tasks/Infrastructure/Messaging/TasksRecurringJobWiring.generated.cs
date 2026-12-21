@@ -12,12 +12,9 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using TodoReference.Tasks.Contracts.TodoItems.Events;
 using TodoReference.Tasks.Domain.TodoItems.Events;
 using TodoReference.Tasks.Infrastructure.Messaging;
@@ -25,11 +22,14 @@ using TodoReference.Tasks.Infrastructure.Messaging;
 namespace TodoReference.Tasks;
 
 /// <summary>The generated recurring job wiring of the tasks module: its failure policies, job policies, and job registrations.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class TasksRecurringJobWiring
 {
     /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<TasksReactionFailurePolicyEntry> ReactionFailurePolicies = new List<TasksReactionFailurePolicyEntry>
+    public static readonly IReadOnlyList<TasksReactionFailurePolicyEntry> ReactionFailurePolicies =
+        new List<TasksReactionFailurePolicyEntry>
     {
     };
 

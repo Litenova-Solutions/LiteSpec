@@ -7,6 +7,7 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Application.Notifications;
 
 /// <summary>The module-level registry of the notification templates the module declares.</summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class NotificationRegistry
 {
     /// <summary>Gets every notification template the module expects.</summary>

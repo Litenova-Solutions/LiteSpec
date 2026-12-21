@@ -12,11 +12,8 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using TodoReference.Tasks.Domain.TodoItems;
 using TodoReference.Tasks.Domain.TodoLists;
 using TodoReference.Tasks.Infrastructure.Persistence;
@@ -24,6 +21,8 @@ using TodoReference.Tasks.Infrastructure.Persistence;
 namespace TodoReference.Tasks;
 
 /// <summary>The generated refusal wiring of the tasks module: its refusal map, problem catalog, and refusal contributions.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class TasksRefusalWiring
 {
     /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
@@ -36,7 +35,8 @@ public static class TasksRefusalWiring
     {
     };
 
-    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>
+    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals
+    /// without hand-writing the map.</summary>
     /// <param name="registry">The refusal registry the host builds.</param>
     public static void AddTasksRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
     {

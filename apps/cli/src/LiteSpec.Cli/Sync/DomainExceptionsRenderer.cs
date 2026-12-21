@@ -17,48 +17,85 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class DomainExceptionsRenderer
 {
-    /// <summary>One refusal exception a rule declares: its rule, its refusal code and meaning, its class name, and its parameterized constructor values.</summary>
+    /// <summary>One refusal exception a rule declares: its rule, its refusal code and meaning, its class name, its parameterized constructor values, and its optional client-safe message texts.</summary>
     /// <param name="RuleId">The identifier of the rule the exception implements.</param>
     /// <param name="Code">The refusal code the rule names.</param>
     /// <param name="Meaning">What the refusal says to the caller.</param>
     /// <param name="ClassName">The exception class name: the root and the refusal name with the DomainException suffix.</param>
     /// <param name="Parameters">The parameterized constructor values the refusal declares, in declaration order; empty renders no parameterized constructor.</param>
+    /// <param name="Message">The optional client-safe message template the refusal declares, or null when it declares none.</param>
+    /// <param name="MessageWhenAbsent">The optional client-safe sentence the refusal declares for absent optional values, or null when it declares none.</param>
     public sealed record DomainExceptionShell(
         string RuleId,
         string Code,
         string Meaning,
         string ClassName,
-        IReadOnlyList<ExceptionParameter>? Parameters = null)
+        IReadOnlyList<ExceptionParameter>? Parameters = null,
+        string? Message = null,
+        string? MessageWhenAbsent = null)
     {
         /// <summary>Gets the parameterized constructor values, empty when the exception declares none.</summary>
         public IReadOnlyList<ExceptionParameter> ParameterList => Parameters ?? [];
+
+        /// <summary>Gets the client-safe sentence the exception carries: the absent-values sentence when declared, otherwise the client-safe message, or null when the refusal declares neither.</summary>
+        public string? SentenceText => MessageWhenAbsent ?? Message;
     }
 
-    /// <summary>One value a parameterized domain exception constructor takes: its parameter name as the refusal writes it, the C# type it renders as (suffixed with <c>?</c> when the refusal marks the value optional), and what the value says.</summary>
+    /// <summary>One value a parameterized domain exception constructor takes: its parameter name as the refusal writes it, the C# type it renders as (suffixed with <c>?</c> when the refusal marks the value optional), whether the value is required, and what the value says.</summary>
     /// <param name="Name">The parameter name, a C# identifier the refusal meaning names as <c>{name}</c>.</param>
     /// <param name="CSharpType">The C# type the parameter renders as, such as string or Guid, or the nullable form such as string? or Guid? when the value is optional.</param>
     /// <param name="Meaning">What the value says, from the refusal.</param>
-    public sealed record ExceptionParameter(string Name, string CSharpType, string Meaning);
+    /// <param name="Required">Whether the value is required; an optional value renders in the nullable form of its type.</param>
+    public sealed record ExceptionParameter(string Name, string CSharpType, string Meaning, bool Required = true);
 
     /// <summary>
     ///     Renders one exception as C#: an internal sealed class deriving from the
     ///     kernel DomainException the Kernel.Domain using imports, marked with the rule it
     ///     implements, whose constructors pass the refusal meaning to the base and which
-    ///     carries its refusal code as a direct override. The parameterless constructor
-    ///     initializes every non-nullable reference property it declares, so it never
-    ///     leaves one unassigned under nullable reference types.
+    ///     carries its refusal code as a direct override. A refusal declaring a client-safe
+    ///     message also carries that sentence as a constant and a <c>Detail()</c> method that
+    ///     formats the message with the invariant culture. When any declared value is required
+    ///     the exception declares only the parameterized constructor, so no constructor ever
+    ///     passes a raw <c>{name}</c> placeholder to the base; when every declared value is
+    ///     optional a parameterless constructor carries the fallback sentence instead.
     /// </summary>
     /// <param name="shell">The exception to render.</param>
     /// <param name="namespace">The C# namespace of the synced class.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(DomainExceptionShell shell, string @namespace)
     {
+        var parameters = shell.ParameterList;
+        var allOptional = parameters.Count > 0 && parameters.All(parameter => !parameter.Required || EffectiveTypeOf(parameter).EndsWith('?'));
+        var anyRequired = parameters.Any(parameter => parameter.Required && !EffectiveTypeOf(parameter).EndsWith('?'));
+        var sentence = shell.SentenceText is { Length: > 0 } sentenceText ? sentenceText : null;
+
+        var detailExpression = sentence is null
+            ? null
+            : shell.Message is { Length: > 0 } message
+                ? FormattedMessageOf(message, parameters, parameter => SyncNaming.SanitizeConstName(parameter.Name), invariant: true)
+                : $"\"{SyncNaming.EscapeLiteral(sentence)}\"";
+        var parameterizedBase = parameters.Count > 0
+            ? FormattedMessageOf(shell.Meaning, parameters, parameter => SyncNaming.EscapeIdentifier(parameter.Name), invariant: false)
+            : null;
+        var fallbackBase = "\"" + SyncNaming.EscapeLiteral(FallbackTextOf(shell)) + "\"";
+        var needsCulture = (parameterizedBase?.Contains("CultureInfo", StringComparison.Ordinal) ?? false)
+            || (detailExpression?.Contains("CultureInfo", StringComparison.Ordinal) ?? false);
+        var parameterlessEmitted = parameters.Count == 0 || (allOptional && !anyRequired);
+        var needsSystem = parameters.Any(parameter => BaseTypeOf(EffectiveTypeOf(parameter)) is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeSpan" or "DateTime")
+            || (detailExpression?.Contains("Convert.", StringComparison.Ordinal) ?? false)
+            || (parameterlessEmitted && parameters.Any(parameter => ParameterlessInitOf(EffectiveTypeOf(parameter))?.Contains("Array.", StringComparison.Ordinal) ?? false));
+
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal) { root + ".Kernel.Domain" };
 
-        if (shell.ParameterList.Any(parameter => BaseTypeOf(parameter.CSharpType) is "Guid" or "DateTimeOffset" or "DateOnly" or "TimeSpan" or "DateTime" or "byte[]"))
+        if (needsSystem)
         {
             usings.Add("System");
+        }
+
+        if (needsCulture)
+        {
+            usings.Add("System.Globalization");
         }
 
         var lines = new List<string>
@@ -79,35 +116,45 @@ static class DomainExceptionsRenderer
         lines.Add("");
 
         lines.AddRange(SyncNaming.XmlDocLines(shell.Meaning, ""));
-        lines.Add($"/// <implements>{SyncNaming.EscapeXml(shell.RuleId)}</implements>");
+        lines.Add(SyncNaming.ImplementsLine(SyncNaming.EscapeXml(shell.RuleId)));
         var escapedCode = SyncNaming.EscapeXml(shell.Code);
-        var escapedMeaning = SyncNaming.EscapeLiteral(shell.Meaning);
 
         string BaseCall(string messageExpression) => $"        : base({messageExpression})";
 
         lines.Add($"internal sealed class {shell.ClassName} : DomainException");
         lines.Add("{");
-        lines.Add("    /// <summary>The refusal code this exception carries.</summary>");
-        lines.Add($"    public override string Code => \"{SyncNaming.EscapeLiteral(shell.Code)}\";");
-        lines.Add("");
-        lines.Add($"    /// <summary>Creates the rejection for {escapedCode}.</summary>");
-        lines.Add($"    public {shell.ClassName}()");
-        lines.Add(BaseCall($"\"{escapedMeaning}\""));
-        lines.Add("    {");
 
-        foreach (var parameter in shell.ParameterList)
+        if (sentence is not null)
         {
-            if (ParameterlessInitOf(parameter.CSharpType) is { } init)
-            {
-                lines.Add($"        this.{SyncNaming.SanitizeConstName(parameter.Name)} = {init};");
-            }
+            lines.Add("    /// <summary>The client-safe refusal sentence.</summary>");
+            lines.Add($"    public const string Sentence = \"{SyncNaming.EscapeLiteral(sentence)}\";");
+            lines.Add("");
         }
 
-        lines.Add("    }");
+        lines.Add("    /// <summary>The refusal code this exception carries.</summary>");
+        lines.Add($"    public override string Code => \"{SyncNaming.EscapeLiteral(shell.Code)}\";");
 
-        if (shell.ParameterList.Count > 0)
+        if (parameters.Count == 0 || (allOptional && !anyRequired))
         {
-            var parameters = shell.ParameterList;
+            lines.Add("");
+            lines.Add($"    /// <summary>Creates the rejection for {escapedCode}.</summary>");
+            lines.Add($"    public {shell.ClassName}()");
+            lines.Add(BaseCall(parameters.Count == 0 ? $"\"{SyncNaming.EscapeLiteral(shell.Meaning)}\"" : fallbackBase));
+            lines.Add("    {");
+
+            foreach (var parameter in parameters)
+            {
+                if (ParameterlessInitOf(EffectiveTypeOf(parameter)) is { } init)
+                {
+                    lines.Add($"        this.{SyncNaming.SanitizeConstName(parameter.Name)} = {init};");
+                }
+            }
+
+            lines.Add("    }");
+        }
+
+        if (parameters.Count > 0)
+        {
             lines.Add("");
             lines.Add($"    /// <summary>Creates the rejection for {escapedCode} from its declared values.</summary>");
 
@@ -116,29 +163,85 @@ static class DomainExceptionsRenderer
                 lines.Add($"    /// <param name=\"{SyncNaming.EscapeXml(parameter.Name)}\">{SyncNaming.EscapeXml(parameter.Meaning)}</param>");
             }
 
-            var signature = string.Join(", ", parameters.Select(parameter => $"{parameter.CSharpType} {parameter.Name}"));
+            var signature = string.Join(", ", parameters.Select(parameter => $"{EffectiveTypeOf(parameter)} {SyncNaming.EscapeIdentifier(parameter.Name)}"));
             lines.Add($"    public {shell.ClassName}({signature})");
-            lines.Add(BaseCall(FormattedMessageOf(shell.Meaning, parameters)));
+            lines.Add(BaseCall(parameterizedBase!));
             lines.Add("    {");
 
             foreach (var parameter in parameters)
             {
-                lines.Add($"        this.{SyncNaming.SanitizeConstName(parameter.Name)} = {parameter.Name};");
+                lines.Add($"        this.{SyncNaming.SanitizeConstName(parameter.Name)} = {SyncNaming.EscapeIdentifier(parameter.Name)};");
             }
 
             lines.Add("    }");
+        }
 
+        if (sentence is not null && detailExpression is not null)
+        {
+            lines.Add("");
+            lines.Add("    /// <summary>The client-safe refusal detail.</summary>");
+            lines.Add("    public string Detail()");
+            lines.Add("    {");
+
+            if (shell.MessageWhenAbsent is { Length: > 0 })
+            {
+                foreach (var parameter in parameters.Where(parameter => !parameter.Required || EffectiveTypeOf(parameter).EndsWith('?')))
+                {
+                    lines.Add($"        if ({SyncNaming.SanitizeConstName(parameter.Name)} is null)");
+                    lines.Add("        {");
+                    lines.Add("            return Sentence;");
+                    lines.Add("        }");
+                }
+            }
+
+            lines.Add($"        return {detailExpression};");
+            lines.Add("    }");
+        }
+
+        if (parameters.Count > 0)
+        {
             foreach (var parameter in parameters)
             {
                 lines.Add("");
                 lines.AddRange(SyncNaming.XmlDocLines(parameter.Meaning.Length > 0 ? parameter.Meaning : parameter.Name, "    "));
-                lines.Add($"    public {parameter.CSharpType} {SyncNaming.SanitizeConstName(parameter.Name)} {{ get; }}");
+                lines.Add($"    public {EffectiveTypeOf(parameter)} {SyncNaming.SanitizeConstName(parameter.Name)} {{ get; init; }}");
             }
         }
 
         lines.Add("}");
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The C# type a parameter renders as: its declared type, with the nullable suffix when the refusal marks the value optional and the declared type is not nullable already.</summary>
+    /// <param name="parameter">The declared parameter.</param>
+    /// <returns>The rendered C# type text.</returns>
+    private static string EffectiveTypeOf(ExceptionParameter parameter) =>
+        !parameter.Required && !parameter.CSharpType.EndsWith('?') ? parameter.CSharpType + "?" : parameter.CSharpType;
+
+    /// <summary>The fallback sentence a parameterless constructor of an all-optional refusal passes to the base: the absent-values sentence or the client-safe message when either is declared, otherwise the refusal meaning, with every declared <c>{name}</c> placeholder removed so no raw placeholder reaches the base.</summary>
+    /// <param name="shell">The exception to render.</param>
+    /// <returns>The fallback sentence text.</returns>
+    private static string FallbackTextOf(DomainExceptionShell shell)
+    {
+        var text = shell.MessageWhenAbsent is { Length: > 0 } absent
+            ? absent
+            : shell.Message is { Length: > 0 } message
+                ? message
+                : shell.Meaning;
+        var names = new HashSet<string>(shell.ParameterList.Select(parameter => parameter.Name), StringComparer.Ordinal);
+
+        foreach (var name in names)
+        {
+            text = text.Replace("{" + name + "}", "", StringComparison.Ordinal);
+        }
+
+        while (text.Contains("  ", StringComparison.Ordinal))
+        {
+            text = text.Replace("  ", " ", StringComparison.Ordinal);
+        }
+
+        return text.Trim();
     }
 
     /// <summary>The type text without a trailing nullable suffix, such as Guid for Guid?.</summary>
@@ -166,13 +269,15 @@ static class DomainExceptionsRenderer
         };
     }
 
-    /// <summary>The base-call message expression of a parameterized constructor: the refusal meaning with each declared <c>{name}</c> placeholder replaced by its parameter and <c>{{</c> or <c>}}</c> escapes read as literal braces, as one escaped string concatenation.</summary>
-    /// <param name="meaning">The refusal meaning naming each parameter as <c>{name}</c>.</param>
+    /// <summary>A message template with each declared <c>{name}</c> placeholder replaced by the formatted accessor for its parameter and <c>{{</c> or <c>}}</c> escapes read as literal braces, as one escaped string concatenation.</summary>
+    /// <param name="template">The message template naming each parameter as <c>{name}</c>.</param>
     /// <param name="parameters">The declared parameters, by name.</param>
+    /// <param name="accessorOf">Reads the value expression of one parameter, a constructor parameter name or a property name.</param>
+    /// <param name="invariant">True when non-text values format with <c>CultureInfo.InvariantCulture</c> as the client-safe detail does; false passes constructor values through, formatting only dates.</param>
     /// <returns>The C# message expression text.</returns>
-    private static string FormattedMessageOf(string meaning, IReadOnlyList<ExceptionParameter> parameters)
+    private static string FormattedMessageOf(string template, IReadOnlyList<ExceptionParameter> parameters, Func<ExceptionParameter, string> accessorOf, bool invariant)
     {
-        var names = new HashSet<string>(parameters.Select(parameter => parameter.Name), StringComparer.Ordinal);
+        var byName = parameters.ToDictionary(parameter => parameter.Name, StringComparer.Ordinal);
         var parts = new List<string>();
         var literal = new System.Text.StringBuilder();
 
@@ -185,44 +290,79 @@ static class DomainExceptionsRenderer
             }
         }
 
-        for (var at = 0; at < meaning.Length; at++)
+        for (var at = 0; at < template.Length; at++)
         {
-            if (meaning[at] == '{' && at + 1 < meaning.Length && meaning[at + 1] == '{')
+            if (template[at] == '{' && at + 1 < template.Length && template[at + 1] == '{')
             {
                 literal.Append('{');
                 at++;
                 continue;
             }
 
-            if (meaning[at] == '}' && at + 1 < meaning.Length && meaning[at + 1] == '}')
+            if (template[at] == '}' && at + 1 < template.Length && template[at + 1] == '}')
             {
                 literal.Append('}');
                 at++;
                 continue;
             }
 
-            if (meaning[at] == '{')
+            if (template[at] == '{')
             {
-                var end = meaning.IndexOf('}', at + 1);
+                var end = template.IndexOf('}', at + 1);
 
-                if (end > at + 1 && names.Contains(meaning.Substring(at + 1, end - at - 1)))
+                if (end > at + 1 && byName.TryGetValue(template.Substring(at + 1, end - at - 1), out var parameter))
                 {
                     FlushLiteral();
-                    parts.Add(meaning.Substring(at + 1, end - at - 1));
+                    parts.Add(FormattedValueOf(accessorOf(parameter), parameter, invariant));
                     at = end;
                     continue;
                 }
             }
 
-            literal.Append(meaning[at]);
+            literal.Append(template[at]);
         }
 
         FlushLiteral();
 
-        return parts.Count == 0 ? "\"" + SyncNaming.EscapeLiteral(meaning) + "\"" : string.Join(" + ", parts);
+        return parts.Count == 0 ? "\"" + SyncNaming.EscapeLiteral(template) + "\"" : string.Join(" + ", parts);
     }
 
-    /// <summary>The parameterized constructor values of one refusal: its declared parameters with C# types taken from the refusal's typed fields when the refusal file states them and string otherwise. A refusal declaring no parameters resolves no values.</summary>
+    /// <summary>The message expression fragment one value contributes: a date formatted as <c>yyyy-MM-dd</c> with the invariant culture in both modes, every other non-text value formatted with the invariant culture in the detail mode and passed through in the constructor mode, and a nullable value reading as empty text when absent so string concatenation never leaks a raw placeholder.</summary>
+    /// <param name="accessor">The value expression text, a constructor parameter name or a property name.</param>
+    /// <param name="parameter">The declared parameter the value belongs to.</param>
+    /// <param name="invariant">True for the client-safe detail mode; false for the constructor base mode.</param>
+    /// <returns>The C# expression text for the value in a concatenation.</returns>
+    private static string FormattedValueOf(string accessor, ExceptionParameter parameter, bool invariant)
+    {
+        var renderedType = EffectiveTypeOf(parameter);
+        var baseType = BaseTypeOf(renderedType);
+        var nullable = renderedType.EndsWith('?');
+
+        if (baseType == "DateOnly")
+        {
+            return nullable
+                ? $"({accessor}?.ToString(\"yyyy-MM-dd\", CultureInfo.InvariantCulture) ?? \"\")"
+                : $"{accessor}.ToString(\"yyyy-MM-dd\", CultureInfo.InvariantCulture)";
+        }
+
+        if (!invariant || baseType is "string" or "byte[]")
+        {
+            return accessor;
+        }
+
+        if (baseType == "DateTimeOffset")
+        {
+            return nullable
+                ? $"({accessor} is {{ }} value ? value.ToString(\"O\", CultureInfo.InvariantCulture) : \"\")"
+                : $"{accessor}.ToString(\"O\", CultureInfo.InvariantCulture)";
+        }
+
+        return nullable
+            ? $"({accessor} is {{ }} value ? Convert.ToString(value, CultureInfo.InvariantCulture) : \"\")"
+            : $"Convert.ToString({accessor}, CultureInfo.InvariantCulture) ?? \"\"";
+    }
+
+    /// <summary>The parameterized constructor values of one refusal: each declared parameter with the C# type its declared contract type resolves to (the refusal field type when the parameter declares only the default text type and a field states one, string otherwise) and the nullable form when the parameter is optional. A refusal declaring no parameters resolves no values.</summary>
     /// <param name="entry">The declared refusal entry.</param>
     /// <returns>The resolved parameters in declaration order.</returns>
     private static List<ExceptionParameter> ResolveParameters(RefusalEntry entry)
@@ -242,14 +382,16 @@ static class DomainExceptionsRenderer
                 continue;
             }
 
-            var type = fieldTypes.TryGetValue(parameter.Name, out var fieldType) ? fieldType : "string";
+            var declaredType = ContractTypeOf(parameter.Type.Length > 0 ? parameter.Type : "text");
+            var type = declaredType == "string" && fieldTypes.TryGetValue(parameter.Name, out var fieldType) ? fieldType : declaredType;
+            var required = parameter.Required && !optionalNames.Contains(parameter.Name);
 
-            if (optionalNames.Contains(parameter.Name) && !type.EndsWith('?'))
+            if (!required && !type.EndsWith('?'))
             {
                 type += "?";
             }
 
-            parameters.Add(new ExceptionParameter(parameter.Name, type, parameter.Meaning));
+            parameters.Add(new ExceptionParameter(parameter.Name, type, parameter.Meaning, required));
         }
 
         return parameters;
@@ -381,10 +523,12 @@ static class DomainExceptionsRenderer
 
     /// <summary>
     ///     The exception class name of a refusal: the singular aggregate root and the refusal
-    ///     name in PascalCase with the DomainException suffix, the refusal name alone when it
-    ///     already opens with the root, such as LoanNotActiveDomainException for
-    ///     loan-not-active. A plural aggregate folder name passed as the root, such as loans,
-    ///     reads in the singular, so the class never opens with the folder name.
+    ///     name joined in PascalCase with overlapping seam words deduplicated, plus the
+    ///     DomainException suffix, such as BankStatementAlreadyImportedDomainException for
+    ///     bank-statement with statement-already-imported and
+    ///     IcpDeclarationRecordedDomainException for icp-declaration with icp-recorded.
+    ///     A plural aggregate folder name passed as the root, such as loans, reads in the
+    ///     singular, so the class never opens with the folder name.
     /// </summary>
     /// <param name="root">The aggregate root name, in either number.</param>
     /// <param name="refusalName">The refusal name after its module home.</param>
@@ -394,11 +538,7 @@ static class DomainExceptionsRenderer
         var refusal = SyncNaming.ConstName(refusalName);
         var prefix = SyncNaming.ConstName(SingularKebab(root));
 
-        var named = prefix.Length == 0 || refusal.StartsWith(prefix, StringComparison.Ordinal)
-            ? refusal
-            : prefix + refusal;
-
-        return named + "DomainException";
+        return SyncNaming.JoinPascalNames(prefix, refusal) + "DomainException";
     }
 
     /// <summary>The singular kebab-case form of an aggregate name in either number: loans reads loan, people reads person, policies reads policy, and charts-of-accounts reads chart-of-accounts.</summary>
@@ -552,7 +692,9 @@ static class DomainExceptionsRenderer
                 code,
                 entry.Meaning,
                 NameOf(singular, refusalName),
-                ResolveParameters(entry))));
+                ResolveParameters(entry),
+                entry.Message,
+                entry.MessageWhenAbsent)));
         }
 
         foreach (var (module, plural, shell) in shells
@@ -571,42 +713,47 @@ static class DomainExceptionsRenderer
                 "Domain",
                 plural,
                 "Exceptions");
-            if (!SyncPlan.CurrentOptions.BypassSuppression
-                && HasHandWrittenException(folder, shell))
+            var generatedPath = Path.Combine(folder, $"{shell.ClassName}.generated.cs");
+
+            if (FindHandWrittenConflict(folder, shell) is { } conflictPath)
             {
-                continue;
+                SyncPlan.RecordAudit(new SyncPlan.SyncAuditEntry(
+                    "domain-exceptions",
+                    module,
+                    shell.RuleId,
+                    Path.GetRelativePath(model.Config.Root, generatedPath).Replace('\\', '/'),
+                    "suppressed",
+                    Path.GetRelativePath(model.Config.Root, conflictPath).Replace('\\', '/'),
+                    "handwritten-exception",
+                    $"A hand-written exception file declares '{shell.ClassName}' in the generated-only Exceptions folder; the generated exception is still emitted and the hand-written file must be removed."));
             }
 
             var @namespace = SyncNaming.ResolveModule(target.Namespace, module)
                 + ".Domain." + plural + ".Exceptions";
 
             files.Add(new SyncPlan.SyncedFile(
-                Path.Combine(folder, $"{shell.ClassName}.generated.cs"),
+                generatedPath,
                 RenderDotnet(shell, @namespace)));
         }
     }
 
     /// <summary>
-    ///     Whether a hand-written exception file anywhere under the aggregate Exceptions
-    ///     folder suppresses the generated shell of one refusal. A declaration suppresses
-    ///     the shell when it cannot be replaced by the generated class without losing
-    ///     hand-written behavior: it declares a parameterized constructor, such as custom
-    ///     context arguments, or it does not carry the refusal code as an override returning
-    ///     the shell code. A complete hand-written exception with no parameterized
-    ///     constructor that already overrides <c>Code</c> with the shell code does not
-    ///     suppress generation, so its generated shell stands beside it and no
-    ///     sync-suppressed finding names the pair. A parameterless declaration with no
-    ///     <c>Code</c> override suppresses the shell, so no second declaration of the
-    ///     sealed, non-partial class is generated beside it.
+    ///     The first hand-written file under the aggregate Exceptions folder, at any depth,
+    ///     that declares the exception class one refusal shell would generate. The Exceptions
+    ///     folder is flat and generated-only, so any such hand-written declaration conflicts
+    ///     with the canonical generated file: generation still emits the generated file and
+    ///     the caller records the conflict through the sync audit sink, so litespec check
+    ///     reports the hand-written file loudly instead of a generated shell silently
+    ///     disappearing beside it.
     /// </summary>
     /// <param name="exceptionsFolder">The aggregate Exceptions folder the generated exception file would land in.</param>
     /// <param name="shell">The exception shell a generated file would declare.</param>
-    /// <returns>True when a non-generated file under the folder declares a suppressing exception class; otherwise false.</returns>
-    private static bool HasHandWrittenException(string exceptionsFolder, DomainExceptionShell shell)
+    /// <returns>The full path of the conflicting hand-written file, or null when none declares the class.</returns>
+    private static string? FindHandWrittenConflict(string exceptionsFolder, DomainExceptionShell shell)
     {
         if (!Directory.Exists(exceptionsFolder))
         {
-            return false;
+            return null;
         }
 
         try
@@ -634,102 +781,16 @@ static class DomainExceptionsRenderer
                 foreach (var declaration in CSharpSyntaxTree.ParseText(text).GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
                 {
                     if (declaration.Parent is not TypeDeclarationSyntax
-                        && string.Equals(declaration.Identifier.ValueText, shell.ClassName, StringComparison.Ordinal)
-                        && SuppressesShell(declaration, shell.Code))
+                        && string.Equals(declaration.Identifier.ValueText, shell.ClassName, StringComparison.Ordinal))
                     {
-                        return true;
+                        return file;
                     }
                 }
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            return false;
-        }
-
-        return false;
-    }
-
-    /// <summary>Whether one hand-written exception declaration suppresses its generated shell: it declares a parameterized constructor a generated shell cannot replace, or it does not carry the refusal code as an override returning the shell code.</summary>
-    /// <param name="declaration">The hand-written exception type declaration.</param>
-    /// <param name="code">The refusal code the generated shell carries.</param>
-    /// <returns>True when the declaration suppresses the generated shell; otherwise false.</returns>
-    private static bool SuppressesShell(TypeDeclarationSyntax declaration, string code)
-    {
-        var hasParameterizedCtor = declaration.Members
-            .OfType<ConstructorDeclarationSyntax>()
-            .Any(ctor => ctor.ParameterList.Parameters.Count > 0)
-            || (declaration.ParameterList is { Parameters.Count: > 0 });
-
-        return hasParameterizedCtor || !CarriesCode(declaration, code);
-    }
-
-    /// <summary>Whether one hand-written exception declaration carries the refusal code as an override property returning the code as a string literal.</summary>
-    /// <param name="declaration">The hand-written exception type declaration.</param>
-    /// <param name="code">The refusal code to match.</param>
-    /// <returns>True when a <c>Code</c> override returns the refusal code literal; otherwise false.</returns>
-    private static bool CarriesCode(TypeDeclarationSyntax declaration, string code)
-    {
-        foreach (var property in declaration.Members.OfType<PropertyDeclarationSyntax>())
-        {
-            if (!string.Equals(property.Identifier.ValueText, "Code", StringComparison.Ordinal)
-                || !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.OverrideKeyword)))
-            {
-                continue;
-            }
-
-            if (string.Equals(StringLiteralOf(property), code, StringComparison.Ordinal))
-            {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
-    /// <summary>The string literal a property returns through an expression body or a getter return, unwrapping parentheses, or null when it returns no single string literal.</summary>
-    /// <param name="property">The property declaration to read.</param>
-    /// <returns>The returned string literal value, or null when the property returns no single string literal.</returns>
-    private static string? StringLiteralOf(PropertyDeclarationSyntax property)
-    {
-        if (property.ExpressionBody is { } expressionBody)
-        {
-            return StringLiteralOf(expressionBody.Expression);
-        }
-
-        var getter = property.AccessorList?.Accessors
-            .FirstOrDefault(accessor => accessor.Keyword.IsKind(SyntaxKind.GetKeyword));
-
-        if (getter is null)
-        {
             return null;
-        }
-
-        if (getter.ExpressionBody is { } getterBody)
-        {
-            return StringLiteralOf(getterBody.Expression);
-        }
-
-        var returnStatement = getter.Body?.Statements.OfType<ReturnStatementSyntax>().FirstOrDefault();
-
-        return returnStatement?.Expression is { } returned ? StringLiteralOf(returned) : null;
-    }
-
-    /// <summary>The string literal value of one expression, unwrapping parentheses, or null when the expression is not a single string literal.</summary>
-    /// <param name="expression">The expression to read.</param>
-    /// <returns>The string literal value, or null when the expression is not a single string literal.</returns>
-    private static string? StringLiteralOf(ExpressionSyntax expression)
-    {
-        var current = expression;
-
-        while (current is ParenthesizedExpressionSyntax parenthesized)
-        {
-            current = parenthesized.Expression;
-        }
-
-        if (current is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.StringLiteralExpression))
-        {
-            return literal.Token.ValueText;
         }
 
         return null;

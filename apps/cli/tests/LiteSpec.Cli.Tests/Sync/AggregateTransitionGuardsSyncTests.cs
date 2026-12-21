@@ -89,7 +89,7 @@ public sealed class AggregateTransitionGuardsSyncTests
             "",
             "namespace Library.Lending.Domain.Loans;",
             "",
-            "/// <summary>Loan.</summary>",
+            "/// <summary>The loan aggregate root.</summary>",
             "/// <implements>aggregate/lending.loan</implements>",
             "internal sealed partial class Loan : AggregateRoot<LoanId>",
             "{",
@@ -462,9 +462,10 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
-    ///     Sync emits standalone sealed records in the Values folder for object-typed and
+    ///     Sync emits standalone sealed classes in the Values folder for object-typed and
     ///     row-list data entries, references them unqualified from the root, brings the
-    ///     nested field usings into the standalone files, and produces a partial aggregate
+    ///     nested field usings into the standalone files, marks each class with the
+    ///     aggregate <c>#data</c> trace mark, and produces a partial aggregate
     ///     that compiles and runs cleanly.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
@@ -547,46 +548,110 @@ public sealed class AggregateTransitionGuardsSyncTests
         var rowFile = Path.Combine(valuesFolder, "LoanHoldHistoryRow.generated.cs");
         var metadataFile = Path.Combine(valuesFolder, "LoanMetadataData.generated.cs");
         var addressFile = Path.Combine(valuesFolder, "LoanPickupNoticeDataDeliveryAddressData.generated.cs");
-        Assert.True(File.Exists(noticeFile), "pickup notice standalone record file");
-        Assert.True(File.Exists(rowFile), "hold history standalone record file");
-        Assert.True(File.Exists(metadataFile), "metadata standalone record file");
-        Assert.True(File.Exists(addressFile), "delivery address standalone record file");
+        Assert.True(File.Exists(noticeFile), "pickup notice standalone class file");
+        Assert.True(File.Exists(rowFile), "hold history standalone class file");
+        Assert.True(File.Exists(metadataFile), "metadata standalone class file");
+        Assert.True(File.Exists(addressFile), "delivery address standalone class file");
 
         var noticeText = File.ReadAllText(noticeFile);
         Assert.Contains("namespace Library.Lending.Domain.Loans.Values;", noticeText);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", noticeText);
         Assert.Contains(
             "/// <summary>The pickup notice for the loan.</summary>\n"
-            + "internal sealed record LoanPickupNoticeData(\n"
-            + "    CopyId CopyId,\n"
-            + "    string? Note,\n"
-            + "    LoanPickupNoticeDataDeliveryAddressData? DeliveryAddress);",
+            + "/// <implements>aggregate/lending.loan#data</implements>\n"
+            + "internal sealed class LoanPickupNoticeData\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"LoanPickupNoticeData\"/>.</summary>\n"
+            + "    /// <param name=\"copyId\">The copy id.</param>\n"
+            + "    /// <param name=\"note\">The note.</param>\n"
+            + "    /// <param name=\"deliveryAddress\">The delivery address for the pickup notice.</param>\n"
+            + "    public LoanPickupNoticeData(\n"
+            + "        CopyId copyId,\n"
+            + "        string? note,\n"
+            + "        LoanPickupNoticeDataDeliveryAddressData? deliveryAddress)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        Note = note;\n"
+            + "        DeliveryAddress = deliveryAddress;\n"
+            + "    }\n"
+            + "\n"
+            + "    /// <summary>The copy id.</summary>\n"
+            + "    public CopyId CopyId { get; init; }\n"
+            + "\n"
+            + "    /// <summary>The note.</summary>\n"
+            + "    public string? Note { get; init; }\n"
+            + "\n"
+            + "    /// <summary>The delivery address for the pickup notice.</summary>\n"
+            + "    public LoanPickupNoticeDataDeliveryAddressData? DeliveryAddress { get; init; }",
             noticeText);
-        Assert.Equal(1, noticeText.Split("internal sealed record").Length - 1);
+        Assert.Equal(1, noticeText.Split("internal sealed class").Length - 1);
+        Assert.DoesNotContain("sealed record", noticeText, StringComparison.Ordinal);
+        Assert.DoesNotContain("<summary>LoanPickupNoticeData.</summary>", noticeText, StringComparison.Ordinal);
 
         var rowText = File.ReadAllText(rowFile);
         Assert.Contains("using System;", rowText);
         Assert.Contains(
             "/// <summary>The recorded hold events for the loan.</summary>\n"
-            + "internal sealed record LoanHoldHistoryRow(\n"
-            + "    DateTimeOffset RecordedAt,\n"
-            + "    string? Reason);",
+            + "/// <implements>aggregate/lending.loan#data</implements>\n"
+            + "internal sealed class LoanHoldHistoryRow\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"LoanHoldHistoryRow\"/>.</summary>\n"
+            + "    /// <param name=\"recordedAt\">The recorded at.</param>\n"
+            + "    /// <param name=\"reason\">The reason.</param>\n"
+            + "    public LoanHoldHistoryRow(\n"
+            + "        DateTimeOffset recordedAt,\n"
+            + "        string? reason)\n"
+            + "    {\n"
+            + "        RecordedAt = recordedAt;\n"
+            + "        Reason = reason;\n"
+            + "    }\n"
+            + "\n"
+            + "    /// <summary>The recorded at.</summary>\n"
+            + "    public DateTimeOffset RecordedAt { get; init; }\n"
+            + "\n"
+            + "    /// <summary>The reason.</summary>\n"
+            + "    public string? Reason { get; init; }",
             rowText);
+        Assert.DoesNotContain("sealed record", rowText, StringComparison.Ordinal);
 
         var metadataText = File.ReadAllText(metadataFile);
         Assert.Contains(
             "/// <summary>Extra loan metadata.</summary>\n"
-            + "internal sealed record LoanMetadataData;",
+            + "/// <implements>aggregate/lending.loan#data</implements>\n"
+            + "internal sealed class LoanMetadataData\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"LoanMetadataData\"/>.</summary>\n"
+            + "    public LoanMetadataData()\n"
+            + "    {\n"
+            + "    }",
             metadataText);
+        Assert.DoesNotContain("sealed record", metadataText, StringComparison.Ordinal);
 
         var addressText = File.ReadAllText(addressFile);
         Assert.Contains(
             "/// <summary>The delivery address for the pickup notice.</summary>\n"
-            + "internal sealed record LoanPickupNoticeDataDeliveryAddressData(\n"
-            + "    string City,\n"
-            + "    string? Postcode);",
+            + "/// <implements>aggregate/lending.loan#data</implements>\n"
+            + "internal sealed class LoanPickupNoticeDataDeliveryAddressData\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"LoanPickupNoticeDataDeliveryAddressData\"/>.</summary>\n"
+            + "    /// <param name=\"city\">The city.</param>\n"
+            + "    /// <param name=\"postcode\">The postcode.</param>\n"
+            + "    public LoanPickupNoticeDataDeliveryAddressData(\n"
+            + "        string city,\n"
+            + "        string? postcode)\n"
+            + "    {\n"
+            + "        City = city;\n"
+            + "        Postcode = postcode;\n"
+            + "    }\n"
+            + "\n"
+            + "    /// <summary>The city.</summary>\n"
+            + "    public string City { get; init; }\n"
+            + "\n"
+            + "    /// <summary>The postcode.</summary>\n"
+            + "    public string? Postcode { get; init; }",
             addressText);
-        Assert.Equal(1, addressText.Split("internal sealed record").Length - 1);
+        Assert.Equal(1, addressText.Split("internal sealed class").Length - 1);
+        Assert.DoesNotContain("sealed record", addressText, StringComparison.Ordinal);
 
         var handWritten = """
             using System;
@@ -648,9 +713,124 @@ public sealed class AggregateTransitionGuardsSyncTests
     }
 
     /// <summary>
+    ///     Sync carries an authored <c>meaning</c> of a nested scalar field into both
+    ///     the constructor parameter and the property summary of its hoisted class,
+    ///     states the <c>Data</c> and <c>Row</c> suffixes of hoisted type names once
+    ///     when the field name already ends with them, and joins the holding prefix
+    ///     to the nested segment without repeating a shared seam word.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncWritesNestedRecordsWithAuthoredScalarMeaningsAndDeduplicatedHoistedNames()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var aggregate = Path.Combine(
+            temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "aggregate.yaml");
+        RestoreOverdueLoanState(temp.Path);
+        File.AppendAllText(
+            aggregate,
+            """
+
+            data:
+            - name: loanPickupNotice
+              meaning: The pickup notice for the loan.
+              classification: internal
+              type: object
+              required: false
+              fields:
+              - name: deskNote
+                meaning: The desk note kept with the pickup notice.
+                classification: internal
+                type: text
+                required: true
+              - name: copyId
+                type: id
+                identifies: aggregate/lending.copy
+                required: true
+            - name: loanData
+              meaning: The extra loan data.
+              classification: internal
+              type: object
+              required: false
+              fields:
+              - name: shelfMark
+                meaning: The shelf mark kept with the loan data.
+                classification: internal
+                type: text
+                required: true
+            - name: loanOpenItemRows
+              meaning: The open item rows for the loan.
+              classification: internal
+              type: list
+              required: true
+              items:
+                fields:
+                - name: openedItem
+                  meaning: The item opened in the loan open item row.
+                  classification: internal
+                  type: text
+                  required: true
+                - name: note
+                  type: text
+                  required: false
+            """);
+        RemoveHandWrittenRoot(temp.Path, "Loans", "Loan.cs");
+        DeleteGeneratedRootCompanion(temp.Path, "Loans", "Loan.generated.cs");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+
+        var loanFile = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Loan.generated.cs");
+        var text = File.ReadAllText(loanFile);
+        Assert.Contains("public LoanPickupNoticeData? LoanPickupNotice { get; private set; }", text);
+        Assert.Contains("public LoanData? LoanData { get; private set; }", text);
+        Assert.Contains("public IReadOnlyList<LoanOpenItemRow> LoanOpenItemRows { get; private set; } = [];", text);
+        Assert.DoesNotContain("LoanLoan", text);
+        Assert.DoesNotContain("LoanDataData", text);
+        Assert.DoesNotContain("OpenItemRowRow", text);
+
+        var valuesFolder = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Loans", "Values");
+        var noticeFile = Path.Combine(valuesFolder, "LoanPickupNoticeData.generated.cs");
+        var dataFile = Path.Combine(valuesFolder, "LoanData.generated.cs");
+        var rowFile = Path.Combine(valuesFolder, "LoanOpenItemRow.generated.cs");
+        Assert.True(File.Exists(noticeFile), "pickup notice standalone class file");
+        Assert.True(File.Exists(dataFile), "loan data standalone class file");
+        Assert.True(File.Exists(rowFile), "open item row standalone class file");
+
+        var noticeText = File.ReadAllText(noticeFile);
+        Assert.Contains("<param name=\"deskNote\">The desk note kept with the pickup notice.</param>", noticeText);
+        Assert.Contains(
+            "/// <summary>The desk note kept with the pickup notice.</summary>\n"
+            + "    public string DeskNote { get; init; }",
+            noticeText);
+        Assert.DoesNotContain("<param name=\"deskNote\">The desk note.</param>", noticeText);
+
+        var dataText = File.ReadAllText(dataFile);
+        Assert.Contains("internal sealed class LoanData\n", dataText);
+        Assert.Contains("<param name=\"shelfMark\">The shelf mark kept with the loan data.</param>", dataText);
+        Assert.Contains(
+            "/// <summary>The shelf mark kept with the loan data.</summary>\n"
+            + "    public string ShelfMark { get; init; }",
+            dataText);
+
+        var rowText = File.ReadAllText(rowFile);
+        Assert.Contains("internal sealed class LoanOpenItemRow\n", rowText);
+        Assert.Contains("<param name=\"openedItem\">The item opened in the loan open item row.</param>", rowText);
+        Assert.Contains(
+            "/// <summary>The item opened in the loan open item row.</summary>\n"
+            + "    public string OpenedItem { get; init; }",
+            rowText);
+
+        Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
+    }
+
+    /// <summary>
     ///     The root companion renders a nested data property with its hoisted standalone
-    ///     type name and no nested record declaration, and the standalone record renders
-    ///     as one top-level record in the Values namespace.
+    ///     type name and no nested class declaration, and the standalone class renders
+    ///     as one top-level sealed class in the Values namespace.
     /// </summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -694,16 +874,67 @@ public sealed class AggregateTransitionGuardsSyncTests
             nestedFields,
             "The pickup notice for the loan.",
             "Library.Lending.Domain.Loans.Values",
-            ["System", "Library.Lending.Domain.Copies.Identifiers"]);
+            ["System", "Library.Lending.Domain.Copies.Identifiers"],
+            "aggregate/lending.loan");
 
         Assert.Contains("namespace Library.Lending.Domain.Loans.Values;", standalone);
         Assert.Contains(
             "/// <summary>The pickup notice for the loan.</summary>\n"
-            + "internal sealed record LoanPickupNoticeData(\n"
-            + "    CopyId CopyId,\n"
-            + "    string? Note);",
+            + "/// <implements>aggregate/lending.loan#data</implements>\n"
+            + "internal sealed class LoanPickupNoticeData\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"LoanPickupNoticeData\"/>.</summary>\n"
+            + "    /// <param name=\"copyId\">The copy id.</param>\n"
+            + "    /// <param name=\"note\">The note.</param>\n"
+            + "    public LoanPickupNoticeData(\n"
+            + "        CopyId copyId,\n"
+            + "        string? note)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        Note = note;\n"
+            + "    }\n"
+            + "\n"
+            + "    /// <summary>The copy id.</summary>\n"
+            + "    public CopyId CopyId { get; init; }\n"
+            + "\n"
+            + "    /// <summary>The note.</summary>\n"
+            + "    public string? Note { get; init; }",
             standalone);
+        Assert.DoesNotContain("sealed record", standalone, StringComparison.Ordinal);
         Assert.DoesNotContain('\r', standalone);
+    }
+
+    /// <summary>
+    ///     A hoisted data class stated with a bare type name summary renders a composed
+    ///     non-placeholder summary, carries the aggregate <c>#data</c> trace mark, trims
+    ///     the unused System using, and renders an empty class with a parameterless
+    ///     constructor.
+    /// </summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HoistedDataClassReplacesBareTypeNameSummaryWithComposedSummary()
+    {
+        var text = AggregateTransitionGuardsRenderer.RenderNestedRecordDotnet(
+            "LoanPickupNoticeData",
+            [],
+            "LoanPickupNoticeData.",
+            "Library.Lending.Domain.Loans.Values",
+            ["System"],
+            "aggregate/lending.loan");
+
+        Assert.Contains("/// <summary>One loan pickup notice entry.</summary>", text);
+        Assert.Contains("/// <implements>aggregate/lending.loan#data</implements>", text);
+        Assert.Contains("internal sealed class LoanPickupNoticeData\n{", text);
+        Assert.Contains(
+            "    /// <summary>Creates a new <see cref=\"LoanPickupNoticeData\"/>.</summary>\n"
+            + "    public LoanPickupNoticeData()\n"
+            + "    {\n"
+            + "    }",
+            text);
+        Assert.DoesNotContain("<summary>LoanPickupNoticeData.</summary>", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("using System;", text, StringComparison.Ordinal);
+        Assert.DoesNotContain('\r', text);
     }
 
     /// <summary>

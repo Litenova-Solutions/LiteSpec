@@ -12,9 +12,9 @@ using Microsoft.CodeAnalysis.Text;
 namespace LiteSpec.Analyzers.Tests.Traceability;
 
 /// <summary>
-///     Tests for LS5015, the fail-loud layer classification of code files, with the structured
-///     project claim reading, the Contracts event exclusion, and the shared layer mapping
-///     that feed it.
+///     Tests for LS5015, the fail-loud layer classification of code files, and LS3011, the
+///     comment-only husk ban, with the structured project claim reading, the Contracts event
+///     exclusion, and the shared layer mapping that feed them.
 /// </summary>
 public sealed class UnclassifiedCodeFileAnalyzerTests
 {
@@ -363,6 +363,153 @@ public sealed class UnclassifiedCodeFileAnalyzerTests
         Assert.True(FileScope.For(compilation, options, layer => layer == ArchitectureLayer.Domain).AppliesTo(type!));
         Assert.False(FileScope.For(compilation, options, layer => layer == ArchitectureLayer.Infrastructure).AppliesTo(type!));
     }
+
+    /// <summary>LS3011 reports a comment-only file in a Domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports a comment-only file in a Domain folder")]
+    public Task ReportsACommentOnlyFileInADomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "{|LS3011:|}// The expense record lands here.\nnamespace Claimwick.Spending;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 reports a file with only regular using directives in a Domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports a file with only regular using directives in a Domain folder")]
+    public Task ReportsAFileWithOnlyRegularUsingsInADomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "{|LS3011:|}using System;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 accepts an assembly-attribute-only file in a Domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 accepts an assembly-attribute-only file in a Domain folder")]
+    public Task AcceptsAnAssemblyAttributeOnlyFileInADomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "[assembly: System.Reflection.AssemblyVersion(\"1.0.0\")]\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 accepts a global-using-only file and a GlobalUsings file in a Domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 accepts a global-using-only file in a Domain folder")]
+    public Task AcceptsAGlobalUsingOnlyFileInADomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Expense.cs",
+                    "global using System;\n"),
+                ("Claimwick.Spending/Domain/GlobalUsings.cs",
+                    "global using System.Threading.Tasks;\n"),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 reports an assembly-attribute file that also declares a namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports an assembly-attribute file that also declares a namespace")]
+    public Task ReportsAnAssemblyAttributeFileWithANamespaceDeclaration() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "{|LS3011:|}[assembly: System.Reflection.AssemblyVersion(\"1.0.0\")]\nnamespace Claimwick.Spending;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 reports an assembly-attribute file that also carries a top-level statement.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports an assembly-attribute file that also carries a top-level statement")]
+    public Task ReportsAnAssemblyAttributeFileWithATopLevelStatement() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "{|LS3011:|}[assembly: System.Reflection.AssemblyVersion(\"1.0.0\")]\nSystem.Console.WriteLine(\"ready\");\n")],
+            assemblyName: "Claimwick.Spending",
+            outputKind: Microsoft.CodeAnalysis.OutputKind.ConsoleApplication);
+
+    /// <summary>LS3011 reports a global-using file that also declares a namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports a global-using file that also declares a namespace")]
+    public Task ReportsAGlobalUsingFileWithANamespaceDeclaration() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "{|LS3011:|}global using System;\nnamespace Claimwick.Spending;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 reports a global-using file that also carries a top-level statement.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports a global-using file that also carries a top-level statement")]
+    public Task ReportsAGlobalUsingFileWithATopLevelStatement() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "{|LS3011:|}global using System;\nSystem.Console.WriteLine(\"ready\");\n")],
+            assemblyName: "Claimwick.Spending",
+            outputKind: Microsoft.CodeAnalysis.OutputKind.ConsoleApplication);
+
+    /// <summary>LS3011 accepts a delegate-only file in a Domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 accepts a delegate-only file in a Domain folder")]
+    public Task AcceptsADelegateOnlyFileInADomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "namespace Claimwick.Spending;\n\ninternal delegate void ExpenseRecorded(int expenseId);\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 accepts a comment-only generated sync file in a Domain folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 accepts a comment-only generated sync file in a Domain folder")]
+    public Task AcceptsACommentOnlyGeneratedSyncFileInADomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.generated.cs",
+                "// <auto-generated/>\nnamespace Claimwick.Spending;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 reports a comment-only file in a test folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 reports a comment-only file in a test folder")]
+    public Task ReportsACommentOnlyFileInATestFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending.Tests/Expenses/ExpenseTests.cs",
+                "{|LS3011:|}// The expense scenario lands here.\nnamespace Claimwick.Spending.Tests;\n")],
+            assemblyName: "Claimwick.Spending.Tests");
+
+    /// <summary>LS3011 stays silent on a linked file outside the project root.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 stays silent on a linked file outside the project root")]
+    public Task StaysSilentForACommentOnlyLinkedFileOutsideTheProjectRoot() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("/shared/Helpers/Expense.cs",
+                "// The expense record lands here.\nnamespace Claimwick.Spending;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS5015 alone reports a comment-only file in a lowercase domain folder, which resolves to no layer.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS5015 alone reports a comment-only file in a lowercase domain folder")]
+    public Task ReportsOnlyLS5015ForACommentOnlyFileInALowercaseDomainFolder() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/domain/Expense.cs",
+                "{|LS5015:|}// The expense record lands here.\nnamespace Claimwick.Spending;\n")],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS3011 stays silent on a Domain husk when Implementation follows the project's own practice.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 stays silent on a Domain husk with an own implementation")]
+    public Task StaysSilentForADomainHuskWithAnOwnImplementation() =>
+        Verify.AnalyzerWithRecordsAsync<UnclassifiedCodeFileAnalyzer>(
+            [("Claimwick.Spending/Domain/Expense.cs",
+                "// The expense record lands here.\nnamespace Claimwick.Spending;\n")],
+            [("Claimwick/.litespec/project.yaml", OwnImplementationProject)],
+            assemblyName: "Claimwick.Spending");
 
     /// <summary>Builds analyzer options from an optional project file text and build properties.</summary>
     /// <param name="projectYaml">The project file text, or null for none.</param>

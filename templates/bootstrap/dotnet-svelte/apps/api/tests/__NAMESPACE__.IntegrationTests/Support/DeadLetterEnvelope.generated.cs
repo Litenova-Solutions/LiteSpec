@@ -7,10 +7,47 @@ using System;
 namespace __NAMESPACE__.IntegrationTests.Support;
 
 /// <summary>One integration event the outbox set aside after its delivery attempts ran out.</summary>
-/// <param name="MessageId">The outbox message identifier.</param>
-/// <param name="ContractName">The dead-lettered event contract name.</param>
-/// <param name="TenantId">The tenant the event belongs to, or null for a single-tenant run.</param>
-/// <param name="AttemptCount">How many delivery attempts the dead letter has used.</param>
-/// <param name="LastError">The last delivery error text, or null when none was recorded.</param>
-/// <param name="Payload">The dead-lettered event payload, or null when it no longer reads.</param>
-public sealed record DeadLetterEnvelope<TEvent>(Guid MessageId, string ContractName, string? TenantId, int AttemptCount, string? LastError, TEvent? Payload);
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class DeadLetterEnvelope<TEvent>
+{
+    /// <summary>Creates a new <see cref="DeadLetterEnvelope{TEvent}"/>.</summary>
+    /// <param name="messageId">The outbox message identifier.</param>
+    /// <param name="contractName">The dead-lettered event contract name.</param>
+    /// <param name="tenantId">The tenant the event belongs to, or null for a single-tenant run.</param>
+    /// <param name="attemptCount">How many delivery attempts the dead letter has used.</param>
+    /// <param name="lastError">The last delivery error text, or null when none was recorded.</param>
+    /// <param name="payload">The dead-lettered event payload, or null when it no longer reads.</param>
+    public DeadLetterEnvelope(
+        Guid messageId,
+        string contractName,
+        string? tenantId,
+        int attemptCount,
+        string? lastError,
+        TEvent? payload)
+    {
+        MessageId = messageId;
+        ContractName = contractName;
+        TenantId = tenantId;
+        AttemptCount = attemptCount;
+        LastError = lastError;
+        Payload = payload;
+    }
+
+    /// <summary>The outbox message identifier.</summary>
+    public Guid MessageId { get; init; }
+
+    /// <summary>The dead-lettered event contract name.</summary>
+    public string ContractName { get; init; }
+
+    /// <summary>The tenant the event belongs to, or null for a single-tenant run.</summary>
+    public string? TenantId { get; init; }
+
+    /// <summary>How many delivery attempts the dead letter has used.</summary>
+    public int AttemptCount { get; init; }
+
+    /// <summary>The last delivery error text, or null when none was recorded.</summary>
+    public string? LastError { get; init; }
+
+    /// <summary>The dead-lettered event payload, or null when it no longer reads.</summary>
+    public TEvent? Payload { get; init; }
+}

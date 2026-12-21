@@ -3,12 +3,13 @@ using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 
-/// <summary>LS2026: two use case folders of one module declare no record with the same name and members.</summary>
+/// <summary>LS2026: two homes of one module declare no data model class or record with the same name and members.</summary>
 /// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DuplicateModelAnalyzer : LayerAnalyzer
@@ -41,25 +42,25 @@ public sealed class DuplicateModelAnalyzer : LayerAnalyzer
     /// <param name="map">The architectural home of every source file.</param>
     private static void Analyze(CompilationAnalysisContext context, FileScope scope, CodeMap map)
     {
-        var records = new List<INamedTypeSymbol>();
-        CollectTypes(context.Compilation.Assembly.GlobalNamespace, records);
+        var models = new List<INamedTypeSymbol>();
+        CollectTypes(context.Compilation.Assembly.GlobalNamespace, models);
 
-        var groups = new Dictionary<string, List<UseCaseRecord>>(StringComparer.Ordinal);
-        foreach (var record in records)
+        var groups = new Dictionary<string, List<UseCaseModel>>(StringComparer.Ordinal);
+        foreach (var model in models)
         {
-            if (!IsUseCaseRecord(record, scope, map))
+            if (!IsDataModel(model, scope, map, out var home))
             {
                 continue;
             }
 
-            var key = KeyOf(record, map);
+            var key = KeyOf(model, map);
             if (!groups.TryGetValue(key, out var group))
             {
-                group = new List<UseCaseRecord>();
+                group = new List<UseCaseModel>();
                 groups[key] = group;
             }
 
-            group.Add(new UseCaseRecord(record, FirstSourceFile(record)!, map.UseCaseOf(FirstSourceFile(record)!)!));
+            group.Add(new UseCaseModel(model, FirstSourceFile(model)!, home));
         }
 
         foreach (var group in groups.Values)
@@ -74,25 +75,25 @@ public sealed class DuplicateModelAnalyzer : LayerAnalyzer
                 var files = string.Compare(left.File, right.File, StringComparison.Ordinal);
                 return files != 0
                     ? files
-                    : left.Record.Locations[0].SourceSpan.Start.CompareTo(right.Record.Locations[0].SourceSpan.Start);
+                    : left.Model.Locations[0].SourceSpan.Start.CompareTo(right.Model.Locations[0].SourceSpan.Start);
             });
 
             var keeper = group[0];
-            var fix = FixOf(keeper.Record, map, context.Compilation);
+            var fix = FixOf(keeper.Model, map, context.Compilation);
             for (var index = 1; index < group.Count; index++)
             {
                 var duplicate = group[index];
-                if (duplicate.UseCase.Equals(keeper.UseCase, StringComparison.Ordinal))
+                if (duplicate.Home.Equals(keeper.Home, StringComparison.Ordinal))
                 {
                     continue;
                 }
 
                 context.ReportDiagnostic(Diagnostic.Create(
                     Descriptors.LS2026,
-                    duplicate.Record.Locations[0],
-                    duplicate.Record.Name,
-                    CodeMap.FolderName(duplicate.UseCase),
-                    CodeMap.FolderName(keeper.UseCase),
+                    duplicate.Model.Locations[0],
+                    duplicate.Model.Name,
+                    CodeMap.FolderName(duplicate.Home),
+                    CodeMap.FolderName(keeper.Home),
                     fix));
             }
         }
@@ -158,41 +159,106 @@ public sealed class DuplicateModelAnalyzer : LayerAnalyzer
         return null;
     }
 
-    /// <summary>Returns true when the type is a record declared in a use case folder; otherwise false.</summary>
-    /// <param name="record">The type under inspection.</param>
+    /// <summary>Returns true when the type is a data model class or record in a message, DTO, value or use case folder; otherwise false.</summary>
+    /// <param name="model">The type under inspection.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     /// <param name="map">The architectural home of every source file.</param>
-    /// <returns>True when the record sits in a use case of a production layer.</returns>
-    private static bool IsUseCaseRecord(INamedTypeSymbol record, FileScope scope, CodeMap map)
+    /// <param name="home">The home key holding the model: its use case, aggregate or folder.</param>
+    /// <returns>True when the model is a duplicate candidate.</returns>
+    private static bool IsDataModel(INamedTypeSymbol model, FileScope scope, CodeMap map, out string home)
     {
-        if (!record.IsRecord || record.IsImplicitlyDeclared || record.DeclaringSyntaxReferences.Length == 0)
+        home = string.Empty;
+        if (model.TypeKind != TypeKind.Class || model.IsImplicitlyDeclared || model.DeclaringSyntaxReferences.Length == 0)
         {
             return false;
         }
 
-        return scope.AppliesTo(record)
-            && FirstSourceFile(record) is string file
-            && map.UseCaseOf(file) is not null;
+        if (!scope.AppliesTo(model) || FirstSourceFile(model) is not string file)
+        {
+            return false;
+        }
+
+        var kind = KindReader.KindOf(model, KindContext.Empty, ProjectOf(map.LayerOf(file), scope.AssemblyName));
+        var useCase = map.UseCaseOf(file);
+        if (useCase is not null && kind is null)
+        {
+            home = NormalizeHome(useCase);
+            return true;
+        }
+
+        if (kind is not (CodeKind.InputPart or CodeKind.OutputPart or CodeKind.TransportPart or CodeKind.AggregatePart))
+        {
+            return false;
+        }
+
+        home = useCase is not null ? NormalizeHome(useCase) : map.AggregateOf(file) ?? FolderPathOf(file);
+        return true;
+    }
+
+    /// <summary>Returns the project name the kind reader checks the symbol against, from its layer.</summary>
+    /// <param name="layer">The architecture layer of the file declaring the model.</param>
+    /// <param name="assemblyName">The assembly name that names the module or modules project.</param>
+    /// <returns>The project name.</returns>
+    private static string ProjectOf(ArchitectureLayer layer, string assemblyName) =>
+        layer switch
+        {
+            ArchitectureLayer.Domain => "Domain",
+            ArchitectureLayer.Application => "Application",
+            ArchitectureLayer.Ports => "Ports",
+            ArchitectureLayer.Infrastructure => "Infrastructure",
+            ArchitectureLayer.WebApi => "WebApi",
+            ArchitectureLayer.Worker => "Worker",
+            ArchitectureLayer.Mcp => "Mcp",
+            ArchitectureLayer.ReadModels => "ReadModels",
+            ArchitectureLayer.Test => "Test",
+            _ => assemblyName,
+        };
+
+    /// <summary>Returns the home key without a trailing message, DTO or value part folder, so parts of one use case share one home.</summary>
+    /// <param name="home">The home key holding the model.</param>
+    /// <returns>The normalized home key.</returns>
+    private static string NormalizeHome(string home)
+    {
+        var slash = home.LastIndexOf('/');
+        if (slash < 0)
+        {
+            return home;
+        }
+
+        var last = home.Substring(slash + 1);
+        return last is "Inputs" or "Outputs" or "Requests" or "Responses" or "Models" or "Values"
+            ? home.Substring(0, slash)
+            : home;
+    }
+
+    /// <summary>Returns the folder path holding the file.</summary>
+    /// <param name="file">The source file path.</param>
+    /// <returns>The folder path, or the file path when it holds no folder.</returns>
+    private static string FolderPathOf(string file)
+    {
+        var normalized = file.Replace('\\', '/');
+        var slash = normalized.LastIndexOf('/');
+        return slash < 0 ? normalized : normalized.Substring(0, slash);
     }
 
     /// <summary>Returns the group key: the module, the simple name and the member signature.</summary>
-    /// <param name="record">The type under inspection.</param>
+    /// <param name="model">The type under inspection.</param>
     /// <param name="map">The architectural home of every source file.</param>
     /// <returns>The group key.</returns>
-    private static string KeyOf(INamedTypeSymbol record, CodeMap map)
+    private static string KeyOf(INamedTypeSymbol model, CodeMap map)
     {
-        var file = FirstSourceFile(record);
+        var file = FirstSourceFile(model);
         var module = file is null ? string.Empty : map.ModuleOf(file) ?? string.Empty;
-        return module + "|" + record.Name + "|" + SignatureOf(record);
+        return module + "|" + model.Name + "|" + SignatureOf(model);
     }
 
     /// <summary>Returns the member signature: the sorted instance properties and fields with their types.</summary>
-    /// <param name="record">The type under inspection.</param>
+    /// <param name="model">The type under inspection.</param>
     /// <returns>The member signature.</returns>
-    private static string SignatureOf(INamedTypeSymbol record)
+    private static string SignatureOf(INamedTypeSymbol model)
     {
         var members = new List<string>();
-        foreach (var member in record.GetMembers())
+        foreach (var member in model.GetMembers())
         {
             if (member.IsStatic)
             {
@@ -288,27 +354,27 @@ public sealed class DuplicateModelAnalyzer : LayerAnalyzer
         return null;
     }
 
-    /// <summary>One record declared in a use case folder: its symbol, file and use case key.</summary>
-    private sealed class UseCaseRecord
+    /// <summary>One data model declared in a message, DTO, value or use case folder: its symbol, file and home key.</summary>
+    private sealed class UseCaseModel
     {
-        /// <summary>Initializes a new instance of the <see cref="UseCaseRecord"/> class.</summary>
-        /// <param name="record">The record symbol.</param>
-        /// <param name="file">The source file declaring the record.</param>
-        /// <param name="useCase">The use case key holding the file.</param>
-        public UseCaseRecord(INamedTypeSymbol record, string file, string useCase)
+        /// <summary>Initializes a new instance of the <see cref="UseCaseModel"/> class.</summary>
+        /// <param name="model">The model symbol.</param>
+        /// <param name="file">The source file declaring the model.</param>
+        /// <param name="home">The home key holding the file.</param>
+        public UseCaseModel(INamedTypeSymbol model, string file, string home)
         {
-            Record = record;
+            Model = model;
             File = file;
-            UseCase = useCase;
+            Home = home;
         }
 
-        /// <summary>Gets the record symbol.</summary>
-        public INamedTypeSymbol Record { get; }
+        /// <summary>Gets the model symbol.</summary>
+        public INamedTypeSymbol Model { get; }
 
-        /// <summary>Gets the source file declaring the record.</summary>
+        /// <summary>Gets the source file declaring the model.</summary>
         public string File { get; }
 
-        /// <summary>Gets the use case key holding the file.</summary>
-        public string UseCase { get; }
+        /// <summary>Gets the home key holding the file.</summary>
+        public string Home { get; }
     }
 }

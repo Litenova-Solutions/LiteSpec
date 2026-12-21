@@ -4,7 +4,8 @@ title: Has one home shelf
 kind: invariant
 statement: A copy has one home shelf.
 governs:
-- aggregate/lending.copy
+- use-case/lending.register-copy
+refusal: refusal/lending.copy-already-registered
 basedOn: []
 fulfills:
 - requirement/borrowing.copy-shelf-home

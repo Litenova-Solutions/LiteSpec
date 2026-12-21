@@ -10,10 +10,24 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Copies.RegisterCopy.Inputs;
 
 /// <summary>Register copy.</summary>
-/// <param name="CopyId">The identity of the copy the librarian registers.</param>
-/// <param name="Shelf">The home shelf where the copy belongs.</param>
 /// <implements>use-case/lending.register-copy#inputs</implements>
 [MessageContract("lending.register-copy", 1)]
-internal sealed record RegisterCopyCommand(
-    CopyId CopyId,
-    string Shelf) : ICommand<RegisterCopyCommandResult>;
+internal sealed class RegisterCopyCommand : ICommand<RegisterCopyCommandResult>
+{
+    /// <summary>Creates a new <see cref="RegisterCopyCommand"/>.</summary>
+    /// <param name="copyId">The identity of the copy the librarian registers.</param>
+    /// <param name="shelf">The home shelf where the copy belongs.</param>
+    public RegisterCopyCommand(
+        CopyId copyId,
+        string shelf)
+    {
+        CopyId = copyId;
+        Shelf = shelf;
+    }
+
+    /// <summary>The identity of the copy the librarian registers.</summary>
+    public CopyId CopyId { get; init; }
+
+    /// <summary>The home shelf where the copy belongs.</summary>
+    public string Shelf { get; init; }
+}

@@ -9,6 +9,8 @@ using System.Collections.Generic;
 namespace TodoReference.Tasks;
 
 /// <summary>The generated message contracts of the tasks module, in identifier order.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class TasksMessageContracts
 {
     /// <summary>Every message contract the module publishes, in identifier order.</summary>

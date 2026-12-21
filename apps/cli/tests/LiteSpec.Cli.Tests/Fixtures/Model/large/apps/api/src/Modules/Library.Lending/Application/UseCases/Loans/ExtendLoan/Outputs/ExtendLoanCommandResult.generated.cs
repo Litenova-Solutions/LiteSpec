@@ -7,7 +7,16 @@ using Library.Lending.Domain.Loans.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
 
 /// <summary>The loan is extended.</summary>
-/// <param name="LoanId">The identity of the loan.</param>
 /// <implements>use-case/lending.extend-loan#outputs</implements>
-internal sealed record ExtendLoanCommandResult(
-    LoanId LoanId);
+internal sealed class ExtendLoanCommandResult
+{
+    /// <summary>Creates a new <see cref="ExtendLoanCommandResult"/>.</summary>
+    /// <param name="loanId">The identity of the loan.</param>
+    public ExtendLoanCommandResult(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The identity of the loan.</summary>
+    public LoanId LoanId { get; init; }
+}

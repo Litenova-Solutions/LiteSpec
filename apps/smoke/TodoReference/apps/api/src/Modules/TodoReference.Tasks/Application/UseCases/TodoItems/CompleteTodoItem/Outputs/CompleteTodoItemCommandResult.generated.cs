@@ -8,11 +8,29 @@ using TodoReference.Tasks.Domain.TodoItems.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.CompleteTodoItem.Outputs;
 
 /// <summary>Complete Todo Item.</summary>
-/// <param name="TodoItemId">The completed todo item identifier.</param>
-/// <param name="State">The Completed state code.</param>
-/// <param name="CompletedAt">The persisted completion timestamp.</param>
 /// <implements>use-case/tasks.complete-todo-item#outputs</implements>
-internal sealed record CompleteTodoItemCommandResult(
-    TodoItemId TodoItemId,
-    string State,
-    DateTimeOffset CompletedAt);
+internal sealed class CompleteTodoItemCommandResult
+{
+    /// <summary>Creates a new <see cref="CompleteTodoItemCommandResult"/>.</summary>
+    /// <param name="todoItemId">The completed todo item identifier.</param>
+    /// <param name="state">The Completed state code.</param>
+    /// <param name="completedAt">The persisted completion timestamp.</param>
+    public CompleteTodoItemCommandResult(
+        TodoItemId todoItemId,
+        string state,
+        DateTimeOffset completedAt)
+    {
+        TodoItemId = todoItemId;
+        State = state;
+        CompletedAt = completedAt;
+    }
+
+    /// <summary>The completed todo item identifier.</summary>
+    public TodoItemId TodoItemId { get; init; }
+
+    /// <summary>The Completed state code.</summary>
+    public string State { get; init; }
+
+    /// <summary>The persisted completion timestamp.</summary>
+    public DateTimeOffset CompletedAt { get; init; }
+}

@@ -1,9 +1,11 @@
+using System.Text.Json;
 using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Sync;
 using LiteSpec.Cli.Tests.Model;
 using LiteSpec.Cli.Tests.Support;
+using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
@@ -135,7 +137,9 @@ public sealed class CastSyncTests
         Assert.Contains("#endif", cs, StringComparison.Ordinal);
         Assert.Contains("<development-shortcut>", cs, StringComparison.Ordinal);
         Assert.Contains("namespace Library.Platform.Http;", cs, StringComparison.Ordinal);
-        Assert.Contains("internal static class CastData", cs, StringComparison.Ordinal);
+        Assert.Contains("public static class CastData", cs, StringComparison.Ordinal);
+        Assert.Contains("<follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", cs, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal static class CastData", cs, StringComparison.Ordinal);
         Assert.Contains("public const string? Today = \"2027-01-12\";", cs, StringComparison.Ordinal);
         Assert.Contains("public const string? TimeZone = \"Europe/Amsterdam\";", cs, StringComparison.Ordinal);
         Assert.DoesNotContain("sealed record", cs, StringComparison.Ordinal);
@@ -169,33 +173,44 @@ public sealed class CastSyncTests
         string ContentOf(string fileName) =>
             castFiles.Single(file => string.Equals(Path.GetFileName(file.AbsolutePath), fileName, StringComparison.Ordinal)).Content;
 
-        Assert.Contains("internal sealed record CastFact(string Term, string Value);", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public sealed class CastFact\n{", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public string Term { get; init; }", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public string Value { get; init; }", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("<follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record CastFact", ContentOf("CastFact.generated.cs"), StringComparison.Ordinal);
 
         var castParty = ContentOf("CastParty.generated.cs");
-        Assert.Contains("internal sealed record CastParty(", castParty, StringComparison.Ordinal);
+        Assert.Contains("public sealed class CastParty\n{", castParty, StringComparison.Ordinal);
+        Assert.Contains("public IReadOnlyList<CastFact> Facts { get; init; }", castParty, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record CastParty", castParty, StringComparison.Ordinal);
         Assert.Contains("public string? Fact(string termId)", castParty, StringComparison.Ordinal);
         Assert.Contains("public IReadOnlyList<string> FactsOf(string termId)", castParty, StringComparison.Ordinal);
-        Assert.Contains("internal sealed record CastPerson(", ContentOf("CastPerson.generated.cs"), StringComparison.Ordinal);
-        Assert.Contains("internal sealed record CastOccasion(", ContentOf("CastOccasion.generated.cs"), StringComparison.Ordinal);
-        Assert.Contains("internal sealed record CastFigure(", ContentOf("CastFigure.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public sealed class CastPerson\n{", ContentOf("CastPerson.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public string? PartyId { get; init; }", ContentOf("CastPerson.generated.cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record", ContentOf("CastPerson.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public sealed class CastOccasion\n{", ContentOf("CastOccasion.generated.cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record", ContentOf("CastOccasion.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public sealed class CastFigure\n{", ContentOf("CastFigure.generated.cs"), StringComparison.Ordinal);
+        Assert.Contains("public decimal? Amount { get; init; }", ContentOf("CastFigure.generated.cs"), StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed record", ContentOf("CastFigure.generated.cs"), StringComparison.Ordinal);
 
         var castParties = ContentOf("CastParties.generated.cs");
-        Assert.Contains("internal static class CastParties", castParties, StringComparison.Ordinal);
+        Assert.Contains("public static class CastParties", castParties, StringComparison.Ordinal);
         Assert.Contains("public static readonly CastParty FixtureLibrary =", castParties, StringComparison.Ordinal);
         Assert.Contains("new CastFact(\"term/branch-code\", \"LIB-01\")", castParties, StringComparison.Ordinal);
 
         var castPeople = ContentOf("CastPeople.generated.cs");
-        Assert.Contains("internal static class CastPeople", castPeople, StringComparison.Ordinal);
+        Assert.Contains("public static class CastPeople", castPeople, StringComparison.Ordinal);
         Assert.Contains("public static readonly CastPerson AvaPatel =", castPeople, StringComparison.Ordinal);
         Assert.Contains("\"ava-patel\"", castPeople, StringComparison.Ordinal);
         Assert.Contains("public static readonly IReadOnlyList<CastPerson> All = [AvaPatel];", castPeople, StringComparison.Ordinal);
 
         var castOccasions = ContentOf("CastOccasions.generated.cs");
-        Assert.Contains("internal static class CastOccasions", castOccasions, StringComparison.Ordinal);
+        Assert.Contains("public static class CastOccasions", castOccasions, StringComparison.Ordinal);
         Assert.Contains("public static readonly CastOccasion WinterBorrowing =", castOccasions, StringComparison.Ordinal);
 
         var castFigures = ContentOf("CastFigures.generated.cs");
-        Assert.Contains("internal static class CastFigures", castFigures, StringComparison.Ordinal);
+        Assert.Contains("public static class CastFigures", castFigures, StringComparison.Ordinal);
         Assert.Contains("12.50m", castFigures, StringComparison.Ordinal);
         Assert.Contains("14m", castFigures, StringComparison.Ordinal);
         Assert.Contains("10.5m", castFigures, StringComparison.Ordinal);
@@ -236,6 +251,28 @@ public sealed class CastSyncTests
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
         var placementFindings = Checker.Check(model).Findings.Where(f => f.Code == "code-placement-drift").ToList();
         Assert.DoesNotContain(placementFindings, f => f.Path.Contains("dev", StringComparison.Ordinal));
+    }
+
+    /// <summary>A cast figures render with many entries wraps the <c>All</c> list one entry per line, so no generated line runs long.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "cast figures wraps a long All list one entry per line")]
+    public void CastFiguresRenderWrapsLongAllList()
+    {
+        var figures = Enumerable.Range(1, 60)
+            .Select(index => new Record
+            {
+                Type = "figure",
+                Id = $"figure/figure-{index:D2}",
+                Raw = JsonElement.Parse("""{"title": "Figure", "value": {"money": {"amount": "1.50", "currency": "EUR"}}}"""),
+            })
+            .ToList();
+
+        var text = CastRenderer.RenderCastFiguresDotnet(figures, "Library.Platform.Http");
+
+        Assert.Contains("public static class CastFigures", text, StringComparison.Ordinal);
+        Assert.Contains("public static readonly IReadOnlyList<CastFigure> All =\n    [\n        Figure01,\n        Figure02,", text, StringComparison.Ordinal);
+        Assert.Contains("        Figure60,\n    ];", text, StringComparison.Ordinal);
+        Assert.All(text.Split('\n'), line => Assert.True(line.Length <= 140, line));
     }
 
     /// <summary>Sync emits no cast files and does not crash when the project declares no cast record.</summary>

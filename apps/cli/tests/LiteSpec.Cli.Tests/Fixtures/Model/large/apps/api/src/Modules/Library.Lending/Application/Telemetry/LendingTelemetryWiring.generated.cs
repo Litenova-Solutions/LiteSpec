@@ -8,7 +8,11 @@ using System.Diagnostics;
 
 namespace Library.Lending;
 
-/// <summary>The record-tagged OpenTelemetry wiring for the lending module: stamps use case, rules, and refusal attributes onto mediation spans and counters.</summary>
+/// <summary>The record-tagged OpenTelemetry wiring for the lending module:
+/// stamps use case, rules, and refusal attributes onto mediation spans and counters.
+/// </summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class LendingTelemetryWiring
 {
     /// <summary>The activity and counter attribute that names the use case record.</summary>
@@ -21,7 +25,8 @@ public static class LendingTelemetryWiring
     public const string RefusalAttribute = "litespec.refusal";
 
     /// <summary>Every use case the records declare with its rules and refusals, by use case identifier.</summary>
-    public static readonly IReadOnlyDictionary<string, LendingUseCaseTelemetry> All = new Dictionary<string, LendingUseCaseTelemetry>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, LendingUseCaseTelemetry> All =
+        new Dictionary<string, LendingUseCaseTelemetry>(StringComparer.Ordinal)
     {
         ["use-case/lending.borrow-copy"] = new LendingUseCaseTelemetry("use-case/lending.borrow-copy", "", "forbidden,not-found"),
         ["use-case/lending.cancel-hold"] = new LendingUseCaseTelemetry("use-case/lending.cancel-hold", "", "forbidden,not-found"),
@@ -34,13 +39,15 @@ public static class LendingTelemetryWiring
         ["use-case/lending.return-copy"] = new LendingUseCaseTelemetry("use-case/lending.return-copy", "", "forbidden,not-found"),
     };
 
-    /// <summary>Returns the telemetry metadata the records state for a use case, or <see langword="null"/> when the use case is unknown.</summary>
+    /// <summary>Returns the telemetry metadata the records state for a use case, or
+    /// <see langword="null"/> when the use case is unknown.</summary>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <returns>The telemetry metadata, or <see langword="null"/>.</returns>
     public static LendingUseCaseTelemetry? Find(string useCaseId) =>
         All.TryGetValue(useCaseId, out var telemetry) ? telemetry : null;
 
-    /// <summary>Stamps the use case, rules, and refusal attributes onto a mediation activity, so the span carries the record identifiers.</summary>
+    /// <summary>Stamps the use case, rules, and refusal attributes onto a mediation activity,
+    /// so the span carries the record identifiers.</summary>
     /// <param name="activity">The activity to tag, or <see langword="null"/> when no listener observes it.</param>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <param name="refusal">The refusal code the result carries, or <see langword="null"/> when none applies.</param>
@@ -69,7 +76,8 @@ public static class LendingTelemetryWiring
         return activity;
     }
 
-    /// <summary>Builds the counter tags that stamp a mediation measurement with the use case, its rules, and the refusal when one is named.</summary>
+    /// <summary>Builds the counter tags that stamp a mediation measurement with the use case,
+    /// its rules, and the refusal when one is named.</summary>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <param name="refusal">The refusal code the result carries, or <see langword="null"/> when none applies.</param>
     /// <returns>The tag list carrying the record identifiers.</returns>

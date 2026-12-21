@@ -8,6 +8,7 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Infrastructure.Persistence;
 
 /// <summary>Tracks every changed aggregate of one message once, by reference, in tracking order.</summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal sealed class ChangedAggregateCollector : IChangedAggregateCollector
 {
     private readonly List<object> _changed = [];

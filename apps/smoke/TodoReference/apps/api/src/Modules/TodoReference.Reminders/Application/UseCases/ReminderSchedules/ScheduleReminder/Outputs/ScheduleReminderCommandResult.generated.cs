@@ -7,9 +7,23 @@ using TodoReference.Reminders.Domain.ReminderSchedules.Identifiers;
 namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.ScheduleReminder.Outputs;
 
 /// <summary>Schedule Reminder.</summary>
-/// <param name="ReminderScheduleId">The created reminder schedule identifier.</param>
-/// <param name="State">The Pending state code.</param>
 /// <implements>use-case/reminders.schedule-reminder#outputs</implements>
-internal sealed record ScheduleReminderCommandResult(
-    ReminderScheduleId ReminderScheduleId,
-    string State);
+internal sealed class ScheduleReminderCommandResult
+{
+    /// <summary>Creates a new <see cref="ScheduleReminderCommandResult"/>.</summary>
+    /// <param name="reminderScheduleId">The created reminder schedule identifier.</param>
+    /// <param name="state">The Pending state code.</param>
+    public ScheduleReminderCommandResult(
+        ReminderScheduleId reminderScheduleId,
+        string state)
+    {
+        ReminderScheduleId = reminderScheduleId;
+        State = state;
+    }
+
+    /// <summary>The created reminder schedule identifier.</summary>
+    public ReminderScheduleId ReminderScheduleId { get; init; }
+
+    /// <summary>The Pending state code.</summary>
+    public string State { get; init; }
+}

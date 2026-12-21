@@ -18,16 +18,17 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 
 namespace Library.Lending;
 
-/// <summary>The generated outbox wiring of the lending module: its harvest entries, decisions, contract registrations, and reaction retry policies.</summary>
+/// <summary>The generated outbox wiring of the lending module: its harvest entries, decisions, contract registrations, and reaction
+/// retry policies.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class LendingOutboxWiring
 {
@@ -39,7 +40,8 @@ public static class LendingOutboxWiring
         new LendingOutboxHarvestEntry("Library.Lending.Domain.Loans.Loan"),
     };
 
-    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
+    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations,
+    /// aggregate event harvesting, and reaction retry policies.</summary>
     /// <param name="outbox">The outbox module builder.</param>
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {

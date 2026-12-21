@@ -44,6 +44,6 @@ internal sealed partial class HealthCheck
         RecordedAt = recordedAt;
         Note = note;
         State = new HealthCheckRecordedState();
-        RaiseDomainEvent(new HealthCheckCheckInRecordedDomainEvent(checkInId, recordedAt));
+        RaiseDomainEvent(new HealthCheckInRecordedDomainEvent(checkInId, recordedAt));
     }
 }

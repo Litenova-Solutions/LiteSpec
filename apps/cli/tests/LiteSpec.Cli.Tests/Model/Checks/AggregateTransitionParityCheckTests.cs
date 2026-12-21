@@ -57,7 +57,7 @@ public sealed class AggregateTransitionParityCheckTests
 
         Assert.Equal("aggregate-transition-drift", finding.Code);
         Assert.Contains("LoanReturnedState", finding.Message, StringComparison.Ordinal);
-        Assert.Contains("LoanLoanReturnedDomainEvent", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("LoanReturnedDomainEvent", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Root Method Raising Another Event Reports Drift.</summary>
@@ -73,7 +73,7 @@ public sealed class AggregateTransitionParityCheckTests
         var finding = Assert.Single(Run(model));
 
         Assert.Equal("aggregate-transition-drift", finding.Code);
-        Assert.Contains("LoanLoanReturnedDomainEvent", finding.Message, StringComparison.Ordinal);
+        Assert.Contains("LoanReturnedDomainEvent", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>Aggregate With No Root Declaration Passes.</summary>
@@ -180,7 +180,7 @@ public sealed class AggregateTransitionParityCheckTests
         public void Borrow()
         {
             State = new LoanActiveState();
-            RaiseDomainEvent(new LoanLoanBorrowedDomainEvent());
+            RaiseDomainEvent(new LoanBorrowedDomainEvent());
         }
 
         """;
@@ -190,7 +190,7 @@ public sealed class AggregateTransitionParityCheckTests
         public void Return()
         {
             State = new LoanReturnedState();
-            RaiseDomainEvent(new LoanLoanReturnedDomainEvent());
+            RaiseDomainEvent(new LoanReturnedDomainEvent());
         }
 
         """;
@@ -209,7 +209,7 @@ public sealed class AggregateTransitionParityCheckTests
         public void Return()
         {
             State = new LoanReturnedState();
-            RaiseDomainEvent(new LoanLoanBorrowedDomainEvent());
+            RaiseDomainEvent(new LoanBorrowedDomainEvent());
         }
 
         """;

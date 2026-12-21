@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace __NAMESPACE__.Health.Domain.HealthChecks.States;
 
 /// <summary>The lifecycle states of one health-check.</summary>
+/// <implements>aggregate/health.health-check#state</implements>
 internal abstract record HealthCheckState
 {
     /// <summary>The stable code the store carries for the state.</summary>

@@ -60,3 +60,5 @@ scenarios:
   when: The librarian registers the copy again.
   then: The registration is refused because the copy is already registered.
   result: result/register-copy.copy-already-registered
+  exercises:
+  - rule/copy.has-one-home-shelf

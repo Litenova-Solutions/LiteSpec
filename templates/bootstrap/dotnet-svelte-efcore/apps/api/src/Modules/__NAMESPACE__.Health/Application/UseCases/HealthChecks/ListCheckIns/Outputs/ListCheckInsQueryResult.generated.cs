@@ -7,7 +7,16 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Outputs;
 
 /// <summary>The check-ins are listed.</summary>
-/// <param name="CheckIns">The set of rows with one row per check-in, newest first.</param>
 /// <implements>use-case/health.list-check-ins#outputs</implements>
-internal sealed record ListCheckInsQueryResult(
-    IReadOnlyList<ListCheckInsQueryResultCheckInRow> CheckIns);
+internal sealed class ListCheckInsQueryResult
+{
+    /// <summary>Creates a new <see cref="ListCheckInsQueryResult"/>.</summary>
+    /// <param name="checkIns">The set of rows with one row per check-in, newest first.</param>
+    public ListCheckInsQueryResult(IReadOnlyList<ListCheckInsQueryResultCheckInRow> checkIns)
+    {
+        CheckIns = checkIns;
+    }
+
+    /// <summary>The set of rows with one row per check-in, newest first.</summary>
+    public IReadOnlyList<ListCheckInsQueryResultCheckInRow> CheckIns { get; init; }
+}

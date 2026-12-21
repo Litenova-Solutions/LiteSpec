@@ -35,7 +35,7 @@ public sealed class RecordCheckInDomainTests
         checkIn.State.Code.Should().Be(HealthCheckRecordedState.RecordedCode);
         checkIn.StagedDomainEvents.Should().ContainSingle();
         var domainEvent = checkIn.StagedDomainEvents.Single();
-        domainEvent.Should().BeOfType<HealthCheckCheckInRecordedDomainEvent>();
+        domainEvent.Should().BeOfType<HealthCheckInRecordedDomainEvent>();
     }
 
     /// <summary>A typed identifier round-trips through the store JSON as its bare GUID, and the empty GUID is refused.</summary>

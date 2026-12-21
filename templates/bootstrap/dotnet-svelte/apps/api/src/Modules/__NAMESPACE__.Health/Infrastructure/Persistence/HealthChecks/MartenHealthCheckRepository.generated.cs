@@ -3,7 +3,6 @@
 #nullable enable
 
 using Marten;
-using System;
 using System.Threading;
 using System.Threading.Tasks;
 using __NAMESPACE__.Health.Domain.HealthChecks;
@@ -14,9 +13,16 @@ namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
 /// <summary>The generated Marten repository of the health-check aggregate (aggregate/health.health-check).</summary>
 /// <implements>aggregate/health.health-check#repository</implements>
-internal sealed class MartenHealthCheckRepository(IDocumentSession session, IChangedAggregateCollector collector)
-    : MartenDocumentRepository<HealthCheck, HealthCheckId>(session, collector), IHealthCheckRepository
+internal sealed class MartenHealthCheckRepository : MartenDocumentRepository<HealthCheck, HealthCheckId>, IHealthCheckRepository
 {
+    /// <summary>Creates a new <see cref="MartenHealthCheckRepository"/>.</summary>
+    /// <param name="session">The scoped document session the repository loads and stages through.</param>
+    /// <param name="collector">The collector that tracks the aggregates this repository stages.</param>
+    public MartenHealthCheckRepository(IDocumentSession session, IChangedAggregateCollector collector)
+        : base(session, collector)
+    {
+    }
+
     /// <summary>Loads one health-check by its identity, refusing an unknown one.</summary>
     /// <param name="id">The identity of the health-check.</param>
     /// <param name="cancellationToken">The token to cancel the operation.</param>

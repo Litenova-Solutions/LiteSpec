@@ -5,5 +5,16 @@
 namespace __NAMESPACE__.Health.Ports.CheckInSender.Models;
 
 /// <summary>The response of the send-check-in-notice operation of the check-in-sender external system.</summary>
-public sealed record CheckInSenderSendCheckInNoticeResponse(
-    string DeliveryId);
+/// <implements>external-system/check-in-sender#model</implements>
+public sealed class CheckInSenderSendCheckInNoticeResponse
+{
+    /// <summary>Creates a new <see cref="CheckInSenderSendCheckInNoticeResponse"/>.</summary>
+    /// <param name="deliveryId">The delivery identifier the sender returns.</param>
+    public CheckInSenderSendCheckInNoticeResponse(string deliveryId)
+    {
+        DeliveryId = deliveryId;
+    }
+
+    /// <summary>The delivery identifier the sender returns.</summary>
+    public string DeliveryId { get; init; }
+}

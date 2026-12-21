@@ -5,7 +5,16 @@
 namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.SyncReminderInbox.Outputs;
 
 /// <summary>Sync Reminder Inbox.</summary>
-/// <param name="ProcessedCount">Number of inbox entries processed.</param>
 /// <implements>use-case/reminders.sync-reminder-inbox#outputs</implements>
-internal sealed record SyncReminderInboxCommandResult(
-    int ProcessedCount);
+internal sealed class SyncReminderInboxCommandResult
+{
+    /// <summary>Creates a new <see cref="SyncReminderInboxCommandResult"/>.</summary>
+    /// <param name="processedCount">Number of inbox entries processed.</param>
+    public SyncReminderInboxCommandResult(int processedCount)
+    {
+        ProcessedCount = processedCount;
+    }
+
+    /// <summary>Number of inbox entries processed.</summary>
+    public int ProcessedCount { get; init; }
+}

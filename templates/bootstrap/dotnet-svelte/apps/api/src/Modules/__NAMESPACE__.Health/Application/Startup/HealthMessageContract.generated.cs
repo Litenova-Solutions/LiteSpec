@@ -5,6 +5,8 @@
 namespace __NAMESPACE__.Health;
 
 /// <summary>One message contract the health module publishes, for the generated registration helper.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="UseCaseId">The use case identifier.</param>
 /// <param name="Kind">The use case kind: command or query.</param>
 public sealed record HealthMessageContract(string UseCaseId, string Kind);

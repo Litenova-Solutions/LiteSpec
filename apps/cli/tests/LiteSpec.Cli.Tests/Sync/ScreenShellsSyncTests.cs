@@ -78,6 +78,7 @@ public sealed class ScreenShellsSyncTests
         foreach (var (name, content) in shells)
         {
             Assert.Contains($"<!-- {SyncNaming.HeaderText} -->", content);
+            Assert.Contains("<!-- @implements litespec/packs/svelte/ui-package#generate-shells-for-page-placed-crud-screens-only -->", content);
             Assert.DoesNotContain("\r", content);
             Assert.DoesNotContain(": any", content);
             Assert.DoesNotContain("as any", content);

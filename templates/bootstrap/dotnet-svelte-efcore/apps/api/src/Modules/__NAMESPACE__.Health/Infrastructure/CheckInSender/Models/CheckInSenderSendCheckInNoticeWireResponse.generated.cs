@@ -5,5 +5,16 @@
 namespace __NAMESPACE__.Health.Infrastructure.CheckInSender.Models;
 
 /// <summary>The wire response of the send-check-in-notice operation of the check-in-sender external system.</summary>
-public sealed record CheckInSenderSendCheckInNoticeWireResponse(
-    string DeliveryId);
+/// <implements>external-system/check-in-sender#model</implements>
+public sealed class CheckInSenderSendCheckInNoticeWireResponse
+{
+    /// <summary>Creates a new <see cref="CheckInSenderSendCheckInNoticeWireResponse"/>.</summary>
+    /// <param name="deliveryId">The delivery identifier the sender returns.</param>
+    public CheckInSenderSendCheckInNoticeWireResponse(string deliveryId)
+    {
+        DeliveryId = deliveryId;
+    }
+
+    /// <summary>The delivery identifier the sender returns.</summary>
+    public string DeliveryId { get; init; }
+}

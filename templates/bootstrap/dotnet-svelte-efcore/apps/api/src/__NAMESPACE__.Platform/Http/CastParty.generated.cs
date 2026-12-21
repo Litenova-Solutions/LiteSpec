@@ -10,13 +10,44 @@ namespace __NAMESPACE__.Platform.Http;
 
 /// <summary>One cast party: its identity, its name, its use, its description, and its facts.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal sealed record CastParty(
-    string Id,
-    string Name,
-    string Uses,
-    string Description,
-    IReadOnlyList<CastFact> Facts)
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class CastParty
 {
+    /// <summary>Creates a new <see cref="CastParty"/>.</summary>
+    /// <param name="id">The party record identifier.</param>
+    /// <param name="name">The name of the party.</param>
+    /// <param name="uses">What the party is used for.</param>
+    /// <param name="description">The description of the party.</param>
+    /// <param name="facts">The facts the party carries.</param>
+    public CastParty(
+        string id,
+        string name,
+        string uses,
+        string description,
+        IReadOnlyList<CastFact> facts)
+    {
+        Id = id;
+        Name = name;
+        Uses = uses;
+        Description = description;
+        Facts = facts;
+    }
+
+    /// <summary>The party record identifier.</summary>
+    public string Id { get; init; }
+
+    /// <summary>The name of the party.</summary>
+    public string Name { get; init; }
+
+    /// <summary>What the party is used for.</summary>
+    public string Uses { get; init; }
+
+    /// <summary>The description of the party.</summary>
+    public string Description { get; init; }
+
+    /// <summary>The facts the party carries.</summary>
+    public IReadOnlyList<CastFact> Facts { get; init; }
+
     /// <summary>Gets the value of the first fact with the given term.</summary>
     /// <param name="termId">The term identifier of the fact.</param>
     /// <returns>The fact value, or null when no fact carries the term.</returns>

@@ -10,6 +10,7 @@ namespace Library.IntegrationTests.Support;
 
 /// <summary>The When phase scope over one world and its outbox seam: one proved act.</summary>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public sealed class WhenScope<TWorld> : IWhenScope<TWorld>
 {
     private readonly IOutboxTestHarness? _outbox;

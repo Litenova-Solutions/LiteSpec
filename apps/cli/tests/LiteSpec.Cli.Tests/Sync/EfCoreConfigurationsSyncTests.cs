@@ -132,6 +132,7 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.Contains(".HasColumnName(\"shelf_label\");", text);
         Assert.Contains("code => CopyState.FromCode(code),", text);
         Assert.Contains("StateComparer);", text);
+        Assert.DoesNotContain("\n\n\n", text, StringComparison.Ordinal);
         Assert.DoesNotContain("entity.Version", text, StringComparison.Ordinal);
         Assert.DoesNotContain("HasColumnType(\"integer\")", text, StringComparison.Ordinal);
         Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
@@ -384,6 +385,29 @@ public sealed class EfCoreConfigurationsSyncTests
         Assert.DoesNotContain("IsConcurrencyToken", text, StringComparison.Ordinal);
         Assert.DoesNotContain("StateComparer", text, StringComparison.Ordinal);
         Assert.DoesNotContain("entity.State", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>A stateful aggregate with no following comparer or refusal member separates the state comparer from the Configure method by exactly one blank line.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StatefulAggregateSeparatesStateComparerFromConfigureByOneBlankLine()
+    {
+        var text = EfCoreConfigurationsRenderer.RenderDotnet(
+            new EfCoreConfigurationsRenderer.EfCoreConfiguration(
+                "aggregate/lending.copy",
+                "Copy",
+                "Library.Lending.Domain.Copies",
+                "CopyId",
+                "Library.Lending.Domain.Copies.Identifiers",
+                "Id",
+                "CopyState",
+                IsStoredAggregate: true,
+                Properties: [],
+                Indexes: []),
+            "Library.Lending");
+
+        Assert.Contains("state => CopyState.FromCode(state.Code));\n\n    /// <inheritdoc />", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\n\n\n", text, StringComparison.Ordinal);
     }
 
     /// <summary>Multiple ordered indexes on one entity write distinct per-index order annotations instead of overwriting one shared key.</summary>

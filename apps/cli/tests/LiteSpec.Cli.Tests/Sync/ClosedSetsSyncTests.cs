@@ -20,6 +20,8 @@ public sealed class ClosedSetsSyncTests
         var text = ClosedSetsRenderer.RenderSetDotnet(LoanKindSet, "Library.Lending.Domain.Values");
 
         Assert.Contains("// Written by litespec sync from the records. Edit the records, then run litespec sync.", text);
+        Assert.Contains("#nullable enable", text);
+        Assert.Contains("/// <implements>rule-table/lending.loan-kind#closed-set</implements>", text);
         Assert.Contains("public static class LoanKindClosedSet", text);
         Assert.DoesNotContain("LendingClosedSets", text);
         Assert.Contains("public const string Standard = \"standard\";", text);
@@ -54,6 +56,7 @@ public sealed class ClosedSetsSyncTests
             "Library.Lending.Domain.Values");
 
         Assert.Contains("public static class LoanKind", text);
+        Assert.Contains("/// <implements>rule-table/lending.loan-kind#closed-set</implements>", text);
         Assert.DoesNotContain("public const string", text);
 
         var assembly = EmitAssembly(text);
@@ -68,8 +71,10 @@ public sealed class ClosedSetsSyncTests
     {
         var text = ClosedSetsRenderer.RenderDotnet("lending", [LoanKindSet], "Library.Lending");
 
+        Assert.Contains("#nullable enable", text);
         Assert.Contains("public static class LendingClosedSets", text);
         Assert.Contains("public static class LoanKind", text);
+        Assert.Contains("/// <implements>rule-table/lending.loan-kind#closed-set</implements>", text);
     }
 
     /// <summary>Compiles the given sources against the trusted platform assemblies, requires a clean emit, and loads the emitted assembly.</summary>

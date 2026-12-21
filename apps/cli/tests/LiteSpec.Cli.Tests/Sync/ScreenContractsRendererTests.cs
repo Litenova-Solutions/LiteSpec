@@ -1554,6 +1554,140 @@ public sealed class ScreenContractsRendererTests
         Assert.DoesNotContain("import {", empty[0].Content);
     }
 
+    /// <summary>Every split screen contract file opens with the standardized trace marker of each screen it carries: the barrel and the shared module carry one marker per screen, each per-screen module carries only its own screen marker, and the combined render carries every screen marker.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EveryScreenContractFileCarriesItsImplementsTraceMarkers()
+    {
+        var formats = new ScreenContractsRenderer.EntryPointFormats(
+            "code-and-the-currency-s-own-decimals",
+            "one-form-per-table-with-the-zone-stated-once");
+        var screens = new List<ScreenContractsRenderer.ScreenContract>
+        {
+            new(
+                "screen/library-app.loan-record",
+                "/loans/{loanId}",
+                "detail",
+                "DetailPage",
+                ["use-case/lending.read-loan"],
+                [],
+                [],
+                ["loading"],
+                Detail: new ScreenContractsRenderer.ScreenDetail(
+                    "use-case/lending.read-loan",
+                    "loanId",
+                    [new ScreenContractsRenderer.ScreenFact("loanId", "id")])),
+            new(
+                "screen/library-app.loan-list",
+                "/loans",
+                "list",
+                "ListPage",
+                ["use-case/lending.list-loans"],
+                [],
+                [],
+                ["first-use"],
+                [new ScreenContractsRenderer.ScreenColumn("loanId", "id")]),
+        };
+
+        var files = ScreenContractsRenderer.RenderFiles(screens, formats);
+
+        Assert.All(files, file => Assert.Contains("/** @implements screen/library-app.", file.Content));
+        var barrel = files[0].Content;
+        Assert.Contains("/** @implements screen/library-app.loan-list */", barrel);
+        Assert.Contains("/** @implements screen/library-app.loan-record */", barrel);
+        Assert.True(
+            barrel.StartsWith(
+                "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n/** @implements screen/library-app.loan-list */\n",
+                StringComparison.Ordinal),
+            "The barrel opens with the header and the first screen trace marker in contract order.");
+        var shared = files[1].Content;
+        Assert.Contains("/** @implements screen/library-app.loan-list */", shared);
+        Assert.Contains("/** @implements screen/library-app.loan-record */", shared);
+        var listModule = files[2].Content;
+        Assert.Contains("/** @implements screen/library-app.loan-list */", listModule);
+        Assert.DoesNotContain("/** @implements screen/library-app.loan-record */", listModule);
+        var detailModule = files[3].Content;
+        Assert.Contains("/** @implements screen/library-app.loan-record */", detailModule);
+        Assert.DoesNotContain("/** @implements screen/library-app.loan-list */", detailModule);
+
+        var combined = ScreenContractsRenderer.RenderTypeScript(screens, formats);
+        Assert.Contains("/** @implements screen/library-app.loan-list */", combined);
+        Assert.Contains("/** @implements screen/library-app.loan-record */", combined);
+    }
+
+    /// <summary>A screen contract file that covers no screen carries the single fallback trace marker instead of a screen marker.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ScreenContractFilesWithoutScreensCarryTheFallbackTraceMarker()
+    {
+        var files = ScreenContractsRenderer.RenderFiles([]);
+
+        Assert.All(files, file => Assert.Contains("/** @implements litespec/core/model#sync-record-determined-code-from-the-records */", file.Content));
+
+        var combined = ScreenContractsRenderer.RenderTypeScript([]);
+        Assert.Contains("/** @implements litespec/core/model#sync-record-determined-code-from-the-records */", combined);
+    }
+
+    /// <summary>Every split browser harness module opens with the standardized trace marker of each scenario it carries, and the combined render carries every scenario marker.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void EveryBrowserHarnessFileCarriesItsProvesTraceMarkers()
+    {
+        var operations = new List<ScenarioBrowserHarnessRenderer.ScenarioOperation>
+        {
+            new(
+                "scenario/borrow-copy.copy-unavailable",
+                "use-case/lending.borrow-copy",
+                "POST",
+                "/api/lending/borrow-copy",
+                "screen/library-app.borrow-copy",
+                [new ScenarioBrowserHarnessRenderer.ScenarioRefusal("lending.copy-not-available", 409)],
+                "lending.copy-not-available",
+                409),
+            new(
+                "scenario/return-copy.return-recorded",
+                "use-case/lending.return-copy",
+                "POST",
+                "/api/lending/return-copy",
+                "screen/library-app.return-copy",
+                [],
+                "",
+                null),
+        };
+
+        var files = ScenarioBrowserHarnessRenderer.RenderFiles(operations);
+
+        Assert.Equal(5, files.Count);
+        Assert.All(files, file => Assert.Contains("/** @proves scenario/borrow-copy.copy-unavailable */", file.Content));
+        Assert.All(files, file => Assert.Contains("/** @proves scenario/return-copy.return-recorded */", file.Content));
+        var barrel = files.Single(file => file.FileName == "scenarios.generated.ts").Content;
+        Assert.True(
+            barrel.StartsWith(
+                "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n// Auto-generated by litespec sync. Do not edit.\n/** @proves scenario/borrow-copy.copy-unavailable */\n",
+                StringComparison.Ordinal),
+            "The barrel opens with the header lines and the first scenario trace marker in scenario identifier order.");
+        var fixtures = files.Single(file => file.FileName == "fixtures.generated.ts").Content;
+        Assert.Contains("export const borrowCopyUnavailableScenarioTest = createLiteSpecScenarioFixture(\"scenario/borrow-copy.copy-unavailable\");", fixtures);
+        Assert.DoesNotContain("borrowCopyCopyUnavailable", fixtures);
+
+        var combined = ScenarioBrowserHarnessRenderer.RenderTypeScript(operations);
+        Assert.Contains("/** @proves scenario/borrow-copy.copy-unavailable */", combined);
+        Assert.Contains("/** @proves scenario/return-copy.return-recorded */", combined);
+    }
+
+    /// <summary>A browser harness module that covers no scenario carries the single fallback trace marker instead of a scenario marker.</summary>
+    /// <proves>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</proves>
+    [Fact]
+    public void BrowserHarnessFilesWithoutOperationsCarryTheFallbackTraceMarker()
+    {
+        var files = ScenarioBrowserHarnessRenderer.RenderFiles([]);
+
+        Assert.All(files, file => Assert.Contains("/** @proves litespec/quality/testing#prove-each-scenario-through-the-public-boundary */", file.Content));
+
+        var combined = ScenarioBrowserHarnessRenderer.RenderTypeScript([]);
+        Assert.Contains("/** @proves litespec/quality/testing#prove-each-scenario-through-the-public-boundary */", combined);
+    }
+
     /// <summary>The split screen contract modules and barrel compile clean under strict TypeScript with noUncheckedIndexedAccess.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]

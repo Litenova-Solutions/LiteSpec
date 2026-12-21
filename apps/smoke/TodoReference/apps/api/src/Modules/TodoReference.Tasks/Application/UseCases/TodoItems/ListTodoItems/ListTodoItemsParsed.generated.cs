@@ -8,10 +8,29 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.ListTodoItems;
 
 /// <summary>The parsed, strongly typed inputs of List Todo Items.</summary>
-/// <param name="TodoListId">The parsed todo list id value.</param>
-/// <param name="MinPriority">The parsed min priority value.</param>
-/// <param name="Tags">The parsed tags value.</param>
-internal sealed record ListTodoItemsParsed(
-    TodoListId TodoListId,
-    int MinPriority,
-    IReadOnlyList<string>? Tags);
+/// <implements>use-case/tasks.list-todo-items#parsed</implements>
+internal sealed class ListTodoItemsParsed
+{
+    /// <summary>Creates a new <see cref="ListTodoItemsParsed"/>.</summary>
+    /// <param name="todoListId">The todo list identifier whose items are queried.</param>
+    /// <param name="minPriority">Minimum priority threshold to include.</param>
+    /// <param name="tags">Optional tag filters supplied as repeated query string parameters.</param>
+    public ListTodoItemsParsed(
+        TodoListId todoListId,
+        int minPriority,
+        IReadOnlyList<string>? tags)
+    {
+        TodoListId = todoListId;
+        MinPriority = minPriority;
+        Tags = tags;
+    }
+
+    /// <summary>The todo list identifier whose items are queried.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>Minimum priority threshold to include.</summary>
+    public int MinPriority { get; init; }
+
+    /// <summary>Optional tag filters supplied as repeated query string parameters.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+}

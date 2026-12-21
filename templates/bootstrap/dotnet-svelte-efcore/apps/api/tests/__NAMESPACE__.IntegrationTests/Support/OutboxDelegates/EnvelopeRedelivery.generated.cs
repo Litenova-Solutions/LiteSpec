@@ -12,4 +12,5 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 /// <param name="messageId">The outbox message identifier to redeliver.</param>
 /// <param name="cancellationToken">The cancellation token.</param>
 /// <returns>A task that completes when the envelope has been redelivered once.</returns>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public delegate Task EnvelopeRedelivery(Guid messageId, CancellationToken cancellationToken);

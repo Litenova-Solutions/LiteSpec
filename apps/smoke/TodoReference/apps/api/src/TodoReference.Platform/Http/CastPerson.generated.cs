@@ -7,12 +7,54 @@ namespace TodoReference.Platform.Http;
 
 /// <summary>One cast person: its identity, its key, its name, its actor, its party, its email, and what the person does.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal sealed record CastPerson(
-    string Id,
-    string Key,
-    string Name,
-    string Actor,
-    string? PartyId,
-    string? Email,
-    string Does);
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class CastPerson
+{
+    /// <summary>Creates a new <see cref="CastPerson"/>.</summary>
+    /// <param name="id">The person record identifier.</param>
+    /// <param name="key">The person key, from the record identifier.</param>
+    /// <param name="name">The name of the person.</param>
+    /// <param name="actor">The actor the person plays.</param>
+    /// <param name="partyId">The party the person belongs to, or null when none.</param>
+    /// <param name="email">The email address of the person, or null when none.</param>
+    /// <param name="does">What the person does.</param>
+    public CastPerson(
+        string id,
+        string key,
+        string name,
+        string actor,
+        string? partyId,
+        string? email,
+        string does)
+    {
+        Id = id;
+        Key = key;
+        Name = name;
+        Actor = actor;
+        PartyId = partyId;
+        Email = email;
+        Does = does;
+    }
+
+    /// <summary>The person record identifier.</summary>
+    public string Id { get; init; }
+
+    /// <summary>The person key, from the record identifier.</summary>
+    public string Key { get; init; }
+
+    /// <summary>The name of the person.</summary>
+    public string Name { get; init; }
+
+    /// <summary>The actor the person plays.</summary>
+    public string Actor { get; init; }
+
+    /// <summary>The party the person belongs to, or null when none.</summary>
+    public string? PartyId { get; init; }
+
+    /// <summary>The email address of the person, or null when none.</summary>
+    public string? Email { get; init; }
+
+    /// <summary>What the person does.</summary>
+    public string Does { get; init; }
+}
 #endif

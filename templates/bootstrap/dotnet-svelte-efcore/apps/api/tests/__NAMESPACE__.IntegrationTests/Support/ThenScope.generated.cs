@@ -11,6 +11,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 
 /// <summary>The Then phase scope over one world, its When result, and its outbox seam: assertions only.</summary>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public sealed class ThenScope<TWorld> : IThenScope<TWorld>
 {
     private readonly IOutboxTestHarness? _outbox;

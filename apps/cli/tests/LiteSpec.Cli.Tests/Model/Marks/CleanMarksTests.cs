@@ -64,7 +64,7 @@ public sealed class CleanMarksTests
             finding => finding.Code == "refusal-unimplemented" && finding.Subject == "result/borrow-copy.copy-unavailable");
     }
 
-    /// <summary>Renames the fixture copies that v7 placement expects as sealed generated files: port interfaces and the Inputs and Definitions files of a use case. It also moves the scenario test into the closed Library.AcceptanceTests project under its closed ScenarioTests suffix, and writes that project's matching project file when the fixture folder holds none.</summary>
+    /// <summary>Renames the fixture copies that v7 placement expects as sealed generated files: port interfaces, the Inputs and Definitions files of a use case, and the Domain Exceptions files. It also moves the scenario test into the closed Library.AcceptanceTests project under its closed ScenarioTests suffix, and writes that project's matching project file when the fixture folder holds none.</summary>
     /// <param name="root">The prepared fixture folder holding the copies to rename.</param>
     static void AlignGeneratedNames(string root)
     {
@@ -77,7 +77,7 @@ public sealed class CleanMarksTests
 
             var segments = file.Split(Path.DirectorySeparatorChar);
             var isPortInterface = segments.Contains("Ports") && Path.GetFileName(file).StartsWith('I');
-            if (isPortInterface || segments.Contains("Definitions") || segments.Contains("Inputs"))
+            if (isPortInterface || segments.Contains("Definitions") || segments.Contains("Inputs") || segments.Contains("Exceptions"))
             {
                 File.Move(file, file[..^3] + ".generated.cs");
             }

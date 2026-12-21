@@ -1,7 +1,19 @@
+using LiteSpec.Cli.Files;
+using LiteSpec.Cli.Model.Checks.Review;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Cli.Model.Readers.Dotnet;
+using LiteSpec.Cli.Model.Readers.Dotnet.Backend;
+using LiteSpec.Cli.Model.Records;
+using LiteSpec.Cli.Model.Refusals;
+using LiteSpec.Cli.Sync;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
+using LiteSpec.Standards;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using static LiteSpec.Cli.Model.Checks.FindingText;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation;
 
@@ -9,7 +21,9 @@ namespace LiteSpec.Cli.Model.Checks.Implementation;
 ///     The code with no record behind one finding each: a use-case folder holding a command or
 ///     query message and its handler with no use case record, an event handler with no reaction
 ///     record, and a job host with no job record. The folders and classes it names cover their
-///     per-class mark findings, so one gap reads as one finding.
+///     per-class mark findings, so one gap reads as one finding. The class also judges parity
+///     between the declared domain exceptions, domain events and domain policies and the types
+///     the Domain code implements for each aggregate, and reports C# files that declare no type.
 /// </summary>
 /// <follows>litespec/core/layers#implement-only-declared-behavior</follows>
 internal sealed class UnrecordedCode
@@ -430,6 +444,619 @@ internal sealed class UnrecordedCode
 
         return ".litespec/behavior";
     }
+
+    /// <summary>
+    ///     Reports domain-exception-drift, domain-event-drift and domain-policy-drift: for each
+    ///     aggregate whose root code stands, the domain exceptions its rules refuse with, the
+    ///     domain events its records declare and the policies its rules name match the types in
+    ///     the aggregate Domain folders in both directions, one finding per gap. Each direction
+    ///     judges on its own: a declared refusal, domain event or rule reports when no type
+    ///     implements it, even when the folder holds no type of its kind at all, and a type in
+    ///     the folder reports when no declared refusal, domain event or rule names it.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds every record, refusal set and marked element.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void RunParityChecks(ProjectModel model, List<Finding> findings)
+    {
+        if (!model.Config.ReadsCode)
+        {
+            return;
+        }
+
+        var aggregates = model.Records
+            .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived)
+            .ToList();
+
+        if (aggregates.Count == 0)
+        {
+            return;
+        }
+
+        var roots = ParityRootsOf(model);
+        var trees = ReviewSources.Trees(model);
+        var byClass = new Dictionary<string, List<MarkedElement>>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements)
+        {
+            if (!byClass.TryGetValue(element.Class, out var list))
+            {
+                list = [];
+                byClass[element.Class] = list;
+            }
+
+            list.Add(element);
+        }
+
+        foreach (var aggregate in aggregates)
+        {
+            if (!roots.TryGetValue(aggregate.Id, out var root))
+            {
+                continue;
+            }
+
+            var implemented = ImplementedTypes(model, trees, root);
+            CheckAggregateExceptions(model, aggregate, implemented, byClass, findings);
+            CheckAggregateEvents(model, aggregate, implemented, byClass, findings);
+            CheckAggregatePolicies(model, aggregate, root, implemented, byClass, findings);
+        }
+    }
+
+    /// <summary>The aggregate root each aggregate record carries in code: its class and folder, by aggregate identifier.</summary>
+    /// <param name="model">The loaded project model that holds each aggregate root element and its marks.</param>
+    /// <returns>The first root element per aggregate identifier, in element order.</returns>
+    private static Dictionary<string, ParityRootFact> ParityRootsOf(ProjectModel model)
+    {
+        var roots = new Dictionary<string, ParityRootFact>(StringComparer.Ordinal);
+
+        foreach (var element in model.Code.Elements.Where(element => element.Kind == CodeKind.AggregateRoot))
+        {
+            string? found = null;
+
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb == MarkVerb.Follows
+                    || !mark.RecordId.StartsWith("aggregate/", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (found is not null)
+                {
+                    found = null;
+                    break;
+                }
+
+                found = mark.RecordId;
+            }
+
+            if (found is not null)
+            {
+                roots.TryAdd(found, new ParityRootFact(
+                    element.Class,
+                    Path.GetDirectoryName(element.File) ?? element.File));
+            }
+        }
+
+        return roots;
+    }
+
+    /// <summary>Every top-level type the Domain code implements in the Exceptions, Events or Policies folder of one aggregate.</summary>
+    /// <param name="model">The loaded project model that holds the parsed backend trees.</param>
+    /// <param name="trees">The parsed backend trees.</param>
+    /// <param name="root">The aggregate root whose folder bounds the types.</param>
+    /// <returns>Each implemented type with its folder kind, name, file and line, in file order.</returns>
+    private static List<FolderTypeFact> ImplementedTypes(ProjectModel model, IReadOnlyList<ReviewSources.ReviewSource> trees, ParityRootFact root)
+    {
+        var config = model.Config;
+        var implemented = new List<FolderTypeFact>();
+
+        foreach (var source in trees)
+        {
+            if (SourceRoots.LayerOf(config, source.File) != "Domain"
+                || !SourceRoots.IsUnder(root.Folder, source.File))
+            {
+                continue;
+            }
+
+            var relative = PathText.Relative(root.Folder, source.File).Split('/');
+            var kind = relative.Length > 1 ? relative[0] : string.Empty;
+
+            if (kind is not ("Exceptions" or "Events" or "Policies"))
+            {
+                continue;
+            }
+
+            foreach (var declared in source.Tree.GetRoot().DescendantNodes().OfType<TypeDeclarationSyntax>())
+            {
+                if (declared.Parent is TypeDeclarationSyntax
+                    || GeneratedCode.HasGeneratedCodeAttribute(declared)
+                    || GeneratedCode.IsMigration(declared))
+                {
+                    continue;
+                }
+
+                var line = source.Tree.GetLineSpan(declared.Identifier.Span).StartLinePosition.Line + 1;
+                implemented.Add(new FolderTypeFact(kind, declared.Identifier.ValueText, source.File, line));
+            }
+        }
+
+        return implemented;
+    }
+
+    /// <summary>Reports each declared refusal of one aggregate with no DomainException type and each hand-written DomainException type no declared rule names.</summary>
+    /// <param name="model">The loaded project model that holds every rule record, refusal set and marked element.</param>
+    /// <param name="aggregate">The aggregate record under test.</param>
+    /// <param name="implemented">The types the Domain code implements under the aggregate root.</param>
+    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAggregateExceptions(ProjectModel model, Record aggregate, List<FolderTypeFact> implemented, Dictionary<string, List<MarkedElement>> byClass, List<Finding> findings)
+    {
+        var types = implemented
+            .Where(type => type.Kind == "Exceptions" && type.Name.EndsWith("DomainException", StringComparison.Ordinal))
+            .ToList();
+
+        if (!Identifiers.TrySplit(aggregate.Id, out _, out _, out var aggName)
+            || aggName.Length == 0)
+        {
+            return;
+        }
+
+        var module = ModuleKebabOf(aggregate);
+        var refusals = new Dictionary<string, RefusalEntry>(StringComparer.Ordinal);
+
+        foreach (var entry in model.RefusalSets)
+        {
+            refusals.TryAdd(entry.Code, entry);
+        }
+
+        var declared = new List<(Record Rule, string Code, string Expected)>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var rule in model.RecordsOfType(RecordTypes.Rule)
+            .Where(record => !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            var code = RefusalCode.Of(rule);
+
+            if (code is null
+                || !seen.Add(code)
+                || !refusals.TryGetValue(code, out var entry)
+                || entry.Aggregate is not { Length: > 0 } entryAggregate
+                || !ModuleMatches(entry.Module, module)
+                || !string.Equals(Naming.Plural(Naming.Kebab(aggName)), Naming.Kebab(entryAggregate), StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var refusalName = code.Contains('.', StringComparison.Ordinal)
+                ? code[(code.IndexOf('.', StringComparison.Ordinal) + 1)..]
+                : code;
+            declared.Add((rule, code, DomainExceptionsRenderer.NameOf(Naming.Kebab(aggName), refusalName)));
+        }
+
+        var names = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+        var expectedNames = declared.Select(item => item.Expected).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var item in declared)
+        {
+            if (names.Contains(item.Expected)
+                || model.Code.Elements.Any(element => element.Kind == CodeKind.RuleException
+                    && string.Equals(element.Class, item.Expected, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "domain-exception-drift",
+                $"Aggregate '{aggregate.Id}' declares refusal '{item.Code}' under rule '{item.Rule.Id}', but no '{item.Expected}' exception implements it in Exceptions/.",
+                aggregate.File, aggregate.Line, SubjectOf(aggregate)));
+        }
+
+        foreach (var type in types)
+        {
+            if (!expectedNames.Contains(type.Name) && !MarksRecord(model, byClass, type.Name, RecordTypes.Rule))
+            {
+                findings.Add(new Finding(
+                    "domain-exception-drift",
+                    $"Type '{type.Name}' in Exceptions/ implements a refusal that no declared rule of aggregate '{aggregate.Id}' names.",
+                    type.File, type.Line, SubjectOf(aggregate)));
+            }
+        }
+    }
+
+    /// <summary>Reports each declared domain event of one aggregate with no DomainEvent type and each hand-written DomainEvent type no declared domain event names.</summary>
+    /// <param name="model">The loaded project model that holds every domain-event record and marked element.</param>
+    /// <param name="aggregate">The aggregate record under test.</param>
+    /// <param name="implemented">The types the Domain code implements under the aggregate root.</param>
+    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAggregateEvents(ProjectModel model, Record aggregate, List<FolderTypeFact> implemented, Dictionary<string, List<MarkedElement>> byClass, List<Finding> findings)
+    {
+        var types = implemented
+            .Where(type => type.Kind == "Events" && type.Name.EndsWith("DomainEvent", StringComparison.Ordinal))
+            .ToList();
+
+        if (!Identifiers.TrySplit(aggregate.Id, out _, out _, out var aggName)
+            || aggName.Length == 0)
+        {
+            return;
+        }
+
+        var module = ModuleKebabOf(aggregate);
+        var declared = new List<(Record DomainEvent, string Expected)>();
+
+        foreach (var domainEvent in model.RecordsOfType(RecordTypes.DomainEvent)
+            .Where(record => !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(domainEvent.Id, out _, out var home, out var name)
+                || home is not { Length: > 0 }
+                || name.Length == 0
+                || !string.Equals(Naming.Kebab(home), Naming.Kebab(aggName), StringComparison.Ordinal)
+                || !RecordModuleMatches(domainEvent, module))
+            {
+                continue;
+            }
+
+            declared.Add((domainEvent, DomainEventsRenderer.TypeNameOf(home, name)));
+        }
+
+        var names = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+        var expectedNames = declared.Select(item => item.Expected).ToHashSet(StringComparer.Ordinal);
+
+        foreach (var item in declared)
+        {
+            if (names.Contains(item.Expected)
+                || model.Code.Elements.Any(element => element.Kind == CodeKind.DomainEvent
+                    && string.Equals(element.Class, item.Expected, StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "domain-event-drift",
+                $"Domain event '{item.DomainEvent.Id}' declares its type as '{item.Expected}', but no such type stands in Events/ of aggregate '{aggregate.Id}'.",
+                item.DomainEvent.File, item.DomainEvent.Line, SubjectOf(item.DomainEvent)));
+        }
+
+        foreach (var type in types)
+        {
+            if (!expectedNames.Contains(type.Name) && !MarksRecord(model, byClass, type.Name, RecordTypes.DomainEvent))
+            {
+                findings.Add(new Finding(
+                    "domain-event-drift",
+                    $"Type '{type.Name}' in Events/ implements a domain event that no declared domain event of aggregate '{aggregate.Id}' names.",
+                    type.File, type.Line, SubjectOf(aggregate)));
+            }
+        }
+    }
+
+    /// <summary>Reports each declared rule of one aggregate with no Policy type and each hand-written Policy type no declared rule names.</summary>
+    /// <param name="model">The loaded project model that holds every rule record and marked element.</param>
+    /// <param name="aggregate">The aggregate record under test.</param>
+    /// <param name="root">The aggregate root whose name its policies carry.</param>
+    /// <param name="implemented">The types the Domain code implements under the aggregate root.</param>
+    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckAggregatePolicies(ProjectModel model, Record aggregate, ParityRootFact root, List<FolderTypeFact> implemented, Dictionary<string, List<MarkedElement>> byClass, List<Finding> findings)
+    {
+        var types = implemented
+            .Where(type => type.Kind == "Policies" && type.Name.EndsWith("Policy", StringComparison.Ordinal))
+            .ToList();
+
+        if (!Identifiers.TrySplit(aggregate.Id, out _, out _, out var aggName)
+            || aggName.Length == 0)
+        {
+            return;
+        }
+
+        var module = ModuleKebabOf(aggregate);
+        var declared = new List<(Record Rule, string Expected)>();
+
+        foreach (var rule in model.RecordsOfType(RecordTypes.Rule)
+            .Where(record => !record.Derived)
+            .OrderBy(record => record.Id, StringComparer.Ordinal))
+        {
+            if (!Identifiers.TrySplit(rule.Id, out _, out var home, out var name)
+                || home is not { Length: > 0 }
+                || name.Length == 0
+                || !string.Equals(Naming.Kebab(home), Naming.Kebab(aggName), StringComparison.Ordinal)
+                || !RecordModuleMatches(rule, module))
+            {
+                continue;
+            }
+
+            var expected = SyncNaming.AppendSuffixOnce(
+                SyncNaming.JoinPascalNames(root.Class, Naming.Pascal(name)),
+                "Policy");
+            declared.Add((rule, expected));
+        }
+
+        var names = types.Select(type => type.Name).ToHashSet(StringComparer.Ordinal);
+        var expectedNames = declared.Select(item => item.Expected).ToHashSet(StringComparer.Ordinal);
+
+        if (types.Count > 0)
+        {
+            foreach (var item in declared)
+            {
+                if (names.Contains(item.Expected) || MarksRecord(model, byClass, item.Expected, RecordTypes.Rule))
+                {
+                    continue;
+                }
+
+                findings.Add(new Finding(
+                    "domain-policy-drift",
+                    $"Rule '{item.Rule.Id}' declares its policy as '{item.Expected}', but no such type stands in Policies/ of aggregate '{aggregate.Id}'.",
+                    item.Rule.File, item.Rule.Line, SubjectOf(item.Rule)));
+            }
+        }
+
+        foreach (var type in types)
+        {
+            if (!expectedNames.Contains(type.Name) && !MarksRecord(model, byClass, type.Name, RecordTypes.Rule))
+            {
+                findings.Add(new Finding(
+                    "domain-policy-drift",
+                    $"Type '{type.Name}' in Policies/ implements a policy that no declared rule of aggregate '{aggregate.Id}' names.",
+                    type.File, type.Line, SubjectOf(aggregate)));
+            }
+        }
+    }
+
+    /// <summary>Whether any element of the class marks a written record of the type, so the type stands for a declared record under another name.</summary>
+    /// <param name="model">The loaded project model that resolves the marked record.</param>
+    /// <param name="byClass">The marked elements by class name.</param>
+    /// <param name="className">The type name under test.</param>
+    /// <param name="type">The record type the mark must name.</param>
+    /// <returns>True when an element of the class marks a written record of the type.</returns>
+    private static bool MarksRecord(ProjectModel model, Dictionary<string, List<MarkedElement>> byClass, string className, string type)
+    {
+        if (!byClass.TryGetValue(className, out var elements))
+        {
+            return false;
+        }
+
+        foreach (var element in elements)
+        {
+            foreach (var mark in element.Marks)
+            {
+                if (mark.Verb != MarkVerb.Follows
+                    && model.ById.TryGetValue(mark.RecordId, out var record)
+                    && record.Type == type)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The kebab-case module of an aggregate record: its declared module, else the module folder its file sits in.</summary>
+    /// <param name="aggregate">The aggregate record whose module is wanted.</param>
+    /// <returns>The module in kebab case, or null when neither the record nor its path names one.</returns>
+    private static string? ModuleKebabOf(Record aggregate) =>
+        aggregate.Module is { Length: > 0 } declared
+            ? Naming.Kebab(declared)
+            : ModuleKebabOfFile(aggregate.File);
+
+    /// <summary>Whether the entry module matches the aggregate module, where an aggregate naming no module matches every module.</summary>
+    /// <param name="entryModule">The module the refusal entry declares.</param>
+    /// <param name="module">The aggregate module in kebab case, or null.</param>
+    /// <returns>True when the modules match or the aggregate names none.</returns>
+    private static bool ModuleMatches(string entryModule, string? module) =>
+        module is null || string.Equals(Naming.Kebab(entryModule), module, StringComparison.Ordinal);
+
+    /// <summary>Whether a record file sits in the module folder, or in no module folder its path names.</summary>
+    /// <param name="record">The record whose file sits under the module.</param>
+    /// <param name="module">The aggregate module in kebab case, or null.</param>
+    /// <returns>True when the record file module matches or either side names none.</returns>
+    private static bool RecordModuleMatches(Record record, string? module)
+    {
+        var fileModule = ModuleKebabOfFile(record.File);
+
+        return fileModule is null || module is null || string.Equals(fileModule, module, StringComparison.Ordinal);
+    }
+
+    /// <summary>The kebab-case module folder a record file sits under, from the modules segment of its path, or null when it names none.</summary>
+    /// <param name="file">The absolute record file path.</param>
+    /// <returns>The module folder in kebab case, or null.</returns>
+    private static string? ModuleKebabOfFile(string file)
+    {
+        var segments = file.Replace('\\', '/').Split('/', StringSplitOptions.RemoveEmptyEntries);
+
+        for (var index = 0; index + 1 < segments.Length; index++)
+        {
+            if (string.Equals(segments[index], "modules", StringComparison.OrdinalIgnoreCase))
+            {
+                return Naming.Kebab(segments[index + 1]);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     Reports comment-only-file for every non-generated C# file that declares no type:
+    ///     a file holding only comments, whitespace, usings or a namespace shell. The files
+    ///     come from the whole consumer root with its configured backend, test and seed
+    ///     roots, so a husk under a test root or outside the configured backend roots
+    ///     reports too. Assembly-attribute-only and global-using-only files, files named
+    ///     for either, and Program.cs declare no type by design and stay out, exactly as
+    ///     LS3011 exempts them.
+    /// </summary>
+    /// <param name="model">The loaded project model that holds the consumer root and its code roots.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    internal static void RunCommentOnlyChecks(ProjectModel model, List<Finding> findings)
+    {
+        if (!model.Config.ReadsCode)
+        {
+            return;
+        }
+
+        foreach (var file in AllCodeFilesOf(model.Config))
+        {
+            if (GeneratedCode.IsGeneratedFileName(file))
+            {
+                continue;
+            }
+
+            var tree = SyntaxTreeCache.GetOrParse(model, file);
+
+            if (tree is null)
+            {
+                continue;
+            }
+
+            var root = (CompilationUnitSyntax)tree.GetRoot();
+
+            if (root.ContainsDiagnostics
+                && tree.GetDiagnostics().Any(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error))
+            {
+                continue;
+            }
+
+            if (ReviewSources.HasAutoGeneratedMarker(tree.GetText().ToString()))
+            {
+                continue;
+            }
+
+            if (HasTypeDeclaration(root) || IsAssemblyOrGlobalUsingFile(file, root) || HasDisabledCodeTrivia(root))
+            {
+                continue;
+            }
+
+            var relative = Path.GetRelativePath(model.Config.Root, file).Replace('\\', '/');
+            findings.Add(new Finding(
+                "comment-only-file",
+                $"C# file '{relative}' declares no type; delete the empty file or restore its type declaration.",
+                file, 1, null));
+        }
+    }
+
+    /// <summary>Whether the compilation unit contains preprocessor-disabled text (such as a file wrapped in <c>#if DEBUG</c>).</summary>
+    /// <param name="root">The parsed compilation unit.</param>
+    /// <returns>True when any <c>DisabledTextTrivia</c> stands in the tree; otherwise false.</returns>
+    private static bool HasDisabledCodeTrivia(CompilationUnitSyntax root) =>
+        root.ContainsDirectives
+        && root.DescendantTrivia(descendIntoTrivia: true)
+            .Any(trivia => trivia.IsKind(SyntaxKind.DisabledTextTrivia));
+
+    /// <summary>Every C# file under the consumer root and its configured backend, test and seed roots, in ordinal path order.</summary>
+    /// <param name="config">The consumer configuration naming the root and code roots.</param>
+    /// <returns>Each C# file once, in ordinal path order.</returns>
+    private static List<string> AllCodeFilesOf(ConsumerConfig config)
+    {
+        var files = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var file in SourceTree.Files(config.Root, ".cs"))
+        {
+            files.Add(file);
+        }
+
+        foreach (var root in SourceRoots.BackendRoots(config))
+        {
+            foreach (var file in SourceTree.Files(root, ".cs"))
+            {
+                files.Add(file);
+            }
+        }
+
+        foreach (var file in config.TestRoots.SelectMany(root => SourceTree.Files(root, ".cs")))
+        {
+            files.Add(file);
+        }
+
+        foreach (var file in config.SeedRoots.SelectMany(root => SourceTree.Files(root, ".cs")))
+        {
+            files.Add(file);
+        }
+
+        return files.ToList();
+    }
+
+    /// <summary>Returns true when the compilation unit declares any type; otherwise false.</summary>
+    /// <param name="root">The compilation unit under inspection.</param>
+    /// <returns>True when a type or delegate declaration stands anywhere in the file, nested included; otherwise false.</returns>
+    private static bool HasTypeDeclaration(CompilationUnitSyntax root) =>
+        root.DescendantNodes().Any(node => node is BaseTypeDeclarationSyntax or DelegateDeclarationSyntax);
+
+    /// <summary>Whether the file is exempt from the husk finding: a conventional root file, an assembly-attribute-only file, or a global-using-only file.</summary>
+    /// <param name="file">The absolute file path.</param>
+    /// <param name="root">The compilation unit of the file.</param>
+    /// <returns>True when the file is a Program.cs, AssemblyInfo.cs or GlobalUsings.cs file, carries assembly attributes only, or carries global usings only; otherwise false.</returns>
+    private static bool IsAssemblyOrGlobalUsingFile(string file, CompilationUnitSyntax root)
+    {
+        if (FileClassification.IsExemptGeneratedOrRootFile(file))
+        {
+            return true;
+        }
+
+        var name = Path.GetFileName(file);
+
+        if (string.Equals(name, "AssemblyInfo.cs", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(name, "GlobalUsings.cs", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IsAssemblyAttributeOnly(root) || IsGlobalUsingOnly(root);
+    }
+
+    /// <summary>Returns true when every compilation-unit attribute targets the assembly and at least one stands; otherwise false.</summary>
+    /// <param name="root">The compilation unit under inspection.</param>
+    /// <returns>True when the file carries assembly attributes only; otherwise false.</returns>
+    private static bool IsAssemblyAttributeOnly(CompilationUnitSyntax root)
+    {
+        if (root.AttributeLists.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var list in root.AttributeLists)
+        {
+            if (list.Target is null
+                || !list.Target.Identifier.ValueText.Equals("assembly", StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Returns true when every using directive is global and at least one stands; otherwise false.</summary>
+    /// <param name="root">The compilation unit under inspection.</param>
+    /// <returns>True when the file carries global using directives only; otherwise false.</returns>
+    private static bool IsGlobalUsingOnly(CompilationUnitSyntax root)
+    {
+        if (root.Usings.Count == 0)
+        {
+            return false;
+        }
+
+        foreach (var usingDirective in root.Usings)
+        {
+            if (!usingDirective.GlobalKeyword.IsKind(SyntaxKind.GlobalKeyword))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>One aggregate root element: its class and the folder its file sits in.</summary>
+    /// <param name="Class">The root type name, such as Loan.</param>
+    /// <param name="Folder">The folder holding the root file.</param>
+    private sealed record ParityRootFact(string Class, string Folder);
+
+    /// <summary>One type found in an aggregate Domain folder.</summary>
+    /// <param name="Kind">The folder holding the type: Exceptions, Events or Policies.</param>
+    /// <param name="Name">The type name.</param>
+    /// <param name="File">The absolute file path of the type declaration.</param>
+    /// <param name="Line">The 1-based line of the type name.</param>
+    private sealed record FolderTypeFact(string Kind, string Name, string File, int Line);
 
     /// <summary>One use-case folder with no use case record: its key, display folder, message type, implied record id and path, and the finding site.</summary>
     /// <param name="Key">The implied use case id of the folder.</param>

@@ -11,4 +11,10 @@ namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.In
 /// <summary>List Check-ins.</summary>
 /// <implements>use-case/health.list-check-ins#inputs</implements>
 [MessageContract("health.list-check-ins", 1)]
-internal sealed record ListCheckInsQuery : IQuery<ListCheckInsQueryResult>;
+internal sealed class ListCheckInsQuery : IQuery<ListCheckInsQueryResult>
+{
+    /// <summary>Creates a new <see cref="ListCheckInsQuery"/>.</summary>
+    public ListCheckInsQuery()
+    {
+    }
+}

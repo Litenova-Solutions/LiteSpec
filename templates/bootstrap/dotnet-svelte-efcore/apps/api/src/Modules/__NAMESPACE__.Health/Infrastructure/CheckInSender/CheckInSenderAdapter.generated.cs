@@ -16,10 +16,26 @@ namespace __NAMESPACE__.Health.Infrastructure.CheckInSender;
 
 /// <summary>The generated adapter of the check-in-sender external system.</summary>
 /// <implements>external-system/check-in-sender</implements>
-public sealed class CheckInSenderAdapter(IHttpClientFactory httpClientFactory, CheckInSenderAdapterOptions options) : ICheckInSender
+public sealed class CheckInSenderAdapter : ICheckInSender
 {
     /// <summary>The JSON options mapping wire records with the web defaults.</summary>
     private static readonly JsonSerializerOptions WebJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>The HTTP client factory the adapter sends calls through.</summary>
+    private readonly IHttpClientFactory _httpClientFactory;
+
+    /// <summary>The adapter options holding the base address of the check-in-sender external system.</summary>
+    private readonly CheckInSenderAdapterOptions _options;
+
+    /// <summary>Creates a new <see cref="CheckInSenderAdapter"/> sending through the named HttpClient.</summary>
+    /// <param name="httpClientFactory">The factory creating the named HttpClient the adapter sends calls through.</param>
+    /// <param name="options">The adapter options holding the base address.</param>
+    public CheckInSenderAdapter(IHttpClientFactory httpClientFactory, CheckInSenderAdapterOptions options)
+    {
+        _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
     /// <summary>Sends the send-check-in-notice operation of the check-in-sender external system.</summary>
 /// <implements>external-system/check-in-sender#send-check-in-notice</implements>
     /// <param name="request">The typed request of the operation.</param>
@@ -31,13 +47,13 @@ public sealed class CheckInSenderAdapter(IHttpClientFactory httpClientFactory, C
         ArgumentNullException.ThrowIfNull(request);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromTicks(300000000));
-        using var message = new HttpRequestMessage(HttpMethod.Post, options.BaseAddress)
+        using var message = new HttpRequestMessage(HttpMethod.Post, _options.BaseAddress)
         {
             Content = JsonContent.Create(new CheckInSenderSendCheckInNoticeWireRequest(request.CheckInId, request.RecordedAt, request.Note, request.DeduplicationKey), options: WebJsonOptions),
         };
         try
         {
-            var client = httpClientFactory.CreateClient("CheckInSender");
+            var client = _httpClientFactory.CreateClient("CheckInSender");
             using var response = await client.SendAsync(message, timeout.Token).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             var wireResponse = await response.Content.ReadFromJsonAsync<CheckInSenderSendCheckInNoticeWireResponse>(WebJsonOptions, timeout.Token).ConfigureAwait(false);

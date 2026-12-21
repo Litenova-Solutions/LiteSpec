@@ -8,12 +8,35 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.AddTodoItem;
 
 /// <summary>The parsed, strongly typed inputs of Add Todo Item.</summary>
-/// <param name="TodoListId">The parsed todo list id value.</param>
-/// <param name="Title">The parsed title value.</param>
-/// <param name="Priority">The parsed priority value.</param>
-/// <param name="Tags">The parsed tags value.</param>
-internal sealed record AddTodoItemParsed(
-    TodoListId TodoListId,
-    string Title,
-    int Priority,
-    IReadOnlyList<string>? Tags);
+/// <implements>use-case/tasks.add-todo-item#parsed</implements>
+internal sealed class AddTodoItemParsed
+{
+    /// <summary>Creates a new <see cref="AddTodoItemParsed"/>.</summary>
+    /// <param name="todoListId">The target todo list identifier.</param>
+    /// <param name="title">The todo item title.</param>
+    /// <param name="priority">Numeric priority from 1 to 5.</param>
+    /// <param name="tags">Optional list of tags for grouping items.</param>
+    public AddTodoItemParsed(
+        TodoListId todoListId,
+        string title,
+        int priority,
+        IReadOnlyList<string>? tags)
+    {
+        TodoListId = todoListId;
+        Title = title;
+        Priority = priority;
+        Tags = tags;
+    }
+
+    /// <summary>The target todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>The todo item title.</summary>
+    public string Title { get; init; }
+
+    /// <summary>Numeric priority from 1 to 5.</summary>
+    public int Priority { get; init; }
+
+    /// <summary>Optional list of tags for grouping items.</summary>
+    public IReadOnlyList<string>? Tags { get; init; }
+}

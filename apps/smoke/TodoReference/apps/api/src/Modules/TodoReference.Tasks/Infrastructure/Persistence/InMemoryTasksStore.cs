@@ -60,7 +60,7 @@ namespace TodoReference.Tasks.Infrastructure.Persistence
             var totalItems = ItemCounts.AddOrUpdate(todoItem.TodoListId, 1, (_, count) => count + 1);
             if (Summaries.TryGetValue(todoItem.TodoListId, out var summary))
             {
-                Summaries[todoItem.TodoListId] = summary with { TotalItems = totalItems };
+                Summaries[todoItem.TodoListId] = new TodoListSummary(summary.TodoListId, totalItems, summary.Title);
             }
         }
     }
@@ -204,8 +204,8 @@ namespace TodoReference.Tasks.Infrastructure.Persistence
         /// <param name="domainEvent">The staged domain event.</param>
         /// <returns>The event to hand to the collector.</returns>
         private IDomainEvent Stamp(IDomainEvent domainEvent) =>
-            domainEvent is TodoItemTodoItemAddedDomainEvent added && added.OccurredAt == default
-                ? added with { OccurredAt = _timeProvider.GetUtcNow() }
+            domainEvent is TodoItemAddedDomainEvent added && added.OccurredAt == default
+                ? TodoItem.StampOccurredAt(added, _timeProvider.GetUtcNow())
                 : domainEvent;
     }
 }

@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Holds.States;
 
 /// <summary>The copy waits on the pickup shelf.</summary>
+/// <implements>aggregate/lending.hold#state</implements>
 internal sealed record HoldReadyState : HoldState
 {
     /// <inheritdoc />

@@ -1,6 +1,6 @@
 # Overview
 
-When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 133 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
+When a build error names a rule ID, open the page with the same ID below. Each rule page names the provision the rule enforces, shows where the diagnostic sits, lists what the rule ignores, and explains the fix, with a failing example beside a passing one. The 134 rules are grouped by the layers they run in, with a one-line summary of what each rule reports.
 
 ## Domain Rules
 
@@ -12,7 +12,7 @@ Rules `LS1001` to `LS1028` check Domain modeling. `LS1014` runs in every product
 - [LS1004: State Case Is Not Sealed](ls1004.md): reports a state case left open for extension.
 - [LS1005: Domain Throws a Non-Domain Exception](ls1005.md): reports a throw of any other exception type.
 - [LS1006: Domain Exception Is Misnamed or Open](ls1006.md): reports a `DomainException` subclass that is misnamed or open.
-- [LS1007: Domain Event Is Not an Immutable Record](ls1007.md): reports a domain event that is not an immutable record.
+- [LS1007: Domain Event Is Not an Immutable Sealed Class](ls1007.md): reports a domain event that is not a sealed immutable class with an explicit constructor implementing `IDomainEvent`.
 - [LS1008: Domain Uses Binary Floating Point](ls1008.md): reports a `double` or `float` type in Domain.
 - [LS1009: Domain Reads a Nondeterministic Value](ls1009.md): reports Domain reading the clock, randomness, or a new identifier.
 - [LS1010: Repository Exposes a Query Surface](ls1010.md): reports a repository interface exposing a query surface.
@@ -117,7 +117,7 @@ Rules `LS2001`, `LS2003` to `LS2007`, and `LS2009` to `LS2078` run across layers
 
 ## Naming and Style Rules
 
-Rules `LS3001` to `LS3010` run in every production layer (`LS3009` runs in Application; `LS3010` runs outside the declared Kernel).
+Rules `LS3001` to `LS3011` run in every production layer (`LS3009` runs in Application; `LS3010` runs outside the declared Kernel).
 
 - [LS3001: Asynchronous Method Name Lacks Async](ls3001.md): reports an async method whose name does not end in `Async`.
 - [LS3002: CancellationToken Is Not the Last Parameter](ls3002.md): reports a cancellation token that is misplaced or misnamed.
@@ -127,8 +127,9 @@ Rules `LS3001` to `LS3010` run in every production layer (`LS3009` runs in Appli
 - [LS3006: Member or Record Exceeds Parameter Budget](ls3006.md): reports a method or record past its parameter budget.
 - [LS3007: Member Exceeds Nullable Parameter Budget](ls3007.md): reports a member past its nullable parameter budget.
 - [LS3008: Member Declares Boolean Trap Parameters](ls3008.md): reports a member declaring more than one boolean parameter.
-- [LS3009: Message Part Record Declares Behavior or Injected Services](ls3009.md): reports a type under Application `Inputs/` or `Outputs/` that declares non-trivial methods or injects services.
+- [LS3009: Message Part Data Type Declares Behavior or Injected Services](ls3009.md): reports a type under Application `Inputs/` or `Outputs/` that declares non-trivial methods or injects services.
 - [LS3010: Production Type or Folder Uses a Banned Vague Name](ls3010.md): reports a production type or folder outside the Kernel using a banned vague name such as `Helper`, `Manager`, `Util`, `Common`, `Shared`, `Coordinator`, or `*Factory`.
+- [LS3011: Comment-Only Code File Declares No Types](ls3011.md): reports a non-generated C# source file in a claimed layer that declares zero types outside `AssemblyInfo.cs`, `GlobalUsings.cs`, and assembly-attribute or global-using files.
 
 ## Test Rules
 

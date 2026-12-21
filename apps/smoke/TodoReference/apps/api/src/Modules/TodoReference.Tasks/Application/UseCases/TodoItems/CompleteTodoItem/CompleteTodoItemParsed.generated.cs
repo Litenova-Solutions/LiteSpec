@@ -8,8 +8,23 @@ using TodoReference.Tasks.Domain.TodoItems.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.CompleteTodoItem;
 
 /// <summary>The parsed, strongly typed inputs of Complete Todo Item.</summary>
-/// <param name="TodoItemId">The parsed todo item id value.</param>
-/// <param name="AssignedMemberId">The parsed assigned member id value.</param>
-internal sealed record CompleteTodoItemParsed(
-    TodoItemId TodoItemId,
-    Guid? AssignedMemberId);
+/// <implements>use-case/tasks.complete-todo-item#parsed</implements>
+internal sealed class CompleteTodoItemParsed
+{
+    /// <summary>Creates a new <see cref="CompleteTodoItemParsed"/>.</summary>
+    /// <param name="todoItemId">The todo item identifier to complete.</param>
+    /// <param name="assignedMemberId">Optional member identifier recorded on completion; may be omitted or empty.</param>
+    public CompleteTodoItemParsed(
+        TodoItemId todoItemId,
+        Guid? assignedMemberId)
+    {
+        TodoItemId = todoItemId;
+        AssignedMemberId = assignedMemberId;
+    }
+
+    /// <summary>The todo item identifier to complete.</summary>
+    public TodoItemId TodoItemId { get; init; }
+
+    /// <summary>Optional member identifier recorded on completion; may be omitted or empty.</summary>
+    public Guid? AssignedMemberId { get; init; }
+}

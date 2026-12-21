@@ -23,7 +23,6 @@ internal sealed class HealthCheckConfiguration : IEntityTypeConfiguration<Health
         state => state.Code.GetHashCode(StringComparison.Ordinal),
         state => HealthCheckState.FromCode(state.Code));
 
-
     /// <inheritdoc />
     public void Configure(EntityTypeBuilder<HealthCheck> builder)
     {

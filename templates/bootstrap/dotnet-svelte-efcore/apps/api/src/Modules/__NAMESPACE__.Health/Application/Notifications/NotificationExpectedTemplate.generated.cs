@@ -7,8 +7,29 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Application.Notifications;
 
 /// <summary>One expected notification template: its template key, its required parameter names, and its channels.</summary>
-/// <param name="TemplateKey">The declared template key.</param>
-/// <param name="RequiredParameters">The required parameter names.</param>
-/// <param name="Channels">The delivery channels.</param>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal sealed record NotificationExpectedTemplate(string TemplateKey, IReadOnlyList<string> RequiredParameters, IReadOnlyList<string> Channels);
+internal sealed class NotificationExpectedTemplate
+{
+    /// <summary>Creates a new <see cref="NotificationExpectedTemplate"/>.</summary>
+    /// <param name="templateKey">The declared template key.</param>
+    /// <param name="requiredParameters">The required parameter names.</param>
+    /// <param name="channels">The delivery channels.</param>
+    public NotificationExpectedTemplate(
+        string templateKey,
+        IReadOnlyList<string> requiredParameters,
+        IReadOnlyList<string> channels)
+    {
+        TemplateKey = templateKey;
+        RequiredParameters = requiredParameters;
+        Channels = channels;
+    }
+
+    /// <summary>The declared template key.</summary>
+    public string TemplateKey { get; init; }
+
+    /// <summary>The required parameter names.</summary>
+    public IReadOnlyList<string> RequiredParameters { get; init; }
+
+    /// <summary>The delivery channels.</summary>
+    public IReadOnlyList<string> Channels { get; init; }
+}

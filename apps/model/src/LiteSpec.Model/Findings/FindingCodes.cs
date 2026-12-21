@@ -1182,6 +1182,15 @@ public static class FindingCodes
         new("comment-only-file", "S", RecordLayer.Implementation, trace: false,
             "A non-generated C# source file in a claimed layer declares zero types and is not an assembly-attribute or global-using file.",
             "Delete the empty husk file or restore its type declaration."),
+        new("domain-exception-drift", "S", RecordLayer.Implementation, trace: false,
+            "A declared refusal of an aggregate has no matching DomainException type in its Exceptions folder, or a DomainException type there names no declared refusal.",
+            "Add the DomainException type the declared refusal names, or remove the undocumented exception type."),
+        new("domain-event-drift", "S", RecordLayer.Implementation, trace: false,
+            "A declared domain event of an aggregate has no matching DomainEvent type in its Events folder, or a DomainEvent type there names no declared domain event.",
+            "Add the DomainEvent type the declared domain event names, or remove the undocumented event type."),
+        new("domain-policy-drift", "S", RecordLayer.Implementation, trace: false,
+            "A declared rule of an aggregate has no matching Policy type in its Policies folder, or a Policy type there names no declared rule.",
+            "Add the Policy type the declared rule names, or remove the undocumented policy type."),
     ];
 
 

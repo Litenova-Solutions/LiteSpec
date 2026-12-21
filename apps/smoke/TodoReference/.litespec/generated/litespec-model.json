@@ -66,7 +66,7 @@
     {
       "id": "domain-event/todo-item.todo-item-added",
       "visibility": "domain",
-      "clrType": "TodoItemTodoItemAddedDomainEvent"
+      "clrType": "TodoItemAddedDomainEvent"
     },
     {
       "id": "integration-event/todo-item-added",

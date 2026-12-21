@@ -7,6 +7,9 @@ namespace LiteSpec.Cli.Sync;
 ///     the screen leads to, so a changed route parameter fails svelte-check. The file also exports
 ///     RowFor and FilterFor with one named row, filter, detail and form-field type per screen that carries
 ///     them, so a misspelled column, filter, fact or field key fails svelte-check at the route.
+///     Every generated file opens with the standardized trace marker of each screen it carries:
+///     <c>@implements</c> on the per-screen file, and one marker per screen on the shared module,
+///     the barrel and the combined render.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ScreenContractsRenderer
@@ -272,6 +275,7 @@ static class ScreenContractsRenderer
             .ThenBy(screen => screen.Id, StringComparer.Ordinal)
             .ToList();
         var lines = new List<string> { SyncNaming.HeaderLine };
+        lines.AddRange(TraceLinesFor(ordered));
 
         if (formats is not null)
         {
@@ -295,6 +299,24 @@ static class ScreenContractsRenderer
         lines.AddRange(TypedScreenTypeLines(ordered));
 
         return string.Join('\n', lines) + "\n";
+    }
+
+    /// <summary>The trace fallback marker id of a screen contract file that covers no screen: the provision the render follows.</summary>
+    private const string TraceFallbackId = "litespec/core/model#sync-record-determined-code-from-the-records";
+
+    /// <summary>The standardized top-of-file trace marker lines of one generated screen contract file: one <c>@implements</c> marker per screen the file carries or assembles, in contract order, or the single fallback marker when the file covers no screen.</summary>
+    /// <param name="screens">Every screen contract the file covers, in contract order.</param>
+    /// <returns>The marker lines.</returns>
+    private static List<string> TraceLinesFor(IReadOnlyList<ScreenContract> screens)
+    {
+        var ids = screens
+            .Select(screen => screen.Id)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+
+        return ids.Count == 0
+            ? [$"/** @implements {TraceFallbackId} */"]
+            : ids.Select(id => $"/** @implements {id} */").ToList();
     }
 
     /// <summary>The properties of one screen contract object, at the indentation of an object literal nested in the screens map.</summary>
@@ -422,7 +444,8 @@ static class ScreenContractsRenderer
     ///     and the shared contract types, and the thin compatibility barrel
     ///     <c>screen-contracts.generated.ts</c> assembling the <c>screens</c> map and re-exporting the
     ///     entry point formats and every shared and per-screen type, so existing imports keep working.
-    ///     The single-file monolith remains available from <see cref="RenderTypeScript" />.
+    ///     Every generated file carries the standardized <c>@implements</c> trace marker of each screen
+    ///     it carries or assembles. The single-file monolith remains available from <see cref="RenderTypeScript" />.
     /// </summary>
     /// <param name="screens">Every screen contract in route then identifier order.</param>
     /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
@@ -457,7 +480,7 @@ static class ScreenContractsRenderer
         var files = new List<RenderedContractFile>
         {
             new("screen-contracts.generated.ts", BarrelText(perScreen, formats)),
-            new("screen-contracts/shared.generated.ts", SharedText(formats, moneyType)),
+            new("screen-contracts/shared.generated.ts", SharedText(ordered, formats, moneyType)),
         };
 
         foreach (var entry in perScreen)
@@ -477,6 +500,7 @@ static class ScreenContractsRenderer
         EntryPointFormats? formats)
     {
         var lines = new List<string> { SyncNaming.HeaderLine };
+        lines.AddRange(TraceLinesFor(perScreen.Select(entry => entry.Screen).ToList()));
 
         foreach (var entry in perScreen)
         {
@@ -516,18 +540,17 @@ static class ScreenContractsRenderer
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The shared module of the split screen contracts: a type-only import of the barrel screens map, the entry point formats when declared, and the shared contract types.</summary>
+    /// <summary>The shared module of the split screen contracts: the trace markers of every screen, a type-only import of the barrel screens map, the entry point formats when declared, and the shared contract types.</summary>
+    /// <param name="screens">Every screen contract the shared types derive from, in contract order.</param>
     /// <param name="formats">The entry point formats of the frontend, or null when its entry point declares none.</param>
     /// <param name="moneyType">The TypeScript money value type text.</param>
     /// <returns>The shared module text with LF line endings.</returns>
-    private static string SharedText(EntryPointFormats? formats, string moneyType)
+    private static string SharedText(IReadOnlyList<ScreenContract> screens, EntryPointFormats? formats, string moneyType)
     {
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "import type { screens } from \"../screen-contracts.generated\";",
-            "",
-        };
+        var lines = new List<string> { SyncNaming.HeaderLine };
+        lines.AddRange(TraceLinesFor(screens));
+        lines.Add("import type { screens } from \"../screen-contracts.generated\";");
+        lines.Add("");
 
         if (formats is not null)
         {
@@ -549,7 +572,7 @@ static class ScreenContractsRenderer
     private static string PerScreenText(
         (ScreenContract Screen, string Stem, string Var, List<string> AliasLines, List<string> AliasNames, HashSet<string> UsedShared) entry)
     {
-        var lines = new List<string> { SyncNaming.HeaderLine };
+        var lines = new List<string> { SyncNaming.HeaderLine, $"/** @implements {entry.Screen.Id} */" };
 
         if (entry.UsedShared.Count > 0)
         {

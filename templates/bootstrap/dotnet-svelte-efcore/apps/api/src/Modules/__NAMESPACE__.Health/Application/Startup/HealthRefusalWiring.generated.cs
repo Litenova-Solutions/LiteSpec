@@ -12,11 +12,8 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using __NAMESPACE__.Health.Infrastructure.CheckInSender;
 using __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 using __NAMESPACE__.Health.Ports.CheckInSender;
@@ -24,6 +21,8 @@ using __NAMESPACE__.Health.Ports.CheckInSender;
 namespace __NAMESPACE__.Health;
 
 /// <summary>The generated refusal wiring of the health module: its refusal map, problem catalog, and refusal contributions.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class HealthRefusalWiring
 {
     /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
@@ -38,7 +37,8 @@ public static class HealthRefusalWiring
         new HealthRefusalProblemEntry("health.check-in-unknown", 404, "The check-in the caller named is unknown.", "health"),
     };
 
-    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>
+    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals
+    /// without hand-writing the map.</summary>
     /// <param name="registry">The refusal registry the host builds.</param>
     public static void AddHealthRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
     {
@@ -54,7 +54,11 @@ public static class HealthRefusalWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        refusals.Map(HealthRefusalCodes.CheckInUnknown, RefusalKind.NotFound, "The check-in the caller named is unknown.", retryable: false, owner: "health");
+        refusals.Map(HealthRefusalCodes.CheckInUnknown
+            RefusalKind.NotFound,
+            "The check-in the caller named is unknown.",
+            retryable: false,
+            owner: "health");
     }
 
     /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
@@ -62,6 +66,6 @@ public static class HealthRefusalWiring
     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        catalog.Replace(HealthRefusalCodes.CheckInUnknown, 404, "The check-in the caller named is unknown.", "health");
+        catalog.Replace(HealthRefusalCodes.CheckInUnknown404, "The check-in the caller named is unknown.", "health");
     }
 }

@@ -7,6 +7,7 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health.Infrastructure.Persistence;
 
 /// <summary>Collects the aggregates one message changed, in the order staging tracked them, for the pipeline commit.</summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal interface IChangedAggregateCollector
 {
     /// <summary>Tracks one changed aggregate for the pipeline commit.</summary>

@@ -15,6 +15,11 @@ namespace __NAMESPACE__.Health.UnitTests.Support.Ports.CheckInSender;
 /// <implements>external-system/check-in-sender</implements>
 public sealed class CheckInSenderPortStub : ICheckInSender
 {
+    /// <summary>Creates a new <see cref="CheckInSenderPortStub"/> recording every request per operation.</summary>
+    public CheckInSenderPortStub()
+    {
+    }
+
     /// <summary>Every request the send-check-in-notice operation received, in call order.</summary>
     public List<CheckInSenderSendCheckInNoticeRequest> SendCheckInNoticeRequests { get; } = [];
 

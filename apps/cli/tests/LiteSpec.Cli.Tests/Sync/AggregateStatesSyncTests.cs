@@ -39,6 +39,7 @@ public sealed class AggregateStatesSyncTests
             "namespace Library.Lending.Domain.Loans.States;",
             "",
             "/// <summary>The lifecycle states of one loan.</summary>",
+            "/// <implements>aggregate/loan#state</implements>",
             "internal abstract record LoanState",
             "{",
             "    /// <summary>The stable code the store carries for the state.</summary>",
@@ -73,6 +74,7 @@ public sealed class AggregateStatesSyncTests
             "}",
             "",
             "/// <summary>The loan is open.</summary>",
+            "/// <implements>aggregate/loan#state</implements>",
             "internal sealed record LoanActiveState : LoanState",
             "{",
             "    /// <inheritdoc />",
@@ -139,6 +141,7 @@ public sealed class AggregateStatesSyncTests
             "namespace Library.Lending.Domain.Loans.States;",
             "",
             "/// <summary>The lifecycle states of one loan.</summary>",
+            "/// <implements>aggregate/loan#state</implements>",
             "internal abstract record LoanState",
             "{",
             "    /// <summary>The stable code the store carries for the state.</summary>",
@@ -184,6 +187,7 @@ public sealed class AggregateStatesSyncTests
             "namespace Library.Lending.Domain.Loans.States;",
             "",
             "/// <summary>The loan is open.</summary>",
+            "/// <implements>aggregate/loan#state</implements>",
             "internal sealed record LoanActiveState : LoanState",
             "{",
             "    /// <inheritdoc />",
@@ -312,6 +316,7 @@ public sealed class AggregateStatesSyncTests
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", loanText);
         Assert.Contains("internal abstract record LoanState", loanText);
+        Assert.Contains("/// <implements>aggregate/lending.loan#state</implements>", loanText);
         Assert.DoesNotContain("internal sealed record LoanActiveState", loanText, StringComparison.Ordinal);
         Assert.Contains("/// <summary>The loan is open.</summary>", loanText);
         Assert.Contains("public const string ActiveCode = \"active\";", loanText);
@@ -322,6 +327,7 @@ public sealed class AggregateStatesSyncTests
         var loanActiveText = File.ReadAllText(Path.Combine(folder, "Loans", "States", "LoanActiveState.generated.cs"));
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", loanActiveText);
         Assert.Contains("internal sealed record LoanActiveState : LoanState", loanActiveText);
+        Assert.Contains("/// <implements>aggregate/lending.loan#state</implements>", loanActiveText);
         Assert.Contains("public override string Code => ActiveCode;", loanActiveText);
         Assert.Contains("/// <summary>The loan is open.</summary>", loanActiveText);
         Assert.True(File.Exists(Path.Combine(folder, "Loans", "States", "LoanReturnedState.generated.cs")), "loan returned state file");
@@ -770,6 +776,8 @@ public sealed class AggregateStatesSyncTests
         Assert.Empty(plan.Errors);
         var baseFile = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanState.generated.cs", StringComparison.Ordinal));
         var file = Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanOverdueState.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("/// <implements>aggregate/lending.loan#state</implements>", baseFile.Content);
+        Assert.Contains("/// <implements>aggregate/lending.loan#state</implements>", file.Content);
         Assert.Contains("DateTimeOffset OverdueSince", file.Content);
         Assert.DoesNotContain("new LoanOverdueState()", file.Content);
         Assert.DoesNotContain(" FromCode(", baseFile.Content);
@@ -847,22 +855,30 @@ public sealed class AggregateStatesSyncTests
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", holdDetailsFile.Content);
         Assert.Contains("using System;", holdDetailsFile.Content);
         Assert.Contains("using System.Text.Json.Serialization;", holdDetailsFile.Content);
-        Assert.Contains("internal sealed record LoanHeldStateHoldDetails(", holdDetailsFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", holdDetailsFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"address\"), JsonInclude] LoanHeldStateHoldDetailsAddressDetails Address);", holdDetailsFile.Content);
+        Assert.Contains("internal sealed class LoanHeldStateHoldDetails", holdDetailsFile.Content);
+        Assert.DoesNotContain("internal sealed record LoanHeldStateHoldDetails", holdDetailsFile.Content, StringComparison.Ordinal);
+        Assert.Contains("[JsonPropertyName(\"expiresAt\")]", holdDetailsFile.Content);
+        Assert.Contains("[JsonInclude]", holdDetailsFile.Content);
+        Assert.Contains("public DateTimeOffset ExpiresAt { get; init; }", holdDetailsFile.Content);
+        Assert.Contains("[JsonPropertyName(\"address\")]", holdDetailsFile.Content);
+        Assert.Contains("public LoanHeldStateHoldDetailsAddressDetails Address { get; init; }", holdDetailsFile.Content);
         Assert.DoesNotContain("HoldDetails.AddressDetails", holdDetailsFile.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("internal sealed record AddressDetails", holdDetailsFile.Content, StringComparison.Ordinal);
 
         var addressFile = files[4];
-        Assert.Contains("internal sealed record LoanHeldStateHoldDetailsAddressDetails(", addressFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"street\"), JsonInclude] string Street,", addressFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"postalCode\"), JsonInclude] string PostalCode);", addressFile.Content);
+        Assert.Contains("internal sealed class LoanHeldStateHoldDetailsAddressDetails", addressFile.Content);
+        Assert.Contains("[JsonPropertyName(\"street\")]", addressFile.Content);
+        Assert.Contains("public string Street { get; init; }", addressFile.Content);
+        Assert.Contains("[JsonPropertyName(\"postalCode\")]", addressFile.Content);
+        Assert.Contains("public string PostalCode { get; init; }", addressFile.Content);
         Assert.DoesNotContain("using System;", addressFile.Content, StringComparison.Ordinal);
 
         var lineRowFile = files[5];
-        Assert.Contains("internal sealed record LoanHeldStateLineRow(", lineRowFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"sku\"), JsonInclude] string Sku,", lineRowFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"quantity\"), JsonInclude] int Quantity);", lineRowFile.Content);
+        Assert.Contains("internal sealed class LoanHeldStateLineRow", lineRowFile.Content);
+        Assert.Contains("[JsonPropertyName(\"sku\")]", lineRowFile.Content);
+        Assert.Contains("public string Sku { get; init; }", lineRowFile.Content);
+        Assert.Contains("[JsonPropertyName(\"quantity\")]", lineRowFile.Content);
+        Assert.Contains("public int Quantity { get; init; }", lineRowFile.Content);
 
         CompileStates([.. files.Select(file => file.Content)]);
     }
@@ -894,12 +910,79 @@ public sealed class AggregateStatesSyncTests
             ],
             "Library.Lending.Domain.Loans.States");
 
-        Assert.Contains("internal sealed record LoanHeldStateHoldDetails(", text);
+        Assert.Contains("internal sealed class LoanHeldStateHoldDetails", text);
+        Assert.DoesNotContain("internal sealed record LoanHeldStateHoldDetails", text, StringComparison.Ordinal);
         Assert.Contains("    LoanHeldStateHoldDetails Hold) : LoanState", text);
-        Assert.Contains("    [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", text);
+        Assert.Contains("[JsonPropertyName(\"expiresAt\")]", text);
+        Assert.Contains("public DateTimeOffset ExpiresAt { get; init; }", text);
         Assert.DoesNotContain("LoanHeldState.HoldDetails", text, StringComparison.Ordinal);
         Assert.DoesNotContain("internal sealed record HoldDetails", text, StringComparison.Ordinal);
-        Assert.DoesNotContain("        [property: JsonPropertyName(\"expiresAt\"), JsonInclude]", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("internal sealed class HoldDetails", text, StringComparison.Ordinal);
+
+        CompileStates(text);
+    }
+
+    /// <summary>Every generated state file carries the aggregate state implements mark, the base and cases stay records, and nested payload helpers render as sealed classes with JSON attributes on their properties.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StateFilesCarryStateImplementsMarkAndPayloadHelpersAreSealedClasses()
+    {
+        var states = new List<AggregateStatesRenderer.State>
+        {
+            new("Active", "The loan is open."),
+            new(
+                "Held",
+                "The loan is held for review.",
+                Fields:
+                [
+                    new DomainEventsRenderer.DomainEventField(
+                        "hold",
+                        "LoanHeldState.HoldDetails",
+                        NestedFields:
+                        [
+                            new DomainEventsRenderer.DomainEventField("expiresAt", "DateTimeOffset"),
+                            new DomainEventsRenderer.DomainEventField("note", "string"),
+                        ],
+                        NestedTypeName: "HoldDetails"),
+                ]),
+        };
+
+        var files = AggregateStatesRenderer.RenderFiles("loan", states, "Library.Lending.Domain.Loans.States", aggregateId: "aggregate/lending.loan");
+
+        Assert.Equal(4, files.Count);
+        foreach (var file in files)
+        {
+            Assert.Contains("/// <implements>aggregate/lending.loan#state</implements>", file.Content);
+            AssertSingleTopLevelType(file);
+        }
+
+        Assert.DoesNotContain("internal sealed class", files[0].Content, StringComparison.Ordinal);
+        Assert.Contains("internal sealed record LoanHeldState(", files[2].Content);
+        Assert.Contains("    LoanHeldStateHoldDetails Hold) : LoanState", files[2].Content);
+        var helper = files[3];
+        Assert.Contains("internal sealed class LoanHeldStateHoldDetails", helper.Content);
+        Assert.DoesNotContain("[property:", helper.Content, StringComparison.Ordinal);
+        Assert.Contains("[JsonPropertyName(\"expiresAt\")]", helper.Content);
+        Assert.Contains("[JsonInclude]", helper.Content);
+        Assert.Contains("public DateTimeOffset ExpiresAt { get; init; }", helper.Content);
+
+        CompileStates([.. files.Select(file => file.Content)]);
+    }
+
+    /// <summary>A state name repeating the trailing aggregate word joins without doubling the seam in the sealed case name and its factory arm.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void StateCaseNameJoinsAggregateWithoutDoublingTheSeam()
+    {
+        var text = AggregateStatesRenderer.RenderDotnet(
+            "bank-statement",
+            [new AggregateStatesRenderer.State("StatementAlreadyImported", "The statement was imported.")],
+            "Library.Banking.Domain.BankStatements.States");
+
+        Assert.Contains("internal abstract record BankStatementState", text);
+        Assert.Contains("internal sealed record BankStatementAlreadyImportedState : BankStatementState", text);
+        Assert.Contains("StatementAlreadyImportedCode => new BankStatementAlreadyImportedState(),", text);
+        Assert.DoesNotContain("BankStatementStatementAlreadyImported", text, StringComparison.Ordinal);
 
         CompileStates(text);
     }

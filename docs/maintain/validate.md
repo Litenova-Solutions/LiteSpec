@@ -24,7 +24,7 @@ Analyzer parity is exact across the descriptor sources, the shipped release list
 
 Decision links resolve after the clean reset: a decision `basedOn` or `supersedes` entry, a cited decision, and each provision Rationale citation name a record the repository holds, so zero broken decision links remain (`RECORD_UNKNOWN_REFERENCE`, `RECORD_DECISION_UNCITED`).
 
-Bootstrap parity has zero exemptions for both templates: the trimmed `schemaVersion: 2` shape with no obsolete sync knob, sealed generated health files under `Generated/`, an `AGENTS.md` of fewer than 60 lines with `.agents/rules/` only, and the closed test layout on `xunit.v3` and `AwesomeAssertions` report `BOOTSTRAP_CONTRACT_DRIFT` when they differ, and a missing template folder, Modules folder, `AGENTS.md`, or tests folder reports the same code.
+Bootstrap parity has zero exemptions for both templates: the trimmed `schemaVersion: 2` shape with no obsolete sync knob, sealed generated health files in their architectural homes with no module `Generated/` folder and no retired bare module file name, an `AGENTS.md` of fewer than 60 lines with `.agents/rules/` only, and the closed test layout on `xunit.v3` and `AwesomeAssertions` report `BOOTSTRAP_CONTRACT_DRIFT` when they differ, and a missing template folder, Modules folder, `AGENTS.md`, or tests folder reports the same code.
 
 Checked share is recomputed over all provisions, and a standards page that declares Standards or Conventions sections holds a checked-share row even at zero provisions, reported as `PROVISION_PAGE_UNLISTED` when the row is absent.
 

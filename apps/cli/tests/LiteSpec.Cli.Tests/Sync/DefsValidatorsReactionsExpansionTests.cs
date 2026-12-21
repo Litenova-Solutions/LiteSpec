@@ -119,7 +119,72 @@ public sealed class DefsValidatorsReactionsExpansionTests
     [Fact]
     public void ValidatorsSuppressorPathIsActualFile()
     {
-        // smoke: ensure renderer type loads
-        Assert.True(typeof(ValidatorsRenderer).IsClass);
+        using var temp = ModelFixture.Prepare("small");
+        File.AppendAllText(
+            Path.Combine(temp.Path, ".litespec", "project.yaml"),
+            """
+            sync:
+            - kind: validators
+              stack: dotnet
+              path: apps/api/src/Modules/Library.{Module}
+              namespace: Library.{Module}
+            """);
+
+        var useCaseFolder = Path.Combine(
+            temp.Path,
+            "apps",
+            "api",
+            "src",
+            "Modules",
+            "Library.Lending",
+            "Application",
+            "UseCases",
+            "Loans",
+            "BorrowCopy");
+        Directory.CreateDirectory(useCaseFolder);
+
+        // Deliberately non-canonical file and type names: the hand-written validator
+        // implements ICommandValidator<BorrowCopyCommand> from HandBorrowCopyValidator.cs,
+        // so a fabricated BorrowCopyCommandValidator.cs path would name no file on disk.
+        var suppressorFile = Path.Combine(useCaseFolder, "HandBorrowCopyValidator.cs");
+        File.WriteAllText(
+            suppressorFile,
+            """
+            using LiteBus.Commands.Abstractions;
+
+            namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;
+
+            internal sealed class HandBorrowCopyValidator : ICommandValidator<BorrowCopyCommand>
+            {
+            }
+            """);
+
+        var model = ModelBuilder.Build(TestModel.Config(temp.Path));
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "validators", AuditSink: audit));
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith("BorrowCopyCommandValidator.generated.cs", StringComparison.Ordinal));
+
+        var entry = Assert.Single(
+            audit,
+            candidate => candidate.RecordId == "use-case/lending.borrow-copy" && candidate.Status == "suppressed");
+        Assert.Equal("validators", entry.Kind);
+        Assert.Equal("lending", entry.Module);
+        Assert.Equal("method-decl", entry.Trigger);
+        Assert.EndsWith("BorrowCopyCommandValidator.generated.cs", entry.TargetPath);
+        Assert.Equal(
+            "apps/api/src/Modules/Library.Lending/Application/UseCases/Loans/BorrowCopy/HandBorrowCopyValidator.cs",
+            entry.SuppressorPath);
+        Assert.DoesNotContain("BorrowCopyCommandValidator.cs", entry.SuppressorPath);
+        Assert.False(File.Exists(Path.Combine(useCaseFolder, "BorrowCopyCommandValidator.cs")));
+
+        var suppressorOnDisk = Path.Combine(
+            temp.Path,
+            entry.SuppressorPath!.Replace('/', Path.DirectorySeparatorChar));
+        Assert.True(File.Exists(suppressorOnDisk));
+        Assert.Equal(suppressorFile, suppressorOnDisk);
     }
 }

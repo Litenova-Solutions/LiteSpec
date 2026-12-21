@@ -116,7 +116,7 @@ public sealed class AggregateStatesJsonbTests
         CompileStates(text);
     }
 
-    /// <summary>A payload state carrying an object field pins the field's stable JSON name, renders the nested record as a standalone top-level record in its own file, and round-trips the nested value with it.</summary>
+    /// <summary>A payload state carrying an object field pins the field's stable JSON name, renders the nested payload as a standalone top-level sealed class in its own file, and round-trips the nested value with it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PayloadStateWithNestedFieldRoundTrips()
@@ -148,9 +148,13 @@ public sealed class AggregateStatesJsonbTests
         var nestedFile = Assert.Single(files, file => string.Equals(file.TypeName, "LoanHeldStateHoldDetails", StringComparison.Ordinal));
         Assert.Equal("LoanHeldStateHoldDetails.generated.cs", nestedFile.FileName);
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", nestedFile.Content);
-        Assert.Contains("internal sealed record LoanHeldStateHoldDetails(", nestedFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"expiresAt\"), JsonInclude] DateTimeOffset ExpiresAt,", nestedFile.Content);
-        Assert.Contains("    [property: JsonPropertyName(\"note\"), JsonInclude] string Note);", nestedFile.Content);
+        Assert.Contains("internal sealed class LoanHeldStateHoldDetails", nestedFile.Content);
+        Assert.DoesNotContain("internal sealed record LoanHeldStateHoldDetails", nestedFile.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("[property:", nestedFile.Content, StringComparison.Ordinal);
+        Assert.Contains("[JsonPropertyName(\"expiresAt\")]", nestedFile.Content);
+        Assert.Contains("[JsonInclude]", nestedFile.Content);
+        Assert.Contains("public DateTimeOffset ExpiresAt { get; init; }", nestedFile.Content);
+        Assert.Contains("public string Note { get; init; }", nestedFile.Content);
         Assert.DoesNotContain("LoanHeldState.HoldDetails", nestedFile.Content, StringComparison.Ordinal);
         Assert.Contains("    [property: JsonPropertyName(\"hold\")]", caseFile.Content);
         Assert.Contains("    [property: JsonInclude]", caseFile.Content);
@@ -193,10 +197,21 @@ public sealed class AggregateStatesJsonbTests
             Assert.False(hold.TryGetProperty("Note", out _));
         }
 
-        Assert.Equal(expected, JsonSerializer.Deserialize(writtenDefault, stateType, webOptions));
-        Assert.Equal(expected, JsonSerializer.Deserialize(writtenWeb, stateType, defaultOptions));
-        Assert.Equal(expected, JsonSerializer.Deserialize(writtenDefault, stateType, defaultOptions));
-        Assert.Equal(expected, JsonSerializer.Deserialize(writtenWeb, stateType, webOptions));
+        foreach (var (written, readOptions) in new[]
+        {
+            (writtenDefault, webOptions),
+            (writtenWeb, defaultOptions),
+            (writtenDefault, defaultOptions),
+            (writtenWeb, webOptions),
+        })
+        {
+            var read = JsonSerializer.Deserialize(written, stateType, readOptions);
+            var readHold = stateType.GetProperty("Hold")!.GetValue(read)!;
+            Assert.Equal(
+                new DateTimeOffset(2026, 2, 1, 8, 0, 0, TimeSpan.Zero),
+                nestedType.GetProperty("ExpiresAt")!.GetValue(readHold));
+            Assert.Equal("Awaiting the review meeting.", nestedType.GetProperty("Note")!.GetValue(readHold));
+        }
     }
 
     /// <summary>Two payload fields written under one name render distinct stable JSON names, so no stored member overwrites the other.</summary>

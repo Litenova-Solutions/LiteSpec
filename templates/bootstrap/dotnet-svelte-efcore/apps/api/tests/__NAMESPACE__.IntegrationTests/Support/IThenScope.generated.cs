@@ -16,6 +16,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     never dispatches another act.
 /// </summary>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public interface IThenScope<TWorld>
 {
     /// <summary>The world as the When act left it.</summary>

@@ -25,7 +25,7 @@ internal sealed partial class ReadCheckInQueryValidator : IQueryValidator<ReadCh
         if (message.CheckInId == default)
         {
             failures.Add(new ValidationFailure(
-                "A check in id is required.", nameof(message.CheckInId), "required"));
+                "A check in id is required. is required.", nameof(message.CheckInId), "required"));
         }
 
         ValidateCrossFieldRules(message, failures);

@@ -599,7 +599,7 @@ static class SyncAudit
     /// <param name="options">The scoped sync build options.</param>
     /// <param name="normal">The normal scoped plan.</param>
     /// <returns>The candidate absolute paths.</returns>
-    static List<string> CandidateFiles(ProjectModel model, SyncPlan.SyncBuildOptions options, SyncPlan.Plan normal)
+    internal static List<string> CandidateFiles(ProjectModel model, SyncPlan.SyncBuildOptions options, SyncPlan.Plan normal)
     {
         var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in CandidateFolders(model, options))
@@ -729,7 +729,7 @@ static class SyncAudit
     ///     at most one parse per candidate) declared type name so pairing thousands of
     ///     generated files runs in linear time.
     /// </summary>
-    sealed class CandidateIndex
+    internal sealed class CandidateIndex
     {
         /// <summary>Empty string list shared across bucket misses.</summary>
         static readonly List<string> Empty = [];
@@ -838,7 +838,7 @@ static class SyncAudit
     /// <param name="paired">The suppressor paths already paired with an earlier file.</param>
     /// <param name="recordedSuppressors">Suppressors recorded by target path during the normal build.</param>
     /// <returns>The best suppressor path, or null when no candidate matches.</returns>
-    static string? BestSuppressor(
+    internal static string? BestSuppressor(
         SyncPlan.SyncedFile generated,
         CandidateIndex candidates,
         HashSet<string> paired,
@@ -890,7 +890,7 @@ static class SyncAudit
 
     /// <summary>The type stem a generated file renders: its file name without the generated infix and extension.</summary>
     /// <param name="absolutePath">The generated file path.</param>
-    /// <returns>The stem, such as <c>BorrowCopyCommand</c> for <c>BorrowCopyCommand.generated.cs</c>.</returns>
+    /// <returns>The stem, such as <c>ExampleCommand</c> for <c>ExampleCommand.generated.cs</c>.</returns>
     static string GeneratedStem(string absolutePath)
     {
         var name = Path.GetFileName(absolutePath);
@@ -906,7 +906,7 @@ static class SyncAudit
 
     /// <summary>The type stem a hand-written file names: its file name without the extension.</summary>
     /// <param name="absolutePath">The hand-written file path.</param>
-    /// <returns>The stem, such as <c>BorrowCopyCommand</c> for <c>BorrowCopyCommand.cs</c>.</returns>
+    /// <returns>The stem, such as <c>ExampleCommand</c> for <c>ExampleCommand.cs</c>.</returns>
     static string FileStem(string absolutePath)
     {
         var name = Path.GetFileName(absolutePath);
@@ -998,7 +998,7 @@ static class SyncAudit
     /// <param name="absolutePath">The hand-written file path.</param>
     /// <param name="typeName">The generated type name.</param>
     /// <returns>True when the file declares a partial type of that name.</returns>
-    static bool IsPartialCompanion(string absolutePath, string typeName)
+    internal static bool IsPartialCompanion(string absolutePath, string typeName)
     {
         if (string.Equals(Path.GetExtension(absolutePath), ".cs", StringComparison.OrdinalIgnoreCase))
         {

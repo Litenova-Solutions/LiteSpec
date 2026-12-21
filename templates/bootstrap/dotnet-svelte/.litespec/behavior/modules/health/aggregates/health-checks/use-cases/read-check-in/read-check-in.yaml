@@ -100,7 +100,8 @@ scenarios:
   when: Ava opens the check-in from a stale link.
   then: The read is refused because the check-in is unknown.
   result: result/read-check-in.check-in-unknown
-  exercises: []
+  exercises:
+  - rule/health.check-in-known
   probe:
     as: person/ava
     request:

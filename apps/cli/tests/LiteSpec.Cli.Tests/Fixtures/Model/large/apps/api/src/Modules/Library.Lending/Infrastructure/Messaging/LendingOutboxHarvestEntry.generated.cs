@@ -5,5 +5,7 @@
 namespace Library.Lending;
 
 /// <summary>One outbox harvest entry the lending module publishes: the aggregate whose domain events the outbox harvests.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="AggregateName">The harvested aggregate type name.</param>
 public sealed record LendingOutboxHarvestEntry(string AggregateName);

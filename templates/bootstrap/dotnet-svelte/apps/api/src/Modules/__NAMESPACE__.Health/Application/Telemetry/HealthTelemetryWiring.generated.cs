@@ -8,7 +8,11 @@ using System.Diagnostics;
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>The record-tagged OpenTelemetry wiring for the health module: stamps use case, rules, and refusal attributes onto mediation spans and counters.</summary>
+/// <summary>The record-tagged OpenTelemetry wiring for the health module:
+/// stamps use case, rules, and refusal attributes onto mediation spans and counters.
+/// </summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class HealthTelemetryWiring
 {
     /// <summary>The activity and counter attribute that names the use case record.</summary>
@@ -21,20 +25,29 @@ public static class HealthTelemetryWiring
     public const string RefusalAttribute = "litespec.refusal";
 
     /// <summary>Every use case the records declare with its rules and refusals, by use case identifier.</summary>
-    public static readonly IReadOnlyDictionary<string, HealthUseCaseTelemetry> All = new Dictionary<string, HealthUseCaseTelemetry>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, HealthUseCaseTelemetry> All =
+        new Dictionary<string, HealthUseCaseTelemetry>(StringComparer.Ordinal)
     {
         ["use-case/health.list-check-ins"] = new HealthUseCaseTelemetry("use-case/health.list-check-ins", "", "forbidden,unauthenticated"),
-        ["use-case/health.read-check-in"] = new HealthUseCaseTelemetry("use-case/health.read-check-in", "", "forbidden,not-found,unauthenticated"),
-        ["use-case/health.record-check-in"] = new HealthUseCaseTelemetry("use-case/health.record-check-in", "", "forbidden,not-found,unauthenticated"),
+        ["use-case/health.read-check-in"] = new HealthUseCaseTelemetry(
+            "use-case/health.read-check-in",
+            "",
+            "forbidden,not-found,unauthenticated"),
+        ["use-case/health.record-check-in"] = new HealthUseCaseTelemetry(
+            "use-case/health.record-check-in",
+            "",
+            "forbidden,not-found,unauthenticated"),
     };
 
-    /// <summary>Returns the telemetry metadata the records state for a use case, or <see langword="null"/> when the use case is unknown.</summary>
+    /// <summary>Returns the telemetry metadata the records state for a use case, or
+    /// <see langword="null"/> when the use case is unknown.</summary>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <returns>The telemetry metadata, or <see langword="null"/>.</returns>
     public static HealthUseCaseTelemetry? Find(string useCaseId) =>
         All.TryGetValue(useCaseId, out var telemetry) ? telemetry : null;
 
-    /// <summary>Stamps the use case, rules, and refusal attributes onto a mediation activity, so the span carries the record identifiers.</summary>
+    /// <summary>Stamps the use case, rules, and refusal attributes onto a mediation activity,
+    /// so the span carries the record identifiers.</summary>
     /// <param name="activity">The activity to tag, or <see langword="null"/> when no listener observes it.</param>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <param name="refusal">The refusal code the result carries, or <see langword="null"/> when none applies.</param>
@@ -63,7 +76,8 @@ public static class HealthTelemetryWiring
         return activity;
     }
 
-    /// <summary>Builds the counter tags that stamp a mediation measurement with the use case, its rules, and the refusal when one is named.</summary>
+    /// <summary>Builds the counter tags that stamp a mediation measurement with the use case,
+    /// its rules, and the refusal when one is named.</summary>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <param name="refusal">The refusal code the result carries, or <see langword="null"/> when none applies.</param>
     /// <returns>The tag list carrying the record identifiers.</returns>

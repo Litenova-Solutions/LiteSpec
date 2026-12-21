@@ -26,6 +26,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     none and never touches the seam.
 /// </remarks>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public sealed class ScenarioContext<TWorld> : IAsyncDisposable
 {
     private readonly IOutboxTestHarness? _outbox;

@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Library.Lending.Domain.Copies.States;
 
 /// <summary>The lifecycle states of one copy.</summary>
+/// <implements>aggregate/lending.copy#state</implements>
 internal abstract record CopyState
 {
     /// <summary>The stable code the store carries for the state.</summary>

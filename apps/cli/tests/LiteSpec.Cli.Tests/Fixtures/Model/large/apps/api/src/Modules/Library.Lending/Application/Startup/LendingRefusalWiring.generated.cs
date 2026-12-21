@@ -15,15 +15,14 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 
 namespace Library.Lending;
 
 /// <summary>The generated refusal wiring of the lending module: its refusal map, problem catalog, and refusal contributions.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class LendingRefusalWiring
 {
     /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
@@ -45,12 +44,17 @@ public static class LendingRefusalWiring
         new LendingRefusalProblemEntry("lending.copy-not-available", 409, "The copy is on loan or on hold for another reader.", "lending"),
         new LendingRefusalProblemEntry("lending.copy-on-loan", 409, "The copy is on loan.", "lending"),
         new LendingRefusalProblemEntry("lending.extension-refused", 422, "The loan is not due within the extension window.", "lending"),
-        new LendingRefusalProblemEntry("lending.hold-already-waiting", 409, "The copy already has a hold waiting for this reader.", "lending"),
+        new LendingRefusalProblemEntry(
+            "lending.hold-already-waiting",
+            409,
+            "The copy already has a hold waiting for this reader.",
+            "lending"),
         new LendingRefusalProblemEntry("lending.hold-not-waiting", 422, "The hold is no longer waiting.", "lending"),
         new LendingRefusalProblemEntry("lending.loan-not-active", 422, "The loan is already returned.", "lending"),
     };
 
-    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals without hand-writing the map.</summary>
+    /// <summary>Copies the module refusal map into the registry, so the module root registers refusals
+    /// without hand-writing the map.</summary>
     /// <param name="registry">The refusal registry the host builds.</param>
     public static void AddLendingRefusalMap(System.Collections.Generic.IDictionary<string, string> registry)
     {
@@ -66,13 +70,43 @@ public static class LendingRefusalWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
-        refusals.Map(LendingRefusalCodes.CopyAlreadyRegistered, RefusalKind.Conflict, "The copy is already registered.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.CopyNotAvailable, RefusalKind.Conflict, "The copy is on loan or on hold for another reader.", retryable: false, owner: "lending");
+        refusals.Map(
+            LendingRefusalCodes.CopyAlreadyRegistered,
+            RefusalKind.Conflict,
+            "The copy is already registered.",
+            retryable: false,
+            owner: "lending");
+        refusals.Map(
+            LendingRefusalCodes.CopyNotAvailable,
+            RefusalKind.Conflict,
+            "The copy is on loan or on hold for another reader.",
+            retryable: false,
+            owner: "lending");
         refusals.Map(LendingRefusalCodes.CopyOnLoan, RefusalKind.Conflict, "The copy is on loan.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.ExtensionRefused, RefusalKind.Invalid, "The loan is not due within the extension window.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.HoldAlreadyWaiting, RefusalKind.Conflict, "The copy already has a hold waiting for this reader.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.HoldNotWaiting, RefusalKind.Invalid, "The hold is no longer waiting.", retryable: false, owner: "lending");
-        refusals.Map(LendingRefusalCodes.LoanNotActive, RefusalKind.Invalid, "The loan is already returned.", retryable: false, owner: "lending");
+        refusals.Map(
+            LendingRefusalCodes.ExtensionRefused,
+            RefusalKind.Invalid,
+            "The loan is not due within the extension window.",
+            retryable: false,
+            owner: "lending");
+        refusals.Map(
+            LendingRefusalCodes.HoldAlreadyWaiting,
+            RefusalKind.Conflict,
+            "The copy already has a hold waiting for this reader.",
+            retryable: false,
+            owner: "lending");
+        refusals.Map(
+            LendingRefusalCodes.HoldNotWaiting,
+            RefusalKind.Invalid,
+            "The hold is no longer waiting.",
+            retryable: false,
+            owner: "lending");
+        refusals.Map(
+            LendingRefusalCodes.LoanNotActive,
+            RefusalKind.Invalid,
+            "The loan is already returned.",
+            retryable: false,
+            owner: "lending");
     }
 
     /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>

@@ -15,9 +15,10 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the command, query and result messages of every use case the records
-///     declare: one sealed record per message under a
+///     declare: one sealed class per message under a
 ///     <c>[MessageContract]</c> attribute naming its stable contract, and one per
-///     result, each carrying the implements mark of its use case record. A use case
+///     result, each with an explicit constructor and documented init properties
+///     and carrying the implements mark of its use case record. A use case
 ///     another module reaches is public and writes to
 ///     <c>Contracts/{Aggregates}/{Stem}/Inputs/</c> and
 ///     <c>Contracts/{Aggregates}/{Stem}/Outputs/</c>, or to
@@ -31,9 +32,6 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class UseCaseMessagesRenderer
 {
-    /// <summary>The field count above which a message or result with no declared record style renders init properties instead of positional parameters.</summary>
-    private const int InitPropertiesThreshold = 6;
-
     /// <summary>One typed field a use-case message or result declares: its name as written, its meaning, the C# type it renders as, the record it identifies when it identifies one, and the part record it carries when it is an object or a list of rows.</summary>
     /// <param name="Name">The field name as the record writes it, such as copyId.</param>
     /// <param name="Meaning">The field meaning the record states.</param>
@@ -77,12 +75,13 @@ static class UseCaseMessagesRenderer
         stem + (kind == "command" ? "CommandResult" : "QueryResult");
 
     /// <summary>
-    ///     Renders one command or query message as C#: a sealed record under
+    ///     Renders one command or query message as C#: a sealed class under
     ///     its message contract attribute, implementing <c>ICommand</c> or
-    ///     <c>IQuery</c> of its result, with one positional parameter per declared
-    ///     input in record order, or one required or optional init property per input
-    ///     in the init-properties style. An object input or a list of rows renders as
-    ///     a top-level part record in its own Inputs file.
+    ///     <c>IQuery</c> of its result, with an explicit constructor holding
+    ///     one documented parameter per declared input in record order and
+    ///     one documented <c>{ get; init; }</c> property per input. An object
+    ///     input or a list of rows renders as a top-level part class in its
+    ///     own Inputs file.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="title">The use case title the record states.</param>
@@ -93,8 +92,8 @@ static class UseCaseMessagesRenderer
     /// <param name="namespace">The C# namespace of the synced message, including its Application, UseCases, aggregate or Module, stem and Inputs folders, or its Contracts folders.</param>
     /// <param name="outputsNamespace">The C# namespace holding the result type.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
-    /// <param name="visibility">The accessibility of the message record: public in Contracts, internal in Application.</param>
-    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="visibility">The accessibility of the message class: public in Contracts, internal in Application.</param>
+    /// <param name="recordStyle">The declared record style retained for compatibility; the message always renders as a sealed class with an explicit constructor.</param>
     /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares for a command, or null for none.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="actingAccountMarker">The acting-account marker interface name (optionally namespace-qualified) the message implements, such as <c>IActingAccountCommand</c>, or null when the message carries no acting account.</param>
@@ -123,87 +122,36 @@ static class UseCaseMessagesRenderer
         ProjectModel? model = null,
         SyncTarget? typedIdTarget = null)
     {
+        _ = recordStyle;
+        var propertyNames = ParameterNamesOf(fields);
         var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
         usings.Add(kind == "command" ? "LiteBus.Commands.Abstractions" : "LiteBus.Queries.Abstractions");
         usings.Add("LiteBus.Messaging.Abstractions");
         usings.Add(outputsNamespace);
         var simpleMarker = SplitQualifiedType(actingAccountMarker, usings);
-        var parameterNames = ParameterNamesOf(fields);
-        var guidMemberLine = ActingAccountGuidMemberLineOf(actingAccountMarker, actingAccountClaimInput, actingAccountGuidMember, fields, parameterNames, usings);
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-
-        foreach (var usingName in usings)
-        {
-            lines.Add($"using {usingName};");
-        }
-
-        if (usings.Count > 0)
-        {
-            lines.Add("");
-        }
-
-        lines.Add($"namespace {@namespace};");
-        lines.Add("");
-        var heading = title.Length > 0 ? title : useCaseId;
+        var guidMemberLines = ActingAccountGuidMemberLinesOf(actingAccountMarker, actingAccountClaimInput, actingAccountGuidMember, fields, propertyNames, usings);
+        var heading = HeadingOf(title, useCaseId);
         var summary = heading.EndsWith('.') ? heading : heading + ".";
-        var initProperties = UseInitProperties(recordStyle, fields);
-
-        if (initProperties)
-        {
-            lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
-        }
-        else
-        {
-            AddDocs(lines, summary, fields, parameterNames, "");
-        }
-
-        lines.Add(SyncNaming.ImplementsLine(useCaseId, "inputs"));
-        lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(ContractNameOf(useCaseId))}\", 1)]");
-        var contract = kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>";
+        var baseTypes = new List<string> { kind == "command" ? $"ICommand<{resultName}>" : $"IQuery<{resultName}>" };
 
         if (simpleMarker is { Length: > 0 } marker)
         {
-            contract += $", {marker}";
+            baseTypes.Add(marker);
         }
 
         var keyTemplate = kind == "command" ? idempotencyKeyTemplate : null;
+        var extraMembers = ExtraMembersOf(fields, propertyNames, keyTemplate, guidMemberLines);
+        var classLines = ClassLinesOf(
+            visibility,
+            messageName,
+            summary,
+            [SyncNaming.ImplementsLine(useCaseId, "inputs")],
+            fields,
+            baseTypes,
+            [$"[MessageContract(\"{SyncNaming.EscapeLiteral(ContractNameOf(useCaseId))}\", 1)]"],
+            extraMembers);
 
-        if (initProperties)
-        {
-            AddInitDeclaration(lines, messageName, fields, parameterNames, visibility, $" : {contract}", keyTemplate, guidMemberLine);
-        }
-        else if (fields.Count == 0 && keyTemplate is null && guidMemberLine is null)
-        {
-            lines.Add($"{visibility} sealed record {messageName} : {contract};");
-        }
-        else if (fields.Count == 0)
-        {
-            lines.Add($"{visibility} sealed record {messageName} : {contract}");
-            lines.Add("{");
-            if (keyTemplate is not null)
-            {
-                AddIdempotencyKeyOf(lines, keyTemplate, fields, parameterNames, "    ");
-            }
-
-            if (guidMemberLine is not null)
-            {
-                lines.Add("    " + guidMemberLine);
-            }
-
-            lines.Add("}");
-        }
-        else
-        {
-            AddRecordDeclaration(lines, messageName, fields, parameterNames, "", $" : {contract}", visibility, keyTemplate, guidMemberLine);
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return FileOf(classLines, usings, @namespace);
     }
 
     /// <summary>The C# reserved keywords that must be escaped with <c>@</c> when used as parameter identifiers.</summary>
@@ -232,7 +180,7 @@ static class UseCaseMessagesRenderer
     /// <param name="fields">The typed inputs the command declares, in record order.</param>
     /// <param name="namespace">The C# namespace of the command's Inputs folder.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
-    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="recordStyle">The declared record style retained for compatibility; the command always renders as a sealed class constructed through its explicit constructor.</param>
     /// <param name="isKeyed">Whether the command declares keyed idempotency (<c>mode: key</c>).</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="tenantIdType">The tenant identifier parameter type (<c>Guid</c> or <c>TenantId</c>).</param>
@@ -240,6 +188,7 @@ static class UseCaseMessagesRenderer
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="isTenantNone">Whether the command declares <c>access.tenant: none</c> and also exposes a tenantless system factory.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
+    /// <param name="useCaseId">The use case identifier the dispatch factory implements, such as use-case/lending.borrow-copy, or null for none.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDispatchDotnet(
         string messageName,
@@ -253,7 +202,8 @@ static class UseCaseMessagesRenderer
         string? tenantIdNamespace = null,
         ProjectModel? model = null,
         bool isTenantNone = false,
-        SyncTarget? typedIdTarget = null)
+        SyncTarget? typedIdTarget = null,
+        string? useCaseId = null)
     {
         var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
         usings.Add("LiteBus.Commands.Abstractions");
@@ -284,28 +234,23 @@ static class UseCaseMessagesRenderer
             usings.Add(effectiveTenantNamespace);
         }
 
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-
-        foreach (var usingName in usings)
-        {
-            lines.Add($"using {usingName};");
-        }
-
-        lines.Add("");
+        var useInitProperties = string.Equals(recordStyle, "init-properties", StringComparison.Ordinal);
+        var propertyNames = useInitProperties ? ParameterNamesOf(fields) : [];
+        var lines = new List<string>();
         lines.Add($"namespace {@namespace};");
         lines.Add("");
         lines.Add($"/// <summary>Creates <see cref=\"{SyncNaming.EscapeXml(messageName)}\"/> instances with explicit system mediation settings for cross-module dispatch.</summary>");
+
+        if (useCaseId is { Length: > 0 })
+        {
+            lines.Add(SyncNaming.ImplementsLine(useCaseId, "inputs"));
+        }
+
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
         lines.Add("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]");
         lines.Add($"public static class {messageName}Dispatch");
         lines.Add("{");
 
-        var propertyNames = ParameterNamesOf(fields);
         var takenParams = new HashSet<string>(StringComparer.Ordinal) { "tenantId" };
 
         if (isKeyed)
@@ -375,7 +320,7 @@ static class UseCaseMessagesRenderer
         {
             lines.Add($"        var command = new {messageName}();");
         }
-        else if (UseInitProperties(recordStyle, fields))
+        else if (useInitProperties)
         {
             lines.Add($"        var command = new {messageName}");
             lines.Add("        {");
@@ -462,10 +407,11 @@ static class UseCaseMessagesRenderer
             {
                 lines.Add($"        var command = new {messageName}();");
             }
-            else if (UseInitProperties(recordStyle, fields))
+            else if (useInitProperties)
             {
                 lines.Add($"        var command = new {messageName}");
                 lines.Add("        {");
+
                 for (var index = 0; index < fields.Count; index++)
                 {
                     lines.Add($"            {propertyNames[index]} = {payloadParams[index]},");
@@ -506,7 +452,22 @@ static class UseCaseMessagesRenderer
 
         lines.Add("}");
 
-        return string.Join('\n', lines) + "\n";
+        var trimmedUsings = SyncNaming.TrimUsings(usings, string.Join('\n', lines), @namespace);
+        var fileLines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in trimmedUsings)
+        {
+            fileLines.Add($"using {usingName};");
+        }
+
+        if (trimmedUsings.Count > 0)
+        {
+            fileLines.Add("");
+        }
+
+        fileLines.AddRange(lines);
+
+        return SyncNaming.JoinLines(fileLines);
     }
 
     /// <summary>The Kernel namespace declaring one simple type name, stripping a trailing nullable marker before resolving, or null when the Kernel declares no such type.</summary>
@@ -656,12 +617,162 @@ static class UseCaseMessagesRenderer
             : useCaseId;
     }
 
-    /// <summary>Whether fields render as init properties: when the declared style says so, or when no style is declared and the field count passes the init-properties threshold.</summary>
-    /// <param name="recordStyle">The declared record style, or null when the target declares none.</param>
-    /// <param name="fields">The fields of the record being rendered.</param>
-    /// <returns>True when the record renders init properties.</returns>
-    private static bool UseInitProperties(string? recordStyle, IReadOnlyList<MessageField> fields) =>
-        recordStyle == "init-properties" || (recordStyle is null && fields.Count > InitPropertiesThreshold);
+    /// <summary>The lines of one generated sealed class: an explicit constructor holding one documented camelCase parameter per field and assigning every property, then one documented <c>{ get; init; }</c> property per field, followed by any extra members the caller states inside the class body.</summary>
+    /// <param name="visibility">The accessibility of the generated class.</param>
+    /// <param name="typeName">The generated type name.</param>
+    /// <param name="summary">The class summary text.</param>
+    /// <param name="traceMarks">The trace mark lines of the class.</param>
+    /// <param name="fields">The typed fields the class carries, in record order.</param>
+    /// <param name="baseTypes">The base types or interfaces of the class, or null.</param>
+    /// <param name="typeAttributes">The attribute lines placed above the class, or null.</param>
+    /// <param name="extraMembers">The extra member lines placed inside the class body after its properties, or null.</param>
+    /// <returns>The class declaration lines.</returns>
+    private static List<string> ClassLinesOf(
+        string visibility,
+        string typeName,
+        string summary,
+        IReadOnlyList<string> traceMarks,
+        IReadOnlyList<MessageField> fields,
+        IReadOnlyList<string>? baseTypes = null,
+        IReadOnlyList<string>? typeAttributes = null,
+        IReadOnlyList<string>? extraMembers = null)
+    {
+        var propertyNames = ParameterNamesOf(fields);
+        var properties = new List<SyncNaming.DataClassProperty>(fields.Count);
+
+        for (var index = 0; index < fields.Count; index++)
+        {
+            var meaning = fields[index].Meaning.Length > 0 ? fields[index].Meaning : $"The {Humanized(fields[index].Name)}.";
+            properties.Add(new SyncNaming.DataClassProperty(
+                propertyNames[index],
+                ConstructorParameterNameOf(propertyNames[index]),
+                fields[index].CSharpType,
+                meaning));
+        }
+
+        var lines = new List<string>(SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            visibility,
+            typeName,
+            summary,
+            traceMarks,
+            properties,
+            BaseTypes: baseTypes,
+            TypeAttributes: typeAttributes)));
+
+        if (extraMembers is { Count: > 0 })
+        {
+            lines.RemoveAt(lines.Count - 1);
+            lines.Add("");
+            lines.AddRange(extraMembers);
+            lines.Add("}");
+        }
+
+        return lines;
+    }
+
+    /// <summary>The extra member lines of one generated message class: the computed idempotency key property when the command declares a key template, and the explicit acting-account Guid forwarder when one is stated.</summary>
+    /// <param name="fields">The typed inputs of the message.</param>
+    /// <param name="propertyNames">The rendered property name of each field, in field order.</param>
+    /// <param name="idempotencyKeyTemplate">The idempotency key template the command declares, or null for none.</param>
+    /// <param name="extraBodyMemberLines">The optional documented member lines emitted inside the class body, or null.</param>
+    /// <returns>The extra member lines, in member order.</returns>
+    private static List<string> ExtraMembersOf(
+        IReadOnlyList<MessageField> fields,
+        List<string> propertyNames,
+        string? idempotencyKeyTemplate,
+        IReadOnlyList<string>? extraBodyMemberLines)
+    {
+        var members = new List<string>();
+
+        if (idempotencyKeyTemplate is not null)
+        {
+            AddIdempotencyKeyOf(members, idempotencyKeyTemplate, fields, propertyNames, "    ");
+        }
+
+        if (extraBodyMemberLines is not null)
+        {
+            if (members.Count > 0)
+            {
+                members.Add("");
+            }
+
+            foreach (var line in extraBodyMemberLines)
+            {
+                members.Add("    " + line);
+            }
+        }
+
+        return members;
+    }
+
+    /// <summary>Assembles one generated file: the shared header, the trimmed usings its class body needs, and the class body in its namespace.</summary>
+    /// <param name="classLines">The class declaration lines.</param>
+    /// <param name="usingCandidates">The candidate using namespaces.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    private static string FileOf(IReadOnlyList<string> classLines, IEnumerable<string> usingCandidates, string @namespace)
+    {
+        var usings = SyncNaming.TrimUsings(usingCandidates, string.Join('\n', classLines), @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
+        {
+            lines.Add("");
+        }
+
+        lines.Add($"namespace {@namespace};");
+        lines.Add("");
+        lines.AddRange(classLines);
+
+        return SyncNaming.JoinLines(lines);
+    }
+
+    /// <summary>The camelCase constructor parameter name of one property name, escaped when it is a C# keyword and prefixed when it opens with a digit.</summary>
+    /// <param name="propertyName">The PascalCase property name.</param>
+    /// <returns>The constructor parameter name.</returns>
+    private static string ConstructorParameterNameOf(string propertyName)
+    {
+        var parameterName = SyncNaming.Camel(propertyName);
+
+        if (parameterName.Length == 0 || char.IsDigit(parameterName[0]))
+        {
+            parameterName = "_" + parameterName;
+        }
+
+        return SyncNaming.EscapeIdentifier(parameterName);
+    }
+
+    /// <summary>The field name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The field name as written.</param>
+    /// <returns>The humanized name text.</returns>
+    private static string Humanized(string name)
+    {
+        var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
+        return humanized.Length > 0 ? humanized : "value";
+    }
+
+    /// <summary>The summary heading of one use case: its stated title, or its identifier stem as spaced capitalized words when it states no title.</summary>
+    /// <param name="title">The use case title the record states.</param>
+    /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
+    /// <returns>The heading text, without a trailing full stop.</returns>
+    private static string HeadingOf(string title, string useCaseId)
+    {
+        if (title.Length > 0)
+        {
+            return title;
+        }
+
+        var stemTitle = SyncNaming.Kebab(SyncNaming.UseCaseStem(useCaseId)).Replace('-', ' ');
+
+        return stemTitle.Length > 0
+            ? char.ToUpperInvariant(stemTitle[0]) + stemTitle[1..]
+            : "The use case";
+    }
 
     /// <summary>Adds the computed idempotency key property of a command that declares a key template: its summary and its selector over the declared inputs.</summary>
     /// <param name="lines">The output lines to append the property to.</param>
@@ -750,11 +861,11 @@ static class UseCaseMessagesRenderer
     }
 
     /// <summary>
-    ///     Renders one command or query result as C#: a sealed record with
-    ///     one positional parameter per declared output in record order, or one
-    ///     required or optional init property per output in the init-properties
-    ///     style. An object output or a list of rows renders as a top-level part
-    ///     record in its own Outputs file.
+    ///     Renders one command or query result as C#: a sealed class with an
+    ///     explicit constructor holding one documented parameter per declared
+    ///     output in record order and one documented <c>{ get; init; }</c>
+    ///     property per output. An object output or a list of rows renders
+    ///     as a top-level part class in its own Outputs file.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="summary">The result summary text.</param>
@@ -762,8 +873,8 @@ static class UseCaseMessagesRenderer
     /// <param name="fields">The typed outputs the use case record declares, in record order.</param>
     /// <param name="namespace">The C# namespace of the synced result, including its Application, UseCases, aggregate or Module, stem and Outputs folders, or its Contracts folders.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
-    /// <param name="visibility">The accessibility of the result record: public in Contracts, internal in Application.</param>
-    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="visibility">The accessibility of the result class: public in Contracts, internal in Application.</param>
+    /// <param name="recordStyle">The declared record style retained for compatibility; the result always renders as a sealed class with an explicit constructor.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
@@ -781,55 +892,15 @@ static class UseCaseMessagesRenderer
         ProjectModel? model = null,
         SyncTarget? typedIdTarget = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
+        _ = recordStyle;
+        var classLines = ClassLinesOf(
+            visibility,
+            resultName,
+            summary,
+            [SyncNaming.ImplementsLine(useCaseId, "outputs")],
+            fields);
 
-        foreach (var usingName in usings)
-        {
-            lines.Add($"using {usingName};");
-        }
-
-        if (usings.Count > 0)
-        {
-            lines.Add("");
-        }
-
-        lines.Add($"namespace {@namespace};");
-        lines.Add("");
-        var parameterNames = ParameterNamesOf(fields);
-        var initProperties = UseInitProperties(recordStyle, fields);
-
-        if (initProperties)
-        {
-            lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
-        }
-        else
-        {
-            AddDocs(lines, summary, fields, parameterNames, "");
-        }
-
-        lines.Add(SyncNaming.ImplementsLine(useCaseId, "outputs"));
-
-        if (fields.Count == 0 && !initProperties)
-        {
-            lines.Add($"{visibility} sealed record {resultName};");
-        }
-        else if (initProperties)
-        {
-            AddInitDeclaration(lines, resultName, fields, parameterNames, visibility, "", null);
-        }
-        else
-        {
-            AddRecordDeclaration(lines, resultName, fields, parameterNames, "", "", visibility, null);
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return FileOf(classLines, UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget), @namespace);
     }
 
     /// <summary>One top-level part record a message or result carries: its type name, its meaning, and its fields.</summary>
@@ -842,19 +913,20 @@ static class UseCaseMessagesRenderer
         IReadOnlyList<MessageField> Fields);
 
     /// <summary>
-    ///     Renders one top-level part record of a message as C#: its own file in the
-    ///     Inputs folder, named for its type, with one positional parameter per
-    ///     declared field of the part, or one init property per field in the
-    ///     init-properties style.
+    ///     Renders one top-level part class of a message as C#: its own file
+    ///     in the Inputs folder, named for its type, with an explicit
+    ///     constructor holding one documented parameter per declared field
+    ///     of the part and one documented <c>{ get; init; }</c> property per
+    ///     field.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="partTypeName">The part type name, such as BorrowCopyCommandAddress.</param>
     /// <param name="meaning">The meaning the record states for the carrying field.</param>
-    /// <param name="fields">The typed fields of the part record, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced part record.</param>
+    /// <param name="fields">The typed fields of the part class, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced part class.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
-    /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
-    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="visibility">The accessibility of the part class, matching its holding class.</param>
+    /// <param name="recordStyle">The declared record style retained for compatibility; the part always renders as a sealed class with an explicit constructor.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
@@ -874,19 +946,20 @@ static class UseCaseMessagesRenderer
         RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "inputs", visibility, recordStyle, typedIdSegment, model, typedIdTarget);
 
     /// <summary>
-    ///     Renders one top-level part record of a result as C#: its own file in the
-    ///     Outputs folder, named for its type, with one positional parameter per
-    ///     declared field of the part, or one init property per field in the
-    ///     init-properties style.
+    ///     Renders one top-level part class of a result as C#: its own file in
+    ///     the Outputs folder, named for its type, with an explicit
+    ///     constructor holding one documented parameter per declared field
+    ///     of the part and one documented <c>{ get; init; }</c> property per
+    ///     field.
     /// </summary>
     /// <param name="useCaseId">The use case identifier, such as use-case/lending.borrow-copy.</param>
     /// <param name="partTypeName">The part type name, such as BorrowCopyCommandResultLoanRow.</param>
     /// <param name="meaning">The meaning the record states for the carrying field.</param>
-    /// <param name="fields">The typed fields of the part record, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced part record.</param>
+    /// <param name="fields">The typed fields of the part class, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced part class.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
-    /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
-    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="visibility">The accessibility of the part class, matching its holding class.</param>
+    /// <param name="recordStyle">The declared record style retained for compatibility; the part always renders as a sealed class with an explicit constructor.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
@@ -905,16 +978,16 @@ static class UseCaseMessagesRenderer
         SyncTarget? typedIdTarget = null) =>
         RenderPartDotnet(useCaseId, partTypeName, meaning, fields, @namespace, targetNamespace, "outputs", visibility, recordStyle, typedIdSegment, model, typedIdTarget);
 
-    /// <summary>Renders one top-level part record as C#: the header, the usings its direct fields need, and one sealed record with one positional parameter or init property per field.</summary>
+    /// <summary>Renders one top-level part class as C#: the header, the usings its direct fields need, and one sealed class with an explicit constructor and one documented init property per field.</summary>
     /// <param name="useCaseId">The use case identifier the part implements.</param>
     /// <param name="partTypeName">The part type name.</param>
     /// <param name="meaning">The meaning the record states for the carrying field.</param>
-    /// <param name="fields">The typed fields of the part record, in record order.</param>
-    /// <param name="namespace">The C# namespace of the synced part record.</param>
+    /// <param name="fields">The typed fields of the part class, in record order.</param>
+    /// <param name="namespace">The C# namespace of the synced part class.</param>
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="facet">The facet the part mark carries: inputs or outputs.</param>
-    /// <param name="visibility">The accessibility of the part record, matching its holding record.</param>
-    /// <param name="recordStyle">The declared record style, positional or init-properties; null renders positional up to the init-properties threshold.</param>
+    /// <param name="visibility">The accessibility of the part class, matching its holding class.</param>
+    /// <param name="recordStyle">The declared record style retained for compatibility; the part always renders as a sealed class with an explicit constructor.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain; null renders Domain.</param>
     /// <param name="model">Optional built project model resolving Kernel-hosted typed identifiers.</param>
     /// <param name="typedIdTarget">Optional active sync target resolving typed identifier placement.</param>
@@ -933,56 +1006,16 @@ static class UseCaseMessagesRenderer
         ProjectModel? model = null,
         SyncTarget? typedIdTarget = null)
     {
-        var usings = UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget);
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
+        _ = recordStyle;
+        var summary = meaning.Length > 0 ? meaning : $"The {Humanized(partTypeName)}.";
+        var classLines = ClassLinesOf(
+            visibility,
+            partTypeName,
+            summary,
+            [SyncNaming.ImplementsLine(useCaseId, facet)],
+            fields);
 
-        foreach (var usingName in usings)
-        {
-            lines.Add($"using {usingName};");
-        }
-
-        if (usings.Count > 0)
-        {
-            lines.Add("");
-        }
-
-        lines.Add($"namespace {@namespace};");
-        lines.Add("");
-        var summary = meaning.Length > 0 ? meaning : partTypeName + ".";
-        var parameterNames = ParameterNamesOf(fields);
-        var initProperties = UseInitProperties(recordStyle, fields);
-
-        if (initProperties)
-        {
-            lines.AddRange(SyncNaming.XmlDocLines(summary, ""));
-        }
-        else
-        {
-            AddDocs(lines, summary, fields, parameterNames, "");
-        }
-
-        lines.Add(SyncNaming.ImplementsLine(useCaseId, facet));
-
-        if (fields.Count == 0 && !initProperties)
-        {
-            lines.Add($"{visibility} sealed record {partTypeName};");
-        }
-        else if (initProperties)
-        {
-            AddInitDeclaration(lines, partTypeName, fields, parameterNames, visibility, "", null);
-        }
-        else
-        {
-            AddRecordDeclaration(lines, partTypeName, fields, parameterNames, "", "", visibility, null);
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return FileOf(classLines, UsingsOf(fields, @namespace, targetNamespace, typedIdSegment, model, typedIdTarget), @namespace);
     }
 
     /// <summary>Adds one generated file per top-level part record the fields carry, in traversal order, skipping a part a hand-written file already defines.</summary>
@@ -994,7 +1027,7 @@ static class UseCaseMessagesRenderer
     /// <param name="targetNamespace">The sync target namespace pattern, resolving identifier folders.</param>
     /// <param name="isResult">Whether the parts belong to the result record, or to the message record.</param>
     /// <param name="visibility">The accessibility of the part records, matching their holding record.</param>
-    /// <param name="recordStyle">The declared record style of the target, or null.</param>
+    /// <param name="recordStyle">The declared record style of the target, retained for compatibility and ignored by the sealed class shape.</param>
     /// <param name="typedIdSegment">The namespace segment holding typed identifiers, Contracts or Domain.</param>
     /// <param name="files">The output list to append generated files to.</param>
     /// <param name="bypassSuppression">When true, render part files even when a hand-written file of the same name exists.</param>
@@ -1202,7 +1235,8 @@ static class UseCaseMessagesRenderer
                                 tenantIdNamespace,
                                 model,
                                 IsTenantNone(record),
-                                typedIdTarget: target)));
+                                typedIdTarget: target,
+                                useCaseId: record.Id)));
                         RecordAudit(model, module, record.Id, dispatchPath, "generated", null, "file-name");
                     }
                 }
@@ -1230,7 +1264,7 @@ static class UseCaseMessagesRenderer
             var resultPath = Path.Combine(outputsFolder, resultName + ".generated.cs");
             var existingResultFile = HandWrittenTypeFileOf(outputsFolder, resultName + ".cs", applicationRoot, contractsRoot, moduleContractsRoot);
             var resultRefusalReason = existingResultFile is not null
-                ? ResultShapeRefusalReason(existingResultFile, resultName, resultFields, null)
+                ? ResultShapeRefusalReason(existingResultFile, resultName, resultFields)
                 : null;
 
             if (resultRefusalReason is not null)
@@ -1648,19 +1682,17 @@ static class UseCaseMessagesRenderer
 
     /// <summary>
     ///     Returns a shape-gate refusal reason when a non-partial hand-written result file diverges
-    ///     from the generated result shape (constructor style mismatch, omitted public properties,
+    ///     from the generated result shape (a constructor-less shape, omitted public properties,
     ///     or custom nested DTO property types), or null when adoption is safe or the file is a companion.
     /// </summary>
     /// <param name="handFile">The existing hand-written result file.</param>
     /// <param name="resultName">The expected result type name.</param>
     /// <param name="resultFields">The generated result fields.</param>
-    /// <param name="recordStyle">The record style, or null for the automatic threshold.</param>
     /// <returns>The shape-refusal reason, or null.</returns>
     private static string? ResultShapeRefusalReason(
         string handFile,
         string resultName,
-        List<MessageField> resultFields,
-        string? recordStyle)
+        List<MessageField> resultFields)
     {
         string text;
 
@@ -1693,27 +1725,23 @@ static class UseCaseMessagesRenderer
             return null;
         }
 
-        var expectedInitProperties = UseInitProperties(recordStyle, resultFields);
-        var hasPositionalCtor = declarations.Any(declaration =>
-            declaration is RecordDeclarationSyntax { ParameterList.Parameters.Count: > 0 }
-            || declaration.Members.OfType<ConstructorDeclarationSyntax>().Any(ctor =>
-                ctor.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
-                && ctor.ParameterList.Parameters.Count > 0));
-        var hasInitProps = declarations.Any(declaration =>
-            declaration.Members.OfType<PropertyDeclarationSyntax>().Any(property =>
-                property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
+        var hasInitProps = declarations
+            .SelectMany(declaration => declaration.Members.OfType<PropertyDeclarationSyntax>())
+            .Any(property => property.ExplicitInterfaceSpecifier is null
+                && !property.Identifier.IsMissing
+                && property.ExpressionBody is null
+                && property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.PublicKeyword))
                 && !property.Modifiers.Any(modifier => modifier.IsKind(SyntaxKind.StaticKeyword))
                 && property.AccessorList is { Accessors: var accessors }
-                && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration))));
+                && accessors.Any(accessor => accessor.IsKind(SyntaxKind.InitAccessorDeclaration) || accessor.IsKind(SyntaxKind.SetAccessorDeclaration)));
 
-        if (expectedInitProperties && hasPositionalCtor)
-        {
-            return $"Hand-written '{resultName}' uses a positional constructor while the generated result uses init properties.";
-        }
+        var hasPositionalCtor = declarations.Any(declaration =>
+            declaration is RecordDeclarationSyntax { ParameterList.Parameters.Count: > 0 }
+            || declaration.Members.OfType<ConstructorDeclarationSyntax>().Any());
 
-        if (!expectedInitProperties && !hasPositionalCtor && hasInitProps)
+        if (resultFields.Count > 0 && hasInitProps && !hasPositionalCtor)
         {
-            return $"Hand-written '{resultName}' uses init-properties while generated result uses a positional constructor.";
+            return $"Hand-written '{resultName}' uses init properties without a constructor while the generated result uses a constructor with init properties.";
         }
 
         var expectedNames = ParameterNamesOf(resultFields);
@@ -1863,135 +1891,6 @@ static class UseCaseMessagesRenderer
                 : (null, null);
     }
 
-    /// <summary>
-    ///     Adds one positional record declaration: the parameter list in field order,
-    ///     with the base contract text on the closing parameter when the record
-    ///     declares one, and a body holding the computed idempotency key property
-    ///     when the record declares a key template. Part records a field carries
-    ///     render as top-level types in their own files.
-    /// </summary>
-    /// <param name="lines">The output lines to append the declaration to.</param>
-    /// <param name="typeName">The record type name.</param>
-    /// <param name="fields">The fields of the record.</param>
-    /// <param name="parameterNames">The rendered parameter name of each field, in field order.</param>
-    /// <param name="indent">The indentation of the declaration.</param>
-    /// <param name="contract">The base contract text after the closing parameter, such as the command contract, or empty.</param>
-    /// <param name="visibility">The accessibility of the record.</param>
-    /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares, or null for none.</param>
-    /// <param name="extraBodyMember">Optional single-line member emitted inside the record body, or null.</param>
-    private static void AddRecordDeclaration(
-        List<string> lines,
-        string typeName,
-        IReadOnlyList<MessageField> fields,
-        List<string> parameterNames,
-        string indent,
-        string contract,
-        string visibility,
-        string? idempotencyKeyTemplate,
-        string? extraBodyMember = null)
-    {
-        var hasBody = idempotencyKeyTemplate is not null || extraBodyMember is not null;
-        lines.Add($"{indent}{visibility} sealed record {typeName}(");
-
-        for (var index = 0; index < fields.Count; index++)
-        {
-            var comma = index + 1 < fields.Count
-                ? ","
-                : !hasBody ? $"){contract};" : $"){contract}";
-
-            lines.Add($"{indent}    {fields[index].CSharpType} {parameterNames[index]}{comma}");
-        }
-
-        if (hasBody)
-        {
-            lines.Add($"{indent}{{");
-            if (idempotencyKeyTemplate is not null)
-            {
-                AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, indent + "    ");
-            }
-
-            if (extraBodyMember is not null)
-            {
-                if (idempotencyKeyTemplate is not null)
-                {
-                    lines.Add("");
-                }
-
-                lines.Add($"{indent}    {extraBodyMember}");
-            }
-
-            lines.Add($"{indent}}}");
-        }
-    }
-
-    /// <summary>
-    ///     Adds one init-properties record declaration: one init property per field
-    ///     in field order, required when the field renders a non-nullable type and
-    ///     optional otherwise, with the base contract text on the declaration line
-    ///     when the record declares one, and the computed idempotency key property
-    ///     when the record declares a key template.
-    /// </summary>
-    /// <param name="lines">The output lines to append the declaration to.</param>
-    /// <param name="typeName">The record type name.</param>
-    /// <param name="fields">The fields of the record.</param>
-    /// <param name="parameterNames">The rendered property name of each field, in field order.</param>
-    /// <param name="visibility">The accessibility of the record.</param>
-    /// <param name="contract">The base contract text after the type name, such as the command contract, or empty.</param>
-    /// <param name="idempotencyKeyTemplate">The idempotency key template the record declares, or null for none.</param>
-    /// <param name="extraBodyMember">Optional single-line member emitted inside the record body, or null.</param>
-    private static void AddInitDeclaration(
-        List<string> lines,
-        string typeName,
-        IReadOnlyList<MessageField> fields,
-        List<string> parameterNames,
-        string visibility,
-        string contract,
-        string? idempotencyKeyTemplate,
-        string? extraBodyMember = null)
-    {
-        lines.Add($"{visibility} sealed record {typeName}{contract}");
-        lines.Add("{");
-
-        for (var index = 0; index < fields.Count; index++)
-        {
-            if (index > 0)
-            {
-                lines.Add("");
-            }
-
-            if (fields[index].Meaning.Length > 0)
-            {
-                lines.AddRange(SyncNaming.XmlDocLines(fields[index].Meaning, "    "));
-            }
-
-            var required = fields[index].CSharpType.EndsWith('?') ? "" : "required ";
-
-            lines.Add($"    public {required}{fields[index].CSharpType} {parameterNames[index]} {{ get; init; }}");
-        }
-
-        if (idempotencyKeyTemplate is not null)
-        {
-            if (fields.Count > 0)
-            {
-                lines.Add("");
-            }
-
-            AddIdempotencyKeyOf(lines, idempotencyKeyTemplate, fields, parameterNames, "    ");
-        }
-
-        if (extraBodyMember is not null)
-        {
-            if (fields.Count > 0 || idempotencyKeyTemplate is not null)
-            {
-                lines.Add("");
-            }
-
-            lines.Add($"    {extraBodyMember}");
-        }
-
-        lines.Add("}");
-    }
-
     /// <summary>Splits an optionally namespace-qualified type name, adding its namespace to <paramref name="usings"/> when present.</summary>
     /// <param name="qualified">The simple or namespace-qualified type name, or null.</param>
     /// <param name="usings">The target using set.</param>
@@ -2014,15 +1913,15 @@ static class UseCaseMessagesRenderer
         return trimmed[(dot + 1)..];
     }
 
-    /// <summary>Builds the optional explicit interface Guid forwarding member for an acting-account message.</summary>
+    /// <summary>Builds the optional documented explicit interface Guid forwarding member for an acting-account message.</summary>
     /// <param name="actingAccountMarker">The acting-account marker interface name, or null.</param>
     /// <param name="actingAccountClaimInput">The claim input name, or null.</param>
     /// <param name="actingAccountGuidMember">The optional explicit interface member (<c>[Namespace.]Interface.Property</c>).</param>
     /// <param name="fields">The message fields.</param>
     /// <param name="parameterNames">The rendered property names.</param>
     /// <param name="usings">The target using set.</param>
-    /// <returns>The rendered member line, or null.</returns>
-    private static string? ActingAccountGuidMemberLineOf(
+    /// <returns>The documented rendered member lines, or null.</returns>
+    private static IReadOnlyList<string>? ActingAccountGuidMemberLinesOf(
         string? actingAccountMarker,
         string? actingAccountClaimInput,
         string? actingAccountGuidMember,
@@ -2074,34 +1973,19 @@ static class UseCaseMessagesRenderer
             ? propName
             : $"{propName}.Value";
 
-        return $"Guid {ifaceSimple}.{memberName} => {expr};";
+        var meaning = fields[fieldIndex].Meaning;
+        var summary = meaning.Length > 0
+            ? (meaning.EndsWith('.') ? meaning : meaning + ".")
+            : "The acting account identifier as a Guid.";
+
+        return
+        [
+            $"/// <summary>{SyncNaming.EscapeXml(summary)}</summary>",
+            $"Guid {ifaceSimple}.{memberName} => {expr};",
+        ];
     }
 
-    /// <summary>Adds the summary and the parameter documents of one record: one summary line per meaning line, and one parameter line per field that states a meaning.</summary>
-    /// <param name="lines">The output lines to append the documentation to.</param>
-    /// <param name="summary">The record summary text.</param>
-    /// <param name="fields">The fields of the record.</param>
-    /// <param name="parameterNames">The rendered parameter name of each field, in field order.</param>
-    /// <param name="indent">The indentation before each documentation line.</param>
-    private static void AddDocs(
-        List<string> lines,
-        string summary,
-        IReadOnlyList<MessageField> fields,
-        List<string> parameterNames,
-        string indent)
-    {
-        lines.AddRange(SyncNaming.XmlDocLines(summary, indent));
-
-        for (var index = 0; index < fields.Count; index++)
-        {
-            if (fields[index].Meaning.Length > 0)
-            {
-                lines.Add($"{indent}/// <param name=\"{SyncNaming.EscapeXml(parameterNames[index])}\">{SyncNaming.EscapeXml(fields[index].Meaning)}</param>");
-            }
-        }
-    }
-
-    /// <summary>The rendered parameter name of every field, in field order, de-duplicated among siblings as the scaffold row records de-duplicate theirs.</summary>
+    /// <summary>The rendered property name of every field, in field order, de-duplicated among siblings.</summary>
     /// <param name="fields">The fields of one record.</param>
     /// <returns>The parameter names in field order.</returns>
     private static List<string> ParameterNamesOf(IReadOnlyList<MessageField> fields)
@@ -2223,7 +2107,7 @@ static class UseCaseMessagesRenderer
     /// <returns>The result summary text.</returns>
     private static string ResultSummaryOf(ProjectModel model, Record record, string kind, List<MessageField> fields)
     {
-        var title = record.Title.Length > 0 ? record.Title : record.Id;
+        var title = HeadingOf(record.Title, record.Id);
 
         if (kind == "command" && fields.Count > 0)
         {
@@ -2386,11 +2270,11 @@ static class UseCaseMessagesRenderer
         return ScaffoldNaming.FieldType(type, required);
     }
 
-    /// <summary>The row part name of a list field, such as LoanRow for loans, under its owner record name.</summary>
+    /// <summary>The row part name of a list field, such as LoanRow for loans, with the Row suffix stated once.</summary>
     /// <param name="fieldName">The list field name as written.</param>
     /// <returns>The row record name.</returns>
     private static string RowNameOf(string fieldName) =>
-        ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)) + "Row";
+        SyncNaming.AppendSuffixOnce(ScaffoldNaming.PropertyName(ScaffoldNaming.Singular(fieldName)), "Row");
 
     /// <summary>The identifies value behind the type of one field node: its own, or for a list the one its item names.</summary>
     /// <param name="field">The field node as written.</param>

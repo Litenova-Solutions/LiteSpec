@@ -3,6 +3,8 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -11,6 +13,7 @@ using __NAMESPACE__.Platform.Messaging;
 namespace __NAMESPACE__.Health.Application.Notifications.CheckInRecordedMail;
 
 /// <summary>The dispatcher of CheckInRecordedMailNotification.</summary>
+/// <implements>notification/health.check-in-recorded-mail</implements>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal sealed class CheckInRecordedMailNotificationDispatcher
 {
@@ -38,8 +41,19 @@ internal sealed class CheckInRecordedMailNotificationDispatcher
             Locale: "en",
             DeduplicationKey: CheckInRecordedMailNotificationDeduplicationKey.Of(notification),
             Audience: notification.Audience.Select(audience => audience.Value.ToString()).ToArray(),
-            Parameters: notification.ToTemplateValues());
+            Parameters: ToTemplateValues(notification));
 
         await _messenger.SendAsync(envelope, cancellationToken).ConfigureAwait(false);
     }
+
+    /// <summary>Formats every parameter of the notification as a template value, without reflection.</summary>
+    /// <param name="notification">The CheckInRecordedMailNotification whose parameters are formatted.</param>
+    /// <returns>The template values by parameter name.</returns>
+    internal static IReadOnlyDictionary<string, string> ToTemplateValues(CheckInRecordedMailNotification notification) =>
+        new Dictionary<string, string>
+        {
+            ["checkInId"] = notification.CheckInId.Value.ToString(),
+            ["recordedAt"] = notification.RecordedAt.ToString("O", CultureInfo.InvariantCulture),
+            ["note"] = notification.Note ?? ""
+        };
 }

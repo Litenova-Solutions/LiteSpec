@@ -375,10 +375,10 @@ internal static partial class ClosedFolderChecks
         return File.ReadAllText(file);
     }
 
-    /// <summary>Folders directly under a host root that hold host plumbing beside the program: composition, security, endpoints and the other declared host concerns.</summary>
+    /// <summary>Folders directly under a host root that hold host plumbing beside the program: composition, security, endpoints and the other declared host concerns. Each one holds files only, with no subfolder below it.</summary>
     static readonly HashSet<string> HostFolders = new(StringComparer.OrdinalIgnoreCase)
     {
-        "Properties", "Composition", "Security", "Middleware", "Endpoints", "Startup", "Extensions", "Observability", "Auth", "Authentication", "OpenApi", "Protocol",
+        "Properties", "Composition", "Security", "Middleware", "Endpoints", "Startup", "Extensions", "Observability", "Auth", "Authentication", "OpenApi", "Protocol", "Development", "Http", "Mcp",
     };
 
     /// <summary>Reports every subfolder under a folder that holds files only.</summary>
@@ -431,7 +431,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder and file directly in one host root outside its admitted set: the project file and lock file, 'Program.cs', 'appsettings*.json', the declared host plumbing folders and, for a WebApi host, 'wwwroot/', plus any folder or file a declared structure extension covers. Host subfolders below the root carry no folder rule.</summary>
+    /// <summary>Reports every folder and file directly in one host root outside its admitted set: the project file and lock file, 'Program.cs', 'appsettings*.json', the declared host plumbing folders and, for a WebApi host, 'wwwroot/', plus any folder or file a declared structure extension covers. Each declared host folder holds files only, so a subfolder inside one reports drift; 'wwwroot/' holds static assets and carries no folder rule below the root.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="host">The absolute WebApi or Worker host root.</param>
     /// <param name="isWebApi">Whether the host is a WebApi host, which additionally admits 'wwwroot/'.</param>
@@ -444,9 +444,18 @@ internal static partial class ClosedFolderChecks
         {
             var name = Path.GetFileName(child);
 
-            if (HostFolders.Contains(name)
-                || (isWebApi && string.Equals(name, "wwwroot", StringComparison.OrdinalIgnoreCase))
-                || IsCoveredByStructureExtension(config, child))
+            if (IsCoveredByStructureExtension(config, child))
+            {
+                continue;
+            }
+
+            if (HostFolders.Contains(name))
+            {
+                CheckUseCaseFilesOnly(config, child, "host folder", findings);
+                continue;
+            }
+
+            if (isWebApi && string.Equals(name, "wwwroot", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

@@ -271,4 +271,185 @@ public sealed class PureApplicationMapperAnalyzerTests
                 }
             }
             """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS2049 accepts a sealed class session-named data carrier in an Inputs folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2049 accepts a sealed class session-named data carrier in an Inputs folder")]
+    public Task AcceptsASealedClassSessionDataCarrierInAnInputsFolder() =>
+        Verify.AnalyzerAsync<PureApplicationMapperAnalyzer>("""
+            namespace Shop.Spending.Application.UseCases.ReadLoan.Inputs;
+
+            public sealed class LoanSession
+            {
+                public LoanSession(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            public sealed class ReadLoanQueryResult
+            {
+                public ReadLoanQueryResult(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            internal static class ReadLoanMappings
+            {
+                public static ReadLoanQueryResult ToResult(LoanSession loanSession) =>
+                    new(loanSession.LoanId);
+            }
+            """, path: "Shop.Spending/Application/UseCases/ReadLoan/Inputs/Source.cs");
+
+    /// <summary>LS2049 reports a method-less sealed class session service in an Outputs namespace outside a data carrier folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2049 reports a method-less sealed class session service in an Outputs namespace outside a data carrier folder")]
+    public Task ReportsAMethodLessSealedClassSessionServiceInAnOutputsNamespace() =>
+        Verify.AnalyzerAsync<PureApplicationMapperAnalyzer>("""
+            namespace Shop.Spending.Application.UseCases.ReadLoan.Outputs;
+
+            public sealed class LoanSession
+            {
+                public LoanSession(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            public sealed class ReadLoanQueryResult
+            {
+                public ReadLoanQueryResult(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            internal static class ReadLoanMappings
+            {
+                public static ReadLoanQueryResult ToResult({|LS2049:LoanSession|} loanSession) =>
+                    new(loanSession.LoanId);
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2049 reports a sealed class session service with a method in a mappings class.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2049 reports a sealed class session service with a method in a mappings class")]
+    public Task ReportsASealedClassSessionServiceInAMappingsClass() =>
+        Verify.AnalyzerAsync<PureApplicationMapperAnalyzer>("""
+            namespace Shop.Loans;
+
+            public sealed class LoanSession
+            {
+                public LoanSession(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+
+                public string Describe() => LoanId;
+            }
+
+            public sealed class ReadLoanQueryResult
+            {
+                public ReadLoanQueryResult(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            internal static class ReadLoanMappings
+            {
+                public static ReadLoanQueryResult ToResult({|LS2049:LoanSession|} loanSession) =>
+                    new(loanSession.LoanId);
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2049 accepts a process part state in a Ports namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2049 accepts a process part state in a Ports namespace")]
+    public Task AcceptsAProcessPartStateInAPortsNamespace() =>
+        Verify.AnalyzerAsync<PureApplicationMapperAnalyzer>("""
+            namespace Shop.Spending.Ports;
+
+            public sealed class LoanProcessState
+            {
+                public LoanProcessState(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+
+                public string Describe() => LoanId;
+            }
+
+            public sealed class ReadLoanQueryResult
+            {
+                public ReadLoanQueryResult(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            internal static class ReadLoanMappings
+            {
+                public static ReadLoanQueryResult ToResult(LoanProcessState loanProcessState) =>
+                    new(loanProcessState.LoanId);
+            }
+            """, path: "Shop.Spending/Application/Processes/Source.cs");
+
+    /// <summary>LS2049 reports a read-model reader in a Ports namespace.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2049 reports a read-model reader in a Ports namespace")]
+    public Task ReportsAReadModelReaderInAPortsNamespace() =>
+        Verify.AnalyzerAsync<PureApplicationMapperAnalyzer>("""
+            namespace Shop.Spending.Ports;
+
+            public sealed class LoanSessionReader
+            {
+                public LoanSessionReader(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+
+                public string Describe() => LoanId;
+            }
+
+            public sealed class ReadLoanQueryResult
+            {
+                public ReadLoanQueryResult(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            internal static class ReadLoanMappings
+            {
+                public static ReadLoanQueryResult ToResult({|LS2049:LoanSessionReader|} loanSessionReader) =>
+                    new(loanSessionReader.LoanId);
+            }
+            """, path: "Shop.Spending/Application/ReadModels/Source.cs");
 }

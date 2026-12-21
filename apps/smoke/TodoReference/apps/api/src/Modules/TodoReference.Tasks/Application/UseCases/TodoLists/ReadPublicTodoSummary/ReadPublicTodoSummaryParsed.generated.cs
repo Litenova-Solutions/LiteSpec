@@ -7,5 +7,16 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoLists.ReadPublicTodoSummary;
 
 /// <summary>The parsed, strongly typed inputs of Read Public Todo Summary.</summary>
-/// <param name="TodoListId">The parsed todo list id value.</param>
-internal sealed record ReadPublicTodoSummaryParsed(TodoListId TodoListId);
+/// <implements>use-case/tasks.read-public-todo-summary#parsed</implements>
+internal sealed class ReadPublicTodoSummaryParsed
+{
+    /// <summary>Creates a new <see cref="ReadPublicTodoSummaryParsed"/>.</summary>
+    /// <param name="todoListId">The public todo list identifier.</param>
+    public ReadPublicTodoSummaryParsed(TodoListId todoListId)
+    {
+        TodoListId = todoListId;
+    }
+
+    /// <summary>The public todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+}

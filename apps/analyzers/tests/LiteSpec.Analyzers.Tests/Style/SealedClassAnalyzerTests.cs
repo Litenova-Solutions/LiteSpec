@@ -97,17 +97,37 @@ public sealed class SealedClassAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Source.cs");
 
-    /// <summary>LS3004 ignores records.</summary>
+    /// <summary>LS3004 reports an unsealed record class.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
-    [Fact(DisplayName = "LS3004 ignores records")]
-    public Task IgnoresRecords() =>
+    [Fact(DisplayName = "LS3004 reports an unsealed record class")]
+    public Task ReportsAnUnsealedRecordClass() =>
         Verify.AnalyzerAsync<SealedClassAnalyzer>("""
             namespace Shop.Orders;
 
-            public record Order(int Id);
+            public record {|LS3004:Order|}(int Id);
+            """, path: "Shop.Spending/Domain/Source.cs");
 
-            public record struct Money(decimal Amount);
+    /// <summary>LS3004 accepts a sealed record class.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3004 accepts a sealed record class")]
+    public Task AcceptsASealedRecordClass() =>
+        Verify.AnalyzerAsync<SealedClassAnalyzer>("""
+            namespace Shop.Orders;
+
+            public sealed record Order(int Id);
+            """, path: "Shop.Spending/Domain/Source.cs");
+
+    /// <summary>LS3004 ignores a record struct.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#keep-implementation-style-consistent</proves>
+    [Fact(DisplayName = "LS3004 ignores a record struct")]
+    public Task IgnoresARecordStruct() =>
+        Verify.AnalyzerAsync<SealedClassAnalyzer>("""
+            namespace Shop.Orders;
+
+            public readonly record struct Money(decimal Amount);
             """, path: "Shop.Spending/Domain/Source.cs");
 
     /// <summary>LS3004 reports an unsealed attribute class.</summary>

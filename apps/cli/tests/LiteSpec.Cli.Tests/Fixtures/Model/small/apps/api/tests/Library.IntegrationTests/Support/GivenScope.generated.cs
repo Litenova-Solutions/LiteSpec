@@ -6,6 +6,7 @@ namespace Library.IntegrationTests.Support;
 
 /// <summary>The Given phase scope over one world: arrangement builders only.</summary>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public sealed class GivenScope<TWorld> : IGivenScope<TWorld>
 {
     /// <summary>Initializes a new instance of the <see cref="GivenScope{TWorld}"/> class.</summary>

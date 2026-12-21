@@ -143,7 +143,7 @@ public sealed class RefusalPlacementCheckTests
         var model = PlacementModel(temp.Path, "expenses");
         var carrier = WriteGeneratorException(
             temp.Path,
-            ["Spending", "Domain", "Receipts", "Exceptions", "ReceiptMissingDomainException.cs"],
+            ["Spending", "Domain", "Receipts", "Exceptions", "ReceiptMissingDomainException.generated.cs"],
             "ReceiptMissingDomainException",
             "rule/spending.receipt-required");
         AddRefusingRule(model, temp.Path);
@@ -165,7 +165,7 @@ public sealed class RefusalPlacementCheckTests
         var model = PlacementModel(temp.Path, "expenses");
         var carrier = WriteGeneratorException(
             temp.Path,
-            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingDomainException.cs"],
+            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingDomainException.generated.cs"],
             "ExpenseReceiptMissingDomainException",
             "rule/spending.receipt-required");
         AddRefusingRule(model, temp.Path);
@@ -183,7 +183,7 @@ public sealed class RefusalPlacementCheckTests
         var model = PlacementModel(temp.Path, null);
         WriteGeneratorException(
             temp.Path,
-            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingDomainException.cs"],
+            ["Spending", "Domain", "Expenses", "Exceptions", "ExpenseReceiptMissingDomainException.generated.cs"],
             "ExpenseReceiptMissingDomainException",
             "rule/spending.receipt-required");
         AddRefusingRule(model, temp.Path);

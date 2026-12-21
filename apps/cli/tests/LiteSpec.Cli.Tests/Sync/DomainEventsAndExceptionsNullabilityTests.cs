@@ -11,13 +11,13 @@ using Record = LiteSpec.Cli.Model.Records.Record;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves domain exception shells initialize required reference properties in the parameterless constructor, optional parameters render nullable types, and domain events render nullable types for fields marked optional.</summary>
+/// <summary>Proves domain exception shells render required parameters as non-nullable init-only properties with no parameterless constructor, render optional parameters as nullable types whose parameterless constructor needs no initialization, and render domain events with nullable types for fields marked optional.</summary>
 public sealed class DomainEventsAndExceptionsNullabilityTests
 {
-    /// <summary>A required string parameter stays non-nullable and is initialized to the empty string in the parameterless constructor, while a required Guid parameter needs no initialization.</summary>
+    /// <summary>A required string parameter stays non-nullable as an init-only property and a required Guid parameter renders the same way, with no parameterless constructor and no initialization of either property.</summary>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
     [Fact]
-    public void RequiredStringParameterInitializesInParameterlessConstructor()
+    public void RequiredParametersRenderInitPropertiesWithoutParameterlessConstructor()
     {
         var shell = new DomainExceptionsRenderer.DomainExceptionShell(
             "rule/loan.import-refused",
@@ -33,11 +33,10 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         var text = DomainExceptionsRenderer.RenderDotnet(shell, "Library.Lending.Domain.Loans.Exceptions");
 
         Assert.Contains("public LoanImportRefusedDomainException(Guid loanId, string importedOn)", text);
-        Assert.Contains("public Guid LoanId { get; }", text);
-        Assert.Contains("public string ImportedOn { get; }", text);
-        Assert.Contains("this.ImportedOn = string.Empty;", text);
-        Assert.Equal(1, CountOf(text, "this.ImportedOn = string.Empty;"));
-        Assert.DoesNotContain("this.LoanId = default", text, StringComparison.Ordinal);
+        Assert.Contains("public Guid LoanId { get; init; }", text);
+        Assert.Contains("public string ImportedOn { get; init; }", text);
+        Assert.DoesNotContain("public LoanImportRefusedDomainException()", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("string.Empty", text, StringComparison.Ordinal);
         Assert.DoesNotContain("default!", text, StringComparison.Ordinal);
     }
 
@@ -61,17 +60,18 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
 
         Assert.Contains("using System;", text);
         Assert.Contains("public LoanImportRefusedDomainException(string? importedOn, Guid? reviewerId)", text);
-        Assert.Contains("public string? ImportedOn { get; }", text);
-        Assert.Contains("public Guid? ReviewerId { get; }", text);
+        Assert.Contains("public LoanImportRefusedDomainException()", text);
+        Assert.Contains("public string? ImportedOn { get; init; }", text);
+        Assert.Contains("public Guid? ReviewerId { get; init; }", text);
         Assert.DoesNotContain("string.Empty", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Array.Empty", text, StringComparison.Ordinal);
         Assert.DoesNotContain("default!", text, StringComparison.Ordinal);
     }
 
-    /// <summary>A required byte array parameter stays non-nullable, is initialized to an empty array in the parameterless constructor, and brings the System using the initialization needs.</summary>
+    /// <summary>A required byte array parameter stays non-nullable as an init-only property, with no parameterless constructor, no empty-array initialization, and no System using.</summary>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
     [Fact]
-    public void ByteArrayParameterInitializesToEmptyArrayInParameterlessConstructor()
+    public void RequiredByteArrayParameterRendersInitPropertyWithoutParameterlessConstructor()
     {
         var shell = new DomainExceptionsRenderer.DomainExceptionShell(
             "rule/loan.import-refused",
@@ -85,16 +85,17 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
 
         var text = DomainExceptionsRenderer.RenderDotnet(shell, "Library.Lending.Domain.Loans.Exceptions");
 
-        Assert.Contains("using System;", text);
+        Assert.DoesNotContain("using System;", text, StringComparison.Ordinal);
         Assert.Contains("public LoanImportRefusedDomainException(byte[] receiptBytes)", text);
-        Assert.Contains("public byte[] ReceiptBytes { get; }", text);
-        Assert.Equal(1, CountOf(text, "this.ReceiptBytes = Array.Empty<byte>();"));
+        Assert.Contains("public byte[] ReceiptBytes { get; init; }", text);
+        Assert.DoesNotContain("public LoanImportRefusedDomainException()", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Array.Empty", text, StringComparison.Ordinal);
     }
 
-    /// <summary>A parameter whose type is neither a known value type nor string or byte array still defaults in the parameterless constructor, so the constructor never exits with an unassigned non-nullable property.</summary>
+    /// <summary>A parameter whose type is neither a known value type nor string or byte array renders as a non-nullable init-only property, with no parameterless constructor and no suppressed-default initialization.</summary>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
     [Fact]
-    public void OtherParameterTypeDefaultsInParameterlessConstructor()
+    public void RequiredCustomParameterTypeRendersInitPropertyWithoutParameterlessConstructor()
     {
         var shell = new DomainExceptionsRenderer.DomainExceptionShell(
             "rule/loan.import-refused",
@@ -108,11 +109,12 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
 
         var text = DomainExceptionsRenderer.RenderDotnet(shell, "Library.Lending.Domain.Loans.Exceptions");
 
-        Assert.Contains("public Money Price { get; }", text);
-        Assert.Equal(1, CountOf(text, "this.Price = default!;"));
+        Assert.Contains("public Money Price { get; init; }", text);
+        Assert.DoesNotContain("public LoanImportRefusedDomainException()", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("default!", text, StringComparison.Ordinal);
     }
 
-    /// <summary>An exception with required and optional string, Guid, byte array, date-time and integer parameters compiles cleanly with nullable reference types and warnings as errors, through both constructors.</summary>
+    /// <summary>An exception with required and optional string, Guid, byte array, date-time and integer parameters compiles cleanly with nullable reference types and warnings as errors, through its parameterized constructor.</summary>
     /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
     [Fact]
     public void RenderedExceptionsWithRequiredAndOptionalParametersCompileWithZeroDiagnostics()
@@ -150,16 +152,15 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
 
             namespace Library.Lending.Domain.Loans.Exceptions
             {
-                /// <summary>Verifies constructor overloads and the code override.</summary>
+                /// <summary>Verifies the parameterized constructor and the code override.</summary>
                 internal static class ProbeCallers
                 {
-                    /// <summary>Constructs the exception both ways and reads its code and properties.</summary>
-                    /// <returns>The refusal code of the constructed exceptions.</returns>
+                    /// <summary>Constructs the exception from its declared values and reads its code and properties.</summary>
+                    /// <returns>The refusal code of the constructed exception.</returns>
                     public static string Create()
                     {
-                        var parameterless = new LoanImportRefusedDomainException();
                         var parameterized = new LoanImportRefusedDomainException(Guid.NewGuid(), "imported", null, Array.Empty<byte>(), null, 3);
-                        return parameterless.Code + parameterized.Code + parameterless.ImportedOn + parameterized.ReceiptBytes.Length;
+                        return parameterized.Code + parameterized.ImportedOn + parameterized.ReceiptBytes.Length;
                     }
                 }
             }
@@ -222,9 +223,9 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
         Assert.Contains("public LoanNotActiveDomainException(int loanId, string? importedOn, string? note)", file.Content);
-        Assert.Contains("public int LoanId { get; }", file.Content);
-        Assert.Contains("public string? ImportedOn { get; }", file.Content);
-        Assert.Contains("public string? Note { get; }", file.Content);
+        Assert.Contains("public int LoanId { get; init; }", file.Content);
+        Assert.Contains("public string? ImportedOn { get; init; }", file.Content);
+        Assert.Contains("public string? Note { get; init; }", file.Content);
         Assert.DoesNotContain("string.Empty", file.Content, StringComparison.Ordinal);
 
         var baseSource = """
@@ -243,7 +244,7 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         AssertCompiles("DomainExceptionsCollectProbe", [baseSource, file.Content]);
     }
 
-    /// <summary>Fields marked optional with optional true render nullable types across identifier, text, money, date, list and object fields, including inside the standalone payload record, while a required field stays non-nullable.</summary>
+    /// <summary>Fields marked optional with optional true render nullable types across identifier, text, money, date, list and object fields, including inside the standalone payload class, while a required field stays non-nullable.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void OptionalTrueFieldsRenderNullableTypesAtPlanLevel()
@@ -277,24 +278,35 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", file.Content);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", file.Content);
         Assert.Contains(
-            "    LoanId LoanId,\n"
-            + "    CopyId? CopyId,\n"
-            + "    string? Note,\n"
-            + "    Money? Fee,\n"
-            + "    DateOnly? DueDate,\n"
-            + "    IReadOnlyList<string>? Tags,\n"
-            + "    LoanLoanReviewedDomainEventReviewer? Reviewer) : IDomainEvent;\n",
+            "        LoanId loanId,\n"
+            + "        CopyId? copyId,\n"
+            + "        string? note,\n"
+            + "        Money? fee,\n"
+            + "        DateOnly? dueDate,\n"
+            + "        IReadOnlyList<string>? tags,\n"
+            + "        LoanReviewedDomainEventReviewer? reviewer)",
             file.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", file.Content);
+        Assert.Contains("public CopyId? CopyId { get; init; }", file.Content);
+        Assert.Contains("public string? Note { get; init; }", file.Content);
+        Assert.Contains("public Money? Fee { get; init; }", file.Content);
+        Assert.Contains("public DateOnly? DueDate { get; init; }", file.Content);
+        Assert.Contains("public IReadOnlyList<string>? Tags { get; init; }", file.Content);
+        Assert.Contains("public LoanReviewedDomainEventReviewer? Reviewer { get; init; }", file.Content);
         Assert.DoesNotContain("LoanId?", file.Content, StringComparison.Ordinal);
 
-        var reviewer = PlanFile(model, "LoanLoanReviewedDomainEventReviewer.generated.cs");
+        var reviewer = PlanFile(model, "LoanReviewedDomainEventReviewer.generated.cs");
         Assert.Contains("namespace Library.Lending.Domain.Loans.Events;", reviewer.Content);
+        Assert.Contains("/// <summary>The reviewer of the loan.</summary>", reviewer.Content);
+        Assert.Contains("/// <implements>domain-event/loan.loan-reviewed#payload</implements>", reviewer.Content);
+        Assert.Contains("internal sealed class LoanReviewedDomainEventReviewer\n{", reviewer.Content);
         Assert.Contains(
-            "/// <summary>The reviewer of the loan.</summary>\n"
-            + "internal sealed record LoanLoanReviewedDomainEventReviewer(\n"
-            + "    string? Comment,\n"
-            + "    int Score);",
+            "    public LoanReviewedDomainEventReviewer(\n"
+            + "        string? comment,\n"
+            + "        int score)",
             reviewer.Content);
+        Assert.Contains("public string? Comment { get; init; }", reviewer.Content);
+        Assert.Contains("public int Score { get; init; }", reviewer.Content);
         Assert.DoesNotContain("int? Score", reviewer.Content, StringComparison.Ordinal);
     }
 
@@ -307,7 +319,7 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
-                "domain-event/loan.loan-borrowed",
+                "domain-event/loan.loan-reviewed",
                 "lending",
                 """
                 {
@@ -326,23 +338,30 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", file.Content);
         Assert.DoesNotContain("using Library.Kernel.Values;", file.Content);
         Assert.Contains(
-            "    IReadOnlyList<string?> Notes,\n"
-            + "    IReadOnlyList<CopyId?>? CopyIds,\n"
-            + "    IReadOnlyList<LoanLoanBorrowedDomainEventLineRow>? Lines) : IDomainEvent;\n",
+            "        IReadOnlyList<string?> notes,\n"
+            + "        IReadOnlyList<CopyId?>? copyIds,\n"
+            + "        IReadOnlyList<LoanReviewedDomainEventLineRow>? lines)",
             file.Content);
+        Assert.Contains("public IReadOnlyList<string?> Notes { get; init; }", file.Content);
+        Assert.Contains("public IReadOnlyList<CopyId?>? CopyIds { get; init; }", file.Content);
+        Assert.Contains("public IReadOnlyList<LoanReviewedDomainEventLineRow>? Lines { get; init; }", file.Content);
 
-        var lineRow = PlanFile(model, "LoanLoanBorrowedDomainEventLineRow.generated.cs");
+        var lineRow = PlanFile(model, "LoanReviewedDomainEventLineRow.generated.cs");
         Assert.Contains("using Library.Kernel.Values;", lineRow.Content);
+        Assert.Contains("/// <summary>The lines of the loan.</summary>", lineRow.Content);
+        Assert.Contains("/// <implements>domain-event/loan.loan-reviewed#payload</implements>", lineRow.Content);
+        Assert.Contains("internal sealed class LoanReviewedDomainEventLineRow\n{", lineRow.Content);
         Assert.Contains(
-            "/// <summary>The lines of the loan.</summary>\n"
-            + "internal sealed record LoanLoanBorrowedDomainEventLineRow(\n"
-            + "    string Label,\n"
-            + "    Money? Amount);",
+            "    public LoanReviewedDomainEventLineRow(\n"
+            + "        string label,\n"
+            + "        Money? amount)",
             lineRow.Content);
+        Assert.Contains("public string Label { get; init; }", lineRow.Content);
+        Assert.Contains("public Money? Amount { get; init; }", lineRow.Content);
         Assert.DoesNotContain("string? Label", lineRow.Content, StringComparison.Ordinal);
     }
 
-    /// <summary>A rendered domain event with optional true fields, a required false field, and an optional list of standalone row records compiles cleanly with nullable reference types and warnings as errors.</summary>
+    /// <summary>A rendered domain event with optional true fields, a required false field, and an optional list of standalone row classes compiles cleanly with nullable reference types and warnings as errors.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void RenderedEventWithOptionalTrueFieldsCompilesWithZeroDiagnostics()
@@ -370,7 +389,7 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
 
         Assert.Equal(2, files.Count);
         Assert.EndsWith(
-            Path.Combine("Loans", "Events", "LoanLoanReviewedDomainEventReviewLineRow.generated.cs"),
+            Path.Combine("Loans", "Events", "LoanReviewedDomainEventReviewLineRow.generated.cs"),
             files[1].AbsolutePath);
         var support = """
             namespace Library.Kernel.Domain
@@ -404,7 +423,7 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         AssertCompiles("DomainEventsNullabilityProbe", [support, .. files.Select(file => file.Content)]);
     }
 
-    /// <summary>A domain event with an object-typed field whose name matches its payload name compiles cleanly with zero errors as standalone top-level records, including the payload fields marked optional.</summary>
+    /// <summary>A domain event with an object-typed field whose name matches its payload name compiles cleanly with zero errors as standalone top-level classes, including the payload fields marked optional.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ObjectPayloadEventWithOptionalFieldsCompilesWithZeroErrors()
@@ -413,7 +432,7 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         var model = TestModel.Model(
             ConsumerConfig.Load(temp.Path),
             EventRecord(
-                "domain-event/loan.loan-borrowed",
+                "domain-event/loan.loan-reviewed",
                 "lending",
                 """
                 {
@@ -428,12 +447,17 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
         var files = DomainEventPlanFiles(model);
 
         Assert.Equal(2, files.Count);
-        Assert.Contains("LoanLoanBorrowedDomainEventAddress? Address", files[0].Content);
+        Assert.Contains("LoanReviewedDomainEventAddress? Address", files[0].Content);
+        Assert.Contains("public LoanReviewedDomainEventAddress? Address { get; init; }", files[0].Content);
+        Assert.Contains("/// <implements>domain-event/loan.loan-reviewed#payload</implements>", files[1].Content);
+        Assert.Contains("internal sealed class LoanReviewedDomainEventAddress\n{", files[1].Content);
         Assert.Contains(
-            "internal sealed record LoanLoanBorrowedDomainEventAddress(\n"
-            + "    string? Street,\n"
-            + "    CopyId CopyId);",
+            "    public LoanReviewedDomainEventAddress(\n"
+            + "        string? street,\n"
+            + "        CopyId copyId)",
             files[1].Content);
+        Assert.Contains("public string? Street { get; init; }", files[1].Content);
+        Assert.Contains("public CopyId CopyId { get; init; }", files[1].Content);
         var support = """
             namespace Library.Kernel.Domain
             {
@@ -497,13 +521,6 @@ public sealed class DomainEventsAndExceptionsNullabilityTests
             .ToList();
         Assert.True(emit.Success && diagnostics.Count == 0, string.Join("\n", diagnostics));
     }
-
-    /// <summary>Counts the non-overlapping occurrences of one text in another.</summary>
-    /// <param name="text">The text to search.</param>
-    /// <param name="needle">The text to count.</param>
-    /// <returns>The occurrence count.</returns>
-    private static int CountOf(string text, string needle) =>
-        text.Split(needle, StringSplitOptions.None).Length - 1;
 
     /// <summary>The domain event files of one sync plan, in plan order.</summary>
     /// <param name="model">The built project model the plan renders from.</param>

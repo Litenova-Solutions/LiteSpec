@@ -394,6 +394,10 @@ Use this generated page to read what a finding code means and how to resolve it.
 | `route-undeclared` | S | implementation | no | - | Code declares a route that no screen or endpoint record declares. | Declare the route on its screen or use case record, or remove the route from the code. |
 | `extension-unused` | S | implementation | no | - | A structure.extensions entry names a folder that does not exist on disk, so the extension admits nothing. | Create the declared folder, or remove the unused extension entry. |
 | `folder-unreachable` | G | any | no | - | A folder the workspace walk must read cannot be read, so its children were not checked. | Fix the folder permissions so the walk can read every entry, then run the check again. |
+| `comment-only-file` | S | implementation | no | - | A non-generated C# source file in a claimed layer declares zero types and is not an assembly-attribute or global-using file. | Delete the empty husk file or restore its type declaration. |
+| `domain-exception-drift` | S | implementation | no | - | A declared refusal of an aggregate has no matching DomainException type in its Exceptions folder, or a DomainException type there names no declared refusal. | Add the DomainException type the declared refusal names, or remove the undocumented exception type. |
+| `domain-event-drift` | S | implementation | no | - | A declared domain event of an aggregate has no matching DomainEvent type in its Events folder, or a DomainEvent type there names no declared domain event. | Add the DomainEvent type the declared domain event names, or remove the undocumented event type. |
+| `domain-policy-drift` | S | implementation | no | - | A declared rule of an aggregate has no matching Policy type in its Policies folder, or a Policy type there names no declared rule. | Add the Policy type the declared rule names, or remove the undocumented policy type. |
 
 ## Notes
 

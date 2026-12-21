@@ -7,17 +7,84 @@ namespace __NAMESPACE__.Platform.Http;
 
 /// <summary>One cast figure: its identity, its title, its term, its kind, and its typed value fields.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal sealed record CastFigure(
-    string Id,
-    string Title,
-    string? Term,
-    string Kind,
-    decimal? Amount,
-    string? Currency,
-    decimal? Quantity,
-    string? Unit,
-    decimal? Percentage,
-    string? Date,
-    int? Count,
-    string? Text);
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class CastFigure
+{
+    /// <summary>Creates a new <see cref="CastFigure"/>.</summary>
+    /// <param name="id">The figure record identifier.</param>
+    /// <param name="title">The title of the figure.</param>
+    /// <param name="term">The term the figure states, or null when none stands.</param>
+    /// <param name="kind">The kind of the figure value.</param>
+    /// <param name="amount">The monetary amount of the figure, or null when the value is no money amount.</param>
+    /// <param name="currency">The currency code of the monetary amount, or null when the value is no money amount.</param>
+    /// <param name="quantity">The quantity amount of the figure, or null when the value is no quantity.</param>
+    /// <param name="unit">The unit of the quantity, or null when the value is no quantity.</param>
+    /// <param name="percentage">The percentage of the figure, or null when the value is no percentage.</param>
+    /// <param name="date">The date of the figure, or null when the value is no date.</param>
+    /// <param name="count">The count of the figure, or null when the value is no count.</param>
+    /// <param name="text">The text of the figure, or null when the value is no text.</param>
+    public CastFigure(
+        string id,
+        string title,
+        string? term,
+        string kind,
+        decimal? amount,
+        string? currency,
+        decimal? quantity,
+        string? unit,
+        decimal? percentage,
+        string? date,
+        int? count,
+        string? text)
+    {
+        Id = id;
+        Title = title;
+        Term = term;
+        Kind = kind;
+        Amount = amount;
+        Currency = currency;
+        Quantity = quantity;
+        Unit = unit;
+        Percentage = percentage;
+        Date = date;
+        Count = count;
+        Text = text;
+    }
+
+    /// <summary>The figure record identifier.</summary>
+    public string Id { get; init; }
+
+    /// <summary>The title of the figure.</summary>
+    public string Title { get; init; }
+
+    /// <summary>The term the figure states, or null when none stands.</summary>
+    public string? Term { get; init; }
+
+    /// <summary>The kind of the figure value.</summary>
+    public string Kind { get; init; }
+
+    /// <summary>The monetary amount of the figure, or null when the value is no money amount.</summary>
+    public decimal? Amount { get; init; }
+
+    /// <summary>The currency code of the monetary amount, or null when the value is no money amount.</summary>
+    public string? Currency { get; init; }
+
+    /// <summary>The quantity amount of the figure, or null when the value is no quantity.</summary>
+    public decimal? Quantity { get; init; }
+
+    /// <summary>The unit of the quantity, or null when the value is no quantity.</summary>
+    public string? Unit { get; init; }
+
+    /// <summary>The percentage of the figure, or null when the value is no percentage.</summary>
+    public decimal? Percentage { get; init; }
+
+    /// <summary>The date of the figure, or null when the value is no date.</summary>
+    public string? Date { get; init; }
+
+    /// <summary>The count of the figure, or null when the value is no count.</summary>
+    public int? Count { get; init; }
+
+    /// <summary>The text of the figure, or null when the value is no text.</summary>
+    public string? Text { get; init; }
+}
 #endif

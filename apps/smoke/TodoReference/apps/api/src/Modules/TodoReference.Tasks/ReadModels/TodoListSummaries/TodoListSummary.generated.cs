@@ -8,7 +8,28 @@ namespace TodoReference.Tasks.ReadModels.TodoListSummaries;
 
 /// <summary>Marten summary projection counting open and completed items per todo list.</summary>
 /// <implements>read-model/tasks.todo-list-summary</implements>
-public sealed record TodoListSummary(
-    TodoListId TodoListId,
-    int TotalItems,
-    string Title);
+public sealed class TodoListSummary
+{
+    /// <summary>Creates a new <see cref="TodoListSummary"/>.</summary>
+    /// <param name="todoListId">The summarized todo list identifier.</param>
+    /// <param name="totalItems">Total count of todo items added to the list.</param>
+    /// <param name="title">The todo list title.</param>
+    public TodoListSummary(
+        TodoListId todoListId,
+        int totalItems,
+        string title)
+    {
+        TodoListId = todoListId;
+        TotalItems = totalItems;
+        Title = title;
+    }
+
+    /// <summary>The summarized todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>Total count of todo items added to the list.</summary>
+    public int TotalItems { get; init; }
+
+    /// <summary>The todo list title.</summary>
+    public string Title { get; init; }
+}

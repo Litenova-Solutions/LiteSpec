@@ -8,8 +8,35 @@ using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 namespace __NAMESPACE__.Health.Infrastructure.CheckInSender.Models;
 
 /// <summary>The wire request of the send-check-in-notice operation of the check-in-sender external system.</summary>
-public sealed record CheckInSenderSendCheckInNoticeWireRequest(
-    HealthCheckId CheckInId,
-    DateTimeOffset RecordedAt,
-    string? Note,
-    string DeduplicationKey);
+/// <implements>external-system/check-in-sender#model</implements>
+public sealed class CheckInSenderSendCheckInNoticeWireRequest
+{
+    /// <summary>Creates a new <see cref="CheckInSenderSendCheckInNoticeWireRequest"/>.</summary>
+    /// <param name="checkInId">The check-in the notice reports.</param>
+    /// <param name="recordedAt">The moment the check-in was recorded.</param>
+    /// <param name="note">The note recorded with the check-in, if any.</param>
+    /// <param name="deduplicationKey">The key that stops a second send of the same notice.</param>
+    public CheckInSenderSendCheckInNoticeWireRequest(
+        HealthCheckId checkInId,
+        DateTimeOffset recordedAt,
+        string? note,
+        string deduplicationKey)
+    {
+        CheckInId = checkInId;
+        RecordedAt = recordedAt;
+        Note = note;
+        DeduplicationKey = deduplicationKey;
+    }
+
+    /// <summary>The check-in the notice reports.</summary>
+    public HealthCheckId CheckInId { get; init; }
+
+    /// <summary>The moment the check-in was recorded.</summary>
+    public DateTimeOffset RecordedAt { get; init; }
+
+    /// <summary>The note recorded with the check-in, if any.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>The key that stops a second send of the same notice.</summary>
+    public string DeduplicationKey { get; init; }
+}

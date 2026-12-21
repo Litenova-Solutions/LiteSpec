@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Library.Lending.Domain.Loans.States;
 
 /// <summary>The lifecycle states of one loan.</summary>
+/// <implements>aggregate/lending.loan#state</implements>
 internal abstract record LoanState
 {
     /// <summary>The stable code the store carries for the state.</summary>

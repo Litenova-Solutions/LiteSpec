@@ -9,13 +9,35 @@ using System;
 namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs;
 
 /// <summary>The loan is read.</summary>
-/// <param name="Loan">The read loan.</param>
-/// <param name="Copy">The copy on loan.</param>
-/// <param name="Reader">The reader holding the copy.</param>
-/// <param name="DueDate">The day the loan is due.</param>
 /// <implements>use-case/lending.read-loan#outputs</implements>
-internal sealed record ReadLoanQueryResult(
-    LoanId Loan,
-    CopyId Copy,
-    string Reader,
-    DateOnly DueDate);
+internal sealed class ReadLoanQueryResult
+{
+    /// <summary>Creates a new <see cref="ReadLoanQueryResult"/>.</summary>
+    /// <param name="loan">The read loan.</param>
+    /// <param name="copy">The copy on loan.</param>
+    /// <param name="reader">The reader holding the copy.</param>
+    /// <param name="dueDate">The day the loan is due.</param>
+    public ReadLoanQueryResult(
+        LoanId loan,
+        CopyId copy,
+        string reader,
+        DateOnly dueDate)
+    {
+        Loan = loan;
+        Copy = copy;
+        Reader = reader;
+        DueDate = dueDate;
+    }
+
+    /// <summary>The read loan.</summary>
+    public LoanId Loan { get; init; }
+
+    /// <summary>The copy on loan.</summary>
+    public CopyId Copy { get; init; }
+
+    /// <summary>The reader holding the copy.</summary>
+    public string Reader { get; init; }
+
+    /// <summary>The day the loan is due.</summary>
+    public DateOnly DueDate { get; init; }
+}

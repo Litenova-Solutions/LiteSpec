@@ -5,8 +5,35 @@
 namespace __NAMESPACE__.IntegrationTests.Health.Scenarios;
 
 /// <summary>The declared probe request passed to the companion runner: actor, method, path and optional JSON body.</summary>
-/// <param name="Actor">The cast person identifier calling the probe, or null when anonymous.</param>
-/// <param name="Method">The HTTP method in upper case.</param>
-/// <param name="Path">The request path template.</param>
-/// <param name="BodyJson">The compact JSON request body, or null when omitted.</param>
-public sealed record RecordCheckInRecordingACheckInSucceedsProbeRequest(string? Actor, string Method, string Path, string? BodyJson);
+/// <proves>scenario/record-check-in.recording-a-check-in-succeeds#http</proves>
+public sealed class RecordCheckInRecordingACheckInSucceedsProbeRequest
+{
+    /// <summary>Creates a new <see cref="RecordCheckInRecordingACheckInSucceedsProbeRequest"/>.</summary>
+    /// <param name="actor">The cast person identifier calling the probe, or null when anonymous.</param>
+    /// <param name="method">The HTTP method in upper case.</param>
+    /// <param name="path">The request path template.</param>
+    /// <param name="bodyJson">The compact JSON request body, or null when omitted.</param>
+    public RecordCheckInRecordingACheckInSucceedsProbeRequest(
+        string? actor,
+        string method,
+        string path,
+        string? bodyJson)
+    {
+        Actor = actor;
+        Method = method;
+        Path = path;
+        BodyJson = bodyJson;
+    }
+
+    /// <summary>The cast person identifier calling the probe, or null when anonymous.</summary>
+    public string? Actor { get; init; }
+
+    /// <summary>The HTTP method in upper case.</summary>
+    public string Method { get; init; }
+
+    /// <summary>The request path template.</summary>
+    public string Path { get; init; }
+
+    /// <summary>The compact JSON request body, or null when omitted.</summary>
+    public string? BodyJson { get; init; }
+}

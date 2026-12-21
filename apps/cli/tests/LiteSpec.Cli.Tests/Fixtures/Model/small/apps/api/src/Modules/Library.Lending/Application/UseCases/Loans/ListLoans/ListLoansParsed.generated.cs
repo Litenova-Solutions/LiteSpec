@@ -7,5 +7,16 @@ using Library.Lending.Domain.Readers.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ListLoans;
 
 /// <summary>The parsed, strongly typed inputs of List loans.</summary>
-/// <param name="ReaderId">The parsed reader id value.</param>
-internal sealed record ListLoansParsed(ReaderId? ReaderId);
+/// <implements>use-case/lending.list-loans#parsed</implements>
+internal sealed class ListLoansParsed
+{
+    /// <summary>Creates a new <see cref="ListLoansParsed"/>.</summary>
+    /// <param name="readerId">The signed-in reader whose loans are listed, read from verified claims.</param>
+    public ListLoansParsed(ReaderId? readerId)
+    {
+        ReaderId = readerId;
+    }
+
+    /// <summary>The signed-in reader whose loans are listed, read from verified claims.</summary>
+    public ReaderId? ReaderId { get; init; }
+}

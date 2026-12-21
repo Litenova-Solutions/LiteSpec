@@ -8,7 +8,8 @@ using System.Collections.Generic;
 namespace Library.Lending.Domain.Loans.States;
 
 /// <summary>The transition matrix of one loan.</summary>
-public static class LoanTransitions
+/// <implements>aggregate/lending.loan#transitions</implements>
+internal static class LoanTransitions
 {
 
     /// <summary>Every declared state code of the loan aggregate, in declaration order.</summary>

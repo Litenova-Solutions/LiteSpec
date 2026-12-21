@@ -5,6 +5,7 @@
 namespace TodoReference.Tasks.Domain.TodoItems.States;
 
 /// <summary>The todo item is completed and carries its completion timestamp.</summary>
+/// <implements>aggregate/tasks.todo-item#state</implements>
 internal sealed record TodoItemCompletedState : TodoItemState
 {
     /// <inheritdoc />

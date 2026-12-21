@@ -10,7 +10,7 @@ using Library.Lending.Domain.Loans.Identifiers;
 
 namespace Library.Lending.Domain.Copies;
 
-/// <summary>Copy.</summary>
+/// <summary>The copy aggregate root.</summary>
 /// <implements>aggregate/lending.copy</implements>
 internal sealed partial class Copy : AggregateRoot<CopyId>
 {

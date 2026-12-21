@@ -7,7 +7,16 @@ using Library.Lending.Domain.Holds.Identifiers;
 namespace Library.Lending.Application.UseCases.Holds.CancelHold.Outputs;
 
 /// <summary>The hold is canceled.</summary>
-/// <param name="HoldId">The identity of the hold.</param>
 /// <implements>use-case/lending.cancel-hold#outputs</implements>
-internal sealed record CancelHoldCommandResult(
-    HoldId HoldId);
+internal sealed class CancelHoldCommandResult
+{
+    /// <summary>Creates a new <see cref="CancelHoldCommandResult"/>.</summary>
+    /// <param name="holdId">The identity of the hold.</param>
+    public CancelHoldCommandResult(HoldId holdId)
+    {
+        HoldId = holdId;
+    }
+
+    /// <summary>The identity of the hold.</summary>
+    public HoldId HoldId { get; init; }
+}

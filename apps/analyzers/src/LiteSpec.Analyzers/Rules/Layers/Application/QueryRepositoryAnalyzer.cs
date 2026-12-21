@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -15,6 +17,20 @@ namespace LiteSpec.Analyzers.Rules.Layers.Application;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
 {
+    /// <summary>The folder segments that hold data carriers rather than services.</summary>
+    private static readonly string[] DataCarrierFolders =
+    [
+        "Inputs", "Outputs", "Requests", "Responses", "Events", "Models", "Values",
+    ];
+
+    /// <summary>The code kinds that carry data rather than service behavior.</summary>
+    private static readonly CodeKind[] DataCarrierKinds =
+    [
+        CodeKind.DomainEvent, CodeKind.ContractEvent, CodeKind.InputPart, CodeKind.OutputPart,
+        CodeKind.TransportPart, CodeKind.PortPart, CodeKind.ReadModelDocument,
+        CodeKind.TypedIdentifier, CodeKind.AggregateState, CodeKind.RuleTableRow, CodeKind.ProcessPart,
+    ];
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS2011);
@@ -158,9 +174,9 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is query handler; otherwise false.</summary>
+    /// <summary>Returns true when the type is a query handler; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is query handler; otherwise false.</returns>
+    /// <returns>True when the type name ends in QueryHandler or the type implements IQueryHandler.</returns>
     private static bool IsQueryHandler(INamedTypeSymbol type)
     {
         if (type.TypeKind != TypeKind.Class)
@@ -259,6 +275,41 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
         || (type is INamedTypeSymbol named
             && HoldsForbiddenStore(named, depth: 0, new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default)));
 
+    /// <summary>Returns true when the type is a data carrier by its folder or its code kind; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a declaring file sits in a data carrier folder or the kind reader reads a data kind; otherwise false.</returns>
+    private static bool IsDataCarrier(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        foreach (var reference in named.DeclaringSyntaxReferences)
+        {
+            var segments = (reference.SyntaxTree.FilePath ?? string.Empty).Split('/', '\\');
+            foreach (var segment in segments)
+            {
+                if (DataCarrierFolders.Contains(segment, StringComparer.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var kind = KindReader.KindOf(named, KindContext.Empty);
+        return kind is { } found && DataCarrierKinds.Contains(found);
+    }
+
+    /// <summary>Returns true when the type declares no ordinary method, so it is a plain holder shape; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a class or struct whose declared methods are all implicit.</returns>
+    private static bool IsPlainHolder(ITypeSymbol type) =>
+        type is INamedTypeSymbol named
+        && (named.TypeKind == TypeKind.Class || named.TypeKind == TypeKind.Struct)
+        && named.GetMembers().OfType<IMethodSymbol>().All(method =>
+            method.MethodKind != MethodKind.Ordinary || method.IsImplicitlyDeclared);
+
     /// <summary>Returns true when the type holds a forbidden store through its interfaces or members; otherwise false.</summary>
     /// <param name="type">The wrapper type under inspection.</param>
     /// <param name="depth">The current unwrapping depth.</param>
@@ -279,7 +330,7 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
             }
         }
 
-        var isWrapperShape = type.TypeKind == TypeKind.Interface || type.IsRecord;
+        var isWrapperShape = type.TypeKind == TypeKind.Interface || IsDataCarrier(type) || IsPlainHolder(type);
         if (!isWrapperShape)
         {
             return false;
@@ -345,9 +396,9 @@ public sealed class QueryRepositoryAnalyzer : LayerAnalyzer
         return type;
     }
 
-    /// <summary>Returns the type.</summary>
+    /// <summary>Returns the innermost named type containing a symbol.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
-    /// <returns>The type, or null when none applies.</returns>
+    /// <returns>The nearest containing named type, or null when the symbol sits outside any named type.</returns>
     private static INamedTypeSymbol? InnermostType(ISymbol symbol)
     {
         for (var current = symbol; current != null; current = current.ContainingSymbol)

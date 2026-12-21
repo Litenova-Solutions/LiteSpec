@@ -230,6 +230,52 @@ public sealed class SyncCommandTests
             file => file.AbsolutePath.Contains("Library.WithheldTests" + Path.DirectorySeparatorChar, StringComparison.Ordinal));
     }
 
+    /// <summary>Sync schedules every generated file in legacy withheld tests folders beside the resolved project, at the consumer root, and under the test area for deletion, while keeping hand-written files and every file of the resolved project.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanSweepsLegacyWithheldTestsFoldersOutsideTheResolvedProject()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var withheldRoot = Path.Combine(temp.Path, ".litespec", "proof", "withheld");
+        var resolvedProject = Path.Combine(withheldRoot, "Library.Withheld.Tests");
+        Directory.CreateDirectory(resolvedProject);
+        File.WriteAllText(Path.Combine(resolvedProject, "Library.Withheld.Tests.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />\n");
+        File.WriteAllText(
+            Path.Combine(withheldRoot, "late-fee-cases.yaml"),
+            "cases:\n- cites: rule/loan.late-fee-totals\n  days: 3\n  fee: 1.5\n");
+
+        var legacySiblingFile = Path.Combine(withheldRoot, "Library.WithheldTests", "Platform", "OldWithheldRows.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacySiblingFile)!);
+        File.WriteAllText(legacySiblingFile, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
+        var handWrittenFile = Path.Combine(withheldRoot, "Library.WithheldTests", "Platform", "HandWritten.cs");
+        File.WriteAllText(handWrittenFile, "public sealed class HandWritten\n{\n}\n");
+
+        var legacyAtRootFile = Path.Combine(temp.Path, "Library.WithheldTests", "Platform", "RootOldWithheldRows.generated.cs");
+        Directory.CreateDirectory(Path.GetDirectoryName(legacyAtRootFile)!);
+        File.WriteAllText(legacyAtRootFile, "// Written by litespec sync from the records. Edit the records, then run litespec sync.\n");
+
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+        var plan = SyncPlan.Build(
+            model,
+            new SyncPlan.SyncBuildOptions(FilterKind: "withheld-tests"));
+
+        Assert.Contains(
+            plan.Deletions,
+            deletion => deletion.AbsolutePath == Path.GetFullPath(legacySiblingFile));
+        Assert.Contains(
+            plan.Deletions,
+            deletion => deletion.AbsolutePath == Path.GetFullPath(legacyAtRootFile));
+        Assert.DoesNotContain(
+            plan.Deletions,
+            deletion => deletion.AbsolutePath == Path.GetFullPath(handWrittenFile));
+        Assert.DoesNotContain(
+            plan.Deletions,
+            deletion => deletion.AbsolutePath.StartsWith(Path.GetFullPath(resolvedProject), StringComparison.Ordinal));
+        Assert.All(
+            plan.Files.Where(file => file.AbsolutePath.Contains("withheld", StringComparison.OrdinalIgnoreCase)),
+            file => Assert.Contains("Library.Withheld.Tests", file.AbsolutePath, StringComparison.Ordinal));
+    }
+
     /// <summary>Sync --check exits 1 listing the drifted file, and a resync clears it.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -438,9 +484,12 @@ public sealed class SyncCommandTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
-        Assert.Contains("    archetype: \"auth\",\n    template: \"AuthPage\",\n", text, StringComparison.Ordinal);
-        Assert.Contains("    archetype: \"\",\n    template: \"PageFrame\",\n", text, StringComparison.Ordinal);
+        var barrel = File.ReadAllText(ScreenContractsFile(temp.Path));
+        Assert.Contains("\"screen/library-app.sign-in\": libraryAppSignInContract,", barrel);
+        var signIn = File.ReadAllText(ScreenModuleFile(temp.Path, "sign-in"));
+        Assert.Contains("  archetype: \"auth\",\n  template: \"AuthPage\",\n", signIn, StringComparison.Ordinal);
+        var loanList = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-list"));
+        Assert.Contains("  archetype: \"\",\n  template: \"PageFrame\",\n", loanList, StringComparison.Ordinal);
     }
 
     /// <summary>An id field the route names by its aggregate's parameter is route-bound, and the other field the caller sets is not.</summary>
@@ -455,7 +504,7 @@ public sealed class SyncCommandTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "form-screen"));
         Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },", text);
         Assert.Contains("{ name: \"days\", kind: \"integer\", required: true },", text);
     }
@@ -472,7 +521,7 @@ public sealed class SyncCommandTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "form-screen"));
         Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", text);
         Assert.DoesNotContain("fromRoute", text);
     }
@@ -489,7 +538,7 @@ public sealed class SyncCommandTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "form-screen"));
         Assert.Contains("{ name: \"copyId\", kind: \"id\", required: true, identifies: \"aggregate/lending.copy\" },", text);
         Assert.DoesNotContain("fromRoute", text);
     }
@@ -507,7 +556,7 @@ public sealed class SyncCommandTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(ScreenContractsFile(temp.Path));
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "form-screen"));
         Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", text);
         Assert.Contains("{ name: \"otherLoanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", text);
         Assert.DoesNotContain("fromRoute", text);
@@ -524,12 +573,14 @@ public sealed class SyncCommandTests
         WriteAuthScreen(temp.Path);
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var file = ScreenContractsFile(temp.Path);
-        File.WriteAllText(file, File.ReadAllText(file).Replace("template: \"AuthPage\"", "template: \"DetailPage\"", StringComparison.Ordinal));
+        var file = ScreenModuleFile(temp.Path, "sign-in");
+        var text = File.ReadAllText(file);
+        Assert.Contains("  template: \"AuthPage\",", text, StringComparison.Ordinal);
+        File.WriteAllText(file, text.Replace("template: \"AuthPage\"", "template: \"DetailPage\"", StringComparison.Ordinal));
 
         var drifted = TestCli.Run("sync", "--root", temp.Path, "--check");
         Assert.Equal(1, drifted.Status);
-        Assert.Contains("screen-contracts.generated.ts", drifted.Stdout);
+        Assert.Contains("library-app-sign-in.generated.ts", drifted.Stdout);
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);
@@ -540,6 +591,13 @@ public sealed class SyncCommandTests
     /// <returns>The absolute path of the file.</returns>
     internal static string ScreenContractsFile(string root) =>
         Path.Combine(root, "apps", "web", "src", "lib", "app", "screen-contracts.generated.ts");
+
+    /// <summary>The generated per-screen contract module file of one screen of the web frontend the fixture declares, holding that screen's contract object.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="screen">The screen name after the library-app prefix, such as sign-in.</param>
+    /// <returns>The absolute path of the file.</returns>
+    internal static string ScreenModuleFile(string root, string screen) =>
+        Path.Combine(root, "apps", "web", "src", "lib", "app", "screen-contracts", $"library-app-{screen}.generated.ts");
 
     /// <summary>Makes the fixture entry point a browser entry point, so the web frontend serves its screens and writes their contract.</summary>
     /// <param name="root">The prepared fixture folder.</param>

@@ -11,10 +11,10 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one flat read-model document per read-model record.</summary>
 public sealed class ReadModelsSyncTests
 {
-    /// <summary>A read model keyed by an aggregate renders as a public sealed record carrying its declared fields, with no repeated identity parameter.</summary>
+    /// <summary>A read model keyed by an aggregate renders as a public sealed class carrying its declared fields, with no repeated identity parameter.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ReadModelRendersAsAFlatRecordWithItsDeclaredFields()
+    public void ReadModelRendersAsAFlatSealedClassWithItsDeclaredFields()
     {
         var text = ReadModelsRenderer.RenderDotnet(
             new ReadModelsRenderer.ReadModel(
@@ -34,17 +34,26 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", text);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", text);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", text);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
         Assert.Contains(
-            "public sealed record ReimbursedLoan(\n"
-            + "    LoanId LoanId,\n"
-            + "    Money Amount);\n",
+            "    public ReimbursedLoan(\n"
+            + "        LoanId loanId,\n"
+            + "        Money amount)\n"
+            + "    {\n"
+            + "        LoanId = loanId;\n"
+            + "        Amount = amount;\n"
+            + "    }",
             text);
+        Assert.Contains("/// <param name=\"loanId\">The loan id.</param>", text);
+        Assert.Contains("/// <summary>The amount.</summary>\n    public Money Amount { get; init; }", text);
+        Assert.Contains("    public LoanId LoanId { get; init; }", text);
+        Assert.DoesNotContain("sealed record ReimbursedLoan", text);
         Assert.DoesNotContain("record struct ReimbursedLoanKey", text);
         Assert.DoesNotContain('\r', text);
-        Assert.EndsWith(");\n", text);
+        Assert.EndsWith("}\n", text);
     }
 
-    /// <summary>A read model keyed by a tuple renders its composite key struct into its own file, beside the document record, deterministically.</summary>
+    /// <summary>A read model keyed by a tuple renders its composite key struct into its own file, beside the document class, deterministically.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void TupleKeyedReadModelRendersACompositeKeyDeterministically()
@@ -74,13 +83,91 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("record struct ShelfCountKey(", first);
         Assert.Contains("public readonly record struct ShelfCountKey(", keyFirst);
         Assert.Contains("    string ShelfLabel);", keyFirst);
+        Assert.Contains("/// <param name=\"ShelfLabel\">The shelf label.</param>", keyFirst);
+        Assert.Contains("/// <implements>read-model/lending.shelf-count#key</implements>", keyFirst);
         Assert.DoesNotContain("sealed record ShelfCount(", keyFirst);
-        Assert.Contains(
-            "public sealed record ShelfCount(\n"
-            + "    ShelfCountKey Id,\n"
-            + "    string ShelfLabel,\n"
-            + "    int CopyCount);\n",
-            first);
+        Assert.Contains("public sealed class ShelfCount\n{", first);
+        Assert.Contains("        ShelfCountKey id,", first);
+        Assert.Contains("/// <param name=\"id\">The composite key of the shelf-count read model.</param>", first);
+        Assert.Contains("    public ShelfCountKey Id { get; init; }", first);
+        Assert.Contains("    public string ShelfLabel { get; init; }", first);
+        Assert.Contains("    public int CopyCount { get; init; }", first);
+        Assert.DoesNotContain("sealed record ShelfCount(", first);
+    }
+
+    /// <summary>A read model whose record states no summary renders a composed summary sentence, never its bare record identifier.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReadModelWithoutSummaryComposesASummarySentence()
+    {
+        var text = ReadModelsRenderer.RenderDotnet(
+            new ReadModelsRenderer.ReadModel(
+                "read-model/lending.reimbursed-loan",
+                "reimbursed-loan",
+                "",
+                [
+                    new DomainEventsRenderer.DomainEventField("amount", "Money"),
+                ],
+                KeyType: null,
+                KeyNamespace: null,
+                KeyFields: []),
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("/// <summary>One reimbursed loan read model.</summary>", text);
+        Assert.DoesNotContain("/// <summary>read-model/lending.reimbursed-loan</summary>", text);
+    }
+
+    /// <summary>An EF Core class-style read model with no fields renders an explicit parameterless constructor.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EfCoreClassStyleEmptyReadModelRendersAParameterlessConstructor()
+    {
+        var text = ReadModelsRenderer.RenderDotnet(
+            new ReadModelsRenderer.ReadModel(
+                "read-model/lending.shelf-note",
+                "shelf-note",
+                "Notes left on a shelf.",
+                [],
+                KeyType: null,
+                KeyNamespace: null,
+                KeyFields: [],
+                RequiresVersion: false,
+                UseClassStyle: true),
+            "Library.Lending.ReadModels.ShelfNotes");
+
+        Assert.Contains("internal sealed class ShelfNote\n{", text);
+        Assert.Contains("    /// <summary>Creates a new <see cref=\"ShelfNote\"/>.</summary>\n    internal ShelfNote()\n    {\n    }", text);
+    }
+
+    /// <summary>A standalone nested row whose record states no summary renders a composed summary sentence, never its bare type name.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void NestedRowWithoutSummaryComposesASummarySentence()
+    {
+        var model = new ReadModelsRenderer.ReadModel(
+            "read-model/lending.reimbursed-loan",
+            "reimbursed-loan",
+            "Loans reimbursed to their readers.",
+            [
+                new DomainEventsRenderer.DomainEventField("amount", "Money"),
+            ],
+            KeyType: null,
+            KeyNamespace: null,
+            KeyFields: []);
+        var nested = new ReadModelsRenderer.NestedFieldRecord(
+            "ReimbursedLoanLineRow",
+            "",
+            [
+                new DomainEventsRenderer.DomainEventField("label", "string"),
+            ]);
+        var text = ReadModelsRenderer.RenderNestedFieldDotnet(
+            model,
+            nested,
+            "Library.Lending.ReadModels.ReimbursedLoans");
+
+        Assert.Contains("/// <summary>One line row entry carried by ReimbursedLoan.</summary>", text);
+        Assert.DoesNotContain("/// <summary>ReimbursedLoanLineRow</summary>", text);
+        Assert.DoesNotContain("/// <summary>ReimbursedLoanLineRow.</summary>", text);
     }
 
     /// <summary>The sync plan collects one document file per read-model record under the module ReadModels folder.</summary>
@@ -103,7 +190,9 @@ public sealed class ReadModelsSyncTests
             Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoan.generated.cs"),
             file.AbsolutePath);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", file.Content);
-        Assert.Contains("public sealed record ReimbursedLoan(", file.Content);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", file.Content);
+        Assert.Contains("/// <param name=\"amount\">The reimbursed amount.</param>", file.Content);
+        Assert.Contains("public Money Amount { get; init; }", file.Content);
         Assert.Contains("/// <implements>read-model/lending.reimbursed-loan</implements>", file.Content);
     }
 
@@ -230,7 +319,7 @@ public sealed class ReadModelsSyncTests
     /// <summary>A read model whose dialect requires a Version renders it as the last parameter; without the requirement no Version appears.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ReadModelRendersAVersionParameterOnlyWhenTheDialectRequiresIt()
+    public void ReadModelRendersAVersionPropertyOnlyWhenTheDialectRequiresIt()
     {
         var withVersion = ReadModelsRenderer.RenderDotnet(
             new ReadModelsRenderer.ReadModel(
@@ -260,13 +349,11 @@ public sealed class ReadModelsSyncTests
                 KeyFields: []),
             "Library.Lending.ReadModels.ReimbursedLoans");
 
-        Assert.Contains(
-            "public sealed record ReimbursedLoan(\n"
-            + "    LoanId LoanId,\n"
-            + "    Money Amount,\n"
-            + "    int Version);\n",
-            withVersion);
-        Assert.DoesNotContain("int Version", withoutVersion);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", withVersion);
+        Assert.Contains("        int version)", withVersion);
+        Assert.Contains("    public int Version { get; init; }", withVersion);
+        Assert.DoesNotContain("sealed record ReimbursedLoan", withVersion);
+        Assert.DoesNotContain("Version", withoutVersion);
     }
 
     /// <summary>The EF Core class style renders a sealed class with a constructor and private-set properties, never a positional record.</summary>
@@ -298,6 +385,9 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("    public LoanId LoanId { get; private set; }", text);
         Assert.Contains("    public Money Amount { get; private set; }", text);
         Assert.Contains("    public int Version { get; private set; }", text);
+        Assert.Contains("/// <param name=\"amount\">The amount.</param>", text);
+        Assert.Contains("/// <summary>The amount.</summary>\n    public Money Amount { get; private set; }", text);
+        Assert.DoesNotContain("of the reimbursed-loan.", text);
         Assert.DoesNotContain("record ReimbursedLoan(", text);
         Assert.DoesNotContain('\r', text);
     }
@@ -321,6 +411,7 @@ public sealed class ReadModelsSyncTests
         var file = Assert.Single(plan.Files);
         Assert.Contains("public sealed class ReimbursedLoan", file.Content);
         Assert.Contains("public int Version { get; private set; }", file.Content);
+        Assert.Contains("/// <param name=\"amount\">The reimbursed amount.</param>", file.Content);
         Assert.DoesNotContain("record ReimbursedLoan(", file.Content);
     }
 
@@ -1028,6 +1119,8 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("using Library.Kernel.Values;", dto.Content);
         Assert.Contains("using Library.Lending.Contracts;", dto.Content);
         Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", dto.Content);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", dto.Content);
+        Assert.DoesNotContain("sealed record ReimbursedLoan", dto.Content);
 
         Assert.EndsWith(
             Path.Combine("Library.Lending.Contracts", "ReimbursedLoans", "IReimbursedLoanReader.generated.cs"),
@@ -1055,10 +1148,10 @@ public sealed class ReadModelsSyncTests
         Assert.Contains("using Library.Billing.Domain.Accounts.Identifiers;", projector.Content);
     }
 
-    /// <summary>Read models emitted into a separate .Contracts project render public visibility for records, composite keys, and EF Core classes with public constructors and ApplyUpdate.</summary>
+    /// <summary>Read models emitted into a separate .Contracts project render public visibility for document classes, composite keys, and EF Core classes with public constructors and ApplyUpdate.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void SeparateContractsProjectEmitsPublicReadModelRecordClassAndCompositeKey()
+    public void SeparateContractsProjectEmitsPublicReadModelClassAndCompositeKey()
     {
         using var temp = ModelFixture.Prepare("small");
         Directory.CreateDirectory(Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending.Contracts"));
@@ -1076,9 +1169,12 @@ public sealed class ReadModelsSyncTests
         Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "ShelfCounts", "ShelfCount.generated.cs"), martenDto.AbsolutePath);
         Assert.EndsWith(Path.Combine("Library.Lending.Contracts", "ShelfCounts", "ShelfCountKey.generated.cs"), martenKey.AbsolutePath);
         Assert.Contains("public readonly record struct ShelfCountKey(", martenKey.Content);
-        Assert.Contains("public sealed record ShelfCount(", martenDto.Content);
+        Assert.Contains("public sealed class ShelfCount\n{", martenDto.Content);
+        Assert.Contains("public int CopyCount { get; init; }", martenDto.Content);
+        Assert.Contains("/// <implements>read-model/lending.shelf-count#key</implements>", martenKey.Content);
         Assert.DoesNotContain("internal readonly record struct", martenKey.Content);
-        Assert.DoesNotContain("internal sealed record", martenDto.Content);
+        Assert.DoesNotContain("internal sealed class ShelfCount", martenDto.Content);
+        Assert.DoesNotContain("sealed record ShelfCount", martenDto.Content);
         Assert.DoesNotContain("record struct ShelfCountKey(", martenDto.Content);
 
         var efCoreTarget = new LiteSpec.Cli.Model.Configuration.SyncTarget(
@@ -1337,10 +1433,10 @@ public sealed class ReadModelsSyncTests
             noted.AbsolutePath);
     }
 
-    /// <summary>A read model keyed by an aggregate with an object field, a nested object field, and a list of rows renders the document with standalone nested type names and no nested record inside it, and each nested record renders as its own standalone file content.</summary>
+    /// <summary>A read model keyed by an aggregate with an object field, a nested object field, and a list of rows renders the document with standalone nested type names and no nested type inside it, and each nested row renders as its own standalone sealed class file content.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void NestedFieldsRenderAsStandaloneRecordFiles()
+    public void NestedFieldsRenderAsStandaloneClassFiles()
     {
         var model = NestedModel();
         var text = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans");
@@ -1349,12 +1445,12 @@ public sealed class ReadModelsSyncTests
         Assert.Equal(
             ["ReimbursedLoanAddress", "ReimbursedLoanAddressGeo", "ReimbursedLoanLineRow"],
             nested.Select(record => record.StandaloneName).ToArray());
-        Assert.Contains("    ReimbursedLoanAddress Address,\n", text);
-        Assert.Contains("    IReadOnlyList<ReimbursedLoanLineRow> Lines);\n", text);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
+        Assert.Contains("        ReimbursedLoanAddress address,", text);
+        Assert.Contains("        IReadOnlyList<ReimbursedLoanLineRow> lines)", text);
         Assert.DoesNotContain("ReimbursedLoan.Address", text);
         Assert.DoesNotContain("ReimbursedLoan.LineRow", text);
-        Assert.DoesNotContain("    public sealed record", text);
-        Assert.Equal(1, text.Split("sealed record").Length - 1);
+        Assert.DoesNotContain("sealed record", text);
 
         var address = ReadModelsRenderer.RenderNestedFieldDotnet(
             model,
@@ -1371,34 +1467,33 @@ public sealed class ReadModelsSyncTests
 
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", address);
         Assert.Contains("/// <summary>The address the loan was reimbursed at.</summary>", address);
-        Assert.Contains(
-            "public sealed record ReimbursedLoanAddress(\n"
-            + "    string Street,\n"
-            + "    ReimbursedLoanAddressGeo Geo);\n",
-            address);
-        Assert.DoesNotContain("    public sealed record", address);
-        Assert.Equal(1, address.Split("sealed record").Length - 1);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", address);
+        Assert.Contains("public sealed class ReimbursedLoanAddress\n{", address);
+        Assert.Contains("        ReimbursedLoanAddressGeo geo)", address);
+        Assert.Contains("/// <param name=\"street\">The street.</param>", address);
+        Assert.Contains("    public string Street { get; init; }", address);
+        Assert.Contains("    public ReimbursedLoanAddressGeo Geo { get; init; }", address);
+        Assert.DoesNotContain("sealed record", address);
         Assert.Contains("/// <summary>Where the address sits.</summary>", geo);
-        Assert.Contains(
-            "public sealed record ReimbursedLoanAddressGeo(\n"
-            + "    decimal Latitude,\n"
-            + "    decimal Longitude);\n",
-            geo);
-        Assert.Equal(1, geo.Split("sealed record").Length - 1);
-        Assert.Contains("/// <summary>LineRow of ReimbursedLoan.</summary>", lineRow);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", geo);
+        Assert.Contains("public sealed class ReimbursedLoanAddressGeo\n{", geo);
+        Assert.Contains("    public decimal Latitude { get; init; }", geo);
+        Assert.Contains("    public decimal Longitude { get; init; }", geo);
+        Assert.DoesNotContain("sealed record", geo);
+        Assert.Contains("/// <summary>One line entry carried by ReimbursedLoan.</summary>", lineRow);
+        Assert.DoesNotContain("LineRow of ReimbursedLoan.", lineRow);
         Assert.Contains("using Library.Kernel.Values;", lineRow);
-        Assert.Contains(
-            "public sealed record ReimbursedLoanLineRow(\n"
-            + "    string Label,\n"
-            + "    Money Price);\n",
-            lineRow);
-        Assert.Equal(1, lineRow.Split("sealed record").Length - 1);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", lineRow);
+        Assert.Contains("public sealed class ReimbursedLoanLineRow\n{", lineRow);
+        Assert.Contains("    public string Label { get; init; }", lineRow);
+        Assert.Contains("    public Money Price { get; init; }", lineRow);
+        Assert.DoesNotContain("sealed record", lineRow);
     }
 
-    /// <summary>The EF Core class style renders document properties with standalone nested type names and no nested record inside the class, while the nested records still render as standalone records.</summary>
+    /// <summary>The EF Core class style renders document properties with standalone nested type names and no nested type inside the class, while the nested rows still render as standalone sealed classes.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void EfCoreClassStyleNestedFieldsRenderAsStandaloneRecords()
+    public void EfCoreClassStyleNestedFieldsRenderAsStandaloneClasses()
     {
         var model = NestedModel(useClassStyle: true);
         var text = ReadModelsRenderer.RenderDotnet(model, "Library.Lending.ReadModels.ReimbursedLoans");
@@ -1416,7 +1511,9 @@ public sealed class ReadModelsSyncTests
         Assert.DoesNotContain("ReimbursedLoan.Address", text);
         Assert.DoesNotContain("ReimbursedLoan.LineRow", text);
         Assert.DoesNotContain("sealed record", text);
-        Assert.Contains("public sealed record ReimbursedLoanAddress(", address);
+        Assert.Contains("public sealed class ReimbursedLoanAddress\n{", address);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", address);
+        Assert.DoesNotContain("sealed record", address);
     }
 
     /// <summary>The document and its standalone nested records together compile with no errors.</summary>
@@ -1501,22 +1598,24 @@ public sealed class ReadModelsSyncTests
         Assert.EndsWith(
             Path.Combine("ReadModels", "ReimbursedLoans", "ReimbursedLoanLineRow.generated.cs"),
             lineRow.AbsolutePath);
-        Assert.Contains("    ReimbursedLoanAddress Address,\n", document.Content);
-        Assert.Contains("    IReadOnlyList<ReimbursedLoanLineRow> Lines);\n", document.Content);
+        Assert.Contains("        ReimbursedLoanAddress address,", document.Content);
+        Assert.Contains("        IReadOnlyList<ReimbursedLoanLineRow> lines)", document.Content);
         Assert.DoesNotContain("ReimbursedLoan.Address", document.Content);
         Assert.DoesNotContain("ReimbursedLoan.LineRow", document.Content);
-        Assert.DoesNotContain("    public sealed record", document.Content);
-        Assert.Equal(1, document.Content.Split("sealed record").Length - 1);
+        Assert.DoesNotContain("sealed record", document.Content);
         Assert.Contains("namespace Library.Lending.ReadModels.ReimbursedLoans;", address.Content);
-        Assert.Contains("    ReimbursedLoanAddressGeo Geo);\n", address.Content);
-        Assert.Equal(1, address.Content.Split("sealed record").Length - 1);
-        Assert.Contains(
-            "public sealed record ReimbursedLoanAddressGeo(\n"
-            + "    decimal Latitude,\n"
-            + "    decimal Longitude);\n",
-            geo.Content);
+        Assert.Contains("        ReimbursedLoanAddressGeo geo)", address.Content);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", address.Content);
+        Assert.Contains("/// <param name=\"street\">The street.</param>", address.Content);
+        Assert.Contains("    public string Street { get; init; }", address.Content);
+        Assert.DoesNotContain("sealed record", address.Content);
+        Assert.Contains("public sealed class ReimbursedLoanAddressGeo\n{", geo.Content);
+        Assert.Contains("    public decimal Latitude { get; init; }", geo.Content);
+        Assert.DoesNotContain("sealed record", geo.Content);
+        Assert.Contains("public sealed class ReimbursedLoanLineRow\n{", lineRow.Content);
         Assert.Contains("using Library.Kernel.Values;", lineRow.Content);
-        Assert.Contains("    Money Price);\n", lineRow.Content);
+        Assert.Contains("    public Money Price { get; init; }", lineRow.Content);
+        Assert.Contains("/// <param name=\"price\">The line price.</param>", lineRow.Content);
     }
 
     /// <summary>A hand-written standalone nested record suppresses only its own generated file; the document and the remaining nested records still generate.</summary>

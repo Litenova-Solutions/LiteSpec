@@ -7,7 +7,16 @@ using System.Collections.Generic;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.ListTodoItems.Outputs;
 
 /// <summary>The matching todo items were returned.</summary>
-/// <param name="Items">Matching todo item rows.</param>
 /// <implements>use-case/tasks.list-todo-items#outputs</implements>
-internal sealed record ListTodoItemsQueryResult(
-    IReadOnlyList<ListTodoItemsQueryResultItemRow> Items);
+internal sealed class ListTodoItemsQueryResult
+{
+    /// <summary>Creates a new <see cref="ListTodoItemsQueryResult"/>.</summary>
+    /// <param name="items">Matching todo item rows.</param>
+    public ListTodoItemsQueryResult(IReadOnlyList<ListTodoItemsQueryResultItemRow> items)
+    {
+        Items = items;
+    }
+
+    /// <summary>Matching todo item rows.</summary>
+    public IReadOnlyList<ListTodoItemsQueryResultItemRow> Items { get; init; }
+}

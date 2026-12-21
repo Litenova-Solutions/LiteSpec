@@ -10,10 +10,24 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
 
 /// <summary>Extend loan.</summary>
-/// <param name="LoanId">The loan the reader extends.</param>
-/// <param name="Days">The number of days the loan is extended.</param>
 /// <implements>use-case/lending.extend-loan#inputs</implements>
 [MessageContract("lending.extend-loan", 1)]
-internal sealed record ExtendLoanCommand(
-    LoanId LoanId,
-    int Days) : ICommand<ExtendLoanCommandResult>;
+internal sealed class ExtendLoanCommand : ICommand<ExtendLoanCommandResult>
+{
+    /// <summary>Creates a new <see cref="ExtendLoanCommand"/>.</summary>
+    /// <param name="loanId">The loan the reader extends.</param>
+    /// <param name="days">The number of days the loan is extended.</param>
+    public ExtendLoanCommand(
+        LoanId loanId,
+        int days)
+    {
+        LoanId = loanId;
+        Days = days;
+    }
+
+    /// <summary>The loan the reader extends.</summary>
+    public LoanId LoanId { get; init; }
+
+    /// <summary>The number of days the loan is extended.</summary>
+    public int Days { get; init; }
+}

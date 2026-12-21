@@ -5,7 +5,16 @@
 namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.SendDueReminders.Outputs;
 
 /// <summary>Send Due Reminders.</summary>
-/// <param name="SentCount">Number of due reminders marked Sent.</param>
 /// <implements>use-case/reminders.send-due-reminders#outputs</implements>
-internal sealed record SendDueRemindersCommandResult(
-    int SentCount);
+internal sealed class SendDueRemindersCommandResult
+{
+    /// <summary>Creates a new <see cref="SendDueRemindersCommandResult"/>.</summary>
+    /// <param name="sentCount">Number of due reminders marked Sent.</param>
+    public SendDueRemindersCommandResult(int sentCount)
+    {
+        SentCount = sentCount;
+    }
+
+    /// <summary>Number of due reminders marked Sent.</summary>
+    public int SentCount { get; init; }
+}

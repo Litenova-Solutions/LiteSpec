@@ -166,7 +166,7 @@ LiteSpec is an agentic-driven software factory. Humans own business research, In
 
 ### Handover-Ready Generated Source Code
 
-LiteSpec manufactures the same explicit, high-cohesion DDD, CQRS, and LiteBus source code that a disciplined engineering team writes by hand. Every generated file must remain readable, navigable, and maintainable if the software factory, AI agents, and network access disappear and the repository is handed over to another team. Generated output is never compressed into opaque code-generation blobs to shrink file counts or hide repetition.
+LiteSpec manufactures the same explicit, high-cohesion DDD, CQRS, and LiteBus source code that a disciplined engineering team writes by hand. Every generated file must remain readable, navigable, and maintainable if the software factory, AI agents, and network access disappear and the repository is handed over to another team. Generated output is never compressed into opaque code-generation blobs to shrink file counts or hide repetition. Generated data carriers are standalone `sealed class` files with explicit constructors and never class primary constructors, documented `{ get; init; }` properties, XML documentation from the authored field meanings, zero nested types, and a trace mark on every file, while typed identifiers, read-model composite keys, and aggregate state base and cases stay records.
 
 Claimwick's reimbursement use case keeps its `Inputs/`, `Outputs/`, `Definitions/` (`Audit`, `Authorization`, `Tenancy`, `Idempotency`, `Hold`), `*Validator`, `*Parser`, `*Parsed`, and endpoint contract as separate explicit files, so a developer opening the solution offline reads every LiteBus pipeline boundary at a glance. Handover readiness governs structure only, and excuses no duplicated registration or inaccurate generated code.
 
@@ -186,11 +186,11 @@ Explicit folder trees, verbose semantic suffixes, and single-responsibility file
 
 Each solution project, module folder, layer folder, file suffix, port role, and test plane sits in a closed whitelist. Only the listed projects, folders, suffixes, roles, and planes are allowed.
 
-Anything outside the whitelist fails `dotnet build` or `litespec check` at once, with zero silent skips and zero fallback to `None`. An unrecognized shape inside a claimed root is a blocking finding, never an unclassified pass.
+Anything outside the whitelist fails `dotnet build` or `litespec check` at once, with zero silent skips and zero fallback to `None`. An unrecognized shape inside a claimed root is a blocking finding, never an unclassified pass. No module root holds a `Generated/` folder, Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` folders are flat and generated-only with zero subfolders and zero handwritten files, a `Hosts/{Host}/` folder holds only its declared capability subfolders with files only inside each subfolder, and `apps/web/src/lib/components/product/` holds one level of kebab-case feature folders with files only inside each folder.
 
 ### Sealed Generation and Eight Hand-Written Slots
 
-Generated structural code is sealed, non-partial `*.generated.*` code. Nobody hand-edits it, suppresses it, or extends it through an unauthorized partial class.
+Generated structural code is sealed, non-partial `*.generated.*` code. Nobody hand-edits it, suppresses it, or extends it through an unauthorized partial class. Every generated file holds standalone top-level types only, with zero nested types.
 
 Hand-written consumer code lives only inside the eight closed slots: four explicit partial hooks (Aggregate Root Behavior, Custom Cross-Field Validation, Custom Non-Declarative Handler, and Custom Module Adapter Wiring) and four pure hand-written slots (Domain Entities, Values, Policies, and Rare Domain Services; Complex Read-Model Projections and SQL Readers; External Adapters, Migrations, and Schema Upcasters; and Custom UI Domain Widgets and Non-Declarative Proofs).
 
@@ -198,7 +198,7 @@ Hand-written consumer code lives only inside the eight closed slots: four explic
 
 Each architectural role has one canonical shape. Two coexisting ways to express one role are a defect in the factory, not flexibility.
 
-That defect covers XML marks beside attribute marks for one role, multiple persistence modes for one project, competing test frameworks, self-declared UI generation opt-outs, and open-ended `Replacement:` hatches on default rules. The factory keeps one shape, removes the other in the same change, and adds a check so the old shape cannot return.
+That defect covers XML marks beside attribute marks for one role, multiple persistence modes for one project, competing test frameworks, self-declared UI generation opt-outs, open-ended `Replacement:` hatches on default rules, nested payload types beside standalone payload files, and a module-root `Generated/` folder beside the architectural homes. The factory keeps one shape, removes the other in the same change, and adds a check so the old shape cannot return.
 
 ## Standards
 
@@ -458,7 +458,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Statement:** Every solution project, module folder, layer folder, file suffix, port role, and test plane MUST sit in a closed whitelist, with anything outside the whitelist failing `dotnet build` or `litespec check`.
 
-**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess; the same closure keeps Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` flat and generated-only, `Hosts/{Host}/` interiors declared and files-only, and `apps/web/src/lib/components/product/` to one kebab-case level with files only inside each folder. Settled by `decision/0001-v7-closed-world-agentic-factory`.
 
 **Example:** Claimwick adds a folder outside its module whitelist. `dotnet build` and `litespec check` fail on that folder at once, and the fix names the folder in the whitelist with its reason or moves the file into a listed folder.
 
@@ -506,7 +506,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Statement:** Generated code MUST preserve explicit, high-cohesion, single-responsibility DDD, CQRS, and LiteBus files (`Inputs/`, `Outputs/`, `Definitions/` per policy concern, `*Validator`, `*Parser`/`*Parsed`, and separated module, outbox, and store wiring) so a human engineering team can maintain the repository offline without LiteSpec or AI tooling.
 
-**Rationale:** Compressing distinct architectural concerns into fewer mega-files or dropping explicit LiteBus pipeline stages hides boundaries, weakens cohesion, and turns generated code into opaque tooling output. Repetition across small explicit files is cheap for the factory to produce, and when a generated file causes a defect or overlap, the fix is sharper YAML primitives or renderer precision rather than collapsing the structure.
+**Rationale:** Compressing distinct architectural concerns into fewer mega-files or dropping explicit LiteBus pipeline stages hides boundaries, weakens cohesion, and turns generated code into opaque tooling output. Repetition across small explicit files is cheap for the factory to produce, and when a generated file causes a defect or overlap, the fix is sharper YAML primitives or renderer precision rather than collapsing the structure, and a payload that would sit nested inside its owner becomes its own standalone `sealed class` file with its trace mark.
 
 **Example:** Claimwick keeps separate `Audit`, `Authorization`, `Tenancy`, `Idempotency`, and `Hold` definition files beside `*Validator` and `*Parser`/`*Parsed` on `SubmitExpense`, and separates `ModuleWiring` from `OutboxWiring` while registering each refusal entry in one place only.
 

@@ -318,7 +318,7 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the input reach follows.</param>
     /// <param name="file">The path of the constructing file.</param>
-    /// <returns>True for an input type, a value record an Application file builds, or a typed id.</returns>
+    /// <returns>True for an input type, an immutable Domain value an Application file builds, or a typed id.</returns>
     private static bool IsAllowed(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
     {
         if (Aggregates.IsRoot(created) || Aggregates.IsEntity(created))
@@ -339,18 +339,18 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return IsInputType(created, aggregate, compilation);
     }
 
-    /// <summary>Returns true when an Application handler, parser, or mapping constructs an immutable Domain value record; otherwise false.</summary>
+    /// <summary>Returns true when an Application file constructs an immutable Domain value; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
     /// <param name="aggregate">The aggregate folder holding the constructed type.</param>
     /// <param name="compilation">The compilation whose source types the check reads.</param>
     /// <param name="file">The path of the constructing file.</param>
-    /// <returns>True for an immutable record under the aggregate Values folder, built from Application.</returns>
+    /// <returns>True for an immutable record, readonly record struct, or sealed class under the aggregate Values folder, built from Application.</returns>
     private static bool IsApplicationValueConstruction(INamedTypeSymbol created, string aggregate, Compilation compilation, string file)
     {
         if (!IsApplicationFile(file)
             || Aggregates.IsRoot(created)
             || Aggregates.IsEntity(created)
-            || !IsImmutableRecord(created)
+            || !IsImmutableValueType(created)
             || CodeMap.SourceFileOf(created, compilation) is not string declared)
         {
             return false;
@@ -360,29 +360,42 @@ public sealed class AggregateAccessAnalyzer : LayerAnalyzer
         return normalized.StartsWith(aggregate + "/Values/", StringComparison.Ordinal);
     }
 
-    /// <summary>Returns true when the type is a record whose data a caller cannot mutate after construction; otherwise false.</summary>
+    /// <summary>Returns true when the type is an immutable value type whose data a caller cannot mutate after construction; otherwise false.</summary>
     /// <param name="created">The constructed type.</param>
-    /// <returns>True for a record with no settable property and no mutable instance field.</returns>
-    private static bool IsImmutableRecord(INamedTypeSymbol created)
+    /// <returns>True for a record or readonly record struct with no mutable members, or for a sealed class with no mutable members.</returns>
+    private static bool IsImmutableValueType(INamedTypeSymbol created)
     {
-        if (!created.IsRecord)
+        if (created.IsRecord)
         {
-            return false;
+            return HasNoMutableMembers(created);
         }
 
-        foreach (var member in created.GetMembers())
-        {
-            if (member is IPropertySymbol { IsStatic: false } property
-                && property.SetMethod is not null
-                && !property.SetMethod.IsInitOnly)
-            {
-                return false;
-            }
+        return created.TypeKind == TypeKind.Class
+            && created.IsSealed
+            && HasNoMutableMembers(created);
+    }
 
-            if (member is IFieldSymbol { IsStatic: false, IsReadOnly: false } field
-                && field.Name.IndexOf("k__BackingField", StringComparison.Ordinal) < 0)
+    /// <summary>Returns true when the type and its base types declare no settable property and no mutable instance field; otherwise false.</summary>
+    /// <param name="created">The constructed type.</param>
+    /// <returns>True when every property on the type and its bases is get-only or init-only and every instance field is readonly.</returns>
+    private static bool HasNoMutableMembers(INamedTypeSymbol created)
+    {
+        for (var current = created; current is not null && current.SpecialType != SpecialType.System_Object && current.SpecialType != SpecialType.System_ValueType; current = current.BaseType)
+        {
+            foreach (var member in current.GetMembers())
             {
-                return false;
+                if (member is IPropertySymbol { IsStatic: false } property
+                    && property.SetMethod is not null
+                    && !property.SetMethod.IsInitOnly)
+                {
+                    return false;
+                }
+
+                if (member is IFieldSymbol { IsStatic: false, IsReadOnly: false } field
+                    && field.Name.IndexOf("k__BackingField", StringComparison.Ordinal) < 0)
+                {
+                    return false;
+                }
             }
         }
 

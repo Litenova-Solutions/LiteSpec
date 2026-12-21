@@ -11,10 +11,24 @@ using TodoReference.Tasks.Domain.TodoItems.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoItems.CompleteTodoItem.Inputs;
 
 /// <summary>Complete Todo Item.</summary>
-/// <param name="TodoItemId">The todo item identifier to complete.</param>
-/// <param name="AssignedMemberId">Optional member identifier recorded on completion; may be omitted or empty.</param>
 /// <implements>use-case/tasks.complete-todo-item#inputs</implements>
 [MessageContract("tasks.complete-todo-item", 1)]
-internal sealed record CompleteTodoItemCommand(
-    TodoItemId TodoItemId,
-    Guid? AssignedMemberId) : ICommand<CompleteTodoItemCommandResult>;
+internal sealed class CompleteTodoItemCommand : ICommand<CompleteTodoItemCommandResult>
+{
+    /// <summary>Creates a new <see cref="CompleteTodoItemCommand"/>.</summary>
+    /// <param name="todoItemId">The todo item identifier to complete.</param>
+    /// <param name="assignedMemberId">Optional member identifier recorded on completion; may be omitted or empty.</param>
+    public CompleteTodoItemCommand(
+        TodoItemId todoItemId,
+        Guid? assignedMemberId)
+    {
+        TodoItemId = todoItemId;
+        AssignedMemberId = assignedMemberId;
+    }
+
+    /// <summary>The todo item identifier to complete.</summary>
+    public TodoItemId TodoItemId { get; init; }
+
+    /// <summary>Optional member identifier recorded on completion; may be omitted or empty.</summary>
+    public Guid? AssignedMemberId { get; init; }
+}

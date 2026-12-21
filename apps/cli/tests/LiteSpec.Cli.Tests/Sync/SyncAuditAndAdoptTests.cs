@@ -129,7 +129,7 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Contains($"+++ {GeneratedCommandRelative}\n", diff);
         Assert.Contains("@@ -", diff);
         Assert.Contains("-public sealed record BorrowCopyCommand(Guid CopyId, Guid ReaderId);", diff);
-        Assert.Contains("+    CopyId CopyId,", diff);
+        Assert.Contains("+    public CopyId CopyId { get; init; }", diff);
         Assert.True(File.Exists(HandCommand(temp.Path)), "diff writes nothing");
         Assert.False(File.Exists(GeneratedCommand(temp.Path)), "diff writes nothing");
     }
@@ -392,7 +392,21 @@ public sealed class SyncAuditAndAdoptTests
         var moduleFolder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending");
         var suppressor = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.cs");
         var generated = Path.Combine(moduleFolder, "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs");
-        Assert.True(File.Exists(suppressor), "fixture ships hand-written exception file");
+        File.WriteAllText(
+            suppressor,
+            """
+            namespace Library.Lending.Domain.Loans.Exceptions;
+
+            /// <summary>The copy is not available.</summary>
+            /// <implements>rule/loan.has-one-borrower</implements>
+            public sealed class LoanCopyNotAvailableDomainException()
+                : DomainException("The copy is not available.")
+            {
+                /// <summary>The stable failure code.</summary>
+                public override string Code => "lending.copy-not-available";
+            }
+            """);
+        Assert.True(File.Exists(suppressor), "hand-written exception file stands beside the generated shell");
         File.Delete(generated);
 
         var referencingHandler = Path.Combine(moduleFolder, "Application", "UseCases", "Loans", "BorrowCopy", "ThrowsCopyUnavailable.cs");
@@ -798,6 +812,185 @@ public sealed class SyncAuditAndAdoptTests
         Assert.Contains("LendingModule.cs", finding.Message);
         Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
             && candidate.Message.Contains("LendingModule.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A partial hand-written companion in a subfolder of the generated folder reports generated-partial-unauthorized at blocking level S and no sync-suppressed finding.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PartialCompanionInSubfolderReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        var notesDir = Path.Combine(Path.GetDirectoryName(HandCommand(temp.Path))!, "Notes");
+        Directory.CreateDirectory(notesDir);
+        File.WriteAllText(
+            Path.Combine(notesDir, "BorrowCopyCommand.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\npublic sealed partial record BorrowCopyCommand;\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("BorrowCopyCommand.cs", finding.Message);
+        Assert.DoesNotContain(findings, candidate => candidate.Code == "sync-suppressed"
+            && candidate.Message.Contains("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written partial type with no generated counterpart outside the four sanctioned partial hook slots reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OrphanPartialTypeWithoutGeneratedCounterpartReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        var orphan = Path.Combine(Path.GetDirectoryName(HandCommand(temp.Path))!, "ScribbleNote.cs");
+        File.WriteAllText(
+            orphan,
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;\n\ninternal sealed partial class ScribbleNote { }\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("ScribbleNote.cs", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("ScribbleNote", finding.Message);
+        Assert.Contains("no generated counterpart", finding.Message);
+    }
+
+    /// <summary>A hand-written partial validator type with no generated validator counterpart reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OrphanValidatorPartialWithoutGeneratedCounterpartReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        var validatorDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "BorrowCopy");
+
+        File.WriteAllText(
+            Path.Combine(validatorDir, "PhantomCommandValidator.cs"),
+            "namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;\ninternal sealed partial class PhantomCommandValidator { }\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("PhantomCommandValidator", StringComparison.Ordinal)
+                && candidate.Message.Contains("no generated counterpart", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+    }
+
+    /// <summary>A hand-written partial module type with no generated module counterpart reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OrphanModulePartialWithoutGeneratedCounterpartReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        var orphan = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "OrphanModule.cs");
+        File.WriteAllText(
+            orphan,
+            "namespace Library.Lending.Application;\npublic partial class OrphanModule { }\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("OrphanModule", StringComparison.Ordinal)
+                && candidate.Message.Contains("no generated counterpart", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+    }
+
+    /// <summary>A hand-written partial aggregate root with no generated root counterpart reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void OrphanAggregateRootPartialWithoutGeneratedCounterpartReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMessagesTarget(temp.Path);
+        var rootDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Domain", "Zebras");
+        Directory.CreateDirectory(rootDir);
+        File.WriteAllText(
+            Path.Combine(rootDir, "Zebra.cs"),
+            "namespace Library.Lending.Domain.Zebras;\ninternal sealed partial class Zebra { }\n");
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("Zebra.cs", StringComparison.Ordinal)
+                && candidate.Message.Contains("no generated counterpart", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
+        Assert.Contains("Zebra", finding.Message);
+    }
+
+    /// <summary>A hand-written partial custom handler in the wrong folder under <c>customHandler: true</c>, with no generated handler counterpart, reports generated-partial-unauthorized at blocking level S.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void WrongFolderCustomHandlerPartialWithoutGeneratedCounterpartReportsGeneratedPartialUnauthorized()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendTarget(temp.Path, "command-handlers");
+        var extendYaml = Path.Combine(
+            temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml");
+        PatchFirst(extendYaml, "kind: command\n", "kind: command\ncustomHandler: true\nwrites:\n- aggregate/lending.loan\n");
+        PatchFirst(
+            extendYaml,
+            "inputs:\n",
+            "outputs:\n- name: loanId\n  meaning: The extended loan.\n  type: id\n  identifies: aggregate/lending.loan\n  required: true\n- name: days\n  meaning: The extended days.\n  type: integer\n  required: true\ninputs:\n");
+        var wrongDir = Path.Combine(
+            temp.Path, "apps", "api", "src", "Modules", "Library.Lending",
+            "Application", "UseCases", "Loans", "ExtendLoan", "Inputs");
+        Directory.CreateDirectory(wrongDir);
+        File.WriteAllText(
+            Path.Combine(wrongDir, "ExtendLoanCommandHandler.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ExtendLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
+
+            internal sealed partial class ExtendLoanCommandHandler
+            {
+                partial Task<ExtendLoanCommandResult> ExecuteAsync(ExtendLoanCommand command, CancellationToken cancellationToken) =>
+                    Task.FromResult(new ExtendLoanCommandResult(command.LoanId, command.Days));
+            }
+            """);
+        var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
+
+        var findings = new List<Finding>();
+        SyncFileChecks.Run(model, findings);
+
+        var finding = Assert.Single(
+            findings,
+            candidate => candidate.Code == "generated-partial-unauthorized"
+                && candidate.Message.Contains("ExtendLoanCommandHandler", StringComparison.Ordinal)
+                && candidate.Message.Contains("no generated counterpart", StringComparison.Ordinal));
+        Assert.Equal("S", finding.Tier);
     }
 
     /// <summary>Appends one dotnet sync target for a module kind to the prepared fixture project file.</summary>

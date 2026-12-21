@@ -12,7 +12,7 @@ namespace LiteSpec.Cli.Sync;
 ///     <c>#if DEBUG</c> with a <c>&lt;development-shortcut&gt;</c> tag and holding
 ///     exactly one top-level type whose name matches the file stem
 ///     (<c>CastData.generated.cs</c> for the cast day constants, one file per cast
-///     entry record, and one file per cast entry collection); for Svelte, a
+///     entry class, and one file per cast entry collection); for Svelte, a
 ///     typed <c>cast.generated.ts</c> module.
 ///     Generated files carry no seeds marks so hand-written seeds remain responsible for
 ///     citing the cast entries they exercise.
@@ -35,7 +35,8 @@ static class CastRenderer
         var lines = CastHeaderOf(@namespace);
         lines.Add("/// <summary>Generated cast values synced from the cast record for development and test seeding.</summary>");
         lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal static class CastData");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("public static class CastData");
         lines.Add("{");
         lines.Add($"    public const string? Today = {CSharpNullableString(today)};");
         lines.Add($"    public const string? TimeZone = {CSharpNullableString(timeZone)};");
@@ -48,7 +49,7 @@ static class CastRenderer
     /// <summary>
     ///     Collects every generated .NET cast file for one cast record into the
     ///     target folder: <c>CastData.generated.cs</c>, one standalone file per cast
-    ///     entry record (<c>CastFact</c>, <c>CastParty</c>, <c>CastPerson</c>,
+    ///     entry class (<c>CastFact</c>, <c>CastParty</c>, <c>CastPerson</c>,
     ///     <c>CastOccasion</c>, <c>CastFigure</c>), and one standalone file per cast
     ///     entry collection (<c>CastParties</c>, <c>CastPeople</c>,
     ///     <c>CastOccasions</c>, <c>CastFigures</c>). Each file holds exactly one
@@ -132,110 +133,177 @@ static class CastRenderer
         return lines;
     }
 
-    /// <summary>Renders the standalone <c>CastFact</c> record as C# inside <c>#if DEBUG</c>.</summary>
+    /// <summary>The lines of one cast collection <c>All</c> field: a single line when it fits the line width, wrapped one entry per line when it would run long.</summary>
+    /// <param name="typeName">The cast entry type name of the collection.</param>
+    /// <param name="names">The member names of the collection entries, in render order.</param>
+    /// <returns>The <c>All</c> field lines.</returns>
+    private static List<string> AllLinesOf(string typeName, List<string> names)
+    {
+        if (names.Count == 0)
+        {
+            return [$"    public static readonly IReadOnlyList<{typeName}> All = [];"];
+        }
+
+        var single = $"    public static readonly IReadOnlyList<{typeName}> All = [{string.Join(", ", names)}];";
+
+        if (single.Length <= 140)
+        {
+            return [single];
+        }
+
+        var lines = new List<string>
+        {
+            $"    public static readonly IReadOnlyList<{typeName}> All =",
+            "    [",
+        };
+        lines.AddRange(names.Select(name => $"        {name},"));
+        lines.Add("    ];");
+        return lines;
+    }
+
+    /// <summary>Renders the standalone <c>CastFact</c> class as C# inside <c>#if DEBUG</c>.</summary>
     /// <param name="namespace">The target C# namespace.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderCastFactDotnet(string @namespace)
     {
         var lines = CastHeaderOf(@namespace);
-        lines.Add("/// <summary>One term-and-value fact a cast party carries.</summary>");
-        lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal sealed record CastFact(string Term, string Value);");
+        lines.AddRange(SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            "CastFact",
+            "One term-and-value fact a cast party carries.",
+            [
+                "/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>",
+                "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
+            ],
+            [
+                new("Term", "term", "string", "The term of the fact."),
+                new("Value", "value", "string", "The value of the fact."),
+            ])));
         lines.Add("#endif");
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the standalone <c>CastParty</c> record as C# inside <c>#if DEBUG</c>, with its fact lookup helpers.</summary>
+    /// <summary>Renders the standalone <c>CastParty</c> class as C# inside <c>#if DEBUG</c>, with its fact lookup helpers.</summary>
     /// <param name="namespace">The target C# namespace.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderCastPartyDotnet(string @namespace)
     {
         var lines = CastHeaderOf(@namespace, "System.Collections.Generic", "System.Linq");
-        lines.Add("/// <summary>One cast party: its identity, its name, its use, its description, and its facts.</summary>");
-        lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal sealed record CastParty(");
-        lines.Add("    string Id,");
-        lines.Add("    string Name,");
-        lines.Add("    string Uses,");
-        lines.Add("    string Description,");
-        lines.Add("    IReadOnlyList<CastFact> Facts)");
-        lines.Add("{");
-        lines.Add("    /// <summary>Gets the value of the first fact with the given term.</summary>");
-        lines.Add("    /// <param name=\"termId\">The term identifier of the fact.</param>");
-        lines.Add("    /// <returns>The fact value, or null when no fact carries the term.</returns>");
-        lines.Add("    public string? Fact(string termId) =>");
-        lines.Add("        Facts.FirstOrDefault(fact => fact.Term == termId)?.Value;");
-        lines.Add("");
-        lines.Add("    /// <summary>Gets the values of every fact with the given term, in fact order.</summary>");
-        lines.Add("    /// <param name=\"termId\">The term identifier of the facts.</param>");
-        lines.Add("    /// <returns>The fact values in order.</returns>");
-        lines.Add("    public IReadOnlyList<string> FactsOf(string termId) =>");
-        lines.Add("        Facts.Where(fact => fact.Term == termId).Select(fact => fact.Value).ToList();");
-        lines.Add("}");
+        var classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            "CastParty",
+            "One cast party: its identity, its name, its use, its description, and its facts.",
+            [
+                "/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>",
+                "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
+            ],
+            [
+                new("Id", "id", "string", "The party record identifier."),
+                new("Name", "name", "string", "The name of the party."),
+                new("Uses", "uses", "string", "What the party is used for."),
+                new("Description", "description", "string", "The description of the party."),
+                new("Facts", "facts", "IReadOnlyList<CastFact>", "The facts the party carries."),
+            ])).ToList();
+        classLines.RemoveAt(classLines.Count - 1);
+        classLines.Add("");
+        classLines.Add("    /// <summary>Gets the value of the first fact with the given term.</summary>");
+        classLines.Add("    /// <param name=\"termId\">The term identifier of the fact.</param>");
+        classLines.Add("    /// <returns>The fact value, or null when no fact carries the term.</returns>");
+        classLines.Add("    public string? Fact(string termId) =>");
+        classLines.Add("        Facts.FirstOrDefault(fact => fact.Term == termId)?.Value;");
+        classLines.Add("");
+        classLines.Add("    /// <summary>Gets the values of every fact with the given term, in fact order.</summary>");
+        classLines.Add("    /// <param name=\"termId\">The term identifier of the facts.</param>");
+        classLines.Add("    /// <returns>The fact values in order.</returns>");
+        classLines.Add("    public IReadOnlyList<string> FactsOf(string termId) =>");
+        classLines.Add("        Facts.Where(fact => fact.Term == termId).Select(fact => fact.Value).ToList();");
+        classLines.Add("}");
+        lines.AddRange(classLines);
         lines.Add("#endif");
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the standalone <c>CastPerson</c> record as C# inside <c>#if DEBUG</c>.</summary>
+    /// <summary>Renders the standalone <c>CastPerson</c> class as C# inside <c>#if DEBUG</c>.</summary>
     /// <param name="namespace">The target C# namespace.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderCastPersonDotnet(string @namespace)
     {
         var lines = CastHeaderOf(@namespace);
-        lines.Add("/// <summary>One cast person: its identity, its key, its name, its actor, its party, its email, and what the person does.</summary>");
-        lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal sealed record CastPerson(");
-        lines.Add("    string Id,");
-        lines.Add("    string Key,");
-        lines.Add("    string Name,");
-        lines.Add("    string Actor,");
-        lines.Add("    string? PartyId,");
-        lines.Add("    string? Email,");
-        lines.Add("    string Does);");
+        lines.AddRange(SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            "CastPerson",
+            "One cast person: its identity, its key, its name, its actor, its party, its email, and what the person does.",
+            [
+                "/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>",
+                "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
+            ],
+            [
+                new("Id", "id", "string", "The person record identifier."),
+                new("Key", "key", "string", "The person key, from the record identifier."),
+                new("Name", "name", "string", "The name of the person."),
+                new("Actor", "actor", "string", "The actor the person plays."),
+                new("PartyId", "partyId", "string?", "The party the person belongs to, or null when none."),
+                new("Email", "email", "string?", "The email address of the person, or null when none."),
+                new("Does", "does", "string", "What the person does."),
+            ])));
         lines.Add("#endif");
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the standalone <c>CastOccasion</c> record as C# inside <c>#if DEBUG</c>.</summary>
+    /// <summary>Renders the standalone <c>CastOccasion</c> class as C# inside <c>#if DEBUG</c>.</summary>
     /// <param name="namespace">The target C# namespace.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderCastOccasionDotnet(string @namespace)
     {
         var lines = CastHeaderOf(@namespace, "System.Collections.Generic");
-        lines.Add("/// <summary>One cast occasion: its identity, its title, its date, its place, the entries it involves, and its scene.</summary>");
-        lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal sealed record CastOccasion(");
-        lines.Add("    string Id,");
-        lines.Add("    string Title,");
-        lines.Add("    string? OccursOn,");
-        lines.Add("    string? Place,");
-        lines.Add("    IReadOnlyList<string> Involves,");
-        lines.Add("    string Scene);");
+        lines.AddRange(SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            "CastOccasion",
+            "One cast occasion: its identity, its title, its date, its place, the entries it involves, and its scene.",
+            [
+                "/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>",
+                "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
+            ],
+            [
+                new("Id", "id", "string", "The occasion record identifier."),
+                new("Title", "title", "string", "The title of the occasion."),
+                new("OccursOn", "occursOn", "string?", "The date the occasion occurs on, or null when none stands."),
+                new("Place", "place", "string?", "The place of the occasion, or null when none stands."),
+                new("Involves", "involves", "IReadOnlyList<string>", "The entries the occasion involves."),
+                new("Scene", "scene", "string", "The scene of the occasion."),
+            ])));
         lines.Add("#endif");
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>Renders the standalone <c>CastFigure</c> record as C# inside <c>#if DEBUG</c>.</summary>
+    /// <summary>Renders the standalone <c>CastFigure</c> class as C# inside <c>#if DEBUG</c>.</summary>
     /// <param name="namespace">The target C# namespace.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderCastFigureDotnet(string @namespace)
     {
         var lines = CastHeaderOf(@namespace);
-        lines.Add("/// <summary>One cast figure: its identity, its title, its term, its kind, and its typed value fields.</summary>");
-        lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal sealed record CastFigure(");
-        lines.Add("    string Id,");
-        lines.Add("    string Title,");
-        lines.Add("    string? Term,");
-        lines.Add("    string Kind,");
-        lines.Add("    decimal? Amount,");
-        lines.Add("    string? Currency,");
-        lines.Add("    decimal? Quantity,");
-        lines.Add("    string? Unit,");
-        lines.Add("    decimal? Percentage,");
-        lines.Add("    string? Date,");
-        lines.Add("    int? Count,");
-        lines.Add("    string? Text);");
+        lines.AddRange(SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            "CastFigure",
+            "One cast figure: its identity, its title, its term, its kind, and its typed value fields.",
+            [
+                "/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>",
+                "/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>",
+            ],
+            [
+                new("Id", "id", "string", "The figure record identifier."),
+                new("Title", "title", "string", "The title of the figure."),
+                new("Term", "term", "string?", "The term the figure states, or null when none stands."),
+                new("Kind", "kind", "string", "The kind of the figure value."),
+                new("Amount", "amount", "decimal?", "The monetary amount of the figure, or null when the value is no money amount."),
+                new("Currency", "currency", "string?", "The currency code of the monetary amount, or null when the value is no money amount."),
+                new("Quantity", "quantity", "decimal?", "The quantity amount of the figure, or null when the value is no quantity."),
+                new("Unit", "unit", "string?", "The unit of the quantity, or null when the value is no quantity."),
+                new("Percentage", "percentage", "decimal?", "The percentage of the figure, or null when the value is no percentage."),
+                new("Date", "date", "string?", "The date of the figure, or null when the value is no date."),
+                new("Count", "count", "int?", "The count of the figure, or null when the value is no count."),
+                new("Text", "text", "string?", "The text of the figure, or null when the value is no text."),
+            ])));
         lines.Add("#endif");
         return string.Join('\n', lines) + "\n";
     }
@@ -347,7 +415,8 @@ static class CastRenderer
         var lines = CastHeaderOf(@namespace, "System.Collections.Generic");
         lines.Add("/// <summary>The generated cast parties for development and test seeding, by named entry and as one list.</summary>");
         lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal static class CastParties");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("public static class CastParties");
         lines.Add("{");
 
         var taken = new HashSet<string>(StringComparer.Ordinal) { "All" };
@@ -386,14 +455,7 @@ static class CastRenderer
             }
         }
 
-        if (names.Count == 0)
-        {
-            lines.Add("    public static readonly IReadOnlyList<CastParty> All = [];");
-        }
-        else
-        {
-            lines.Add($"    public static readonly IReadOnlyList<CastParty> All = [{string.Join(", ", names)}];");
-        }
+        lines.AddRange(AllLinesOf("CastParty", names));
 
         lines.Add("}");
         lines.Add("#endif");
@@ -409,7 +471,8 @@ static class CastRenderer
         var lines = CastHeaderOf(@namespace, "System.Collections.Generic");
         lines.Add("/// <summary>The generated cast people for development and test seeding, by named entry and as one list.</summary>");
         lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal static class CastPeople");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("public static class CastPeople");
         lines.Add("{");
 
         var taken = new HashSet<string>(StringComparer.Ordinal) { "All" };
@@ -437,14 +500,7 @@ static class CastRenderer
             lines.Add($"        {CSharpString(does)});");
         }
 
-        if (names.Count == 0)
-        {
-            lines.Add("    public static readonly IReadOnlyList<CastPerson> All = [];");
-        }
-        else
-        {
-            lines.Add($"    public static readonly IReadOnlyList<CastPerson> All = [{string.Join(", ", names)}];");
-        }
+        lines.AddRange(AllLinesOf("CastPerson", names));
 
         lines.Add("}");
         lines.Add("#endif");
@@ -460,7 +516,8 @@ static class CastRenderer
         var lines = CastHeaderOf(@namespace, "System.Collections.Generic");
         lines.Add("/// <summary>The generated cast occasions for development and test seeding, by named entry and as one list.</summary>");
         lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal static class CastOccasions");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("public static class CastOccasions");
         lines.Add("{");
 
         var taken = new HashSet<string>(StringComparer.Ordinal) { "All" };
@@ -491,14 +548,7 @@ static class CastRenderer
             lines.Add($"        {CSharpString(scene)});");
         }
 
-        if (names.Count == 0)
-        {
-            lines.Add("    public static readonly IReadOnlyList<CastOccasion> All = [];");
-        }
-        else
-        {
-            lines.Add($"    public static readonly IReadOnlyList<CastOccasion> All = [{string.Join(", ", names)}];");
-        }
+        lines.AddRange(AllLinesOf("CastOccasion", names));
 
         lines.Add("}");
         lines.Add("#endif");
@@ -514,7 +564,8 @@ static class CastRenderer
         var lines = CastHeaderOf(@namespace, "System.Collections.Generic");
         lines.Add("/// <summary>The generated cast figures for development and test seeding, by named entry and as one list.</summary>");
         lines.Add("/// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>");
-        lines.Add("internal static class CastFigures");
+        lines.Add("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>");
+        lines.Add("public static class CastFigures");
         lines.Add("{");
 
         var taken = new HashSet<string>(StringComparer.Ordinal) { "All" };
@@ -545,14 +596,7 @@ static class CastRenderer
             lines.Add($"        {CSharpNullableString(value.Text)});");
         }
 
-        if (names.Count == 0)
-        {
-            lines.Add("    public static readonly IReadOnlyList<CastFigure> All = [];");
-        }
-        else
-        {
-            lines.Add($"    public static readonly IReadOnlyList<CastFigure> All = [{string.Join(", ", names)}];");
-        }
+        lines.AddRange(AllLinesOf("CastFigure", names));
 
         lines.Add("}");
         lines.Add("#endif");

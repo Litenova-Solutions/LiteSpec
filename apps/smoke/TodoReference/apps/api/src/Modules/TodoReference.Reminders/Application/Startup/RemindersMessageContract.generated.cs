@@ -5,6 +5,8 @@
 namespace TodoReference.Reminders;
 
 /// <summary>One message contract the reminders module publishes, for the generated registration helper.</summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="UseCaseId">The use case identifier.</param>
 /// <param name="Kind">The use case kind: command or query.</param>
 public sealed record RemindersMessageContract(string UseCaseId, string Kind);

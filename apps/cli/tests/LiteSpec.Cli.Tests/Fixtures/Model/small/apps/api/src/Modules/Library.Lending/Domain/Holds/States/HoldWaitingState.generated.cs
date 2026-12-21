@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Holds.States;
 
 /// <summary>The hold waits for its copy.</summary>
+/// <implements>aggregate/lending.hold#state</implements>
 internal sealed record HoldWaitingState : HoldState
 {
     /// <inheritdoc />

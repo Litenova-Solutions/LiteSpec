@@ -4,28 +4,48 @@
 
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 using __NAMESPACE__.Kernel.Values;
 
 namespace __NAMESPACE__.Health.Application.Notifications.CheckInRecordedMail;
 
 /// <summary>Ava receives a mail message that her check-in was recorded.</summary>
+/// <implements>notification/health.check-in-recorded-mail</implements>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-internal sealed record CheckInRecordedMailNotification(
-    HealthCheckId CheckInId,
-    DateTimeOffset RecordedAt,
-    string? Note,
-    IReadOnlyList<HealthVisitorId> Audience,
-    string Locale)
+internal sealed class CheckInRecordedMailNotification
 {
-    /// <summary>Formats every parameter as a template value, without reflection.</summary>
-    /// <returns>The template values by parameter name.</returns>
-    public IReadOnlyDictionary<string, string> ToTemplateValues() =>
-        new Dictionary<string, string>
-        {
-            ["checkInId"] = CheckInId.Value.ToString(),
-            ["recordedAt"] = RecordedAt.ToString("O", CultureInfo.InvariantCulture),
-            ["note"] = Note ?? ""
-        };
+    /// <summary>Creates a new <see cref="CheckInRecordedMailNotification"/>.</summary>
+    /// <param name="checkInId">The check in id.</param>
+    /// <param name="recordedAt">The recorded at.</param>
+    /// <param name="note">The note.</param>
+    /// <param name="audience">The audience actors the notification is sent to.</param>
+    /// <param name="locale">The locale the notification template renders in.</param>
+    public CheckInRecordedMailNotification(
+        HealthCheckId checkInId,
+        DateTimeOffset recordedAt,
+        string? note,
+        IReadOnlyList<HealthVisitorId> audience,
+        string locale)
+    {
+        CheckInId = checkInId;
+        RecordedAt = recordedAt;
+        Note = note;
+        Audience = audience;
+        Locale = locale;
+    }
+
+    /// <summary>The check in id.</summary>
+    public HealthCheckId CheckInId { get; init; }
+
+    /// <summary>The recorded at.</summary>
+    public DateTimeOffset RecordedAt { get; init; }
+
+    /// <summary>The note.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>The audience actors the notification is sent to.</summary>
+    public IReadOnlyList<HealthVisitorId> Audience { get; init; }
+
+    /// <summary>The locale the notification template renders in.</summary>
+    public string Locale { get; init; }
 }

@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Threading;
 using LiteSpec.Analyzers.LayerMap;
@@ -178,6 +179,125 @@ public abstract class TraceabilityAnalyzer : LayerAnalyzer
         }
 
         return marks;
+    }
+
+    /// <summary>
+    ///     Whether the type is a hoisted payload or structural type: the same
+    ///     name-and-folder test <see cref="KindReader" /> applies before it reads
+    ///     a type as a technical class. A hoisted type is a
+    ///     non-event payload or row type under <c>Events/</c>, a payload helper
+    ///     under <c>States/</c>, a <c>*Transitions</c> or <c>*Data</c> type under
+    ///     <c>Domain/</c>, or a type named <c>*Parsed</c>, <c>*EndpointContract</c>,
+    ///     <c>*RefusalFields</c>, <c>*Permissions</c>, or <c>*RefusalCodes</c>.
+    ///     Traceability rules read this sub-kind because a hoisted type takes
+    ///     exactly one faceted mark, while a technical class takes one or more.
+    /// </summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type is a hoisted payload or structural type; otherwise false.</returns>
+    internal static bool IsHoistedOrStructural(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null)
+        {
+            return false;
+        }
+
+        return IsHoistedOrStructuralName(type.Name, SegmentsOf(type));
+    }
+
+    /// <summary>Shared name-and-folder test for hoisted payload and structural types.</summary>
+    /// <param name="name">The simple type name.</param>
+    /// <param name="segments">The file path or namespace segments.</param>
+    /// <returns>True when the type is a hoisted payload or structural type; otherwise false.</returns>
+    private static bool IsHoistedOrStructuralName(string name, IReadOnlyList<string> segments)
+    {
+        if (name.EndsWith("Parsed", StringComparison.Ordinal)
+            || name.EndsWith("EndpointContract", StringComparison.Ordinal)
+            || name.EndsWith("RefusalFields", StringComparison.Ordinal)
+            || name.EndsWith("Permissions", StringComparison.Ordinal)
+            || name.EndsWith("RefusalCodes", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (HasSegment(segments, "Events")
+            && !name.EndsWith("DomainEvent", StringComparison.Ordinal)
+            && !name.EndsWith("ModuleEvent", StringComparison.Ordinal)
+            && !name.EndsWith("IntegrationEvent", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (HasSegment(segments, "States") && !name.EndsWith("State", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return HasSegment(segments, "Domain")
+            && (name.EndsWith("Transitions", StringComparison.Ordinal)
+                || name.EndsWith("Data", StringComparison.Ordinal));
+    }
+
+    /// <summary>The folder or namespace segments that place a type symbol, from its source path or its namespace.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <returns>The segments in path order.</returns>
+    private static IReadOnlyList<string> SegmentsOf(INamedTypeSymbol type)
+    {
+        var path = FilePathOf(type);
+        if (!string.IsNullOrEmpty(path))
+        {
+            return path!.Replace('\\', '/').Split('/');
+        }
+
+        var chain = new List<string>();
+        for (var space = type.ContainingNamespace; space is not null && !space.IsGlobalNamespace; space = space.ContainingNamespace)
+        {
+            chain.Add(space.Name);
+        }
+
+        chain.Reverse();
+        return chain;
+    }
+
+    /// <summary>The source file path of a type symbol, or null when it has none.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <returns>The file path, or null.</returns>
+    private static string? FilePathOf(INamedTypeSymbol type)
+    {
+        foreach (var location in type.Locations)
+        {
+            if (location.SourceTree is { } tree && !string.IsNullOrEmpty(tree.FilePath))
+            {
+                return tree.FilePath;
+            }
+        }
+
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var path = reference.SyntaxTree.FilePath;
+            if (!string.IsNullOrEmpty(path))
+            {
+                return path;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Whether the segments hold the folder name, compared case-insensitively.</summary>
+    /// <param name="segments">The placement segments.</param>
+    /// <param name="name">The folder name.</param>
+    /// <returns>True when one segment matches; otherwise false.</returns>
+    private static bool HasSegment(IReadOnlyList<string> segments, string name)
+    {
+        foreach (var segment in segments)
+        {
+            if (string.Equals(segment, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>The location of one mark's identifier inside its declaration tree.</summary>

@@ -488,11 +488,11 @@ internal static class Descriptors
         "Adapter uses '{0}', {1}",
         "An adapter in Infrastructure/{Port}/ implements its port from platform and library types. It names no Domain type outside typed identifiers, shared-kernel values and the types the interfaces of the ports it implements name in their member signatures, and no WebApi type.");
 
-    /// <summary>The LS2026 descriptor: Model duplicated in two use case folders.</summary>
+    /// <summary>The LS2026 descriptor: Model duplicated across two homes.</summary>
     public static readonly DiagnosticDescriptor LS2026 = Create("LS2026", LayersCategory, UseCaseIsolation,
-        "Model duplicated in two use case folders",
-        "'{0}' in use case '{1}' duplicates the model in use case '{2}'{3}",
-        "A shape two use cases need is declared once beside the aggregate they share, or referenced from the Kernel when it is a shared value. Copying it into each use case folder breaks isolation.",
+        "Model duplicated across two homes",
+        "'{0}' in '{1}' duplicates the model in '{2}'{3}",
+        "A shape two use cases or value folders need is declared once beside the aggregate they share, or referenced from the Kernel when it is a shared value. Copying it into multiple folders breaks isolation.",
         compilationEnd: true);
 
     /// <summary>The LS2027 descriptor: Application does infrastructure work.</summary>
@@ -1006,7 +1006,7 @@ internal static class Descriptors
     public static readonly DiagnosticDescriptor LS5017 = Create("LS5017", TraceabilityCategory, FailLoudClassification,
         "Application type has no recognized role",
         "'{0}' has no recognized Application role; name it with a role suffix or move it into an exempt folder",
-        "Every top-level type in a claimed Application-classified file plays a recognized role: a command, query or event handler, a job, a schedule, a selection, a validator, a parser, a mappings class, a cursor, a context loader, a projection, an orchestrator, a state, options, an options validator, or a startup check. The rule follows the classified layer, not an Application path segment, and Contexts is not an exempt folder. Message parts live in Inputs and Outputs, definitions in Definitions, notifications in Notifications, and host wiring in Startup.");
+        "Every top-level type in a claimed Application-classified file plays a recognized role: a command, query or event handler, a job, a schedule, a selection, a validator, a parser, a parsed type, a mappings class, a cursor, a context loader, a projection, an orchestrator, a state, options, an options validator, an endpoint contract, permissions, refusal codes, refusal fields, a payload row, or a startup check. The rule follows the classified layer, not an Application path segment, and Contexts is not an exempt folder. Message parts live in Inputs and Outputs, definitions in Definitions, notifications in Notifications, and host wiring in Startup.");
 
     /// <summary>The LS5018 descriptor: Code disagrees with the synced litespec-model.json AdditionalFile bridge.</summary>
     public static readonly DiagnosticDescriptor LS5018 = Create("LS5018", TraceabilityCategory, PointToRecords,

@@ -7,7 +7,16 @@ using Library.Lending.Domain.Loans.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;
 
 /// <summary>The copy is lent.</summary>
-/// <param name="LoanId">The identity of the loan.</param>
 /// <implements>use-case/lending.borrow-copy#outputs</implements>
-internal sealed record BorrowCopyCommandResult(
-    LoanId LoanId);
+internal sealed class BorrowCopyCommandResult
+{
+    /// <summary>Creates a new <see cref="BorrowCopyCommandResult"/>.</summary>
+    /// <param name="loanId">The identity of the loan.</param>
+    public BorrowCopyCommandResult(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The identity of the loan.</summary>
+    public LoanId LoanId { get; init; }
+}

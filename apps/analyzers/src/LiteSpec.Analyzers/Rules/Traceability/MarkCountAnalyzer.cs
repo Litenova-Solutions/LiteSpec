@@ -12,6 +12,9 @@ namespace LiteSpec.Analyzers.Rules.Traceability;
 ///     LS5003: an element carries more marks than its kind takes, or names one
 ///     record twice. A state-changing aggregate root method takes one or more
 ///     implements marks, so several use cases may invoke the same canonical act.
+///     A hoisted payload or structural type reads as a technical class in
+///     <see cref="KindReader" /> but takes exactly one faceted mark, because it
+///     carries one part of one record, such as one event payload row.
 /// </summary>
 /// <follows>litespec/core/system#point-code-and-tests-up-to-records</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -55,7 +58,9 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
             return;
         }
 
-        Analyze(context, state, type, KindReader.KindOf(type, state.Kinds, state.ProjectOf(type)));
+        var kind = KindReader.KindOf(type, state.Kinds, state.ProjectOf(type));
+        var hoisted = kind == CodeKind.Technical && IsHoistedOrStructural(type);
+        Analyze(context, state, type, kind, hoisted);
     }
 
     /// <summary>Analyzes the method.</summary>
@@ -76,7 +81,7 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
             return;
         }
 
-        Analyze(context, state, method, KindReader.KindOf(method, state.Kinds));
+        Analyze(context, state, method, KindReader.KindOf(method, state.Kinds), hoisted: false);
     }
 
     /// <summary>Analyzes the marks of one element and reports a count violation.</summary>
@@ -84,8 +89,9 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
     /// <param name="state">The traceability context that carries the records and shared lookups for the compilation.</param>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
     /// <param name="kind">The LiteSpec kind of the element under inspection.</param>
+    /// <param name="hoisted">Whether the element is a hoisted payload or structural type that takes exactly one faceted mark.</param>
     private static void Analyze(
-        SymbolAnalysisContext context, TraceabilityContext state, ISymbol symbol, CodeKind? kind)
+        SymbolAnalysisContext context, TraceabilityContext state, ISymbol symbol, CodeKind? kind, bool hoisted)
     {
         if (kind is null)
         {
@@ -98,7 +104,7 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
         {
             foreach (var mark in MarkReader.Read(member))
             {
-                if (kind.Value == CodeKind.Technical
+                if (kind.Value == CodeKind.Technical && !hoisted
                     ? mark.Verb == MarkVerb.Implements || mark.Verb == MarkVerb.Follows
                     : mark.Verb != MarkVerb.Follows)
                 {
@@ -111,10 +117,14 @@ public sealed class MarkCountAnalyzer : TraceabilityAnalyzer
 
         // A state-changing aggregate root method carries one or more implements marks:
         // several use cases may invoke the same canonical act, so distinct marks never
-        // violate; naming one record twice still does.
+        // violate; naming one record twice still does. A hoisted payload or structural
+        // type carries one part of one record, so two distinct marks violate even
+        // though a technical class takes one or more.
         var violated = kind.Value == CodeKind.AggregateMethod
             ? verdict.Duplicate is not null
-            : verdict.Violated;
+            : hoisted
+                ? counted.Count > 1
+                : verdict.Violated;
 
         if (violated)
         {

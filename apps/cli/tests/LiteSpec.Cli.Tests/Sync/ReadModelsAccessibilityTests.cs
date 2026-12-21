@@ -5,7 +5,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves a generated read model and the cross-module reader interface that returns it carry matching public accessibility, so the pair compiles without CS0050.</summary>
 public sealed class ReadModelsAccessibilityTests
 {
-    /// <summary>An aggregate-keyed read model renders as a public sealed record in its ReadModels namespace, matching its public Contracts reader interface.</summary>
+    /// <summary>An aggregate-keyed read model renders as a public sealed class in its ReadModels namespace, matching its public Contracts reader interface.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void KeyedReadModelAndItsReaderAreBothPublic()
@@ -44,13 +44,16 @@ public sealed class ReadModelsAccessibilityTests
             reader,
             "Library.Lending.Contracts.ReimbursedLoans");
 
-        Assert.Contains("public sealed record ReimbursedLoan(", text);
-        Assert.DoesNotContain("internal sealed record ReimbursedLoan(", text);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
+        Assert.Contains("        LoanId loanId,", text);
+        Assert.Contains("    public Money Amount { get; init; }", text);
+        Assert.DoesNotContain("internal sealed class ReimbursedLoan", text);
+        Assert.DoesNotContain("sealed record ReimbursedLoan", text);
         Assert.Contains("public interface IReimbursedLoanReader", iface);
         Assert.Contains("Task<ReimbursedLoan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken = default);", iface);
     }
 
-    /// <summary>A tuple-keyed read model renders a public composite key struct in its own file and a public sealed record, matching its public reader interface over that key.</summary>
+    /// <summary>A tuple-keyed read model renders a public composite key struct in its own file and a public sealed class, matching its public reader interface over that key.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void TupleKeyedReadModelKeyAndReaderAreBothPublic()
@@ -97,10 +100,13 @@ public sealed class ReadModelsAccessibilityTests
             "Library.Lending.Contracts.ShelfCounts");
 
         Assert.Contains("public readonly record struct ShelfCountKey(", keyText);
-        Assert.Contains("public sealed record ShelfCount(", text);
+        Assert.Contains("public sealed class ShelfCount\n{", text);
+        Assert.Contains("    public int CopyCount { get; init; }", text);
+        Assert.Contains("/// <implements>read-model/lending.shelf-count#key</implements>", keyText);
         Assert.DoesNotContain("record struct ShelfCountKey(", text);
         Assert.DoesNotContain("internal readonly record struct ShelfCountKey(", keyText);
-        Assert.DoesNotContain("internal sealed record ShelfCount(", text);
+        Assert.DoesNotContain("internal sealed class ShelfCount", text);
+        Assert.DoesNotContain("sealed record ShelfCount", text);
         Assert.Contains("public interface IShelfCountReader", iface);
         Assert.Contains("Task<ShelfCount?> FindByIdAsync(ShelfCountKey id, CancellationToken cancellationToken = default);", iface);
     }
@@ -154,10 +160,10 @@ public sealed class ReadModelsAccessibilityTests
         Assert.Contains("Task<ReimbursedLoan?> FindByIdAsync(LoanId id, CancellationToken cancellationToken = default);", iface);
     }
 
-    /// <summary>A keyed read model with an object field renders its standalone nested record public in its own file, matching the public document and its public reader interface.</summary>
+    /// <summary>A keyed read model with an object field renders its standalone nested row class public in its own file, matching the public document and its public reader interface.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void KeyedReadModelNestedStandaloneRecordIsPublic()
+    public void KeyedReadModelNestedStandaloneRowIsPublic()
     {
         var model = new ReadModelsRenderer.ReadModel(
             "read-model/lending.reimbursed-loan",
@@ -185,18 +191,21 @@ public sealed class ReadModelsAccessibilityTests
             nested,
             "Library.Lending.ReadModels.ReimbursedLoans");
 
-        Assert.Contains("public sealed record ReimbursedLoan(", text);
-        Assert.Contains("    ReimbursedLoanAddress Address);\n", text);
+        Assert.Contains("public sealed class ReimbursedLoan\n{", text);
+        Assert.Contains("        ReimbursedLoanAddress address)", text);
+        Assert.Contains("    public ReimbursedLoanAddress Address { get; init; }", text);
         Assert.DoesNotContain("ReimbursedLoan.Address", text);
         Assert.Equal("ReimbursedLoanAddress", nested.StandaloneName);
-        Assert.Contains("public sealed record ReimbursedLoanAddress(", nestedText);
-        Assert.DoesNotContain("internal sealed record ReimbursedLoanAddress(", nestedText);
+        Assert.Contains("public sealed class ReimbursedLoanAddress\n{", nestedText);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", nestedText);
+        Assert.DoesNotContain("internal sealed class ReimbursedLoanAddress", nestedText);
+        Assert.DoesNotContain("sealed record", nestedText);
     }
 
-    /// <summary>An EF Core class-style keyed read model with an object field renders its standalone nested record public, matching the public sealed class document.</summary>
+    /// <summary>An EF Core class-style keyed read model with an object field renders its standalone nested row class public, matching the public sealed class document.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void EfCoreClassStyleKeyedReadModelNestedStandaloneRecordIsPublic()
+    public void EfCoreClassStyleKeyedReadModelNestedStandaloneRowIsPublic()
     {
         var model = new ReadModelsRenderer.ReadModel(
             "read-model/lending.reimbursed-loan",
@@ -229,11 +238,13 @@ public sealed class ReadModelsAccessibilityTests
         Assert.Contains("public sealed class ReimbursedLoan\n{", text);
         Assert.Contains("    public ReimbursedLoanAddress Address { get; private set; }", text);
         Assert.DoesNotContain("ReimbursedLoan.Address", text);
-        Assert.Contains("public sealed record ReimbursedLoanAddress(", nestedText);
-        Assert.DoesNotContain("internal sealed record ReimbursedLoanAddress(", nestedText);
+        Assert.Contains("public sealed class ReimbursedLoanAddress\n{", nestedText);
+        Assert.Contains("/// <implements>read-model/lending.reimbursed-loan#row</implements>", nestedText);
+        Assert.DoesNotContain("internal sealed class ReimbursedLoanAddress", nestedText);
+        Assert.DoesNotContain("sealed record", nestedText);
     }
 
-    /// <summary>An unkeyed read model renders as an internal sealed record, because no cross-module reader exposes it and no Contracts placement applies.</summary>
+    /// <summary>An unkeyed read model renders as an internal sealed class, because no cross-module reader exposes it and no Contracts placement applies.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void UnkeyedReadModelStaysInternal()
@@ -251,7 +262,9 @@ public sealed class ReadModelsAccessibilityTests
                 KeyFields: []),
             "Library.Lending.ReadModels.ShelfNotes");
 
-        Assert.Contains("internal sealed record ShelfNote(", text);
-        Assert.DoesNotContain("public sealed record ShelfNote(", text);
+        Assert.Contains("internal sealed class ShelfNote\n{", text);
+        Assert.Contains("    public Money Amount { get; init; }", text);
+        Assert.DoesNotContain("public sealed class ShelfNote", text);
+        Assert.DoesNotContain("sealed record ShelfNote", text);
     }
 }

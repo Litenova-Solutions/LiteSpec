@@ -24,6 +24,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     to the event type a test asks for and refuses a payload of another type. Support plumbing
 ///     wires each delegate to the one store API of the product; tests never touch the store.
 /// </remarks>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public sealed class DeterministicOutboxTestHarness : IOutboxTestHarness
 {
     /// <summary>The most delivery hops one drain may take before it reports the outbox unsettled.</summary>

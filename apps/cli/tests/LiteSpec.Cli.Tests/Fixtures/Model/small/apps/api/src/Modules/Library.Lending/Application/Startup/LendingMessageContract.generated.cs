@@ -5,6 +5,8 @@
 namespace Library.Lending;
 
 /// <summary>One message contract the lending module publishes, for the generated registration helper.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="UseCaseId">The use case identifier.</param>
 /// <param name="Kind">The use case kind: command or query.</param>
 public sealed record LendingMessageContract(string UseCaseId, string Kind);

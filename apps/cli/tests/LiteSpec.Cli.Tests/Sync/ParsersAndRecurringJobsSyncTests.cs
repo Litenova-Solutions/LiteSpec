@@ -267,7 +267,9 @@ public sealed class ParsersAndRecurringJobsSyncTests
 
         Assert.Contains("Application/UseCases/Expenses/SubmitExpense/SubmitExpenseParsed.generated.cs", parsedFile.AbsolutePath.Replace('\\', '/'));
         Assert.Contains("Application/UseCases/Expenses/SubmitExpense/SubmitExpenseParser.generated.cs", parserFile.AbsolutePath.Replace('\\', '/'));
-        Assert.Contains("internal sealed record SubmitExpenseParsed(", parsedFile.Content);
+        Assert.Contains("internal sealed class SubmitExpenseParsed", parsedFile.Content);
+        Assert.Contains("/// <implements>use-case/spending.submit-expense#parsed</implements>", parsedFile.Content);
+        Assert.DoesNotContain("sealed record", parsedFile.Content, StringComparison.Ordinal);
         Assert.Contains("DateOnly PeriodMonth", parsedFile.Content);
         Assert.Contains("internal sealed class SubmitExpenseParser : ICommandParser<SubmitExpenseCommand, SubmitExpenseParsed>", parserFile.Content);
         Assert.DoesNotContain("ParseAdditional", parserFile.Content);
@@ -436,7 +438,9 @@ public sealed class ParsersAndRecurringJobsSyncTests
 
         Assert.Contains("using Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", parsed);
         Assert.Contains("using System.Collections.Generic;", parsed);
-        Assert.Contains("internal sealed record BorrowCopyParsed(", parsed);
+        Assert.Contains("internal sealed class BorrowCopyParsed", parsed);
+        Assert.Contains("/// <implements>use-case/lending.borrow-copy#parsed</implements>", parsed);
+        Assert.DoesNotContain("sealed record", parsed, StringComparison.Ordinal);
         Assert.Contains("IReadOnlyList<BorrowCopyCommandLineRow> Lines", parsed);
         Assert.Contains("BorrowCopyCommandAddress? Address", parsed);
         Assert.DoesNotContain("partial", parsed);
@@ -862,7 +866,7 @@ public sealed class ParsersAndRecurringJobsSyncTests
               "inputs": [
                 { "name": "workspaceId", "meaning": "Opaque workspace id.", "type": "id", "identifies": "aggregate/directory.workspace", "held": "opaque", "required": true },
                 { "name": "vendorId", "meaning": "Optional opaque vendor id.", "type": "id", "identifies": "aggregate/directory.vendor", "held": "opaque", "required": false },
-                { "name": "title", "meaning": "Title.", "type": "text", "required": true, "shape": "non-empty" }
+                { "name": "title", "meaning": "The expense title text.", "type": "text", "required": true, "shape": "non-empty" }
               ]
             }
             """);
@@ -872,8 +876,8 @@ public sealed class ParsersAndRecurringJobsSyncTests
 
         Assert.Empty(plan.Errors);
         var parsed = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("RecordExpenseParsed.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("Guid WorkspaceId,", parsed.Content);
-        Assert.Contains("Guid? VendorId,", parsed.Content);
+        Assert.Contains("Guid WorkspaceId { get; init; }", parsed.Content);
+        Assert.Contains("Guid? VendorId { get; init; }", parsed.Content);
         Assert.DoesNotContain("WorkspaceId WorkspaceId", parsed.Content);
         Assert.DoesNotContain("VendorId? VendorId", parsed.Content);
         Assert.DoesNotContain(".Identifiers", parsed.Content);

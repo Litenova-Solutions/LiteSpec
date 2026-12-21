@@ -9,8 +9,17 @@ using TodoReference.Reminders.Application.UseCases.ReminderSchedules.SyncReminde
 namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.SyncReminderInbox.Inputs;
 
 /// <summary>Sync Reminder Inbox.</summary>
-/// <param name="BatchLimit">Maximum number of reminder inbox items processed in one pass.</param>
 /// <implements>use-case/reminders.sync-reminder-inbox#inputs</implements>
 [MessageContract("reminders.sync-reminder-inbox", 1)]
-internal sealed record SyncReminderInboxCommand(
-    int BatchLimit) : ICommand<SyncReminderInboxCommandResult>;
+internal sealed class SyncReminderInboxCommand : ICommand<SyncReminderInboxCommandResult>
+{
+    /// <summary>Creates a new <see cref="SyncReminderInboxCommand"/>.</summary>
+    /// <param name="batchLimit">Maximum number of reminder inbox items processed in one pass.</param>
+    public SyncReminderInboxCommand(int batchLimit)
+    {
+        BatchLimit = batchLimit;
+    }
+
+    /// <summary>Maximum number of reminder inbox items processed in one pass.</summary>
+    public int BatchLimit { get; init; }
+}

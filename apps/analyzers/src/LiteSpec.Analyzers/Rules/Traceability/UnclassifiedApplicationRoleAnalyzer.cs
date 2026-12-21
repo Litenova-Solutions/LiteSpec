@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Traceability;
 
-/// <summary>LS5017: every top-level type in a claimed Application file plays a recognized Application role, or lives in an exempt folder.</summary>
+/// <summary>LS5017: every top-level type in a claimed Application file plays a recognized Application role, is a hoisted payload or structural type, or lives in an exempt folder.</summary>
 /// <follows>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</follows>
 /// <follows>litespec/core/scope#claim-the-record-layers-the-project-uses</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -68,6 +68,7 @@ public sealed class UnclassifiedApplicationRoleAnalyzer : LayerAnalyzer
             || type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
             || IsGenerated(type)
             || InExemptFolder(type)
+            || TraceabilityAnalyzer.IsHoistedOrStructural(type)
             || HasRoleEnding(type.Name)
             || type.Locations.Length == 0)
         {

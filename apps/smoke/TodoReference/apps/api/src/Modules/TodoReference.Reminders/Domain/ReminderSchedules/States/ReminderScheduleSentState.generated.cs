@@ -5,6 +5,7 @@
 namespace TodoReference.Reminders.Domain.ReminderSchedules.States;
 
 /// <summary>The reminder has been dispatched.</summary>
+/// <implements>aggregate/reminders.reminder-schedule#state</implements>
 internal sealed record ReminderScheduleSentState : ReminderScheduleState
 {
     /// <inheritdoc />

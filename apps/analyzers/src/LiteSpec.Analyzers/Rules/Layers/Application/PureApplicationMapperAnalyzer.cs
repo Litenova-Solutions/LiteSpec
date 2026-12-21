@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -16,6 +17,20 @@ namespace LiteSpec.Analyzers.Rules.Layers.Application;
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
 {
+    /// <summary>The folder segments that hold data carriers rather than services.</summary>
+    private static readonly string[] DataCarrierFolders =
+    [
+        "Inputs", "Outputs", "Requests", "Responses", "Events", "Models", "Values",
+    ];
+
+    /// <summary>The code kinds that carry data rather than service behavior.</summary>
+    private static readonly CodeKind[] DataCarrierKinds =
+    [
+        CodeKind.DomainEvent, CodeKind.ContractEvent, CodeKind.InputPart, CodeKind.OutputPart,
+        CodeKind.TransportPart, CodeKind.PortPart, CodeKind.ReadModelDocument,
+        CodeKind.TypedIdentifier, CodeKind.AggregateState, CodeKind.RuleTableRow, CodeKind.ProcessPart,
+    ];
+
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS2049);
@@ -40,7 +55,7 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         context.RegisterOperationAction(c => AnalyzeAppend(c, scope), OperationKind.Invocation);
     }
 
-    /// <summary>Analyzes the method.</summary>
+    /// <summary>Analyzes one method of a mappings class for an asynchronous member or a service parameter.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     private static void AnalyzeMethod(SymbolAnalysisContext context, FileScope scope)
@@ -97,7 +112,7 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Analyzes the throw.</summary>
+    /// <summary>Analyzes one throw of a mappings class for a domain exception or an invalid operation exception.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     private static void AnalyzeThrow(OperationAnalysisContext context, FileScope scope)
@@ -283,7 +298,7 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
     /// <returns>True for a repository, session, mediator, read context, database context, service, rulebook, or port.</returns>
     private static bool IsDirectServiceDependency(ITypeSymbol type)
     {
-        var isServiceShape = !type.IsRecord && !type.IsValueType && type.TypeKind != TypeKind.Enum;
+        var isServiceShape = !type.IsRecord && !IsDataCarrier(type) && !type.IsValueType && type.TypeKind != TypeKind.Enum;
 
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal)
             || (isServiceShape && type.Name.EndsWith("Session", StringComparison.Ordinal))
@@ -310,6 +325,32 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         return isServiceShape
             && type.ContainingNamespace is { } containingNamespace
             && containingNamespace.ToDisplayString().Split('.').Contains("Ports");
+    }
+
+    /// <summary>Returns true when the type is a data carrier by its folder or its code kind; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a declaring file sits in a data carrier folder or the kind reader reads a data kind; otherwise false.</returns>
+    private static bool IsDataCarrier(ITypeSymbol type)
+    {
+        if (type is not INamedTypeSymbol named)
+        {
+            return false;
+        }
+
+        foreach (var reference in named.DeclaringSyntaxReferences)
+        {
+            var segments = (reference.SyntaxTree.FilePath ?? string.Empty).Split('/', '\\');
+            foreach (var segment in segments)
+            {
+                if (DataCarrierFolders.Contains(segment, StringComparer.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var kind = KindReader.KindOf(named, KindContext.Empty);
+        return kind is { } found && DataCarrierKinds.Contains(found);
     }
 
     /// <summary>Returns true when the type holds a service dependency through its members; otherwise false.</summary>
@@ -412,9 +453,9 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         return invocation.Syntax.GetLocation();
     }
 
-    /// <summary>Returns the i type symbol.</summary>
+    /// <summary>Returns the type behind a nullable wrapper.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>The i type symbol.</returns>
+    /// <returns>The type behind the nullable wrapper, or the type itself.</returns>
     private static ITypeSymbol Unwrap(ITypeSymbol type)
     {
         if (type is INamedTypeSymbol named
@@ -427,9 +468,9 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         return type;
     }
 
-    /// <summary>Returns the type.</summary>
+    /// <summary>Returns the innermost named type containing a symbol.</summary>
     /// <param name="symbol">The symbol declared by the element under inspection.</param>
-    /// <returns>The type, or null when none applies.</returns>
+    /// <returns>The nearest containing named type, or null when the symbol sits outside any named type.</returns>
     private static INamedTypeSymbol? InnermostType(ISymbol symbol)
     {
         for (var current = symbol; current != null; current = current.ContainingSymbol)
@@ -443,7 +484,7 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         return null;
     }
 
-    /// <summary>Returns the location.</summary>
+    /// <summary>Returns the location of a method name.</summary>
     /// <param name="method">The method under inspection.</param>
     /// <returns>The location of the method name, or null when it has none.</returns>
     private static Location? MethodLocation(IMethodSymbol method)
@@ -459,9 +500,9 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
         return null;
     }
 
-    /// <summary>Returns the location.</summary>
+    /// <summary>Returns the location of a created type name.</summary>
     /// <param name="syntax">The syntax node under inspection.</param>
-    /// <returns>The location.</returns>
+    /// <returns>The location of the created type name, or the syntax location when the creation names no type.</returns>
     private static Location CreationLocation(SyntaxNode syntax) =>
         syntax is ObjectCreationExpressionSyntax creation && !creation.Type.IsMissing
             ? creation.Type.GetLocation()

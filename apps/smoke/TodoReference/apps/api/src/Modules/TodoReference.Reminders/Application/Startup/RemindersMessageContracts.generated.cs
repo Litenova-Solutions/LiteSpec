@@ -9,6 +9,8 @@ using System.Collections.Generic;
 namespace TodoReference.Reminders;
 
 /// <summary>The generated message contracts of the reminders module, in identifier order.</summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class RemindersMessageContracts
 {
     /// <summary>Every message contract the module publishes, in identifier order.</summary>

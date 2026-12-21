@@ -7,5 +7,16 @@ using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn;
 
 /// <summary>The parsed, strongly typed inputs of Read Check-in.</summary>
-/// <param name="CheckInId">The parsed check in id value.</param>
-internal sealed record ReadCheckInParsed(HealthCheckId CheckInId);
+/// <implements>use-case/health.read-check-in#parsed</implements>
+internal sealed class ReadCheckInParsed
+{
+    /// <summary>Creates a new <see cref="ReadCheckInParsed"/>.</summary>
+    /// <param name="checkInId">The check-in to read.</param>
+    public ReadCheckInParsed(HealthCheckId checkInId)
+    {
+        CheckInId = checkInId;
+    }
+
+    /// <summary>The check-in to read.</summary>
+    public HealthCheckId CheckInId { get; init; }
+}

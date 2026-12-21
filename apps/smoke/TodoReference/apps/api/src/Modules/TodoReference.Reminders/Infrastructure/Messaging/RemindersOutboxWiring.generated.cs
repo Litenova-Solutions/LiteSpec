@@ -12,18 +12,18 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using TodoReference.Reminders.Domain.ReminderSchedules;
 using TodoReference.Reminders.Infrastructure.Persistence.ReminderSchedules;
 
 namespace TodoReference.Reminders;
 
-/// <summary>The generated outbox wiring of the reminders module: its harvest entries, decisions, contract registrations, and reaction retry policies.</summary>
+/// <summary>The generated outbox wiring of the reminders module: its harvest entries, decisions, contract registrations, and
+/// reaction retry policies.</summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class RemindersOutboxWiring
 {
@@ -32,7 +32,8 @@ public static class RemindersOutboxWiring
     {
     };
 
-    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
+    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations,
+    /// aggregate event harvesting, and reaction retry policies.</summary>
     /// <param name="outbox">The outbox module builder.</param>
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {

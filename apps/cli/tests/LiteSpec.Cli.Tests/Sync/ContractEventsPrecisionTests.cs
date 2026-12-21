@@ -31,7 +31,10 @@ public sealed class ContractEventsPrecisionTests
                 IsIntegrationEvent: true),
             "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    decimal TotalAmount,\n    string TotalCurrencyCode) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("        decimal totalAmount,\n        string totalCurrencyCode)", text);
+        Assert.Contains("public decimal TotalAmount { get; init; }", text);
+        Assert.Contains("public string TotalCurrencyCode { get; init; }", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
         Assert.DoesNotContain("Money", text);
         Assert.DoesNotContain("Kernel.Values", text);
     }
@@ -58,7 +61,9 @@ public sealed class ContractEventsPrecisionTests
                 IsIntegrationEvent: true),
             "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    decimal? TotalAmount,\n    string? TotalCurrencyCode) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("        decimal? totalAmount,\n        string? totalCurrencyCode)", text);
+        Assert.Contains("public decimal? TotalAmount { get; init; }", text);
+        Assert.Contains("public string? TotalCurrencyCode { get; init; }", text);
         Assert.DoesNotContain("Money", text);
     }
 
@@ -84,7 +89,8 @@ public sealed class ContractEventsPrecisionTests
             "Library.Lending.Contracts.Loans.Events");
 
         Assert.Contains("using Library.Kernel.Values;", text);
-        Assert.Contains("    Money Total) : IEvent\n", text);
+        Assert.Contains("public LoanBorrowedModuleEvent(Money total)", text);
+        Assert.Contains("public Money Total { get; init; }", text);
     }
 
     /// <summary>The From factory of an integration event reads a translated money field as its amount and currency pair.</summary>
@@ -140,7 +146,7 @@ public sealed class ContractEventsPrecisionTests
         Assert.Contains("            domainEvent.Total?.Amount,\n            domainEvent.Total?.Currency);", text);
     }
 
-    /// <summary>A money field inside a nested object of an integration event renders as primitives inside the standalone payload record, and the event record names that payload type unqualified.</summary>
+    /// <summary>A money field inside a nested object of an integration event renders as primitives inside the standalone payload class, and the event class names that payload type unqualified.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void IntegrationEventNestedMoneyFieldExpandsInsideNestedRecord()
@@ -169,14 +175,20 @@ public sealed class ContractEventsPrecisionTests
             IsIntegrationEvent: true);
         var text = ContractEventsRenderer.RenderDotnet(contractEvent, "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public LoanBorrowedIntegrationEvent(LoanBorrowedIntegrationEventBorrower borrower)", text);
         Assert.DoesNotContain("Money", text);
         Assert.DoesNotContain("record Borrower", text);
 
         var payload = Assert.Single(ContractEventsRenderer.PayloadFilesOf(contractEvent, "Library.Lending.Contracts.Loans.Events"));
 
         Assert.Equal("LoanBorrowedIntegrationEventBorrower", payload.TypeName);
-        Assert.Contains("public sealed record LoanBorrowedIntegrationEventBorrower(\n    string DisplayName,\n    decimal TotalAmount,\n    string TotalCurrencyCode);", payload.Content);
+        Assert.Contains("/// <summary>One borrower entry carried by LoanBorrowedIntegrationEvent.</summary>", payload.Content);
+        Assert.Contains("/// <implements>integration-event/lending.loan-borrowed#payload</implements>", payload.Content);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEventBorrower\n{", payload.Content);
+        Assert.Contains("        string displayName,\n        decimal totalAmount,\n        string totalCurrencyCode)", payload.Content);
+        Assert.Contains("public decimal TotalAmount { get; init; }", payload.Content);
+        Assert.Contains("public string TotalCurrencyCode { get; init; }", payload.Content);
+        Assert.DoesNotContain("sealed record", payload.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("Money", payload.Content);
     }
 
@@ -358,7 +370,8 @@ public sealed class ContractEventsPrecisionTests
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
-        Assert.Contains("    decimal TotalAmount,\n    string TotalCurrencyCode) : IEvent, IIntegrationEvent\n", file.Content);
+        Assert.Contains("        decimal totalAmount,\n        string totalCurrencyCode)", file.Content);
+        Assert.Contains("public decimal TotalAmount { get; init; }", file.Content);
         Assert.DoesNotContain("Money", file.Content);
         Assert.DoesNotContain("Kernel.Values", file.Content);
     }
@@ -370,7 +383,7 @@ public sealed class ContractEventsPrecisionTests
     {
         var text = RenderTextTranslation("string", "LoanId");
 
-        Assert.Contains("    string LoanId) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public LoanBorrowedIntegrationEvent(string loanId)", text);
         Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId.Value.ToString());", text);
         Assert.DoesNotContain("domainEvent.LoanId,", text);
         Assert.DoesNotContain("domainEvent.LoanId)", text);
@@ -453,7 +466,7 @@ public sealed class ContractEventsPrecisionTests
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
-        Assert.Contains("    string LoanId,\n    string OwnerId,\n    string Note) : IEvent, IIntegrationEvent\n", file.Content);
+        Assert.Contains("        string loanId,\n        string ownerId,\n        string note)", file.Content);
         Assert.Contains("            domainEvent.LoanId.Value.ToString(),\n            domainEvent.OwnerId.ToString(),\n            domainEvent.Note);", file.Content);
         Assert.DoesNotContain("domainEvent.LoanId,", file.Content);
         Assert.DoesNotContain("domainEvent.OwnerId,", file.Content);

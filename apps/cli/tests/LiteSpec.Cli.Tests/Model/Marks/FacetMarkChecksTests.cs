@@ -111,7 +111,7 @@ public sealed class FacetMarkChecksTests
         Assert.Contains(findings, finding => finding.Code == "mark-missing" && finding.Message.Contains("UnmarkedValidator", StringComparison.Ordinal));
     }
 
-    /// <summary>Module Entry Carrying Its Module Passes, Another Kind Carrying It Reports Unknown.</summary>
+    /// <summary>Module Entry Carrying Its Module Passes, A Bare Module Part Reports Unknown, And A Wiring Module Part Passes.</summary>
     /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
     [Fact]
     public void ModuleEntryPassesAndOtherKindsFailOnModuleMark()
@@ -119,13 +119,15 @@ public sealed class FacetMarkChecksTests
         using var temp = TestCli.Temp("marks");
         var model = FacetModel(temp.Path);
         model.Code.Elements.Add(Element(CodeKind.ModuleEntry, "BookingModule", ProductFile(temp.Path, "Booking", "BookingModule.cs"), "module/booking"));
-        model.Code.Elements.Add(Element(CodeKind.Technical, "BookingModuleLookalike", ProductFile(temp.Path, "Booking", "BookingModuleLookalike.cs"), "module/booking"));
+        model.Code.Elements.Add(Element(CodeKind.ModulePart, "BookingModuleLookalike", ProductFile(temp.Path, "Booking", "BookingModuleLookalike.cs"), "module/booking"));
+        model.Code.Elements.Add(Element(CodeKind.ModulePart, "BookingWiringPart", ProductFile(temp.Path, "Booking", "BookingWiringPart.cs"), "module/booking", "wiring"));
         model.Code.Elements.Add(Element(CodeKind.ModuleEntry, "UnmarkedModule", ProductFile(temp.Path, "Booking", "UnmarkedModule.cs"), null));
 
         var findings = Checker.Check(model).Findings;
 
         Assert.DoesNotContain(findings, finding => (finding.Code is "mark-missing" or "mark-unknown") && finding.Message.Contains("BookingModule'", StringComparison.Ordinal));
         Assert.Contains(findings, finding => finding.Code == "mark-unknown" && finding.Subject == "module/booking" && finding.Message.Contains("BookingModuleLookalike", StringComparison.Ordinal));
+        Assert.DoesNotContain(findings, finding => finding.Code == "mark-unknown" && finding.Message.Contains("BookingWiringPart", StringComparison.Ordinal));
         Assert.Contains(findings, finding => finding.Code == "mark-missing" && finding.Message.Contains("UnmarkedModule", StringComparison.Ordinal));
     }
 

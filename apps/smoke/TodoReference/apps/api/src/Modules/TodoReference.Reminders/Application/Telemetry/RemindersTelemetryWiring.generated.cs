@@ -8,7 +8,11 @@ using System.Diagnostics;
 
 namespace TodoReference.Reminders;
 
-/// <summary>The record-tagged OpenTelemetry wiring for the reminders module: stamps use case, rules, and refusal attributes onto mediation spans and counters.</summary>
+/// <summary>The record-tagged OpenTelemetry wiring for the reminders module:
+/// stamps use case, rules, and refusal attributes onto mediation spans and counters.
+/// </summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class RemindersTelemetryWiring
 {
     /// <summary>The activity and counter attribute that names the use case record.</summary>
@@ -21,20 +25,23 @@ public static class RemindersTelemetryWiring
     public const string RefusalAttribute = "litespec.refusal";
 
     /// <summary>Every use case the records declare with its rules and refusals, by use case identifier.</summary>
-    public static readonly IReadOnlyDictionary<string, RemindersUseCaseTelemetry> All = new Dictionary<string, RemindersUseCaseTelemetry>(StringComparer.Ordinal)
+    public static readonly IReadOnlyDictionary<string, RemindersUseCaseTelemetry> All =
+        new Dictionary<string, RemindersUseCaseTelemetry>(StringComparer.Ordinal)
     {
         ["use-case/reminders.schedule-reminder"] = new RemindersUseCaseTelemetry("use-case/reminders.schedule-reminder", "", "not-found"),
         ["use-case/reminders.send-due-reminders"] = new RemindersUseCaseTelemetry("use-case/reminders.send-due-reminders", "", ""),
         ["use-case/reminders.sync-reminder-inbox"] = new RemindersUseCaseTelemetry("use-case/reminders.sync-reminder-inbox", "", ""),
     };
 
-    /// <summary>Returns the telemetry metadata the records state for a use case, or <see langword="null"/> when the use case is unknown.</summary>
+    /// <summary>Returns the telemetry metadata the records state for a use case, or
+    /// <see langword="null"/> when the use case is unknown.</summary>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <returns>The telemetry metadata, or <see langword="null"/>.</returns>
     public static RemindersUseCaseTelemetry? Find(string useCaseId) =>
         All.TryGetValue(useCaseId, out var telemetry) ? telemetry : null;
 
-    /// <summary>Stamps the use case, rules, and refusal attributes onto a mediation activity, so the span carries the record identifiers.</summary>
+    /// <summary>Stamps the use case, rules, and refusal attributes onto a mediation activity,
+    /// so the span carries the record identifiers.</summary>
     /// <param name="activity">The activity to tag, or <see langword="null"/> when no listener observes it.</param>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <param name="refusal">The refusal code the result carries, or <see langword="null"/> when none applies.</param>
@@ -63,7 +70,8 @@ public static class RemindersTelemetryWiring
         return activity;
     }
 
-    /// <summary>Builds the counter tags that stamp a mediation measurement with the use case, its rules, and the refusal when one is named.</summary>
+    /// <summary>Builds the counter tags that stamp a mediation measurement with the use case,
+    /// its rules, and the refusal when one is named.</summary>
     /// <param name="useCaseId">The use case record identifier.</param>
     /// <param name="refusal">The refusal code the result carries, or <see langword="null"/> when none applies.</param>
     /// <returns>The tag list carrying the record identifiers.</returns>

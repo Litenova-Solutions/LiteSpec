@@ -8,7 +8,8 @@ using System.Collections.Generic;
 namespace TodoReference.Tasks.Domain.TodoLists.States;
 
 /// <summary>The transition matrix of one todo-list.</summary>
-public static class TodoListTransitions
+/// <implements>aggregate/tasks.todo-list#transitions</implements>
+internal static class TodoListTransitions
 {
 
     /// <summary>Every declared state code of the todo-list aggregate, in declaration order.</summary>

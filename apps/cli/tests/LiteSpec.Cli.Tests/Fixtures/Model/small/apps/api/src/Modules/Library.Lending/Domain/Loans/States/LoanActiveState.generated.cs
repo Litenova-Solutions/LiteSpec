@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Loans.States;
 
 /// <summary>The loan is open.</summary>
+/// <implements>aggregate/lending.loan#state</implements>
 internal sealed record LoanActiveState : LoanState
 {
     /// <inheritdoc />

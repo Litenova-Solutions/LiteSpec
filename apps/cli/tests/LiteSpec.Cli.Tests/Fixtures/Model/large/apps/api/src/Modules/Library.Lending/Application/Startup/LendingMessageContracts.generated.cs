@@ -9,6 +9,8 @@ using System.Collections.Generic;
 namespace Library.Lending;
 
 /// <summary>The generated message contracts of the lending module, in identifier order.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class LendingMessageContracts
 {
     /// <summary>Every message contract the module publishes, in identifier order.</summary>

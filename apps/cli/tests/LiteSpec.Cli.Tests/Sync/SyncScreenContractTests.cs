@@ -103,8 +103,8 @@ public sealed class SyncScreenContractTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
-        Assert.Contains("      identity: \"code\",\n", text);
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-code-list"));
+        Assert.Contains("    identity: \"code\",\n", text);
         Assert.Contains("{ name: \"code\", kind: \"text\", required: false },", text);
         Assert.Contains("{ name: \"state\", kind: \"choice\", required: false, choices: [\"Active\", \"Returned\"] },", text);
         Assert.Contains("{ name: \"state\", choices: [\"Active\", \"Returned\"] as const },", text);
@@ -267,8 +267,8 @@ public sealed class SyncScreenContractTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
-        Assert.Contains("      read: \"use-case/lending.read-loan\",\n      identity: \"loanId\",\n", text);
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-copy-record"));
+        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loanId\",\n", text);
         Assert.Contains("{ name: \"dueDate\", kind: \"date\" },", text);
         Assert.Contains("{ name: \"state\", kind: \"status\" },", text);
         Assert.DoesNotContain("read: \"use-case/lending.list-loan-copies\"", text);
@@ -427,8 +427,8 @@ public sealed class SyncScreenContractTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
-        Assert.Contains("      read: \"use-case/lending.read-loan\",\n      identity: \"loanId\",\n", text);
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-record"));
+        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loanId\",\n", text);
         Assert.DoesNotContain("read: \"use-case/lending.read-loan-receipt\"", text);
         Assert.DoesNotContain("read: \"use-case/lending.read-loan-history\"", text);
     }
@@ -552,10 +552,10 @@ public sealed class SyncScreenContractTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
-        var reportsAt = text.IndexOf("    reports: [", StringComparison.Ordinal);
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-report"));
+        var reportsAt = text.IndexOf("  reports: [", StringComparison.Ordinal);
 
-        Assert.Contains("    report: {\n      query: \"use-case/lending.reader-loan-report\",\n", text);
+        Assert.Contains("  report: {\n    query: \"use-case/lending.reader-loan-report\",\n", text);
         Assert.Contains("{ name: \"readerId\", kind: \"id\", required: true, identifies: \"actor/reader\" },", text);
         Assert.Contains("{ name: \"daysOverdue\", kind: \"quantity\" },", text);
         Assert.True(reportsAt >= 0, "The reports array renders.");
@@ -582,10 +582,10 @@ public sealed class SyncScreenContractTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
-        var formsAt = text.IndexOf("    forms: [", StringComparison.Ordinal);
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-actions"));
+        var formsAt = text.IndexOf("  forms: [", StringComparison.Ordinal);
 
-        Assert.Contains("    form: {\n      command: \"use-case/lending.return-copy\",\n", text);
+        Assert.Contains("  form: {\n    command: \"use-case/lending.return-copy\",\n", text);
         Assert.True(formsAt >= 0, "The forms array renders.");
         Assert.True(
             text.IndexOf("use-case/lending.return-copy", formsAt, StringComparison.Ordinal)
@@ -621,8 +621,8 @@ public sealed class SyncScreenContractTests
 
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
 
-        var text = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
-        Assert.Contains("    workbench: {", text);
+        var text = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-review"));
+        Assert.Contains("  workbench: {", text);
         Assert.Contains("command: \"use-case/lending.extend-loan\",", text);
         Assert.Contains("command: \"use-case/lending.return-copy\",", text);
         Assert.Contains("{ name: \"extend\", label: \"Extend\", offers: [\"use-case/lending.extend-loan\"] as const },", text);
@@ -720,7 +720,7 @@ public sealed class SyncScreenContractTests
         var result = TestCli.Run("sync", "--root", temp.Path);
 
         Assert.Equal(0, result.Status);
-        var contracts = File.ReadAllText(SyncCommandTests.ScreenContractsFile(temp.Path));
+        var contracts = File.ReadAllText(ScreenModuleFile(temp.Path, "loan-ledger"));
         Assert.Contains("\"screen/library-app.loan-ledger\"", contracts);
         Assert.Contains("read: \"use-case/lending.read-loan-ledger\"", contracts);
         Assert.Contains("identity: \"loanCode\"", contracts);
@@ -839,7 +839,14 @@ public sealed class SyncScreenContractTests
         Assert.Contains("export function screen(id: ScreenId)", records);
     }
 
-    /// <summary>The split screen contract files carry each screen contract in its own module, with the barrel assembling the screens map and the shared module holding the shared types.</summary>
+    /// <summary>The per-screen contract module sync writes for one screen of the library app frontend, which carries the screen body the barrel assembles.</summary>
+    /// <param name="root">The prepared fixture folder.</param>
+    /// <param name="screenName">The screen record name after the library-app entry point prefix.</param>
+    /// <returns>The absolute path of the per-screen contract module.</returns>
+    private static string ScreenModuleFile(string root, string screenName) =>
+        Path.Combine(root, "apps", "web", "src", "lib", "app", "screen-contracts", $"library-app-{screenName}.generated.ts");
+
+    /// <summary>Sync writes the split screen contract files to disk: each screen contract in its own module, with the barrel assembling the screens map and the shared module holding the shared types.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void SplitScreenContractFilesCarryEachScreenContract()
@@ -906,19 +913,16 @@ public sealed class SyncScreenContractTests
 
         var model = ModelBuilder.Build(ConsumerConfig.Load(temp.Path));
         var frontend = model.Config.Frontends.First(candidate => candidate.Platform == "svelte");
-        var errors = new List<string>();
-        var contracts = SyncPlan.ScreenContracts(model, frontend, errors);
-        var files = ScreenContractsRenderer.RenderFiles(contracts, SyncPlan.EntryPointFormatsOf(model, frontend));
 
-        Assert.Empty(errors);
-        var barrel = Assert.Single(files, file => file.RelativePath == "screen-contracts.generated.ts");
-        var shared = Assert.Single(files, file => file.RelativePath == "screen-contracts/shared.generated.ts");
-        var detail = Assert.Single(files, file => file.RelativePath == "screen-contracts/library-app-loan-record.generated.ts");
-        Assert.Contains("\"screen/library-app.loan-record\": libraryAppLoanRecordContract,", barrel.Content);
-        Assert.Contains("export type ScreenId = keyof typeof screens;", shared.Content);
-        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loanId\",", detail.Content);
-        Assert.Contains("{ name: \"dueDate\", kind: \"date\" },", detail.Content);
-        Assert.Contains("export type LoanRecordDetail = Record<typeof libraryAppLoanRecordContract[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", detail.Content);
-        Assert.DoesNotContain("read: \"use-case/lending.read-loan\"", barrel.Content);
+        var barrel = File.ReadAllText(Path.Combine(frontend.FrameRoot, "screen-contracts.generated.ts"));
+        var shared = File.ReadAllText(Path.Combine(frontend.FrameRoot, "screen-contracts", "shared.generated.ts"));
+        var detail = File.ReadAllText(Path.Combine(frontend.FrameRoot, "screen-contracts", "library-app-loan-record.generated.ts"));
+        Assert.Contains("\"screen/library-app.loan-record\": libraryAppLoanRecordContract,", barrel);
+        Assert.Contains("export type ScreenId = keyof typeof screens;", shared);
+        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loanId\",", detail);
+        Assert.Contains("{ name: \"dueDate\", kind: \"date\" },", detail);
+        Assert.Contains("export type LoanRecordDetail = Record<typeof libraryAppLoanRecordContract[\"detail\"][\"facts\"][number][\"name\"], TemplateValue>;", detail);
+        Assert.DoesNotContain("read: \"use-case/lending.read-loan\"", barrel);
+        Assert.All([barrel, shared, detail], text => Assert.Contains("/** @implements screen/library-app.loan-record */", text));
     }
 }

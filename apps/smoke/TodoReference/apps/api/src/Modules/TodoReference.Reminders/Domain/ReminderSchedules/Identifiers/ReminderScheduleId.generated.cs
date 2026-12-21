@@ -9,6 +9,7 @@ using TodoReference.Kernel.Values;
 namespace TodoReference.Reminders.Domain.ReminderSchedules.Identifiers;
 
 /// <summary>The identifier of the reminder-schedule aggregate.</summary>
+/// <implements>aggregate/reminders.reminder-schedule#identifier</implements>
 public readonly record struct ReminderScheduleId : ITypedId, IParsable<ReminderScheduleId>
 {
     private ReminderScheduleId(Guid value)

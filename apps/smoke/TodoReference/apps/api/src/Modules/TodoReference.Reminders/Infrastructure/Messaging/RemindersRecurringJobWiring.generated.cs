@@ -13,27 +13,63 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 using TodoReference.Reminders.Application.Jobs.SendDueReminders;
 using TodoReference.Reminders.Application.UseCases.ReminderSchedules.SendDueReminders.Inputs;
 
 namespace TodoReference.Reminders;
 
 /// <summary>The generated recurring job wiring of the reminders module: its failure policies, job policies, and job registrations.</summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class RemindersRecurringJobWiring
 {
     /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<RemindersReactionFailurePolicyEntry> ReactionFailurePolicies = new List<RemindersReactionFailurePolicyEntry>
+    public static readonly IReadOnlyList<RemindersReactionFailurePolicyEntry> ReactionFailurePolicies =
+        new List<RemindersReactionFailurePolicyEntry>
     {
-        new RemindersReactionFailurePolicyEntry("job/reminders.send-due-reminders", "job", "retry", 3, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(15), "exponential", "dead-letter", TimeSpan.FromDays(1), "Alert operations and allow manual replay.", "entry-point/todo-web", null),
-        new RemindersReactionFailurePolicyEntry("job/reminders.sync-reminder-inbox", "job", "retry", 3, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5), "exponential", "dead-letter", TimeSpan.FromDays(1), "Inspect failed batches and replay.", "entry-point/todo-web", null),
-        new RemindersReactionFailurePolicyEntry("reaction/reminders.schedule-reminder-on-todo-item-added", "reaction", "retry", 3, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(15), "exponential", "dead-letter", TimeSpan.FromDays(1), "Record the dead-lettered event and allow manual replay.", "entry-point/todo-web", null),
+        new RemindersReactionFailurePolicyEntry(
+            "job/reminders.send-due-reminders",
+            "job",
+            "retry",
+            3,
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromMinutes(15),
+            "exponential",
+            "dead-letter",
+            TimeSpan.FromDays(1),
+            "Alert operations and allow manual replay.",
+            "entry-point/todo-web",
+            null),
+        new RemindersReactionFailurePolicyEntry(
+            "job/reminders.sync-reminder-inbox",
+            "job",
+            "retry",
+            3,
+            TimeSpan.FromSeconds(30),
+            TimeSpan.FromMinutes(5),
+            "exponential",
+            "dead-letter",
+            TimeSpan.FromDays(1),
+            "Inspect failed batches and replay.",
+            "entry-point/todo-web",
+            null),
+        new RemindersReactionFailurePolicyEntry(
+            "reaction/reminders.schedule-reminder-on-todo-item-added",
+            "reaction",
+            "retry",
+            3,
+            TimeSpan.FromMinutes(1),
+            TimeSpan.FromMinutes(15),
+            "exponential",
+            "dead-letter",
+            TimeSpan.FromDays(1),
+            "Record the dead-lettered event and allow manual replay.",
+            "entry-point/todo-web",
+            null),
     };
 
     /// <summary>Every recurring job schedule and lease policy declared for the module, in identifier order.</summary>

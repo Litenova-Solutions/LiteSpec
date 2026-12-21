@@ -15,8 +15,17 @@ namespace __NAMESPACE__.Health.Infrastructure.Persistence.HealthChecks;
 
 /// <summary>The generated EF Core repository of the health-check aggregate (aggregate/health.health-check).</summary>
 /// <implements>aggregate/health.health-check#repository</implements>
-internal sealed class EfCoreHealthCheckRepository(HealthDbContext dbContext) : IHealthCheckRepository
+internal sealed class EfCoreHealthCheckRepository : IHealthCheckRepository
 {
+    private readonly HealthDbContext _dbContext;
+
+    /// <summary>Creates a new <see cref="EfCoreHealthCheckRepository"/>.</summary>
+    /// <param name="dbContext">The module DbContext the repository loads and stages through.</param>
+    public EfCoreHealthCheckRepository(HealthDbContext dbContext)
+    {
+        _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
+    }
+
     /// <summary>Finds one stored aggregate by its identity as a detached read for writing.</summary>
     /// <typeparam name="T">The stored aggregate type.</typeparam>
     /// <param name="id">The identity of the stored aggregate.</param>
@@ -25,7 +34,7 @@ internal sealed class EfCoreHealthCheckRepository(HealthDbContext dbContext) : I
     private Task<T?> FindLocal<T>(object id, CancellationToken cancellationToken = default)
         where T : class
     {
-        return dbContext.LoadForWriteAsync<T>(id, cancellationToken);
+        return _dbContext.LoadForWriteAsync<T>(id, cancellationToken);
     }
 
     /// <summary>Loads one health-check by its identity, refusing an unknown one.</summary>
@@ -48,7 +57,7 @@ internal sealed class EfCoreHealthCheckRepository(HealthDbContext dbContext) : I
     /// <exception cref="HealthCheckNotFoundDomainException">No health-check carries the identity inside the tenant.</exception>
     public async Task<HealthCheck> GetByIdAsync(Guid tenantId, HealthCheckId id, CancellationToken cancellationToken = default)
     {
-        var healthCheck = await dbContext.LoadForWriteAsync<HealthCheck>(tenantId, id, cancellationToken).ConfigureAwait(false);
+        var healthCheck = await _dbContext.LoadForWriteAsync<HealthCheck>(tenantId, id, cancellationToken).ConfigureAwait(false);
 
         return healthCheck ?? throw new HealthCheckNotFoundDomainException();
     }
@@ -69,7 +78,7 @@ internal sealed class EfCoreHealthCheckRepository(HealthDbContext dbContext) : I
     /// <returns>The stored health-check, or null when no row carries the identity inside the tenant.</returns>
     public async Task<HealthCheck?> FindByIdAsync(Guid tenantId, HealthCheckId id, CancellationToken cancellationToken = default)
     {
-        return await dbContext.LoadForWriteAsync<HealthCheck>(tenantId, id, cancellationToken).ConfigureAwait(false);
+        return await _dbContext.LoadForWriteAsync<HealthCheck>(tenantId, id, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stages a new or changed health-check for the pipeline commit.</summary>
@@ -77,7 +86,7 @@ internal sealed class EfCoreHealthCheckRepository(HealthDbContext dbContext) : I
     public void Store(HealthCheck healthCheck)
     {
         ArgumentNullException.ThrowIfNull(healthCheck);
-        dbContext.StageHybrid(healthCheck);
+        _dbContext.StageHybrid(healthCheck);
     }
 
     /// <summary>Erases every health-check of one workspace from the hybrid store.</summary>
@@ -86,6 +95,6 @@ internal sealed class EfCoreHealthCheckRepository(HealthDbContext dbContext) : I
     /// <returns>The number of aggregates removed.</returns>
     public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)
     {
-        return await dbContext.EraseWorkspaceAsync<HealthCheck>(workspaceId, cancellationToken).ConfigureAwait(false);
+        return await _dbContext.EraseWorkspaceAsync<HealthCheck>(workspaceId, cancellationToken).ConfigureAwait(false);
     }
 }

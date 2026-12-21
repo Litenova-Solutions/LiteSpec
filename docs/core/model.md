@@ -106,7 +106,7 @@ Placement is the choice of where a record lives. Ten principles place every reco
 - **One identifier.** The identifier is short, unique in its record type, and what every link and citation uses. Placement shows as the folder path and the `module` field, with no second name beside it.
 - **One name per module in every layer and in code.** `behavior/modules/finance/`, the backend source trees, the test projects, and the frontend modules all use the declared module name.
 - **Code and tests follow the identifier.** The folder and namespace of code and tests that mark a record match that record's identifier and module.
-- **Computed stays computed.** Proof and the generated folders hold no authored records.
+- **Computed stays computed.** Proof and generated files hold no authored records, and no module root holds a `Generated/` folder.
 - **The folder holds the content, the link names the reason.** A record nests under another record only when its whole content lies within that record, as a requirement lies within its feature. A record whose content spans several records sits at the lowest scope node that holds all of it. It names the record it exists for in a link field.
 
 ### The Placement Table
@@ -637,13 +637,15 @@ A development seed or fixture names each cast entry it uses with a `seeds` mark:
 
 ### Where Code and Tests Sit
 
-Backend code follows the module layout: one `Generated/` folder holding only sealed generated module-level files, one `Domain/` folder holding one folder per aggregate in the plural, one `ReadModels/` folder holding one folder per read model, one `Ports/` folder holding one folder per driven port, and the `Application/`, `Infrastructure/`, `WebApi/`, and `Mcp/` folders, in one tree. The `Application/` folder holds `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, and `Startup/`, each omitted when empty, and no `Contexts/` folder.
+Backend code follows the module layout with no `Generated/` folder at a module root, the generated entry partial at the root beside the hook file and module wiring in their architectural homes, one `Domain/` folder holding one folder per aggregate in the plural, one `ReadModels/` folder holding one folder per read model, one `Ports/` folder holding one folder per driven port, and the `Application/`, `Infrastructure/`, `WebApi/`, and `Mcp/` folders, in one tree. The `Application/` folder holds `UseCases/`, `Reactions/`, `Jobs/`, `Processes/`, `Notifications/`, `Settings/`, and `Startup/`, each omitted when empty, and no `Contexts/` folder.
+
+Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` folders are flat and generated-only with zero subfolders and zero handwritten files, and generated data carriers are standalone `sealed class` files with explicit constructors, documented `{ get; init; }` properties, and zero nested types. A `Hosts/{Host}/` folder holds only its declared capability subfolders with files only inside each subfolder, and `apps/web/src/lib/components/product/` holds one level of kebab-case feature folders with files only inside each folder.
 
 The layout mirrors the records, so the folder of a file already says which record it serves. The namespace and folder of a type that marks a record match the record's identifier and module. A handler marking `use-case/finance.request-payout` sits in `{Product}/Finance/Application/UseCases/Payouts/RequestPayout/`.
 
 Tests mirror the code they prove, with the same check: a test marking a scenario sits under the folder path of the scenario's use case, so acceptance tests mirror `{Module}/{Aggregates}/{UseCase}/`.
 
-Frontend code follows the [user interface information architecture](ui-ia.md): module folders take the declared module names, and routes group by entry point.
+Frontend code follows the [user interface information architecture](ui-ia.md): module folders take the declared module names, and routes group by entry point. The folder `apps/web/src/lib/components/product/` holds one level of kebab-case feature folders with files only inside each folder and no deeper nesting.
 
 One check owns this comparison, so each drift is reported once.
 

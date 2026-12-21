@@ -7,5 +7,16 @@ using Library.Lending.Domain.Holds.Identifiers;
 namespace Library.Lending.Application.UseCases.Holds.CancelHold;
 
 /// <summary>The parsed, strongly typed inputs of Cancel hold.</summary>
-/// <param name="HoldId">The parsed hold id value.</param>
-internal sealed record CancelHoldParsed(HoldId HoldId);
+/// <implements>use-case/lending.cancel-hold#parsed</implements>
+internal sealed class CancelHoldParsed
+{
+    /// <summary>Creates a new <see cref="CancelHoldParsed"/>.</summary>
+    /// <param name="holdId">The waiting hold the reader cancels.</param>
+    public CancelHoldParsed(HoldId holdId)
+    {
+        HoldId = holdId;
+    }
+
+    /// <summary>The waiting hold the reader cancels.</summary>
+    public HoldId HoldId { get; init; }
+}

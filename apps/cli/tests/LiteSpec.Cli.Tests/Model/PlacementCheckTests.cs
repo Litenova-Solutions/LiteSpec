@@ -1243,7 +1243,7 @@ public sealed class PlacementCheckTests
         using var temp = TestCli.Temp("placement");
         var model = PlacementModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Events", "LoanBorrowedDomainEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedDomainEvent");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanCopyNotAvailableDomainException");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanCopyNotAvailableDomainException.generated.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanCopyNotAvailableDomainException");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
 
         Assert.Empty(Run(model));

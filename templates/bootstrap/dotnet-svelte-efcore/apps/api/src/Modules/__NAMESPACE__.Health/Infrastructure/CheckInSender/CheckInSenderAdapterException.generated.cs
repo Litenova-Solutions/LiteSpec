@@ -8,10 +8,20 @@ namespace __NAMESPACE__.Health.Infrastructure.CheckInSender;
 
 /// <summary>A failed call to the check-in-sender external system whose outcome the caller must judge.</summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
-public sealed class CheckInSenderAdapterException(string message, string operation, Exception? innerException = null) : Exception(message, innerException)
+public sealed class CheckInSenderAdapterException : Exception
 {
+    /// <summary>Creates a new <see cref="CheckInSenderAdapterException"/> for a failed call to the check-in-sender external system.</summary>
+    /// <param name="message">The message describing the failed call.</param>
+    /// <param name="operation">The operation the failed call ran.</param>
+    /// <param name="innerException">The exception behind the failed call, or null when none stands behind it.</param>
+    public CheckInSenderAdapterException(string message, string operation, Exception? innerException = null)
+        : base(message, innerException)
+    {
+        Operation = operation;
+    }
+
     /// <summary>The operation of the check-in-sender external system the failed call ran.</summary>
-    public string Operation { get; init; } = operation;
+    public string Operation { get; init; }
 
     /// <summary>The HTTP status code the external system answered, or null when it answered none.</summary>
     public int? StatusCode { get; init; }

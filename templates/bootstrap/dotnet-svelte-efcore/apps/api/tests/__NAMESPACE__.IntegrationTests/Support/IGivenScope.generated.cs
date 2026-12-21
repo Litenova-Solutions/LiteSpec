@@ -10,6 +10,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     member, so arrangement code can only build the world it then acts on.
 /// </summary>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public interface IGivenScope<TWorld>
 {
     /// <summary>The world under arrangement: its builders, seeds, and fixtures.</summary>

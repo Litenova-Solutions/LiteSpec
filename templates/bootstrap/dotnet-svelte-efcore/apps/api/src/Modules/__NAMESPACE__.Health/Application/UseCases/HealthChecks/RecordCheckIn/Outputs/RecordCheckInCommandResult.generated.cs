@@ -7,9 +7,23 @@ using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outputs;
 
 /// <summary>Record Check-in.</summary>
-/// <param name="CheckInId">The recorded check-in.</param>
-/// <param name="State">The state code the record call left the check-in in.</param>
 /// <implements>use-case/health.record-check-in#outputs</implements>
-internal sealed record RecordCheckInCommandResult(
-    HealthCheckId CheckInId,
-    string State);
+internal sealed class RecordCheckInCommandResult
+{
+    /// <summary>Creates a new <see cref="RecordCheckInCommandResult"/>.</summary>
+    /// <param name="checkInId">The recorded check-in.</param>
+    /// <param name="state">The state code the record call left the check-in in.</param>
+    public RecordCheckInCommandResult(
+        HealthCheckId checkInId,
+        string state)
+    {
+        CheckInId = checkInId;
+        State = state;
+    }
+
+    /// <summary>The recorded check-in.</summary>
+    public HealthCheckId CheckInId { get; init; }
+
+    /// <summary>The state code the record call left the check-in in.</summary>
+    public string State { get; init; }
+}

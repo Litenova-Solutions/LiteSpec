@@ -525,23 +525,50 @@ static partial class SyncPlan
         return root + "." + SyncNaming.ModulePascal(module);
     }
 
-    /// <summary>Adds the nested record definition of every field that carries one, in field order, separated by one blank line.</summary>
-    /// <param name="lines">The output lines to append the nested records to.</param>
-    /// <param name="fields">The fields of the record holding the nested records.</param>
-    /// <param name="indent">The indentation of the nested record declarations.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested records, for the summary fallback.</param>
-    /// <param name="visibility">The visibility the nested records carry, matching the holding record.</param>
-    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every nested field parameter for JSONB stability.</param>
+    /// <summary>Adds the hoisted nested field types of every field that carries one, in depth-first field order, separated by one blank line: each type renders as a standalone top-level sealed class at the given indentation, and the types its own fields carry follow it as siblings at the same indentation, so no generated file declares a nested type at any depth.</summary>
+    /// <param name="lines">The output lines to append the hoisted types to.</param>
+    /// <param name="fields">The fields of the record holding the nested types.</param>
+    /// <param name="indent">The indentation of the hoisted type declarations.</param>
+    /// <param name="ownerName">The simple name of the record holding the nested types, for the summary fallback.</param>
+    /// <param name="visibility">The visibility the hoisted types carry, matching the holding record.</param>
+    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every property of each hoisted type for JSONB stability.</param>
+    /// <param name="recordId">The identifier of the record the hoisted types belong to, carrying their trace mark, or null when no mark is stated.</param>
+    /// <param name="traceFacet">The trace mark facet of the hoisted types, such as <c>payload</c> or <c>row</c>, or null for a bare record mark.</param>
     internal static void AddNestedFieldRecords(
         List<string> lines,
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
         string indent,
         string ownerName,
         string visibility,
-        bool emitJsonAttributes = false)
+        bool emitJsonAttributes = false,
+        string? recordId = null,
+        string? traceFacet = null)
     {
         var emitted = 0;
+        AddNestedFieldRecords(lines, fields, indent, ownerName, visibility, emitJsonAttributes, recordId, traceFacet, ref emitted);
+    }
 
+    /// <summary>Adds the hoisted nested field types of a set of fields at one indentation, recursing into the types they carry at the same indentation so deeper types become siblings of their holders, never nested types inside them.</summary>
+    /// <param name="lines">The output lines to append the hoisted types to.</param>
+    /// <param name="fields">The fields of the record holding the nested types.</param>
+    /// <param name="indent">The indentation of the hoisted type declarations.</param>
+    /// <param name="ownerName">The simple name of the record holding the nested types, for the summary fallback.</param>
+    /// <param name="visibility">The visibility the hoisted types carry, matching the holding record.</param>
+    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every property of each hoisted type for JSONB stability.</param>
+    /// <param name="recordId">The identifier of the record the hoisted types belong to, carrying their trace mark, or null when no mark is stated.</param>
+    /// <param name="traceFacet">The trace mark facet of the hoisted types, or null for a bare record mark.</param>
+    /// <param name="emitted">The count of hoisted types already emitted, updated in place so siblings stay separated by one blank line across recursion.</param>
+    private static void AddNestedFieldRecords(
+        List<string> lines,
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string indent,
+        string ownerName,
+        string visibility,
+        bool emitJsonAttributes,
+        string? recordId,
+        string? traceFacet,
+        ref int emitted)
+    {
         foreach (var field in fields)
         {
             if (field.NestedFields is null || field.NestedTypeName is null)
@@ -554,69 +581,120 @@ static partial class SyncPlan
                 lines.Add("");
             }
 
-            AddNestedFieldRecord(lines, field, indent, ownerName, visibility, emitJsonAttributes);
+            AddNestedFieldRecord(lines, field, indent, ownerName, visibility, emitJsonAttributes, recordId, traceFacet);
+            AddNestedFieldRecords(lines, field.NestedFields, indent, field.NestedTypeName, visibility, emitJsonAttributes, recordId, traceFacet, ref emitted);
         }
     }
 
-    /// <summary>Adds one nested record definition: its summary and one positional parameter per nested field, with its own nested records inside it when a field carries one.</summary>
-    /// <param name="lines">The output lines to append the nested record to.</param>
-    /// <param name="field">The field carrying the nested record.</param>
-    /// <param name="indent">The indentation of the nested record declaration.</param>
-    /// <param name="ownerName">The simple name of the record holding the nested record, for the summary fallback.</param>
-    /// <param name="visibility">The visibility the nested record carries, matching the holding record.</param>
-    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every nested field parameter for JSONB stability.</param>
+    /// <summary>Adds one hoisted nested field type as a standalone sealed class: its summary, its trace mark when a record is stated, an explicit constructor with one documented parameter per carried field, and one documented init property per carried field. The types its fields carry are emitted by the caller as siblings at the same indentation, never inside this type.</summary>
+    /// <param name="lines">The output lines to append the hoisted type to.</param>
+    /// <param name="field">The field carrying the nested type.</param>
+    /// <param name="indent">The indentation of the hoisted type declaration.</param>
+    /// <param name="ownerName">The simple name of the record holding the nested type, for the summary fallback.</param>
+    /// <param name="visibility">The visibility the hoisted type carries, matching the holding record.</param>
+    /// <param name="emitJsonAttributes">When true, emits explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes on every property for JSONB stability.</param>
+    /// <param name="recordId">The identifier of the record the hoisted type belongs to, carrying its trace mark, or null when no mark is stated.</param>
+    /// <param name="traceFacet">The trace mark facet of the hoisted type, such as <c>payload</c> or <c>row</c>, or null for a bare record mark.</param>
     private static void AddNestedFieldRecord(
         List<string> lines,
         DomainEventsRenderer.DomainEventField field,
         string indent,
         string ownerName,
         string visibility,
-        bool emitJsonAttributes = false)
+        bool emitJsonAttributes = false,
+        string? recordId = null,
+        string? traceFacet = null)
     {
         var summary = field.Meaning is { Length: > 0 } meaning
             ? meaning
-            : $"{field.NestedTypeName} of {ownerName}.";
+            : $"One {HumanizedSingularNestedFieldName(field.Name)} entry carried by {ownerName}.";
         var children = field.NestedFields ?? [];
+        IReadOnlyList<string> traceMarks = recordId is { Length: > 0 }
+            ? [SyncNaming.ImplementsLine(recordId, traceFacet)]
+            : [];
 
-        lines.AddRange(SyncNaming.XmlDocLines(summary, indent));
-
-        if (children.Count == 0)
-        {
-            lines.Add($"{indent}{visibility} sealed record {field.NestedTypeName};");
-            return;
-        }
-
-        var hasNested = children.Any(child => child.NestedFields is not null);
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-
-        lines.Add($"{indent}{visibility} sealed record {field.NestedTypeName}(");
-
-        for (var index = 0; index < children.Count; index++)
-        {
-            var child = children[index];
-            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(child.Name), taken);
-            var comma = index + 1 < children.Count
-                ? ","
-                : hasNested ? ")" : ");";
-
-            if (emitJsonAttributes)
-            {
-                var jsonName = SyncNaming.EscapeLiteral(child.Name);
-                lines.Add($"{indent}    [property: JsonPropertyName(\"{jsonName}\"), JsonInclude] {child.CSharpType} {parameter}{comma}");
-            }
-            else
-            {
-                lines.Add($"{indent}    {child.CSharpType} {parameter}{comma}");
-            }
-        }
-
-        if (hasNested)
-        {
-            lines.Add($"{indent}{{");
-            AddNestedFieldRecords(lines, children, indent + "    ", field.NestedTypeName ?? ownerName, visibility, emitJsonAttributes);
-            lines.Add($"{indent}}}");
-        }
+        lines.AddRange(SyncNaming.RenderDataClass(
+            new SyncNaming.DataClassSpec(
+                visibility,
+                field.NestedTypeName!,
+                summary,
+                traceMarks,
+                NestedFieldPropertiesOf(children, emitJsonAttributes)),
+            indent));
     }
+
+    /// <summary>The documented properties of one hoisted nested field type: one property per carried field in field order, each property name deduped among its siblings, each constructor parameter in camelCase, each meaning taken from the field or composed from its humanized name when the field states none, and each carried nested type named by its hoisted type name.</summary>
+    /// <param name="fields">The fields the hoisted type carries, in record order.</param>
+    /// <param name="emitJsonAttributes">When true, every property carries explicit <c>JsonPropertyName</c> and <c>JsonInclude</c> attributes for JSONB stability.</param>
+    /// <returns>The data class properties, in field order.</returns>
+    private static List<SyncNaming.DataClassProperty> NestedFieldPropertiesOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        bool emitJsonAttributes)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var properties = new List<SyncNaming.DataClassProperty>(fields.Count);
+
+        foreach (var field in fields)
+        {
+            var propertyName = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var parameterName = SyncNaming.Camel(propertyName);
+
+            if (parameterName.Length == 0 || char.IsDigit(parameterName[0]))
+            {
+                parameterName = "_" + parameterName;
+            }
+
+            parameterName = SyncNaming.EscapeIdentifier(parameterName);
+            var meaning = field.Meaning is { Length: > 0 } fieldMeaning
+                ? fieldMeaning
+                : $"The {HumanizedNestedFieldName(field.Name)}.";
+            IReadOnlyList<string>? attributes = emitJsonAttributes
+                ? [$"[JsonPropertyName(\"{SyncNaming.EscapeLiteral(field.Name)}\")]", "[JsonInclude]"]
+                : null;
+
+            properties.Add(new SyncNaming.DataClassProperty(
+                propertyName,
+                parameterName,
+                HoistedNestedTypeOf(field),
+                meaning,
+                attributes));
+        }
+
+        return properties;
+    }
+
+    /// <summary>The rendered type of one carried field in its hoisted holder: the hoisted type name of the nested type it carries, as a list element when the field is a list of rows and with its trailing nullable mark kept, or its declared type unchanged when it carries no nested type.</summary>
+    /// <param name="field">The field to render the type of.</param>
+    /// <returns>The rendered field type text.</returns>
+    private static string HoistedNestedTypeOf(DomainEventsRenderer.DomainEventField field)
+    {
+        if (field.NestedFields is null
+            || field.NestedTypeName is not { Length: > 0 } nestedName
+            || !field.CSharpType.Contains(nestedName, StringComparison.Ordinal))
+        {
+            return field.CSharpType;
+        }
+
+        var nullable = field.CSharpType.EndsWith('?') ? "?" : "";
+
+        return field.CSharpType.Contains("IReadOnlyList<", StringComparison.Ordinal)
+            ? $"IReadOnlyList<{nestedName}>{nullable}"
+            : nestedName + nullable;
+    }
+
+    /// <summary>The field name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The field name as written.</param>
+    /// <returns>The humanized name text.</returns>
+    private static string HumanizedNestedFieldName(string name)
+    {
+        var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
+        return humanized.Length > 0 ? humanized : "value";
+    }
+
+    /// <summary>The singular field name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The list field name as written.</param>
+    /// <returns>The humanized singular name text.</returns>
+    private static string HumanizedSingularNestedFieldName(string name) => HumanizedNestedFieldName(SyncNaming.Singular(name));
 
     /// <summary>Every field of a record, with the nested fields of each object or list row field following the field that carries them.</summary>
     /// <param name="fields">The typed fields the record declares.</param>

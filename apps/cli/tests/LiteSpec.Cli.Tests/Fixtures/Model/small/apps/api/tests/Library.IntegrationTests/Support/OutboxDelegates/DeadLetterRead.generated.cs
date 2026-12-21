@@ -11,4 +11,5 @@ namespace Library.IntegrationTests.Support;
 /// <summary>Reads every dead-lettered envelope of the store as stored objects, in dead-letter order.</summary>
 /// <param name="cancellationToken">The cancellation token.</param>
 /// <returns>The dead-lettered envelopes as stored objects.</returns>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public delegate Task<IReadOnlyList<DeadLetterEnvelope<object>>> DeadLetterRead(CancellationToken cancellationToken);

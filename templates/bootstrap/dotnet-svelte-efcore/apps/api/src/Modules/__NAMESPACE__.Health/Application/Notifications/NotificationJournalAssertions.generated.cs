@@ -9,6 +9,7 @@ using __NAMESPACE__.Platform.Messaging;
 namespace __NAMESPACE__.Health.Application.Notifications;
 
 /// <summary>Structured assertions over the notification envelopes a test captured.</summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class NotificationJournalAssertions
 {
     /// <summary>Asserts exactly one captured envelope carries the template key and the deduplication key.</summary>

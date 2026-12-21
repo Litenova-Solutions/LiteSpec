@@ -13,13 +13,43 @@ namespace TodoReference.Tasks.Contracts.TodoItems.Events;
 /// <summary>Outbound integration event published with primitive fields when a todo item is added.</summary>
 /// <implements>integration-event/todo-item-added</implements>
 [MessageContract("tasks.todo-item-added", 1)]
-public sealed record TodoItemAddedIntegrationEvent(
-    string TodoItemId,
-    string TodoListId,
-    string Title,
-    int Priority,
-    DateTimeOffset OccurredAt) : IEvent, IIntegrationEvent
+public sealed class TodoItemAddedIntegrationEvent : IEvent, IIntegrationEvent
 {
+    /// <summary>Creates a new <see cref="TodoItemAddedIntegrationEvent"/>.</summary>
+    /// <param name="todoItemId">The added todo item identifier serialized as UUID string.</param>
+    /// <param name="todoListId">The parent todo list identifier serialized as UUID string.</param>
+    /// <param name="title">The todo item title.</param>
+    /// <param name="priority">The numeric priority from 1 to 5.</param>
+    /// <param name="occurredAt">The UTC timestamp when the item was added.</param>
+    public TodoItemAddedIntegrationEvent(
+        string todoItemId,
+        string todoListId,
+        string title,
+        int priority,
+        DateTimeOffset occurredAt)
+    {
+        TodoItemId = todoItemId;
+        TodoListId = todoListId;
+        Title = title;
+        Priority = priority;
+        OccurredAt = occurredAt;
+    }
+
+    /// <summary>The added todo item identifier serialized as UUID string.</summary>
+    public string TodoItemId { get; init; }
+
+    /// <summary>The parent todo list identifier serialized as UUID string.</summary>
+    public string TodoListId { get; init; }
+
+    /// <summary>The todo item title.</summary>
+    public string Title { get; init; }
+
+    /// <summary>The numeric priority from 1 to 5.</summary>
+    public int Priority { get; init; }
+
+    /// <summary>The UTC timestamp when the item was added.</summary>
+    public DateTimeOffset OccurredAt { get; init; }
+
     /// <summary>The event-type the integration event declares.</summary>
     public const string EventType = "todo-reference.tasks.todo-item-added.v1";
 
@@ -38,10 +68,10 @@ public sealed record TodoItemAddedIntegrationEvent(
     /// <summary>The name the integration event publishes.</summary>
     public string PublishedName => EventType;
 
-    /// <summary>Translates a TodoItemTodoItemAddedDomainEvent into a TodoItemAddedIntegrationEvent.</summary>
+    /// <summary>Translates a TodoItemAddedDomainEvent into a TodoItemAddedIntegrationEvent.</summary>
     /// <param name="domainEvent">The domain event to translate.</param>
     /// <returns>The TodoItemAddedIntegrationEvent carrying the translated fields.</returns>
-    internal static TodoItemAddedIntegrationEvent From(TodoItemTodoItemAddedDomainEvent domainEvent)
+    internal static TodoItemAddedIntegrationEvent From(TodoItemAddedDomainEvent domainEvent)
     {
         ArgumentNullException.ThrowIfNull(domainEvent);
 
@@ -51,5 +81,23 @@ public sealed record TodoItemAddedIntegrationEvent(
             domainEvent.Title,
             domainEvent.Priority,
             domainEvent.OccurredAt);
+    }
+
+    /// <summary>Returns a copy of this integration event carrying the supplied envelope metadata.</summary>
+    /// <param name="messageId">The deterministic message identifier.</param>
+    /// <param name="occurredAt">Optional timestamp overriding <see cref="OccurredAt"/>.</param>
+    /// <returns>A new <see cref="TodoItemAddedIntegrationEvent"/> carrying the supplied envelope metadata.</returns>
+    internal TodoItemAddedIntegrationEvent WithEnvelope(Guid messageId, DateTimeOffset? occurredAt = null)
+    {
+        return new TodoItemAddedIntegrationEvent(
+            TodoItemId,
+            TodoListId,
+            Title,
+            Priority,
+            OccurredAt)
+        {
+            MessageId = messageId,
+            OccurredAt = occurredAt ?? OccurredAt,
+        };
     }
 }

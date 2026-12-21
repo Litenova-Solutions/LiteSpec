@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Copies.States;
 
 /// <summary>The copy sits on its shelf.</summary>
+/// <implements>aggregate/lending.copy#state</implements>
 internal sealed record CopyAvailableState : CopyState
 {
     /// <inheritdoc />

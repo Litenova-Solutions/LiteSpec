@@ -12,4 +12,5 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 /// <summary>Reads the event types of every staged envelope remaining in the store.</summary>
 /// <param name="cancellationToken">The cancellation token.</param>
 /// <returns>The staged event types, one per staged envelope.</returns>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public delegate Task<IReadOnlyList<Type>> StagedTypeRead(CancellationToken cancellationToken);

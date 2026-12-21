@@ -10,10 +10,24 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoLists.CreateTodoList.Inputs;
 
 /// <summary>Create Todo List.</summary>
-/// <param name="TodoListId">The client-supplied or generated todo list identifier.</param>
-/// <param name="Title">The display title of the todo list.</param>
 /// <implements>use-case/tasks.create-todo-list#inputs</implements>
 [MessageContract("tasks.create-todo-list", 1)]
-internal sealed record CreateTodoListCommand(
-    TodoListId TodoListId,
-    string Title) : ICommand<CreateTodoListCommandResult>;
+internal sealed class CreateTodoListCommand : ICommand<CreateTodoListCommandResult>
+{
+    /// <summary>Creates a new <see cref="CreateTodoListCommand"/>.</summary>
+    /// <param name="todoListId">The client-supplied or generated todo list identifier.</param>
+    /// <param name="title">The display title of the todo list.</param>
+    public CreateTodoListCommand(
+        TodoListId todoListId,
+        string title)
+    {
+        TodoListId = todoListId;
+        Title = title;
+    }
+
+    /// <summary>The client-supplied or generated todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>The display title of the todo list.</summary>
+    public string Title { get; init; }
+}

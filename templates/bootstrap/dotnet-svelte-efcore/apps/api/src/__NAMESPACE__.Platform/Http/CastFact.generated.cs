@@ -7,5 +7,24 @@ namespace __NAMESPACE__.Platform.Http;
 
 /// <summary>One term-and-value fact a cast party carries.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal sealed record CastFact(string Term, string Value);
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class CastFact
+{
+    /// <summary>Creates a new <see cref="CastFact"/>.</summary>
+    /// <param name="term">The term of the fact.</param>
+    /// <param name="value">The value of the fact.</param>
+    public CastFact(
+        string term,
+        string value)
+    {
+        Term = term;
+        Value = value;
+    }
+
+    /// <summary>The term of the fact.</summary>
+    public string Term { get; init; }
+
+    /// <summary>The value of the fact.</summary>
+    public string Value { get; init; }
+}
 #endif

@@ -22,7 +22,7 @@ public sealed class DomainFolderCheckTests
         WriteCode(Path.Combine(loans, "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
         WriteCode(Path.Combine(loans, "States", "LoanState.cs"), "Library.Lending.Domain.Loans.States", "LoanState");
         WriteCode(Path.Combine(loans, "Events", "LoanBorrowedDomainEvent.cs"), "Library.Lending.Domain.Loans.Events", "LoanBorrowedDomainEvent");
-        WriteCode(Path.Combine(loans, "Exceptions", "LoanNotFoundDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
+        WriteCode(Path.Combine(loans, "Exceptions", "LoanNotFoundDomainException.generated.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
         WriteCode(Path.Combine(loans, "Entities", "LoanLine.cs"), "Library.Lending.Domain.Loans.Entities", "LoanLine");
         WriteCode(Path.Combine(loans, "Values", "LoanTerms.cs"), "Library.Lending.Domain.Loans.Values", "LoanTerms");
         var act = Path.Combine(loans, "UseCases", "BorrowCopy", "Loan.BorrowCopy.cs");
@@ -197,7 +197,7 @@ public sealed class DomainFolderCheckTests
     public void UseCaseFolderWithTwoMarksReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
-        var model = DomainModel(temp.Path, ReturnCopy(temp.Path));
+        var model = DomainModel(temp.Path, null, ReturnCopy(temp.Path));
         var folder = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy");
         var first = Path.Combine(folder, "Loan.BorrowCopy.cs");
         var second = Path.Combine(folder, "Loan.ReturnCopy.cs");
@@ -217,7 +217,7 @@ public sealed class DomainFolderCheckTests
     public void UseCaseFolderWithForeignMarkReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
-        var model = DomainModel(temp.Path, ReturnCopy(temp.Path));
+        var model = DomainModel(temp.Path, null, ReturnCopy(temp.Path));
         var folder = ProductDir(temp.Path, "Lending", "Domain", "Loans", "UseCases", "BorrowCopy");
         var file = Path.Combine(folder, "Loan.ReturnCopy.cs");
         WriteCode(file, "Library.Lending.Domain.Loans.UseCases.BorrowCopy", "Loan");
@@ -343,18 +343,103 @@ public sealed class DomainFolderCheckTests
         Assert.Empty(Run(model));
     }
 
-    /// <summary>Concept folders under Values report nothing.</summary>
+    /// <summary>A Values concept folder the aggregate declares in conceptGroups, holding only grouped files whose namespaces end with the concept, reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ValuesConceptFoldersReportNothing()
+    public void ValuesDeclaredConceptFolderReportsNothing()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path, """{"status": "reviewed", "conceptGroups": ["Schedule"]}""");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
+
+        Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Values concept folder past ten grouped files without a declaration reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesConceptFolderPastThresholdReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "LoanMoney.cs"), "Library.Lending.Domain.Loans.Values", "LoanMoney");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
+
+        for (var index = 1; index <= 11; index++)
+        {
+            WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", $"LoanSchedule{index:00}.cs"), "Library.Lending.Domain.Loans.Values.Schedule", $"LoanSchedule{index:00}");
+        }
 
         Assert.Empty(Run(model));
+    }
+
+    /// <summary>A Values concept folder neither declared nor past the threshold reports drift on that folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesUndeclaredConceptFolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
+        var concept = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(concept, finding.Path);
+        Assert.Contains("conceptGroups", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A flat value file beside a declared Values concept folder reports the mixed layout on that file.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesMixedFlatAndGroupedLayoutReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path, """{"status": "reviewed", "conceptGroups": ["Schedule"]}""");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var flat = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "LoanMoney.cs");
+        WriteCode(flat, "Library.Lending.Domain.Loans.Values", "LoanMoney");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(flat, finding.Path);
+        Assert.Contains("never mixed", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A value file in a Values concept folder that declares the flat Values namespace reports drift on that file.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesConceptFileWithFlatNamespaceReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path, """{"status": "reviewed", "conceptGroups": ["Schedule"]}""");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Values", "LoanSchedule");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("ending in 'Values.Schedule'", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A flat value file that declares a concept namespace reports drift on that file.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ValuesFlatFileWithConceptNamespaceReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "LoanMoney.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Values.Schedule", "LoanMoney");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("ending in 'Values'", finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>A value file that names no aggregate root prefix reports the prefix.</summary>
@@ -511,9 +596,8 @@ public sealed class DomainFolderCheckTests
     public void ValuesConceptNestedFolderReportsDrift()
     {
         using var temp = TestCli.Temp("placement");
-        var model = DomainModel(temp.Path);
+        var model = DomainModel(temp.Path, """{"status": "reviewed", "conceptGroups": ["Schedule"]}""");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "LoanTerms.cs"), "Library.Lending.Domain.Loans.Values", "LoanTerms");
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "LoanSchedule.cs"), "Library.Lending.Domain.Loans.Values.Schedule", "LoanSchedule");
         var nested = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Values", "Schedule", "Extra");
 
@@ -522,21 +606,74 @@ public sealed class DomainFolderCheckTests
         Assert.Equal(nested, finding.Path);
     }
 
-    /// <summary>Concept folders under Exceptions report nothing.</summary>
+    /// <summary>A generated exception file directly in Exceptions reports nothing.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
-    public void ExceptionsConceptFoldersReportNothing()
+    public void ExceptionsGeneratedFileReportsNothing()
     {
         using var temp = TestCli.Temp("placement");
         var model = DomainModel(temp.Path);
         WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
-        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "Limits", "LoanLimitDomainException.cs"), "Library.Lending.Domain.Loans.Exceptions.Limits", "LoanLimitDomainException");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundDomainException.generated.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
 
         Assert.Empty(Run(model));
     }
 
-    /// <summary>A lowercase folder under Exceptions reports that it names no concept.</summary>
+    /// <summary>A subfolder under Exceptions reports that Exceptions stays flat.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionsSubfolderReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundDomainException.generated.cs"), "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "Limits", "LoanLimitDomainException.generated.cs"), "Library.Lending.Domain.Loans.Exceptions.Limits", "LoanLimitDomainException");
+        var limits = ProductDir(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "Limits");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(limits, finding.Path);
+        Assert.Contains("stays flat", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A handwritten exception file in Exceptions reports that Exceptions holds generated files only.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionsHandwrittenFileReportsDrift()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+        var file = ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", "LoanNotFoundDomainException.cs");
+        WriteCode(file, "Library.Lending.Domain.Loans.Exceptions", "LoanNotFoundDomainException");
+
+        var finding = Assert.Single(Run(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Equal(file, finding.Path);
+        Assert.Contains("generated", finding.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>Thirteen handwritten exception files report thirteen generated-only findings and no ungrouped finding.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void ExceptionsManyHandwrittenFilesReportNoUngrouped()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = DomainModel(temp.Path);
+        WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Loan.cs"), "Library.Lending.Domain.Loans", "Loan");
+
+        for (var index = 1; index <= 13; index++)
+        {
+            WriteCode(ProductFile(temp.Path, "Lending", "Domain", "Loans", "Exceptions", $"LoanRefusal{index:00}DomainException.cs"), "Library.Lending.Domain.Loans.Exceptions", $"LoanRefusal{index:00}DomainException");
+        }
+
+        var findings = Run(model);
+        Assert.Equal(13, findings.Count);
+        Assert.All(findings, finding => Assert.Equal("code-placement-drift", finding.Code));
+    }
+
+    /// <summary>A lowercase folder under Exceptions reports that Exceptions stays flat.</summary>
     /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
     [Fact]
     public void ExceptionsLowercaseFolderReportsDrift()
@@ -669,9 +806,10 @@ public sealed class DomainFolderCheckTests
 
     /// <summary>A model with the modules root and the lending loan aggregate holding the borrow-copy use case.</summary>
     /// <param name="root">The fixture root folder.</param>
+    /// <param name="aggregateRaw">The raw aggregate record JSON, or null for the default reviewed status.</param>
     /// <param name="extra">The extra records the model holds.</param>
     /// <returns>The project model holding the records.</returns>
-    static ProjectModel DomainModel(string root, params LiteSpec.Cli.Model.Records.Record[] extra)
+    static ProjectModel DomainModel(string root, string? aggregateRaw = null, params LiteSpec.Cli.Model.Records.Record[] extra)
     {
         File.WriteAllText(
             Path.Combine(root, ".litespec/project.yaml"),
@@ -679,7 +817,7 @@ public sealed class DomainFolderCheckTests
         var model = new ProjectModel { Config = ConsumerConfig.Load(root) };
 
         model.Records.Add(Rec(RecordTypes.Module, "module/lending", "lending", root));
-        model.Records.Add(Rec(RecordTypes.Aggregate, "aggregate/lending.loan", "lending/loans", root));
+        model.Records.Add(Rec(RecordTypes.Aggregate, "aggregate/lending.loan", "lending/loans", root, aggregateRaw ?? """{"status": "reviewed"}"""));
         model.Records.Add(Rec(RecordTypes.UseCase, "use-case/lending.borrow-copy", "lending/loans/use-case/borrow-copy", root));
         model.Records.AddRange(extra);
 

@@ -9,11 +9,48 @@ namespace TodoReference.Platform.Http;
 
 /// <summary>One cast occasion: its identity, its title, its date, its place, the entries it involves, and its scene.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal sealed record CastOccasion(
-    string Id,
-    string Title,
-    string? OccursOn,
-    string? Place,
-    IReadOnlyList<string> Involves,
-    string Scene);
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class CastOccasion
+{
+    /// <summary>Creates a new <see cref="CastOccasion"/>.</summary>
+    /// <param name="id">The occasion record identifier.</param>
+    /// <param name="title">The title of the occasion.</param>
+    /// <param name="occursOn">The date the occasion occurs on, or null when none stands.</param>
+    /// <param name="place">The place of the occasion, or null when none stands.</param>
+    /// <param name="involves">The entries the occasion involves.</param>
+    /// <param name="scene">The scene of the occasion.</param>
+    public CastOccasion(
+        string id,
+        string title,
+        string? occursOn,
+        string? place,
+        IReadOnlyList<string> involves,
+        string scene)
+    {
+        Id = id;
+        Title = title;
+        OccursOn = occursOn;
+        Place = place;
+        Involves = involves;
+        Scene = scene;
+    }
+
+    /// <summary>The occasion record identifier.</summary>
+    public string Id { get; init; }
+
+    /// <summary>The title of the occasion.</summary>
+    public string Title { get; init; }
+
+    /// <summary>The date the occasion occurs on, or null when none stands.</summary>
+    public string? OccursOn { get; init; }
+
+    /// <summary>The place of the occasion, or null when none stands.</summary>
+    public string? Place { get; init; }
+
+    /// <summary>The entries the occasion involves.</summary>
+    public IReadOnlyList<string> Involves { get; init; }
+
+    /// <summary>The scene of the occasion.</summary>
+    public string Scene { get; init; }
+}
 #endif

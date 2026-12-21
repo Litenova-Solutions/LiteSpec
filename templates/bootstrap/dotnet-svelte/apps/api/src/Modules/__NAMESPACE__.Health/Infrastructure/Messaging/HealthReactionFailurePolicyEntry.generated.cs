@@ -7,6 +7,8 @@ using System;
 namespace __NAMESPACE__.Health;
 
 /// <summary>One declared failure policy for a reaction or recurring job of the health module.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="RecordId">The reaction or job identifier.</param>
 /// <param name="SourceKind">The record kind: reaction or job.</param>
 /// <param name="Mode">The failure mode: retry, skip-and-log, or discard.</param>

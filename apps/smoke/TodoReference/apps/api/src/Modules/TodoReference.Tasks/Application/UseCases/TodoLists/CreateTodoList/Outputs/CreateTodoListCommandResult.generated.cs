@@ -7,9 +7,23 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoLists.CreateTodoList.Outputs;
 
 /// <summary>Create Todo List.</summary>
-/// <param name="TodoListId">The created todo list identifier.</param>
-/// <param name="State">The active state code of the new todo list.</param>
 /// <implements>use-case/tasks.create-todo-list#outputs</implements>
-internal sealed record CreateTodoListCommandResult(
-    TodoListId TodoListId,
-    string State);
+internal sealed class CreateTodoListCommandResult
+{
+    /// <summary>Creates a new <see cref="CreateTodoListCommandResult"/>.</summary>
+    /// <param name="todoListId">The created todo list identifier.</param>
+    /// <param name="state">The active state code of the new todo list.</param>
+    public CreateTodoListCommandResult(
+        TodoListId todoListId,
+        string state)
+    {
+        TodoListId = todoListId;
+        State = state;
+    }
+
+    /// <summary>The created todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>The active state code of the new todo list.</summary>
+    public string State { get; init; }
+}

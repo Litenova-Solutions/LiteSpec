@@ -191,14 +191,44 @@ public sealed class OuterLayerSrpBudgetAnalyzerTests
             path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/ExpenseRepository.cs",
             assemblyName: "Claimwick.Spending");
 
-    /// <summary>LS2078 ignores a record past the method budget in an outer layer.</summary>
+    /// <summary>LS2078 reports a record class past the method budget in an outer layer when it is no data carrier.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
-    [Fact(DisplayName = "LS2078 ignores a record")]
-    public Task IgnoresARecord() =>
+    [Fact(DisplayName = "LS2078 reports a record class past the method budget")]
+    public Task ReportsARecordClassPastTheMethodBudget() =>
         Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
-            RecordWithMethods("ExpenseSummary", 13),
+            RecordWithMethods("ExpenseSummary", 13, markType: true),
             path: "Claimwick.Spending/ReadModels/ExpenseSummaries/ExpenseSummary.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 ignores a sealed class data carrier in a Models folder past the method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 ignores a sealed class data carrier in a Models folder")]
+    public Task IgnoresASealedClassDataCarrierInAModelsFolder() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            ClassWithMethods("ExpenseSummaryRow", 13, markType: false),
+            path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/Models/ExpenseSummaryRow.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 ignores a record data carrier in a Models folder past the method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 ignores a record data carrier in a Models folder")]
+    public Task IgnoresARecordDataCarrierInAModelsFolder() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            RecordWithMethods("ExpenseSummaryRow", 13, markType: false),
+            path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/Models/ExpenseSummaryRow.cs",
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2078 ignores a sealed class aggregate part outside the data carrier folders past the method budget.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#bound-handlers-to-thin-orchestration-budgets</proves>
+    [Fact(DisplayName = "LS2078 ignores a sealed class aggregate part outside the data carrier folders")]
+    public Task IgnoresASealedClassAggregatePartOutsideTheDataCarrierFolders() =>
+        Verify.AnalyzerAsync<OuterLayerSrpBudgetAnalyzer>(
+            ClassWithMethods("ExpenseLine", 13, markType: false),
+            path: "Claimwick.Spending/Infrastructure/Persistence/Expenses/Entities/ExpenseLine.cs",
             assemblyName: "Claimwick.Spending");
 
     /// <summary>LS2078 accepts a repository interface exactly at the 20 method budget.</summary>
@@ -343,13 +373,14 @@ public sealed class OuterLayerSrpBudgetAnalyzerTests
     /// <summary>Builds one record with the given count of one-line methods.</summary>
     /// <param name="recordName">The record name to declare.</param>
     /// <param name="methods">The count of methods on the record.</param>
+    /// <param name="markType">Whether the record name carries the LS2078 span mark.</param>
     /// <returns>The source text.</returns>
-    private static string RecordWithMethods(string recordName, int methods)
+    private static string RecordWithMethods(string recordName, int methods, bool markType)
     {
         var source = new StringBuilder();
         source.AppendLine("namespace Claimwick.Spending;");
         source.AppendLine();
-        source.AppendLine("internal sealed record " + recordName);
+        source.AppendLine("internal sealed record " + MarkedName(recordName, markType));
         source.AppendLine("{");
         AppendMethods(source, methods);
         source.AppendLine("}");

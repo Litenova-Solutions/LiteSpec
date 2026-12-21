@@ -120,6 +120,7 @@ LS3007 | LiteSpec.Style | Error | Descriptors
 LS3008 | LiteSpec.Style | Error | Descriptors
 LS3009 | LiteSpec.Style | Error | Descriptors
 LS3010 | LiteSpec.Style | Error | Descriptors
+LS3011 | LiteSpec.Style | Error | Descriptors
 LS4001 | LiteSpec.Tests | Error | Descriptors
 LS4002 | LiteSpec.Tests | Error | Descriptors
 LS4003 | LiteSpec.Tests | Error | Descriptors

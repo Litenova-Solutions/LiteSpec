@@ -9,6 +9,8 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.Health;
 
 /// <summary>The generated message contracts of the health module, in identifier order.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class HealthMessageContracts
 {
     /// <summary>Every message contract the module publishes, in identifier order.</summary>

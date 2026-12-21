@@ -198,7 +198,7 @@ public sealed class MarkRulesTests
     [InlineData(CodeKind.AggregateState, "aggregate")]
     [InlineData(CodeKind.AggregatePart, "aggregate")]
     [InlineData(CodeKind.Repository, "aggregate")]
-    [InlineData(CodeKind.PersistencePart, "aggregate,read-model")]
+    [InlineData(CodeKind.PersistencePart, "aggregate,read-model,module")]
     [InlineData(CodeKind.PortPart, "external-system")]
     [InlineData(CodeKind.RuleTable, "rule-table,rulebook")]
     [InlineData(CodeKind.RuleTableRow, "rule-table,rulebook")]

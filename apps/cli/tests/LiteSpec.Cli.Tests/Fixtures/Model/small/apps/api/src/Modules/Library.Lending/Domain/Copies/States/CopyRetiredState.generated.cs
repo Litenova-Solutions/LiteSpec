@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Copies.States;
 
 /// <summary>The copy left lending.</summary>
+/// <implements>aggregate/lending.copy#state</implements>
 internal sealed record CopyRetiredState : CopyState
 {
     /// <inheritdoc />

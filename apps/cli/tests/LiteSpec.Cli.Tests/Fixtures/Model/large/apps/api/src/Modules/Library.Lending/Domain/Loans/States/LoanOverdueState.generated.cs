@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Loans.States;
 
 /// <summary>The loan passed its due date.</summary>
+/// <implements>aggregate/lending.loan#state</implements>
 internal sealed record LoanOverdueState : LoanState
 {
     /// <inheritdoc />

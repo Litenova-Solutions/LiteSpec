@@ -5,13 +5,13 @@ using LiteSpec.Cli.Tests.Support;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves <c>litespec sync</c> writes one public contract event record per module-event and integration-event record.</summary>
+/// <summary>Proves <c>litespec sync</c> writes one public sealed contract event class per module-event and integration-event record.</summary>
 public sealed class ContractEventsSyncTests
 {
-    /// <summary>A module event renders as a public sealed record with one positional parameter per carried field.</summary>
+    /// <summary>A module event renders as a public sealed class with an explicit constructor and one documented property per carried field.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void ModuleEventRendersAsAPublicSealedRecord()
+    public void ModuleEventRendersAsAPublicSealedClass()
     {
         var text = ContractEventsRenderer.RenderDotnet(
             new ContractEventsRenderer.ContractEvent(
@@ -36,12 +36,20 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("namespace Library.Lending.Contracts.Loans.Events;", text);
         Assert.Contains("/// <implements>module-event/lending.loan-borrowed</implements>", text);
         Assert.Contains("[MessageContract(\"lending.loan-borrowed.module\", 1)]", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.Contains("public sealed class LoanBorrowedModuleEvent : IEvent\n{", text);
         Assert.Contains(
-            "public sealed record LoanBorrowedModuleEvent(\n"
-            + "    LoanId LoanId,\n"
-            + "    CopyId CopyId) : IEvent\n"
-            + "{\n",
+            "    public LoanBorrowedModuleEvent(\n"
+            + "        LoanId loanId,\n"
+            + "        CopyId copyId)\n"
+            + "    {\n"
+            + "        LoanId = loanId;\n"
+            + "        CopyId = copyId;\n"
+            + "    }",
             text);
+        Assert.Contains("/// <param name=\"loanId\">The loan id.</param>", text);
+        Assert.Contains("/// <summary>The loan id.</summary>\n    public LoanId LoanId { get; init; }", text);
+        Assert.Contains("public CopyId CopyId { get; init; }", text);
         Assert.Contains("public const string SchemaFingerprint = \"", text);
         Assert.Equal(64, FingerprintOf(text).Length);
         Assert.DoesNotContain("IIntegrationEvent", text);
@@ -76,7 +84,10 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("[MessageContract(\"lending.loan-borrowed\", 1)]", text);
         Assert.DoesNotContain("lending.loan-borrowed.module", text);
         Assert.Contains("using Library.Kernel.Messaging;", text);
-        Assert.Contains(") : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEvent : IEvent, IIntegrationEvent\n{", text);
+        Assert.Contains("public LoanBorrowedIntegrationEvent(LoanId loanId)", text);
+        Assert.Contains("public LoanId LoanId { get; init; }", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
         Assert.Contains("public const string EventType = \"loan.borrowed\";", text);
         Assert.Contains("public const string Source = \"/lending/loans\";", text);
         Assert.Contains("public const string SchemaFingerprint = \"", text);
@@ -87,7 +98,7 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("return new LoanBorrowedIntegrationEvent(domainEvent.LoanId);", text);
     }
 
-    /// <summary>An integration event payload field named source renders the CloudEvents source constant as EventSource beside the Source payload parameter, with no duplicate Source constant, while an event without a colliding field keeps the Source constant.</summary>
+    /// <summary>An integration event payload field named source renders the CloudEvents source constant as EventSource beside the Source property, with no duplicate Source constant, while an event without a colliding field keeps the Source constant.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void IntegrationEventWithSourcePayloadFieldRendersEventSourceConstant()
@@ -109,7 +120,9 @@ public sealed class ContractEventsSyncTests
                 IsIntegrationEvent: true),
             "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    string Source) : IEvent, IIntegrationEvent\n", colliding);
+        Assert.Contains("public LoanBorrowedIntegrationEvent(string source)", colliding);
+        Assert.Contains("public string Source { get; init; }", colliding);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEvent : IEvent, IIntegrationEvent", colliding);
         Assert.Contains("public const string EventType = \"loan.borrowed\";", colliding);
         Assert.Contains("public const string EventSource = \"/lending/loans\";", colliding);
         Assert.DoesNotContain("public const string Source =", colliding);
@@ -187,9 +200,11 @@ public sealed class ContractEventsSyncTests
 
         var file = Assert.Single(plan.Files);
         Assert.EndsWith("LoanBorrowedModuleEvent.generated.cs", file.AbsolutePath);
-        Assert.Contains("public sealed record LoanBorrowedModuleEvent(", file.Content);
+        Assert.Contains("public sealed class LoanBorrowedModuleEvent : IEvent\n{", file.Content);
+        Assert.Contains("public string LoanId { get; init; }", file.Content);
+        Assert.DoesNotContain("sealed record", file.Content, StringComparison.Ordinal);
         Assert.Contains("[MessageContract(\"lending.loan-borrowed.module\", 1)]", file.Content);
-        Assert.Contains(") : IEvent\n", file.Content);
+        Assert.Contains("public LoanBorrowedModuleEvent(\n        string loanId,\n        string copyId)", file.Content);
         Assert.Contains("/// <implements>module-event/lending.loan-borrowed</implements>", file.Content);
     }
 
@@ -210,8 +225,9 @@ public sealed class ContractEventsSyncTests
 
         Assert.Empty(plan.Errors);
         var file = Assert.Single(plan.Files);
-        Assert.Contains("    LoanId LoanId,\n", file.Content);
-        Assert.Contains("    string? Note) : IEvent\n", file.Content);
+        Assert.Contains("        LoanId loanId,\n        string? note)", file.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", file.Content);
+        Assert.Contains("public string? Note { get; init; }", file.Content);
         Assert.DoesNotContain("string LoanId", file.Content);
     }
 
@@ -234,8 +250,9 @@ public sealed class ContractEventsSyncTests
         var file = Assert.Single(plan.Files);
         Assert.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", file.AbsolutePath);
         Assert.Contains("[MessageContract(\"lending.loan-borrowed\", 1)]", file.Content);
-        Assert.Contains(") : IEvent, IIntegrationEvent\n", file.Content);
-        Assert.Contains("    string? Note)", file.Content);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEvent : IEvent, IIntegrationEvent\n{", file.Content);
+        Assert.Contains("        string? note)", file.Content);
+        Assert.Contains("public string? Note { get; init; }", file.Content);
         Assert.Contains("public string PublishedName => EventType;", file.Content);
         Assert.Contains("public const string SchemaFingerprint = \"", file.Content);
     }
@@ -354,27 +371,55 @@ public sealed class ContractEventsSyncTests
         Assert.Equal(6, plan.Files.Count);
 
         var renderedIntegration = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower,\n", renderedIntegration.Content);
-        Assert.Contains("    IReadOnlyList<LoanBorrowedIntegrationEventLineRow> Lines) : IEvent, IIntegrationEvent\n", renderedIntegration.Content);
+        Assert.Contains("        LoanBorrowedIntegrationEventBorrower borrower,\n", renderedIntegration.Content);
+        Assert.Contains("        IReadOnlyList<LoanBorrowedIntegrationEventLineRow> lines)", renderedIntegration.Content);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEvent : IEvent, IIntegrationEvent", renderedIntegration.Content);
+        Assert.Contains("public LoanBorrowedIntegrationEventBorrower Borrower { get; init; }", renderedIntegration.Content);
+        Assert.Contains("public IReadOnlyList<LoanBorrowedIntegrationEventLineRow> Lines { get; init; }", renderedIntegration.Content);
+        Assert.DoesNotContain("sealed record", renderedIntegration.Content, StringComparison.Ordinal);
         Assert.DoesNotContain("record Borrower", renderedIntegration.Content);
         Assert.DoesNotContain("LoanBorrowedIntegrationEvent.Borrower", renderedIntegration.Content);
         Assert.DoesNotContain("LoanBorrowedIntegrationEvent.LineRow", renderedIntegration.Content);
 
         var borrower = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventBorrower.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public sealed record LoanBorrowedIntegrationEventBorrower(\n    string DisplayName,\n    string? Nickname);", borrower.Content);
+        Assert.Contains("/// <summary>The borrower details.</summary>", borrower.Content);
+        Assert.Contains("/// <implements>integration-event/lending.loan-borrowed#payload</implements>", borrower.Content);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEventBorrower\n{", borrower.Content);
+        Assert.Contains("        string displayName,\n        string? nickname)", borrower.Content);
+        Assert.Contains("public string DisplayName { get; init; }", borrower.Content);
+        Assert.Contains("public string? Nickname { get; init; }", borrower.Content);
+        Assert.DoesNotContain("sealed record", borrower.Content, StringComparison.Ordinal);
 
         var lineRow = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventLineRow.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public sealed record LoanBorrowedIntegrationEventLineRow(\n    CopyId CopyId,\n    string? Note,\n    LoanBorrowedIntegrationEventLineRowCondition Condition);", lineRow.Content);
+        Assert.Contains("/// <summary>The loan lines.</summary>", lineRow.Content);
+        Assert.Contains("/// <implements>integration-event/lending.loan-borrowed#payload</implements>", lineRow.Content);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEventLineRow\n{", lineRow.Content);
+        Assert.Contains("        CopyId copyId,\n        string? note,\n        LoanBorrowedIntegrationEventLineRowCondition condition)", lineRow.Content);
+        Assert.Contains("public CopyId CopyId { get; init; }", lineRow.Content);
+        Assert.Contains("public LoanBorrowedIntegrationEventLineRowCondition Condition { get; init; }", lineRow.Content);
 
         var condition = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventLineRowCondition.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public sealed record LoanBorrowedIntegrationEventLineRowCondition(\n    string Grade,\n    string? Comment);", condition.Content);
+        Assert.Contains("/// <summary>One condition entry carried by LoanBorrowedIntegrationEvent.</summary>", condition.Content);
+        Assert.Contains("/// <implements>integration-event/lending.loan-borrowed#payload</implements>", condition.Content);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEventLineRowCondition\n{", condition.Content);
+        Assert.Contains("        string grade,\n        string? comment)", condition.Content);
+        Assert.Contains("public string Grade { get; init; }", condition.Content);
+        Assert.Contains("public string? Comment { get; init; }", condition.Content);
 
         var renderedModule = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanReturnedModuleEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("    LoanReturnedModuleEventInspection Inspection) : IEvent\n", renderedModule.Content);
+        Assert.Contains("public LoanReturnedModuleEvent(LoanReturnedModuleEventInspection inspection)", renderedModule.Content);
+        Assert.Contains("public sealed class LoanReturnedModuleEvent : IEvent", renderedModule.Content);
+        Assert.Contains("public LoanReturnedModuleEventInspection Inspection { get; init; }", renderedModule.Content);
         Assert.DoesNotContain("record Inspection", renderedModule.Content);
 
         var inspection = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanReturnedModuleEventInspection.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public sealed record LoanReturnedModuleEventInspection(\n    bool Passed,\n    string? Remarks);", inspection.Content);
+        Assert.Contains("/// <summary>One inspection entry carried by LoanReturnedModuleEvent.</summary>", inspection.Content);
+        Assert.Contains("/// <implements>module-event/lending.loan-returned#payload</implements>", inspection.Content);
+        Assert.Contains("public sealed class LoanReturnedModuleEventInspection\n{", inspection.Content);
+        Assert.Contains("        bool passed,\n        string? remarks)", inspection.Content);
+        Assert.Contains("public bool Passed { get; init; }", inspection.Content);
+        Assert.Contains("public string? Remarks { get; init; }", inspection.Content);
+        Assert.DoesNotContain("<summary>LoanReturnedModuleEventInspection.</summary>", inspection.Content);
     }
 
     /// <summary>A hand-written payload record file beside the event suppresses only that payload file, while the event record and its other payload records still render.</summary>
@@ -442,7 +487,7 @@ public sealed class ContractEventsSyncTests
 
         Assert.Empty(plan.Errors);
         var rendered = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower,\n", rendered.Content);
+        Assert.Contains("        LoanBorrowedIntegrationEventBorrower borrower,\n", rendered.Content);
         Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventBorrower.generated.cs", StringComparison.Ordinal));
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedIntegrationEventInspection.generated.cs", StringComparison.Ordinal));
     }
@@ -505,6 +550,108 @@ public sealed class ContractEventsSyncTests
         Assert.NotEqual(baseline, changedSubject);
         Assert.NotEqual(baseline, changedNestedType);
         Assert.NotEqual(baseline, changedNestedName);
+    }
+
+    /// <summary>The contract event type name joins its two segments with the seam stated once, for a module event and an integration event alike, and a record name segment alone keeps its words.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void TypeNameOfDeduplicatesSeamsForModuleAndIntegrationEvents()
+    {
+        Assert.Equal("LoanBorrowedModuleEvent", ContractEventsRenderer.TypeNameOf("loan", "loan-borrowed", isIntegrationEvent: false));
+        Assert.Equal("LoanBorrowedIntegrationEvent", ContractEventsRenderer.TypeNameOf("loan", "loan-borrowed", isIntegrationEvent: true));
+        Assert.Equal("BankStatementImportedModuleEvent", ContractEventsRenderer.TypeNameOf("bank-statement", "statement-imported", isIntegrationEvent: false));
+        Assert.Equal("FinancialYearClosedIntegrationEvent", ContractEventsRenderer.TypeNameOf("financial-year", "year-closed", isIntegrationEvent: true));
+        Assert.Equal("LoanBorrowedIntegrationEvent", ContractEventsRenderer.TypeNameOf("loan-borrowed", null, isIntegrationEvent: true));
+        Assert.DoesNotContain("LoanLoanBorrowed", ContractEventsRenderer.TypeNameOf("loan", "loan-borrowed", isIntegrationEvent: false), StringComparison.Ordinal);
+    }
+
+    /// <summary>An integration event translating a domain event takes the seam deduped type name of the translated aggregate and event, as a module event does.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanIntegrationEventTranslatingDomainEventUsesSeamDedupedTypeName()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.loan-borrowed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "domain-events", "loan-borrowed", "loan-borrowed.yaml"),
+            """{"title": "Loan borrowed", "meaning": "A copy was lent.", "fields": [{"name": "loanId", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var integrationEvent = TestModel.Record(
+            "integration-event",
+            "integration-event/lending.loan-lent",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "integration-events", "loan-lent", "loan-lent.yaml"),
+            """{"title": "Loan lent", "summary": "A copy was lent, published to other contexts.", "direction": "send", "eventType": "loan.borrowed", "source": "/lending/loans", "subject": "loans", "translates": "domain-event/loan.loan-borrowed", "fields": [{"name": "loanId", "meaning": "The loan.", "classification": "business", "type": "id", "identifies": "aggregate/lending.loan"}], "via": "entry-point/library-app", "compatibility": "v1"}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, integrationEvent);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "contract-events"));
+
+        Assert.Empty(plan.Errors);
+        var file = Assert.Single(plan.Files);
+        Assert.EndsWith("LoanBorrowedIntegrationEvent.generated.cs", file.AbsolutePath);
+        Assert.Contains("public sealed class LoanBorrowedIntegrationEvent : IEvent, IIntegrationEvent", file.Content);
+        Assert.DoesNotContain("LoanLoanBorrowed", file.Content, StringComparison.Ordinal);
+        Assert.DoesNotContain("LoanLentIntegrationEvent", file.Content, StringComparison.Ordinal);
+    }
+
+    /// <summary>A contract event whose record states no summary renders a composed summary sentence, never its bare record identifier.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ContractEventWithNoSummaryRendersComposedSummary()
+    {
+        var text = ContractEventsRenderer.RenderDotnet(
+            new ContractEventsRenderer.ContractEvent(
+                "module-event/lending.loan-borrowed",
+                "LoanBorrowedModuleEvent",
+                "",
+                [
+                    new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan"),
+                ],
+                EventType: null,
+                Source: null,
+                Subject: null,
+                DomainEventType: null,
+                DomainEventNamespace: null,
+                TranslatedFields: []),
+            "Library.Lending.Contracts.Loans.Events");
+
+        Assert.Contains("/// <summary>The loan borrowed module event.</summary>", text);
+        Assert.DoesNotContain("<summary>module-event/lending.loan-borrowed</summary>", text);
+        Assert.DoesNotContain("<summary>LoanBorrowedModuleEvent.</summary>", text);
+    }
+
+    /// <summary>A payload class whose carrying field states no meaning renders a composed summary sentence and its payload mark, never its bare type name.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void PayloadWithNoMeaningRendersComposedSummaryAndPayloadMark()
+    {
+        var contractEvent = new ContractEventsRenderer.ContractEvent(
+            "module-event/lending.loan-borrowed",
+            "LoanBorrowedModuleEvent",
+            "A copy was lent to a reader.",
+            [
+                new DomainEventsRenderer.DomainEventField(
+                    "borrower",
+                    "LoanBorrowedModuleEvent.Borrower",
+                    NestedFields:
+                    [
+                        new DomainEventsRenderer.DomainEventField("displayName", "string"),
+                    ],
+                    NestedTypeName: "Borrower"),
+            ],
+            EventType: null,
+            Source: null,
+            Subject: null,
+            DomainEventType: null,
+            DomainEventNamespace: null,
+            TranslatedFields: []);
+        var payload = Assert.Single(ContractEventsRenderer.PayloadFilesOf(contractEvent, "Library.Lending.Contracts.Loans.Events"));
+
+        Assert.Equal("LoanBorrowedModuleEventBorrower", payload.TypeName);
+        Assert.Contains("/// <summary>One borrower entry carried by LoanBorrowedModuleEvent.</summary>", payload.Content);
+        Assert.Contains("/// <implements>module-event/lending.loan-borrowed#payload</implements>", payload.Content);
+        Assert.Contains("public sealed class LoanBorrowedModuleEventBorrower\n{", payload.Content);
+        Assert.DoesNotContain("<summary>LoanBorrowedModuleEventBorrower.</summary>", payload.Content);
+        Assert.DoesNotContain("sealed record", payload.Content, StringComparison.Ordinal);
     }
 
     /// <summary>The schema fingerprint constant value written in one rendered contract event.</summary>
@@ -630,10 +777,11 @@ public sealed class ContractEventsSyncTests
         Assert.Contains("using Library.Admission.Contracts;", rendered.Content);
         Assert.DoesNotContain("Library.Billing.Contracts", rendered.Content);
         Assert.DoesNotContain("Library.Catalog.Contracts", rendered.Content);
-        Assert.Contains("    LoanId LoanId,\n", rendered.Content);
-        Assert.Contains("    TicketId TicketId,\n", rendered.Content);
-        Assert.Contains("    string AccountId,\n", rendered.Content);
-        Assert.Contains("    IReadOnlyList<Guid>? EditionIds)", rendered.Content);
+        Assert.Contains("        LoanId loanId,\n", rendered.Content);
+        Assert.Contains("        TicketId ticketId,\n", rendered.Content);
+        Assert.Contains("        string accountId,\n", rendered.Content);
+        Assert.Contains("        IReadOnlyList<Guid>? editionIds)", rendered.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", rendered.Content);
     }
 
     /// <summary>

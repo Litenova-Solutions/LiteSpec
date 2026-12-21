@@ -32,11 +32,13 @@ static class AggregateTransitionsRenderer
     /// <param name="States">Every declared state code in kebab-case, deduplicated in declaration order.</param>
     /// <param name="Allowed">Every declared transition, in declaration order.</param>
     /// <param name="Disallowed">Every state and trigger combination no declared transition allows, each with the refusal code its trigger's records map when exactly one code maps.</param>
+    /// <param name="AggregateId">The aggregate record identifier for the transitions implements mark, or null to form it from the aggregate name.</param>
     public sealed record Matrix(
         string Name,
         IReadOnlyList<string> States,
         IReadOnlyList<Row> Allowed,
-        IReadOnlyList<Row> Disallowed);
+        IReadOnlyList<Row> Disallowed,
+        string? AggregateId = null);
 
     /// <summary>
     ///     The declared state codes of an aggregate: every state name in kebab-case,
@@ -155,12 +157,14 @@ static class AggregateTransitionsRenderer
     /// <param name="stateNames">The declared state names.</param>
     /// <param name="transitions">The transitions the aggregate declares.</param>
     /// <param name="refusalCodesByTrigger">The exact refusal code of each trigger, by trigger identifier, or null for none.</param>
+    /// <param name="aggregateId">The aggregate record identifier for the transitions implements mark, or null to form it from the aggregate name.</param>
     /// <returns>The matrix of the aggregate.</returns>
     public static Matrix MatrixOf(
         string name,
         IReadOnlyList<string> stateNames,
         IReadOnlyList<TransitionFact> transitions,
-        IReadOnlyDictionary<string, string>? refusalCodesByTrigger = null)
+        IReadOnlyDictionary<string, string>? refusalCodesByTrigger = null,
+        string? aggregateId = null)
     {
         var states = StatesOf(stateNames);
         var allowed = AllowedOf(transitions)
@@ -171,7 +175,7 @@ static class AggregateTransitionsRenderer
                 row.RefusalCode))
             .ToList();
 
-        return new Matrix(name, states, allowed, DisallowedOf(states, transitions, refusalCodesByTrigger));
+        return new Matrix(name, states, allowed, DisallowedOf(states, transitions, refusalCodesByTrigger), aggregateId);
     }
 
     /// <summary>The exact declared state code of one row endpoint: the declared entry its kebab form names, or the endpoint unchanged when no declared state matches.</summary>
@@ -242,36 +246,64 @@ static class AggregateTransitionsRenderer
             ? value.GetString()
             : null;
 
+    /// <summary>The aggregate record identifier for the transitions implements mark: the stated identifier stripped of any fragment, else the matrix identifier, else the identifier formed from the matrix name alone, as the typed identifiers render it.</summary>
+    /// <param name="aggregateId">The stated aggregate record identifier, or null.</param>
+    /// <param name="matrix">The transition matrix of the aggregate.</param>
+    /// <returns>The aggregate record identifier.</returns>
+    private static string ResolveAggregateId(string? aggregateId, Matrix matrix) =>
+        aggregateId is { Length: > 0 }
+            ? SyncNaming.StripFragment(aggregateId)
+            : matrix.AggregateId is { Length: > 0 }
+                ? SyncNaming.StripFragment(matrix.AggregateId)
+                : AggregateIdOf(matrix.Name);
+
+    /// <summary>The aggregate name segment of an aggregate name or record identifier: the name segment when the value is a record identifier, otherwise the value unchanged.</summary>
+    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/lending.loan.</param>
+    /// <returns>The aggregate name in kebab-case.</returns>
+    private static string NameOf(string aggregate) =>
+        Identifiers.TrySplit(SyncNaming.StripFragment(aggregate), out _, out _, out var name) && name.Length > 0
+            ? name
+            : aggregate;
+
+    /// <summary>The aggregate record identifier of an aggregate name or record identifier: the bare identifier when the value already is one, otherwise the aggregate identifier formed from the name alone.</summary>
+    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/lending.loan.</param>
+    /// <returns>The aggregate record identifier for the implements mark.</returns>
+    private static string AggregateIdOf(string aggregate)
+    {
+        var bare = SyncNaming.StripFragment(aggregate);
+        return bare.Contains('/') ? bare : $"aggregate/{Naming.Kebab(NameOf(bare))}";
+    }
+
     /// <summary>
-    ///     Renders one aggregate's transition matrix as C#: a top-level public static
+    ///     Renders one aggregate's transition matrix as C#: a top-level internal static
     ///     class named for the aggregate and suffixed with Transitions, holding its
     ///     declared state codes, its allowed and disallowed row lists, the refusal
-    ///     code each disallowed movement raises, and an <c>IsAllowed</c> check over
-    ///     the same rows. Every generated member carries a documentation comment, so
-    ///     a consumer with documentation generation and warnings as errors compiles
-    ///     the file without warnings.
+    ///     code each disallowed movement raises, and an <c>IsAllowed</c> check, so model based
+    ///     transition tests stay locked to the aggregate record and assert the exact
+    ///     refusal instead of catching any exception. The class carries the
+    ///     <c>implements</c> mark of its aggregate identifier with the
+    ///     <c>transitions</c> facet.
     /// </summary>
     /// <param name="matrix">The transition matrix of the aggregate.</param>
     /// <param name="namespace">The C# namespace of the synced file.</param>
     /// <param name="className">The top-level class name, or null to derive it from the aggregate name.</param>
+    /// <param name="aggregateId">The aggregate record identifier for the implements mark, or null to use the matrix identifier or form it from the matrix name.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDotnet(Matrix matrix, string @namespace, string? className = null)
+    public static string RenderDotnet(Matrix matrix, string @namespace, string? className = null, string? aggregateId = null)
     {
         var kebab = Naming.Kebab(matrix.Name);
+        var resolvedAggregateId = ResolveAggregateId(aggregateId, matrix);
         var topLevel = className ?? SyncNaming.ModulePascal(matrix.Name) + "Transitions";
-        var lines = new List<string>
+        var lines = new List<string>(SyncNaming.FileHeaderLines())
         {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
             "using System;",
             "using System.Collections.Generic;",
             "",
             $"namespace {@namespace};",
             "",
             $"/// <summary>The transition matrix of one {SyncNaming.EscapeXml(kebab)}.</summary>",
-            $"public static class {topLevel}",
+            SyncNaming.ImplementsLine(resolvedAggregateId, "transitions"),
+            $"internal static class {topLevel}",
             "{",
         };
 
@@ -507,7 +539,8 @@ static partial class SyncPlan
                 name,
                 AggregateTransitionsRenderer.StateNamesOf(record.Objects(RecordFields.States)),
                 transitions,
-                RefusalCodesByTrigger(model, record, transitions));
+                RefusalCodesByTrigger(model, record, transitions),
+                aggregateId: record.Id);
 
             if (matrix.States.Count == 0)
             {

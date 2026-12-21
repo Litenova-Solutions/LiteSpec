@@ -9,7 +9,7 @@ This page states how the Domain layer of a .NET backend looks in C#. It is for d
 
 ### What Lives in Domain
 
-Domain folders hold the business model: aggregates with their state records, child entities, value objects, closed sets, money, identifiers, repository interfaces, domain events, refusal exceptions, and pure single-aggregate policies. Identifiers, state records, closed sets, domain events, and refusal exceptions are sealed generated `*.generated.cs` files; the hand-written root file implements each generated `partial void {Act}Body(...)` hook. Handlers, queries, ports, adapters, and endpoints live in the layers that serve them, and Domain points at the base class library plus product-owned Domain types.
+Domain folders hold the business model: aggregates with their state records, child entities, value objects, closed sets, money, identifiers, repository interfaces, domain events, refusal exceptions, and pure single-aggregate policies. Identifiers, state records, closed sets, domain events, and refusal exceptions are sealed generated `*.generated.cs` files; the hand-written root file implements each generated `partial void {Act}Body(...)` hook. `Events/`, `Exceptions/`, `States/`, and `Identifiers/` are flat and generated-only with zero subfolders and zero hand-written files, and every complex event, state, or message payload part is a standalone top-level `sealed class` file beside its owner with zero nested types. Handlers, queries, ports, adapters, and endpoints live in the layers that serve them, and Domain points at the base class library plus product-owned Domain types.
 
 ```csharp
 // Modules/Claimwick.Spending/Domain/Expenses/
@@ -18,21 +18,26 @@ Expense.cs  Expense.generated.cs  IExpenseRepository.cs  Identifiers/  States/  
 
 The Expense aggregate shows the shape: the hand-written root file `{Root}.cs` beside the generated root file and its repository interface, groupings for states, entities, values, policies, events, exceptions, and identifiers, and one folder per use case under `UseCases/`. Each child of `UseCases/` takes the exact PascalCase name of one declared use case of the aggregate and holds `{Root}.{UseCase}.cs` implementing `partial void {Act}Body(...)` plus the inputs only that use case reads, matching `Application/` and `WebApi/` one to one.
 
-An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Facts/`, `Snapshots/`, and `Parts/` are not allowed under a `Domain/` aggregate, and no `Events/Models/` folder sits under an aggregate. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
+An aggregate of 10 or fewer files may omit `UseCases/` and any empty grouping folder. `Facts/`, `Snapshots/`, and `Parts/` are not allowed under a `Domain/` aggregate, and no `Events/Models/` folder sits under an aggregate. `Events/`, `Exceptions/`, `States/`, and `Identifiers/` hold generated files only, flat with zero subfolders, while `Values/` is either flat or one level of PascalCase concept subfolders, never both flat and subfolders in the same aggregate unless the record declares it, and the folder always matches the namespace: flat files declare a namespace ending in `Values` and a file in `Values/{Concept}/` declares a namespace ending in `Values.{Concept}`. Domain reads the rulebook model lookups directly instead of copying rule rows into per-aggregate copies. Application reaches the aggregate through that root and its repository, and through nothing else.
 
 ### Aggregates and State Records
 
 An aggregate is one unit of business state that stays consistent and changes in one step. Its root is the single type through which outside code changes it, and every aggregate exposes its lifecycle through one `State` property.
 
 ```csharp
+// States/PostState.generated.cs (the abstract base, flat and generated-only in States/)
 internal abstract record PostState;
 
+// States/PostDraftState.generated.cs (one standalone top-level file per case)
 internal sealed record PostDraftState : PostState;
 
+// States/PostPublishedState.generated.cs (one standalone top-level file per case)
 internal sealed record PostPublishedState(DateTimeOffset PublishedAt) : PostState;
 ```
 
-The `State` property rests on an abstract state record with one sealed record per state. The hierarchy lives in the sealed generated file `States/{Root}State.generated.cs`. Each state record carries that state's own data, such as the publication time above, and kind-specific facts sit on sealed closed-set cases instead of parallel nullable fields on the root. The aggregate methods own the transitions between states. A profile with one current state still defines its hierarchy, so later states have a home.
+The `State` property rests on an abstract state record with one sealed record per state. The base record lives in the sealed generated file `States/{Root}State.generated.cs`, each case lives in its own standalone top-level file `States/{Root}{Case}State.generated.cs`, and a part a case carries lives in its own standalone top-level file in the same flat `States/` folder as a `sealed class` payload type with `[JsonPropertyName]` and `[JsonInclude]` on its properties, never as a nested type, while the transitions live in `States/{Root}Transitions.generated.cs`.
+
+Base, cases, and payloads each carry `<implements>{aggregateId}#state</implements>` and the transitions carry `<implements>{aggregateId}#transitions</implements>`. Each state record carries that state's own data, such as the publication time above, and kind-specific facts sit on sealed closed-set cases instead of parallel nullable fields on the root. The aggregate methods own the transitions between states. A profile with one current state still defines its hierarchy, so later states have a home.
 
 The root is a sealed class on the project-owned `AggregateRoot<TId>` base, declared partial only so the generated file and the hand-written files form one type. The `aggregate-transition-guards` sync target generates `{Root}.generated.cs` in the aggregate folder, holding typed `data[]` properties, `State` initialized to the creation target, and per-act guard methods that refuse disallowed states with the exact mapped domain exception, call `partial void {Act}Body(...)`, and assign the target state.
 
@@ -63,7 +68,7 @@ internal abstract record MerchantRole
 }
 ```
 
-A boundary turns a label into a case through `FromCode` or `TryFromCode(string?, out T?)`, and an unrecognized label becomes a validation failure. Synced hierarchies declare a private parameterless constructor so external subclasses cannot break switch exhaustiveness. The hierarchy lives in `Values/` beside the value objects as a sealed generated file, with one sealed case record per value.
+A boundary turns a label into a case through `FromCode` or `TryFromCode(string?, out T?)`, and an unrecognized label becomes a validation failure. Synced hierarchies declare a private parameterless constructor so external subclasses cannot break switch exhaustiveness. The hierarchy lives in `Values/` beside the value objects as a sealed generated file, with one sealed case record per value. A governed `Values/{Concept}/` subfolder holds its file only when the folder is declared or the grouping threshold passes, the file then declares a namespace ending in `Values.{Concept}`, a flat `Values/` file declares a namespace ending in `Values` with no concept suffix, and one aggregate never mixes flat files and concept subfolders unless its record declares that layout.
 
 An enum carries no case data and admits undefined values through a cast, so a case that later gains data lands in its own sealed record instead of growing parallel fields beside the enum. Mutually exclusive profiles become closed hierarchies so invalid combinations cannot be represented. A static class of string or number constants counts as the same shape without its cases and becomes a closed-set hierarchy or a rulebook constant instead, and a closed set that one scalar represents uses a typed value object instead of an enum backing field.
 
@@ -87,7 +92,7 @@ Each aggregate root gets one repository interface that loads and stages that agg
 
 ### Value Objects and Domain Services
 
-A value object is an immutable C# record with no base type. Comparison by complete value lets two instances with the same data stand in for each other. Creation runs through a named static method, so every construction path passes the validation the type declares, and the type exposes no setter and no implicit conversion.
+A value object is an immutable C# `sealed class` or record with no base type. Comparison by complete value lets two instances with the same data stand in for each other. Creation runs through a named static method, so every construction path passes the validation the type declares, and the type exposes no setter and no implicit conversion. A generated value type uses an explicit constructor with `{ get; init; }` properties and no primary constructor, and it lives either flat in `Values/` with a namespace ending in `Values` or in one level of declared PascalCase concept subfolders under `Values/` with a namespace ending in `Values.{Concept}`, never mixed in one aggregate unless the record declares it.
 
 ```csharp
 internal sealed record PostTitle
@@ -120,7 +125,7 @@ internal sealed record PostTitle
 
 A post title validates at creation: empty text and text past 200 characters each throw their own exception. Related primitives and paired nullable fields group into one immutable value object in `Values/`, and single-value checks become methods or factories on that value object. A value object holding a collection compares by content with a matching hash for its declared ordering rule, copies incoming collections, and returns read-only views. When order is not part of the value, creation normalizes the values to the documented comparison order before storing them.
 
-An aggregate constructor takes 6 to 8 cohesive domain concepts at most, and a root method takes 3 to 4 parameters at most: identity, one nested value-object input when more than 3 concepts are needed, a compact shared context object when one applies, and timestamp values. A flat positional record past 6 fields decomposes into nested value objects.
+An aggregate constructor takes 6 to 8 cohesive domain concepts at most, and a root method takes 3 to 4 parameters at most: identity, one nested value-object input when more than 3 concepts are needed, a compact shared context object when one applies, and timestamp values. A flat input type past 6 fields decomposes into nested value objects.
 
 Some calculations span concepts with no natural aggregate owner, such as pricing an order from its lines. A rare stateless domain service in the module's `Domain/Services/` folder holds that calculation with no persistence, messaging, logging, clock, authorization, or provider call. The service accepts and returns Domain values and carries a mark naming the rule it computes. Application invokes the service and passes its plain Domain result into a root method as an input; the aggregate root never constructs the service and never calls it inside its own method.
 
@@ -145,7 +150,9 @@ internal sealed class OrderPricingDomainService
 
 ### Shared Contracts and File Shape
 
-Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `ITypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract. Each refusal exception is a sealed generated non-partial class that carries its refusal `Code` directly, with no hand-written partial companion and no constructor-shape setting. Generic handling constrains its parameters with `IAggregateRoot`. `DrainDomainEvents` is event-delivery mechanics: the outbox harvester drains the staged events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so pending events never enter the stored document.
+Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `ITypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract. Each refusal exception is a sealed generated non-partial class that carries its refusal `Code` directly, with no hand-written partial companion and no constructor-shape setting.
+
+Generic handling constrains its parameters with `IAggregateRoot`. `DrainDomainEvents` is event-delivery mechanics: the outbox harvester drains the staged events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so pending events never enter the stored document. A C# file with zero type declarations is forbidden in a claimed layer: `dotnet build` reports `LS3011` at Error severity and `litespec check` reports `comment-only-file`, except for `AssemblyInfo.cs`, `GlobalUsings.cs`, and assembly-attribute-only files, so a comment-only file never stands in for a type.
 
 A root grows with every business action it owns. A root past the budget of 500 executable lines or 25 public members summed across its partial files splits into one folder per use case under `UseCases/`, holding `{Root}.{UseCase}.cs` with the `partial void {Act}Body(...)` implementation, the action inputs, and its private rules. In Claimwick, the expense root keeps its identity and state in `Expense.cs`, its submission factory and allocation rules in `UseCases/SubmitExpense/Expense.SubmitExpense.cs`, and its approval in `UseCases/ApproveExpense/Expense.ApproveExpense.cs`. Each folder name is the declared use case in PascalCase, so `Domain/Expenses/UseCases/ApproveExpense/` mirrors `Application/UseCases/Expenses/ApproveExpense/` and `WebApi/Expenses/ApproveExpense/`, and the action rules stay private to the root.
 
@@ -175,13 +182,15 @@ A root grows with every business action it owns. A root past the budget of 500 e
 
 **Applies to:** artifact: aggregate
 
-**Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than immutable `Domain/Values/*` records, the input records of the root's public methods and of the public methods of the module's domain services, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), a repository constructing the not-found refusal from its own aggregate's `Exceptions/` folder, a domain service in `Domain/Services/` constructing a value or a refusal of an aggregate and never its root or an entity, and an Application handler, validator, or context loader throwing a `DomainException` subclass, and no `Domain/Services/Models/` folder supplies an input type.
+**Statement:** A file outside an aggregate's `Domain/` folder MUST NOT construct a type from that folder other than immutable `Domain/Values/*` `sealed class` or record value types, the input types of the root's public methods and of the public methods of the module's domain services, typed identifiers, and the types the interfaces its class implements name in their member signatures (a repository building the query result its Domain interface returns, an adapter building the result its port returns), a repository constructing the not-found refusal from its own aggregate's `Exceptions/` folder, a domain service in `Domain/Services/` constructing a value or a refusal of an aggregate and never its root or an entity, and an Application handler, validator, or context loader throwing a `DomainException` subclass, and no `Domain/Services/Models/` folder supplies an input type.
 
-**Rationale:** The root factories and methods form the single entry point to the aggregate. Application parsers, mappings, and handlers may construct immutable `Domain/Values/*` records (alongside method input records and typed identifiers) so typed values cross into Domain cleanly, while `Domain/Entities/*` and `AggregateRoot` subclasses remain strictly inside Domain. A `DomainException` throw is a refusal, not aggregate construction, so an Application handler, validator, or context loader may throw the sealed generated refusal its rule names, and a repository may throw its aggregate not-found refusal. A domain service holding a rule that spans aggregates returns the values it computes and throws the rule's refusal, so a query handler refuses through it rather than through any refusal factory on the root. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
+**Rationale:** The root factories and methods form the single entry point to the aggregate. Application parsers, mappings, and handlers may construct immutable `Domain/Values/*` `sealed class` or record value types (alongside method input types and typed identifiers) so typed values cross into Domain cleanly, while `Domain/Entities/*`, mutable classes, and `AggregateRoot` subclasses remain strictly inside Domain.
+
+A `DomainException` throw is a refusal, not aggregate construction, so an Application handler, validator, or context loader may throw the sealed generated refusal its rule names, and a repository may throw its aggregate not-found refusal. A domain service holding a rule that spans aggregates returns the values it computes and throws the rule's refusal, so a query handler refuses through it rather than through any refusal factory on the root. This provision binds `litespec/core/backend-domain#reach-an-aggregate-only-through-its-root` for .NET.
 
 **Example:** In the Claimwick product, the submit-expense parser or mapping may construct immutable `Domain/Values/*` value objects to pass into `Expense.Submit`, while constructing no `ExpenseLine` child entity under `Domain/Entities/` and no `AggregateRoot`. The approve-expense validator may throw `ExpenseNotSubmittedDomainException` when its precondition fails before the handler calls the root.
 
-**Checked by:** `dotnet build` reports `LS1014` for a file outside an aggregate's `Domain/` folder that constructs a `Domain/Entities/*` entity, an `AggregateRoot`, or any other non-input aggregate type outside immutable `Domain/Values/*` records, root and service method inputs, typed identifiers, interface signature types, values or refusals constructed by a `Domain/Services/` domain service, a repository not-found refusal, and a `DomainException` throw from an Application handler, validator, or context loader.
+**Checked by:** `dotnet build` reports `LS1014` for a file outside an aggregate's `Domain/` folder that constructs a `Domain/Entities/*` entity, an `AggregateRoot`, or any other non-input aggregate type outside immutable `Domain/Values/*` `sealed class` or record value types, root and service method inputs, typed identifiers, interface signature types, values or refusals constructed by a `Domain/Services/` domain service, a repository not-found refusal, and a `DomainException` throw from an Application handler, validator, or context loader.
 
 ### Mark Each State-Changing Root Method with Its Use Case
 
@@ -354,32 +363,35 @@ The caps are at most 5 services per module, at most 3 Domain-only dependencies w
 
 **Applies to:** artifact: state-record
 
-**Statement:** An aggregate MUST expose its lifecycle only through one `State` property backed by an abstract `{Aggregate}State` record with sealed per-state records in the sealed generated file `States/{Root}State.generated.cs`.
+**Statement:** An aggregate MUST expose its lifecycle only through one `State` property backed by an abstract `{Aggregate}State` record in `States/{Root}State.generated.cs` with one sealed per-state record in its own standalone top-level file `States/{Root}{Case}State.generated.cs`, standalone top-level `sealed class` payload files for the parts a case carries in the same flat generated-only `States/` folder, and the sealed generated `States/{Root}Transitions.generated.cs` file, with zero subfolders, zero hand-written files, and zero nested types in `States/`.
 
-**Rationale:** An enum, a status string, a boolean flag, a parallel nullable field, or a computed state carries no state-specific data such as a publication time. State records hold each state's data where it belongs, and aggregate methods own the transitions between them. A one-state aggregate still defines its hierarchy, so later states have a home. The sealed set matches the aggregate's declared `states`, which is the link the builder follows. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** An enum, a status string, a boolean flag, a parallel nullable field, or a computed state carries no state-specific data such as a publication time. State records hold each state's data where it belongs, and aggregate methods own the transitions between them. A one-state aggregate still defines its hierarchy, so later states have a home. The sealed set matches the aggregate's declared `states`, which is the link the builder follows. Base, cases, and payloads carry `<implements>{aggregateId}#state</implements>` and the transitions carry `<implements>{aggregateId}#transitions</implements>`, and a payload part is a standalone `sealed class` with an explicit constructor and `{ get; init; }` properties marked with `[JsonPropertyName]` and `[JsonInclude]`, never a nested type. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
 **Example:**
 
 ```csharp
-// States/PostState.generated.cs (sealed generated states)
+// States/PostState.generated.cs (the abstract base)
 internal abstract record PostState;
 
+// States/PostDraftState.generated.cs (one standalone top-level file per case)
 internal sealed record PostDraftState : PostState;
 
+// States/PostPublishedState.generated.cs (one standalone top-level file per case)
 internal sealed record PostPublishedState(
     DateTimeOffset PublishedAt) : PostState;
 ```
 
-A profile with one current state still defines its hierarchy in its sealed generated state file:
+A profile with one current state still defines its hierarchy split across its sealed generated state files:
 
 ```csharp
-// States/ProfileState.generated.cs (sealed generated states)
+// States/ProfileState.generated.cs (the abstract base)
 internal abstract record ProfileState;
 
+// States/ProfileActiveState.generated.cs (one standalone top-level file per case)
 internal sealed record ProfileActiveState : ProfileState;
 ```
 
-**Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm, and `litespec check` reports `aggregate-state-drift` (level S) for a declared aggregate state with no matching sealed state record, or a sealed state record no declared state names.
+**Checked by:** `dotnet build` reports `LS1003` for an aggregate with no `State` property, `LS1004` for a state case left unsealed, and `LS1013` for a switch that leaves a sealed state case to its discard arm, and `litespec check` reports `aggregate-state-drift` (level S) for a declared aggregate state with no matching sealed state record, or a sealed state record no declared state names, and `code-placement-drift` for a subfolder, a hand-written file, or a nested type under `States/`.
 
 ### Model Every Closed Set of Domain Values Without Enums
 
@@ -389,7 +401,7 @@ internal sealed record ProfileActiveState : ProfileState;
 
 **Applies to:** artifact: value-object
 
-**Statement:** Domain code MUST model every closed set as a sealed generated abstract record base with sealed cases in `Values/{Root}{Concept}.generated.cs`, exposing one stable `Code` and converting labels through `FromCode`.
+**Statement:** Domain code MUST model every closed set as a sealed generated abstract record base with sealed cases in `Values/{Root}{Concept}.generated.cs` flat with a namespace ending in `Values`, or in `Values/{Concept}/{Root}{Concept}.generated.cs` in a governed declared concept subfolder with a namespace ending in `Values.{Concept}`, exposing one stable `Code` and converting labels through `FromCode`, and never mixing flat files and concept subfolders in one aggregate unless the record declares that layout.
 
 **Rationale:** An enum is a named integer, so it carries no case data and admits undefined values through a cast. When a case later gains data, the enum grows parallel fields. A record hierarchy carries each case's data in its own sealed record instead. A boundary turns a label into a case through `FromCode` instead of `ToString`, which turns an unrecognized label into a validation failure rather than a silent default. Tests cover the discard path for a case added later. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
@@ -441,7 +453,7 @@ public void FromCode_round_trips_every_case(MerchantRole role)
 
 **Applies to:** artifact: aggregate, value-object
 
-**Statement:** An aggregate identity MUST be a sealed generated `readonly record struct` wrapping one version 7 `Guid` in `Domain/{Aggregates}/Identifiers/{Root}Id.generated.cs` or in `Contracts/{Aggregates}/{Root}Id.generated.cs` when another module carries it, implementing `ITypedId` and `IParsable<TId>` with a private constructor and a `Guid.Empty` guard in every factory, declaring no implicit conversion, primitive alias, or public parameterless creation path.
+**Statement:** An aggregate identity MUST be a sealed generated `readonly record struct` wrapping one version 7 `Guid` in `Domain/{Aggregates}/Identifiers/{Root}Id.generated.cs` in the flat generated-only `Identifiers/` folder with zero subfolders and zero hand-written files, or in `Contracts/{Aggregates}/{Root}Id.generated.cs` when another module carries it, implementing `ITypedId` and `IParsable<TId>` with a private constructor and a `Guid.Empty` guard in every factory, declaring no implicit conversion, primitive alias, or public parameterless creation path.
 
 **Rationale:** A bare `Guid` parameter accepts any identifier, including an empty one and one meant for another aggregate. The typed struct turns away `Guid.Empty` and the struct default in every factory, and a misplaced identifier fails at the boundary. New values arrive from the caller: a factory takes its identifier as an argument, and a method that needs several takes a generator. Domain reads no clock and calls no static source of time or randomness, which keeps business behavior deterministic and testable. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
@@ -628,13 +640,52 @@ internal sealed class PostRepository : IPostRepository
 
 **Applies to:** artifact: domain-event
 
-**Statement:** A domain event MUST be an internal sealed non-partial generated immutable record named `{Root}{Fact}DomainEvent` in `Events/{Root}{Fact}DomainEvent.generated.cs`, implementing `IDomainEvent`, carrying business data only and one mark naming its domain-event record, flat in `Events/` with no `Events/Models/` subfolder and event-owned payload types as nested sealed records inside the event file.
+**Statement:** A domain event MUST be an internal sealed non-partial generated immutable `sealed class` named `{Root}{Fact}DomainEvent` in `Events/{Root}{Fact}DomainEvent.generated.cs`, implementing `IDomainEvent` with an explicit constructor assigning every property, documented `{ get; init; }` properties, and no primary constructor, carrying business data only and one mark naming its domain-event record, in the flat generated-only `Events/` folder with zero subfolders, zero hand-written files, and no `Events/Models/` subfolder, with each complex payload part as its own standalone top-level `sealed class` file beside its event carrying `<implements>{domainEventId}#payload</implements>` and zero nested types in any event or payload file.
 
-**Rationale:** The `{Root}{Fact}DomainEvent` name tells a reader which aggregate raised the fact without opening the file. Module-project Domain types are internal: `dotnet build` reports `LS2028` for an effectively public type in a module project outside the entry type and the Contracts files, so aggregates, domain events, repository interfaces, and exceptions stay internal. The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** The `{Root}{Fact}DomainEvent` name tells a reader which aggregate raised the fact without opening the file. Module-project Domain types are internal: `dotnet build` reports `LS2028` for an effectively public type in a module project outside the entry type and the Contracts files, so aggregates, domain events, repository interfaces, and exceptions stay internal.
 
-**Example:** In Claimwick, `ExpenseApprovedDomainEvent` carries the expense identifier, the approver, the amount, and the decided time. Only the expense root raises it, through `RaiseDomainEvent` on the shared base.
+The event carries business data: the typed identifiers and the values its reactions need. It carries no aggregate, session, service, mutable collection, or exception, because a mutable payload lets a reaction observe state that changed after the fact. A payload part stands alone beside its event so the trace reader, the shape checks, and a reviewer each reach it on its own file and mark instead of through a nested type the event file hides. Envelope identity, such as message and causation identity, lives on the published integration event that carries the fact outside the process. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
-**Checked by:** `dotnet build` reports `LS1007` for a domain event that is not an immutable record.
+**Example:** In Claimwick, `ExpenseApprovedDomainEvent` carries the expense identifier, the approver, the amount, and the decided time. Only the expense root raises it, through `RaiseDomainEvent` on the shared base:
+
+```csharp
+// Events/ExpenseApprovedDomainEvent.generated.cs (flat and generated-only in Events/)
+/// <summary>Records that an expense was approved.</summary>
+/// <implements>domain-event/spending.expense-approved</implements>
+internal sealed class ExpenseApprovedDomainEvent : IDomainEvent
+{
+    /// <summary>Creates a new <see cref="ExpenseApprovedDomainEvent"/>.</summary>
+    /// <param name="expenseId">The approved expense.</param>
+    /// <param name="approverId">The employee who approved the expense.</param>
+    /// <param name="amount">The approved amount.</param>
+    /// <param name="decidedAt">The time the approval was decided.</param>
+    public ExpenseApprovedDomainEvent(
+        ExpenseId expenseId,
+        ApproverId approverId,
+        Money amount,
+        DateTimeOffset decidedAt)
+    {
+        ExpenseId = expenseId;
+        ApproverId = approverId;
+        Amount = amount;
+        DecidedAt = decidedAt;
+    }
+
+    /// <summary>The approved expense.</summary>
+    public ExpenseId ExpenseId { get; init; }
+
+    /// <summary>The employee who approved the expense.</summary>
+    public ApproverId ApproverId { get; init; }
+
+    /// <summary>The approved amount.</summary>
+    public Money Amount { get; init; }
+
+    /// <summary>The time the approval was decided.</summary>
+    public DateTimeOffset DecidedAt { get; init; }
+}
+```
+
+**Checked by:** `dotnet build` reports `LS1007` for a domain event that is not an internal sealed immutable class with an explicit constructor and init-only properties, and for a domain event declared as a record or with a primary constructor or a mutable member, and `litespec check` reports `code-placement-drift` for a subfolder, a hand-written file, or a nested type under `Events/`.
 
 ### Reject Business Violations with Domain Exceptions
 
@@ -644,9 +695,11 @@ internal sealed class PostRepository : IPostRepository
 
 **Applies to:** artifact: aggregate, value-object
 
-**Statement:** A rejected business rule MUST throw a sealed non-partial generated `DomainException` subclass named `{Root}{Refusal}DomainException` in `Exceptions/{Root}{Refusal}DomainException.generated.cs`, carrying the refusal `code` directly and one mark naming its rule, with no hand-written partial companion.
+**Statement:** A rejected business rule MUST throw a sealed non-partial generated `DomainException` subclass named `{Root}{Refusal}DomainException` in `Exceptions/{Root}{Refusal}DomainException.generated.cs`, carrying the refusal `code` directly and one mark naming its rule, with no hand-written partial companion, in the flat generated-only `Exceptions/` folder with zero subfolders and zero hand-written files.
 
-**Rationale:** One exception type per rule puts the stable code and the message in the type. The call site passes domain values, and two rules share a type by accident no more. A shared rule exception with caller-supplied codes lets any caller invent a code and lets unrelated rules merge silently. Each exception's code equals the refusal `code` on the result record it answers. The root factory and methods check an invariant rule, and the use-case validator or the root method checks a precondition rule. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
+**Rationale:** One exception type per rule puts the stable code and the message in the type. The call site passes domain values, and two rules share a type by accident no more. A shared rule exception with caller-supplied codes lets any caller invent a code and lets unrelated rules merge silently. Each exception's code equals the refusal `code` on the result record it answers.
+
+The root factory and methods check an invariant rule, and the use-case validator or the root method checks a precondition rule. A hand-written file or a concept subfolder under `Exceptions/` never suppresses the generated type: sync still emits the canonical generated file and the placement check blocks the hand-written file loudly instead of leaving a dead shadow. This provision binds [Backend Domain](../../core/backend-domain.md) for .NET.
 
 **Example:**
 
@@ -677,7 +730,7 @@ internal sealed class RefundAllocationRequiredDomainException : DomainException
 
 From the refusal result the rule names, the generator writes `public override string Code => "refunds.allocation-required";`. Malformed caller input stays with Application validators, and command handlers catch no expected Domain exceptions: the host maps them through the documented error boundary.
 
-**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a sealed leaf exception that is open or carries no `Code` property, and `LS1024` for a domain exception anywhere in Domain whose name does not end in `DomainException`.
+**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a sealed leaf exception that is open or carries no `Code` property, and `LS1024` for a domain exception anywhere in Domain whose name does not end in `DomainException`, and `litespec check` reports `code-placement-drift` for a subfolder or a hand-written file under `Exceptions/`.
 
 ### Throw Only Refusal Codes the Module Owns
 

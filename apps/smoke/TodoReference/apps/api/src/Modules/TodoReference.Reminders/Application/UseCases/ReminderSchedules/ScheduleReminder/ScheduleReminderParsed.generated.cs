@@ -7,8 +7,23 @@ using System;
 namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.ScheduleReminder;
 
 /// <summary>The parsed, strongly typed inputs of Schedule Reminder.</summary>
-/// <param name="TodoItemId">The parsed todo item id value.</param>
-/// <param name="RemindAt">The parsed remind at value.</param>
-internal sealed record ScheduleReminderParsed(
-    Guid TodoItemId,
-    DateTimeOffset RemindAt);
+/// <implements>use-case/reminders.schedule-reminder#parsed</implements>
+internal sealed class ScheduleReminderParsed
+{
+    /// <summary>Creates a new <see cref="ScheduleReminderParsed"/>.</summary>
+    /// <param name="todoItemId">The todo item identifier from the Tasks integration event.</param>
+    /// <param name="remindAt">The scheduled UTC reminder timestamp.</param>
+    public ScheduleReminderParsed(
+        Guid todoItemId,
+        DateTimeOffset remindAt)
+    {
+        TodoItemId = todoItemId;
+        RemindAt = remindAt;
+    }
+
+    /// <summary>The todo item identifier from the Tasks integration event.</summary>
+    public Guid TodoItemId { get; init; }
+
+    /// <summary>The scheduled UTC reminder timestamp.</summary>
+    public DateTimeOffset RemindAt { get; init; }
+}

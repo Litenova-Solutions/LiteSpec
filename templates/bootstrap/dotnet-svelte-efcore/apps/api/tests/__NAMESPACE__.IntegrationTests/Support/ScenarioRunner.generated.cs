@@ -33,6 +33,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     an act and an assertion (LS4010). Assertion-scope reporting of Then
 ///     failures stays the runner's own discipline, not a phase rule.
 /// </remarks>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class ScenarioRunner
 {
     /// <summary>Runs one scenario body against one world inside one acquired slot.</summary>

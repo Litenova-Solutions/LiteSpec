@@ -16,7 +16,7 @@ namespace Library.Lending;
 /// and wires the custom adapters through its custom adapter hook.
 /// </summary>
 /// <implements>module/lending</implements>
-public partial class LendingModule : IModule
+public sealed class LendingModule : IModule
 {
     /// <inheritdoc />
     public void AddServices(IServiceCollection services, IConfiguration configuration)
@@ -30,7 +30,11 @@ public partial class LendingModule : IModule
     /// <summary>Registers the custom adapters wired by this hand-written module file.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The host configuration.</param>
-    partial void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration);
+    private static void ConfigureCustomAdapters(IServiceCollection services, IConfiguration configuration)
+    {
+        _ = services;
+        _ = configuration;
+    }
 
     /// <inheritdoc />
     public void ConfigureStore(StoreOptions options)

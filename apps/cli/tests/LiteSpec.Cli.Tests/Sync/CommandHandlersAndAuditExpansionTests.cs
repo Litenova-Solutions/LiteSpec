@@ -778,7 +778,7 @@ public sealed class CommandHandlersAndAuditExpansionTests
         Assert.DoesNotContain("partial Task", sibling);
     }
 
-    /// <summary>A standard command reading an aggregate beyond the one it writes generates its per-slice context record and context loader.</summary>
+    /// <summary>A standard command reading an aggregate beyond the one it writes generates its per-slice context class and context loader.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Standard command reading another aggregate generates its context and context loader")]
     public void StandardCommandGeneratesContextAndContextLoader()
@@ -795,7 +795,10 @@ public sealed class CommandHandlersAndAuditExpansionTests
         Assert.Empty(plan.Errors);
         var context = GeneratedText(plan, "ExtendLoanContext.generated.cs");
         var loader = GeneratedText(plan, "ExtendLoanContextLoader.generated.cs");
-        Assert.Contains("internal sealed record ExtendLoanContext(Copy Copy);", context);
+        Assert.Contains("internal sealed class ExtendLoanContext", context);
+        Assert.Contains("public ExtendLoanContext(Copy copy)", context);
+        Assert.Contains("public Copy Copy { get; init; }", context);
+        Assert.DoesNotContain("sealed record", context, StringComparison.Ordinal);
         Assert.Contains("internal sealed class ExtendLoanContextLoader : IMessageContextLoader<ExtendLoanCommand, ExtendLoanContext>", loader);
         Assert.Contains("message.CopyId", loader);
     }

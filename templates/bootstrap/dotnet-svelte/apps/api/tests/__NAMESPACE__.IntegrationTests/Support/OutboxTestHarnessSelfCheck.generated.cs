@@ -23,6 +23,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     fresh envelopes per call, drops staged rows silently, or reports a drain
 ///     count matching nothing it read fails here.
 /// </remarks>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class OutboxTestHarnessSelfCheck
 {
     /// <summary>Verifies the harness reads persisted envelopes consistently and drains them honestly.</summary>

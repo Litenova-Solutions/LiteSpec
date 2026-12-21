@@ -5,5 +5,7 @@
 namespace __NAMESPACE__.Health;
 
 /// <summary>One outbox harvest entry the health module publishes: the aggregate whose domain events the outbox harvests.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="AggregateName">The harvested aggregate type name.</param>
 public sealed record HealthOutboxHarvestEntry(string AggregateName);

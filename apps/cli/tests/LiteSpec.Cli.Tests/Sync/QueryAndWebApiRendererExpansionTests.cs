@@ -8,7 +8,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Expansion coverage for the query and WebApi transport renderers: every generated transport type is public, sealed, and non-partial.</summary>
 public sealed class QueryAndWebApiRendererExpansionTests
 {
-    /// <summary>A GET query renders its route and query-string records as public sealed records with FromRoute and FromQuery bindings and no partial declaration.</summary>
+    /// <summary>A GET query renders its route and query-string DTOs as public sealed classes with a parameterless binding constructor, FromRoute and FromQuery attributes on their properties, and no partial declaration.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void GetQueryRendersSealedRouteAndQueryStringRecords()
@@ -21,15 +21,17 @@ public sealed class QueryAndWebApiRendererExpansionTests
         var route = WebApiTransportRenderer.RenderRouteDotnet(record, "ReadLoan", "Library.Lending.WebApi.Loans.ReadLoan.Requests", "Library.{Module}");
         var queryString = WebApiTransportRenderer.RenderQueryStringDotnet(record, "ReadLoan", "Library.Lending.WebApi.Loans.ReadLoan.Requests", "Library.{Module}");
 
-        Assert.Contains("public sealed record ReadLoanRoute(", route);
-        Assert.Contains("[FromRoute] LoanId LoanId", route);
+        Assert.Contains("public sealed class ReadLoanRoute\n{", route);
+        Assert.Contains("    public ReadLoanRoute()\n", route);
+        Assert.Contains("[FromRoute]\n    public LoanId LoanId { get; init; }", route);
         Assert.DoesNotContain("partial", route, StringComparison.Ordinal);
-        Assert.Contains("public sealed record ReadLoanQueryString(", queryString);
-        Assert.Contains("[FromQuery(Name = \"status\")] string? Status", queryString);
+        Assert.Contains("public sealed class ReadLoanQueryString\n{", queryString);
+        Assert.Contains("    public ReadLoanQueryString()\n", queryString);
+        Assert.Contains("[FromQuery(Name = \"status\")]\n    public string? Status { get; init; }", queryString);
         Assert.DoesNotContain("partial", queryString, StringComparison.Ordinal);
     }
 
-    /// <summary>A POST command renders its request and response records as public sealed records under the fixed Request and Response names.</summary>
+    /// <summary>A POST command renders its request and response DTOs as public sealed classes under the fixed Request and Response names.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PostCommandRendersSealedRequestAndResponseRecords()
@@ -42,11 +44,11 @@ public sealed class QueryAndWebApiRendererExpansionTests
         var request = WebApiTransportRenderer.RenderRequestDotnet(record, "RegisterCopy", "Library.Lending.WebApi.Copies.RegisterCopy.Requests", "Library.{Module}");
         var response = WebApiTransportRenderer.RenderResponseDotnet(record, "RegisterCopy", "Library.Lending.WebApi.Copies.RegisterCopy.Responses", "Library.{Module}");
 
-        Assert.Contains("public sealed record RegisterCopyRequest(", request);
-        Assert.Contains("    string Shelf);", request);
+        Assert.Contains("public sealed class RegisterCopyRequest\n{", request);
+        Assert.Contains("    public string Shelf { get; init; }", request);
         Assert.DoesNotContain("partial", request, StringComparison.Ordinal);
-        Assert.Contains("public sealed record RegisterCopyResponse(", response);
-        Assert.Contains("    CopyId CopyId);", response);
+        Assert.Contains("public sealed class RegisterCopyResponse\n{", response);
+        Assert.Contains("    public CopyId CopyId { get; init; }", response);
         Assert.DoesNotContain("partial", response, StringComparison.Ordinal);
     }
 

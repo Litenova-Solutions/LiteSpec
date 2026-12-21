@@ -23,6 +23,7 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 ///     across a polling wait, because there is no polling wait to hold it
 ///     for.
 /// </remarks>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public interface IScenarioResourceSlot : IAsyncDisposable
 {
     /// <summary>Acquires the lane and prepares its cloned database for one scenario.</summary>

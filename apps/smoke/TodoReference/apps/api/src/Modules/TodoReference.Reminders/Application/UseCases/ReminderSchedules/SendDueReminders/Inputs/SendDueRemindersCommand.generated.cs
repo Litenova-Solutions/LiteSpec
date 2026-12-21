@@ -11,4 +11,10 @@ namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.SendDue
 /// <summary>Send Due Reminders.</summary>
 /// <implements>use-case/reminders.send-due-reminders#inputs</implements>
 [MessageContract("reminders.send-due-reminders", 1)]
-internal sealed record SendDueRemindersCommand : ICommand<SendDueRemindersCommandResult>;
+internal sealed class SendDueRemindersCommand : ICommand<SendDueRemindersCommandResult>
+{
+    /// <summary>Creates a new <see cref="SendDueRemindersCommand"/>.</summary>
+    public SendDueRemindersCommand()
+    {
+    }
+}

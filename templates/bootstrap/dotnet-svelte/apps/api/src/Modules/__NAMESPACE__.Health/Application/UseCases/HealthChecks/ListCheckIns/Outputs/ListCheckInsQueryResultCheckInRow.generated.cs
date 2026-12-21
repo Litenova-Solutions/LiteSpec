@@ -8,13 +8,35 @@ using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ListCheckIns.Outputs;
 
 /// <summary>The set of rows with one row per check-in, newest first.</summary>
-/// <param name="CheckInId">The listed check-in.</param>
-/// <param name="RecordedAt">The moment the check-in was recorded.</param>
-/// <param name="Note">The note recorded with the check-in, if any.</param>
-/// <param name="State">The state code the check-in is in.</param>
 /// <implements>use-case/health.list-check-ins#outputs</implements>
-internal sealed record ListCheckInsQueryResultCheckInRow(
-    HealthCheckId CheckInId,
-    DateTimeOffset RecordedAt,
-    string? Note,
-    string State);
+internal sealed class ListCheckInsQueryResultCheckInRow
+{
+    /// <summary>Creates a new <see cref="ListCheckInsQueryResultCheckInRow"/>.</summary>
+    /// <param name="checkInId">The listed check-in.</param>
+    /// <param name="recordedAt">The moment the check-in was recorded.</param>
+    /// <param name="note">The note recorded with the check-in, if any.</param>
+    /// <param name="state">The state code the check-in is in.</param>
+    public ListCheckInsQueryResultCheckInRow(
+        HealthCheckId checkInId,
+        DateTimeOffset recordedAt,
+        string? note,
+        string state)
+    {
+        CheckInId = checkInId;
+        RecordedAt = recordedAt;
+        Note = note;
+        State = state;
+    }
+
+    /// <summary>The listed check-in.</summary>
+    public HealthCheckId CheckInId { get; init; }
+
+    /// <summary>The moment the check-in was recorded.</summary>
+    public DateTimeOffset RecordedAt { get; init; }
+
+    /// <summary>The note recorded with the check-in, if any.</summary>
+    public string? Note { get; init; }
+
+    /// <summary>The state code the check-in is in.</summary>
+    public string State { get; init; }
+}

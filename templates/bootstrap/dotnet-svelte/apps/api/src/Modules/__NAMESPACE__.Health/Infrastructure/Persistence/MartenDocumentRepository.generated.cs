@@ -13,20 +13,32 @@ using __NAMESPACE__.Kernel.Values;
 namespace __NAMESPACE__.Health.Infrastructure.Persistence;
 
 /// <summary>The canonical Marten repository base: loads documents through a per-message identity map and stages changes into the session and the changed-aggregate collector together.</summary>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <typeparam name="T">The aggregate document type.</typeparam>
 /// <typeparam name="TId">The aggregate identity type.</typeparam>
-internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)
+internal abstract class MartenDocumentRepository<T, TId>
     where T : class, IAggregateRootEvents
     where TId : struct, ITypedId
 {
+    private readonly IDocumentSession _session;
+    private readonly IChangedAggregateCollector _collector;
     private readonly Dictionary<TId, T> _loadedById = [];
     private readonly List<T> _loaded = [];
 
+    /// <summary>Creates the canonical Marten repository base over the scoped document session and the changed-aggregate collector.</summary>
+    /// <param name="session">The scoped document session the repository loads and stages through.</param>
+    /// <param name="collector">The collector that tracks the aggregates this repository stages.</param>
+    protected MartenDocumentRepository(IDocumentSession session, IChangedAggregateCollector collector)
+    {
+        _session = session ?? throw new ArgumentNullException(nameof(session));
+        _collector = collector ?? throw new ArgumentNullException(nameof(collector));
+    }
+
     /// <summary>The scoped document session the repository loads and stages through.</summary>
-    protected IDocumentSession Session { get; } = session ?? throw new ArgumentNullException(nameof(session));
+    protected IDocumentSession Session => _session;
 
     /// <summary>The collector that tracks the aggregates this repository stages.</summary>
-    protected IChangedAggregateCollector Collector { get; } = collector ?? throw new ArgumentNullException(nameof(collector));
+    protected IChangedAggregateCollector Collector => _collector;
 
     /// <summary>The aggregates loaded in this message, in load order; one identity loads one canonical instance.</summary>
     public IReadOnlyCollection<T> LoadedAggregates => _loaded;

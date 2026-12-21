@@ -7,5 +7,16 @@ using Library.Lending.Domain.Copies.Identifiers;
 namespace Library.Lending.Application.UseCases.Copies.RetireCopy;
 
 /// <summary>The parsed, strongly typed inputs of Retire copy.</summary>
-/// <param name="CopyId">The parsed copy id value.</param>
-internal sealed record RetireCopyParsed(CopyId CopyId);
+/// <implements>use-case/lending.retire-copy#parsed</implements>
+internal sealed class RetireCopyParsed
+{
+    /// <summary>Creates a new <see cref="RetireCopyParsed"/>.</summary>
+    /// <param name="copyId">The copy to retire.</param>
+    public RetireCopyParsed(CopyId copyId)
+    {
+        CopyId = copyId;
+    }
+
+    /// <summary>The copy to retire.</summary>
+    public CopyId CopyId { get; init; }
+}

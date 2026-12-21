@@ -8,9 +8,23 @@ using Library.Lending.Domain.Holds.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;
 
 /// <summary>One row per waiting hold: its identity and copy.</summary>
-/// <param name="Hold">The hold identity.</param>
-/// <param name="Copy">The copy on hold.</param>
 /// <implements>use-case/lending.list-loans#outputs</implements>
-internal sealed record ListLoansQueryResultHoldRow(
-    HoldId Hold,
-    CopyId Copy);
+internal sealed class ListLoansQueryResultHoldRow
+{
+    /// <summary>Creates a new <see cref="ListLoansQueryResultHoldRow"/>.</summary>
+    /// <param name="hold">The hold identity.</param>
+    /// <param name="copy">The copy on hold.</param>
+    public ListLoansQueryResultHoldRow(
+        HoldId hold,
+        CopyId copy)
+    {
+        Hold = hold;
+        Copy = copy;
+    }
+
+    /// <summary>The hold identity.</summary>
+    public HoldId Hold { get; init; }
+
+    /// <summary>The copy on hold.</summary>
+    public CopyId Copy { get; init; }
+}

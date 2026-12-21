@@ -7,7 +7,8 @@ namespace __NAMESPACE__.Platform.Http;
 
 /// <summary>Generated cast values synced from the cast record for development and test seeding.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal static class CastData
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public static class CastData
 {
     public const string? Today = null;
     public const string? TimeZone = null;

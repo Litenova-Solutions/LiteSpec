@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Holds.States;
 
 /// <summary>The reader gave up the hold.</summary>
+/// <implements>aggregate/lending.hold#state</implements>
 internal sealed record HoldCanceledState : HoldState
 {
     /// <inheritdoc />

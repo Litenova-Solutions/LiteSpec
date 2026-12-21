@@ -61,13 +61,25 @@ internal sealed partial class TodoItem
         Priority = priority;
         Tags = tags is null ? null : [.. tags];
         // The generated factory passes no clock reading; the persistence adapter stamps the dispatch time.
-        RaiseDomainEvent(new TodoItemTodoItemAddedDomainEvent(
+        RaiseDomainEvent(new TodoItemAddedDomainEvent(
             todoItemId.Value,
             todoListId.Value,
             title,
             priority,
             default));
     }
+
+    /// <summary>Stamps the dispatch time onto an added event raised without a clock reading.</summary>
+    /// <param name="added">The staged added domain event.</param>
+    /// <param name="occurredAt">The UTC timestamp from the host clock.</param>
+    /// <returns>The added event carrying the dispatch timestamp.</returns>
+    internal static TodoItemAddedDomainEvent StampOccurredAt(TodoItemAddedDomainEvent added, DateTimeOffset occurredAt) =>
+        new(
+            added.TodoItemId,
+            added.TodoListId,
+            added.Title,
+            added.Priority,
+            occurredAt);
 
     /// <summary>Completes the todo item: holds the optional assigned member and the completion timestamp.</summary>
     /// <param name="assignedMemberId">Optional member identifier recorded on completion; may be omitted or empty.</param>

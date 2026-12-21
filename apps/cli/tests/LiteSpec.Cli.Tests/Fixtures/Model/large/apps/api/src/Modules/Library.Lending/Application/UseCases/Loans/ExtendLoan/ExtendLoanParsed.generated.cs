@@ -7,8 +7,23 @@ using Library.Lending.Domain.Loans.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ExtendLoan;
 
 /// <summary>The parsed, strongly typed inputs of Extend loan.</summary>
-/// <param name="LoanId">The parsed loan id value.</param>
-/// <param name="Days">The parsed days value.</param>
-internal sealed record ExtendLoanParsed(
-    LoanId LoanId,
-    int Days);
+/// <implements>use-case/lending.extend-loan#parsed</implements>
+internal sealed class ExtendLoanParsed
+{
+    /// <summary>Creates a new <see cref="ExtendLoanParsed"/>.</summary>
+    /// <param name="loanId">The loan the reader extends.</param>
+    /// <param name="days">The number of days the loan is extended.</param>
+    public ExtendLoanParsed(
+        LoanId loanId,
+        int days)
+    {
+        LoanId = loanId;
+        Days = days;
+    }
+
+    /// <summary>The loan the reader extends.</summary>
+    public LoanId LoanId { get; init; }
+
+    /// <summary>The number of days the loan is extended.</summary>
+    public int Days { get; init; }
+}

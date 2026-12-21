@@ -8,7 +8,8 @@ using System.Collections.Generic;
 namespace Library.Lending.Domain.Copies.States;
 
 /// <summary>The transition matrix of one copy.</summary>
-public static class CopyTransitions
+/// <implements>aggregate/lending.copy#transitions</implements>
+internal static class CopyTransitions
 {
 
     /// <summary>Every declared state code of the copy aggregate, in declaration order.</summary>

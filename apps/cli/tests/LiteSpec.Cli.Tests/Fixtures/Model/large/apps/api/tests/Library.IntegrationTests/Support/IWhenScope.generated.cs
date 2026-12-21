@@ -15,6 +15,7 @@ namespace Library.IntegrationTests.Support;
 ///     to the Then phase.
 /// </summary>
 /// <typeparam name="TWorld">The scenario world type.</typeparam>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public interface IWhenScope<TWorld>
 {
     /// <summary>The world the act runs against.</summary>

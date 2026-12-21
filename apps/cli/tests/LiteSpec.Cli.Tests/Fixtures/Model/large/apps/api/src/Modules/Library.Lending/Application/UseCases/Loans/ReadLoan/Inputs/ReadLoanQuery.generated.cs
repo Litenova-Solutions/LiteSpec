@@ -10,8 +10,17 @@ using LiteBus.Queries.Abstractions;
 namespace Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
 
 /// <summary>Read Loan.</summary>
-/// <param name="LoanId">The loan to read.</param>
 /// <implements>use-case/lending.read-loan#inputs</implements>
 [MessageContract("lending.read-loan", 1)]
-internal sealed record ReadLoanQuery(
-    LoanId LoanId) : IQuery<ReadLoanQueryResult>;
+internal sealed class ReadLoanQuery : IQuery<ReadLoanQueryResult>
+{
+    /// <summary>Creates a new <see cref="ReadLoanQuery"/>.</summary>
+    /// <param name="loanId">The loan to read.</param>
+    public ReadLoanQuery(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The loan to read.</summary>
+    public LoanId LoanId { get; init; }
+}

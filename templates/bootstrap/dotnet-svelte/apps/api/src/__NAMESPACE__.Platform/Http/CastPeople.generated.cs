@@ -9,7 +9,8 @@ namespace __NAMESPACE__.Platform.Http;
 
 /// <summary>The generated cast people for development and test seeding, by named entry and as one list.</summary>
 /// <development-shortcut>Generated cast values synced from .litespec/cast.yaml for development and test seeding.</development-shortcut>
-internal static class CastPeople
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public static class CastPeople
 {
     public static readonly CastPerson Ava = new(
         "person/ava",

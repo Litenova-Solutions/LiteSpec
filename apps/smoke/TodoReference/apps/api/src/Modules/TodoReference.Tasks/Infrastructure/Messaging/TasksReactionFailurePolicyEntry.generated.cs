@@ -7,6 +7,8 @@ using System;
 namespace TodoReference.Tasks;
 
 /// <summary>One declared failure policy for a reaction or recurring job of the tasks module.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="RecordId">The reaction or job identifier.</param>
 /// <param name="SourceKind">The record kind: reaction or job.</param>
 /// <param name="Mode">The failure mode: retry, skip-and-log, or discard.</param>

@@ -9,6 +9,7 @@ using Library.Kernel.Values;
 namespace Library.Lending.Domain.Loans.Identifiers;
 
 /// <summary>The identifier of the loan aggregate.</summary>
+/// <implements>aggregate/lending.loan#identifier</implements>
 public readonly record struct LoanId : ITypedId, IParsable<LoanId>
 {
     private LoanId(Guid value)

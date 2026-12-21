@@ -27,8 +27,10 @@ public sealed class WebApiTransportRendererTests
             "Library.Lending.WebApi.Module.CreateTodoList.Responses",
             "Library.{Module}");
 
-        Assert.Contains("    string Title,", request);
-        Assert.Contains("    IReadOnlyList<string>? Tags);", request);
+        Assert.Contains("public sealed class CreateTodoListRequest\n{", request);
+        Assert.Contains("    public string Title { get; init; }", request);
+        Assert.Contains("    public IReadOnlyList<string>? Tags { get; init; }", request);
+        Assert.DoesNotContain("public sealed record", request, StringComparison.Ordinal);
         Assert.DoesNotContain("ActingAccountId", request, StringComparison.Ordinal);
         Assert.DoesNotContain("WorkspaceId", request, StringComparison.Ordinal);
         Assert.DoesNotContain("StartsAt", request, StringComparison.Ordinal);
@@ -66,12 +68,13 @@ public sealed class WebApiTransportRendererTests
             "Library.Lending.WebApi.Loans.ListLoans.Responses",
             "Library.{Module}");
 
-        Assert.Contains("[FromQuery(Name = \"status\")] string? Status,", queryString);
-        Assert.Contains("[FromQuery(Name = \"tags\")] string[]? Tags,", queryString);
-        Assert.Contains("[FromQuery(Name = \"bookIds\")] BookId[] BookIds,", queryString);
-        Assert.Contains("[FromQuery(Name = \"filter\")] ListLoansQueryStringFilter? Filter,", queryString);
-        Assert.Contains("[FromQuery(Name = \"lines\")] ListLoansQueryStringLineRow[]? Lines,", queryString);
-        Assert.Contains("[FromQuery(Name = \"tagGroups\")] string[][]? TagGroups);", queryString);
+        Assert.Contains("[FromQuery(Name = \"status\")]\n    public string? Status { get; init; }", queryString);
+        Assert.Contains("[FromQuery(Name = \"tags\")]\n    public string[]? Tags { get; init; }", queryString);
+        Assert.Contains("[FromQuery(Name = \"bookIds\")]\n    public BookId[] BookIds { get; init; }", queryString);
+        Assert.Contains("[FromQuery(Name = \"filter\")]\n    public ListLoansQueryStringFilter? Filter { get; init; }", queryString);
+        Assert.Contains("[FromQuery(Name = \"lines\")]\n    public ListLoansQueryStringLineRow[]? Lines { get; init; }", queryString);
+        Assert.Contains("[FromQuery(Name = \"tagGroups\")]\n    public string[][]? TagGroups { get; init; }", queryString);
+        Assert.Contains("    public ListLoansQueryString()\n", queryString);
         Assert.DoesNotContain("IReadOnlyList", queryString, StringComparison.Ordinal);
         Assert.DoesNotContain("using System.Collections.Generic;", queryString, StringComparison.Ordinal);
         Assert.DoesNotContain("ActingAccountId", queryString, StringComparison.Ordinal);
@@ -121,10 +124,12 @@ public sealed class WebApiTransportRendererTests
             "Library.Lending.WebApi.Loans.ListLoans.Responses",
             "Library.{Module}");
 
-        Assert.Contains("public sealed record CreateTodoListRoute;", commandRoute);
+        Assert.Contains("public sealed class CreateTodoListRoute\n{", commandRoute);
+        Assert.Contains("    public CreateTodoListRoute()\n", commandRoute);
+        Assert.DoesNotContain("public sealed record", commandRoute, StringComparison.Ordinal);
         Assert.DoesNotContain("BatchId", commandRoute, StringComparison.Ordinal);
         Assert.DoesNotContain("ActingAccountId", commandRoute, StringComparison.Ordinal);
-        Assert.Contains("    string Title);", commandRequest);
+        Assert.Contains("    public string Title { get; init; }", commandRequest);
         Assert.DoesNotContain("BatchId", commandRequest, StringComparison.Ordinal);
         Assert.DoesNotContain("ActingAccountId", commandRequest, StringComparison.Ordinal);
         Assert.DoesNotContain("StartsAt", commandRequest, StringComparison.Ordinal);
@@ -138,7 +143,8 @@ public sealed class WebApiTransportRendererTests
         Assert.DoesNotContain("request.BatchId", commandEndpoint, StringComparison.Ordinal);
         Assert.DoesNotContain("[AsParameters]", commandEndpoint, StringComparison.Ordinal);
 
-        Assert.Contains("public sealed record ListLoansRoute;", queryRoute);
+        Assert.Contains("public sealed class ListLoansRoute\n{", queryRoute);
+        Assert.DoesNotContain("public sealed record", queryRoute, StringComparison.Ordinal);
         Assert.DoesNotContain("ActingAccountId", queryRoute, StringComparison.Ordinal);
         Assert.Contains("[AsParameters] ListLoansQueryString query", queryEndpoint);
         Assert.Contains("session.ActingAccountId", queryEndpoint);
@@ -179,11 +185,11 @@ public sealed class WebApiTransportRendererTests
             "Library.Lending.WebApi.Loans.ListLoans.Responses",
             "Library.{Module}");
 
-        Assert.Contains("int? PageSize,", request);
-        Assert.Contains("LoanId? LoanId,", request);
-        Assert.Contains("DateOnly? DueDate,", request);
-        Assert.Contains("bool Urgent);", request);
-        Assert.Contains("int? PageSize,", queryString);
+        Assert.Contains("    public int? PageSize { get; init; }", request);
+        Assert.Contains("    public LoanId? LoanId { get; init; }", request);
+        Assert.Contains("    public DateOnly? DueDate { get; init; }", request);
+        Assert.Contains("    public bool Urgent { get; init; }", request);
+        Assert.Contains("    public int? PageSize { get; init; }", queryString);
 
         foreach (var text in new[] { request, queryString, commandEndpoint, queryEndpoint })
         {
@@ -220,14 +226,14 @@ public sealed class WebApiTransportRendererTests
             record, "ListLoansQueryStringLine", lineFields,
             "Library.Lending.WebApi.Loans.ListLoans.Requests", "Library.{Module}", "The loan lines.", "query-string");
 
-        Assert.Contains("string[]? Tags,", part);
-        Assert.Contains("BookId[] BookIds,", part);
-        Assert.Contains("string[][]? Matrix,", part);
-        Assert.Contains("ListLoansQueryStringLine[] Lines);", part);
+        Assert.Contains("    public string[]? Tags { get; init; }", part);
+        Assert.Contains("    public BookId[] BookIds { get; init; }", part);
+        Assert.Contains("    public string[][]? Matrix { get; init; }", part);
+        Assert.Contains("    public ListLoansQueryStringLine[] Lines { get; init; }", part);
         Assert.DoesNotContain("IReadOnlyList", part, StringComparison.Ordinal);
         Assert.DoesNotContain("using System.Collections.Generic;", part, StringComparison.Ordinal);
-        Assert.Contains("LoanId[] LoanIds,", linePart);
-        Assert.Contains("int[]? Quantities);", linePart);
+        Assert.Contains("    public LoanId[] LoanIds { get; init; }", linePart);
+        Assert.Contains("    public int[]? Quantities { get; init; }", linePart);
         Assert.DoesNotContain("IReadOnlyList", linePart, StringComparison.Ordinal);
         Assert.DoesNotContain("using System.Collections.Generic;", linePart, StringComparison.Ordinal);
     }
@@ -270,14 +276,14 @@ public sealed class WebApiTransportRendererTests
             "Library.Lending.WebApi.Loans.GetLoan.Responses",
             "Library.{Module}");
 
-        Assert.Contains("int? PageSize,", request);
-        Assert.Contains("DateOnly? DueDate);", request);
+        Assert.Contains("    public int? PageSize { get; init; }", request);
+        Assert.Contains("    public DateOnly? DueDate { get; init; }", request);
         Assert.DoesNotContain("CopyId", request, StringComparison.Ordinal);
-        Assert.Contains("[FromRoute] CopyId CopyId);", commandRoute);
-        Assert.Contains("    CopyId CopyId);", commandResponse);
+        Assert.Contains("[FromRoute]\n    public CopyId CopyId { get; init; }", commandRoute);
+        Assert.Contains("    public CopyId CopyId { get; init; }", commandResponse);
         Assert.Contains("CopyId copyId", commandEndpoint);
-        Assert.Contains("[FromRoute] LoanId LoanId);", queryRoute);
-        Assert.Contains("    LoanId LoanId);", queryResponse);
+        Assert.Contains("[FromRoute]\n    public LoanId LoanId { get; init; }", queryRoute);
+        Assert.Contains("    public LoanId LoanId { get; init; }", queryResponse);
         Assert.Contains("[AsParameters] GetLoanRoute route", queryEndpoint);
 
         foreach (var text in new[] { request, commandRoute, commandResponse, commandEndpoint, queryRoute, queryResponse, queryEndpoint })
@@ -286,7 +292,7 @@ public sealed class WebApiTransportRendererTests
         }
     }
 
-    /// <summary>A response with more fields than the positional cap still renders as a positional record, and the endpoint constructs it positionally in the same order, never with an object initializer that has no parameterless constructor to bind to.</summary>
+    /// <summary>A response with more fields than the positional cap still renders as a sealed class whose explicit constructor the endpoint calls positionally in the same order, never with an object initializer that has no parameterless constructor to bind to.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ResponseWithManyFieldsIsConstructedPositionallyMatchingGeneratedRecord()
@@ -306,9 +312,10 @@ public sealed class WebApiTransportRendererTests
             "Library.Lending.WebApi.Module.CreateTodoList.Responses",
             "Library.{Module}");
 
-        Assert.Contains("public sealed record CreateTodoListResponse(", response);
-        Assert.Contains("    string First,", response);
-        Assert.Contains("    string Eighth);", response);
+        Assert.Contains("public sealed class CreateTodoListResponse\n{", response);
+        Assert.Contains("    public string First { get; init; }", response);
+        Assert.Contains("    public string Eighth { get; init; }", response);
+        Assert.DoesNotContain("public sealed record", response, StringComparison.Ordinal);
         Assert.Contains("new CreateTodoListResponse(result.First, result.Second, result.Third, result.Fourth, result.Fifth, result.Sixth, result.Seventh, result.Eighth)", endpoint);
         Assert.DoesNotContain("new CreateTodoListResponse {", endpoint, StringComparison.Ordinal);
     }
@@ -328,6 +335,9 @@ public sealed class WebApiTransportRendererTests
 
         Assert.Contains("namespace Library.Lending.WebApi.Module.CreateTodoList;", contract);
         Assert.Contains("public static class CreateTodoListEndpointContract", contract);
+        Assert.Contains("/// <implements>use-case/lending.create-todo-list#contract</implements>", contract);
+        Assert.Contains("// <auto-generated/>", contract);
+        Assert.DoesNotContain("// <auto-generated />", contract, StringComparison.Ordinal);
         Assert.Contains("public const string Method = \"POST\";", contract);
         Assert.Contains("public const string Pattern = \"/api/lending/copies\";", contract);
         Assert.Contains("public const int SuccessStatus = 201;", contract);
@@ -361,9 +371,11 @@ public sealed class WebApiTransportRendererTests
         Assert.Contains("namespace Library.Lending.WebApi.Module.CreateTodoList;", permissions!);
         Assert.Contains("public static class CreateTodoListPermissions", permissions!);
         Assert.Contains("public const string ManageCopies = \"permission/manage-copies\";", permissions!);
+        Assert.Contains("/// <implements>use-case/lending.create-todo-list#permissions</implements>", permissions!);
         Assert.NotNull(refusalCodes);
         Assert.Contains("public static class CreateTodoListRefusalCodes", refusalCodes!);
         Assert.Contains("public const string CopyAlreadyRegistered = \"lending.copy-already-registered\";", refusalCodes!);
+        Assert.Contains("/// <implements>use-case/lending.create-todo-list#refusals</implements>", refusalCodes!);
         Assert.Null(WebApiTransportRenderer.RenderPermissionsDotnet(bare, "ListLoans", "Library.Lending.WebApi.Loans.ListLoans"));
         Assert.Null(WebApiTransportRenderer.RenderRefusalCodesDotnet(bareModel, bare, "ListLoans", "Library.Lending.WebApi.Loans.ListLoans"));
     }
@@ -379,8 +391,49 @@ public sealed class WebApiTransportRendererTests
         Assert.Contains("namespace Library.Lending;", content);
         Assert.Contains("public static class NotFoundRefusalFields", content);
         Assert.Contains("public const string Code = \"lending.not-found\";", content);
+        Assert.Contains("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", content);
+        Assert.Contains("// <auto-generated/>", content);
         Assert.Contains("public static readonly string[] Fields = [\"Status\"];", content);
         Assert.DoesNotContain("LendingRefusalFields", content, StringComparison.Ordinal);
         Assert.Equal(1, content.Split("public static class").Length - 1);
+    }
+
+    /// <summary>A list output named rows renders its row part type with the Row suffix stated once, never RowRow.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ListOutputNamedRowsRendersRowSuffixOnce()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Record(
+            "use-case", "use-case/lending.read-trial-balance", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Read Trial Balance", "kind": "command", "http": {"method": "POST", "route": "/api/lending/trial-balances"}, "inputs": [{"name": "title", "meaning": "The balance title.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "rows", "meaning": "The balance rows.", "type": "list", "required": true, "items": {"fields": [{"name": "accountId", "meaning": "The account.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}, {"name": "balance", "meaning": "The balance.", "type": "decimal", "required": true}]}}]}""");
+
+        var response = WebApiTransportRenderer.RenderResponseDotnet(
+            record, "ReadTrialBalance", "Library.Lending.WebApi.Module.ReadTrialBalance.Responses", "Library.{Module}");
+
+        Assert.Contains("public IReadOnlyList<ReadTrialBalanceResponseRow> Rows { get; init; }", response);
+        Assert.DoesNotContain("RowRow", response, StringComparison.Ordinal);
+    }
+
+    /// <summary>An endpoint registration chain whose metadata call exceeds 140 characters wraps one metadata argument per line instead of standing on one long line.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EndpointRegistrationChainWrapsLongMetadataCall()
+    {
+        using var temp = TestCli.Temp("sync");
+        var record = TestModel.Records(
+            "use-case", "use-case/lending.create-todo-list", Path.Combine(temp.Path, "use-cases.yaml"),
+            """{"title": "Create Todo List", "kind": "command", "http": {"method": "POST", "route": "/api/lending/copies"}, "access": {"grant": "permission/manage-copies", "tenant": "own"}, "inputs": [{"name": "title", "meaning": "The list title.", "type": "text", "required": true, "origin": "caller"}], "outputs": [{"name": "copyId", "meaning": "The registered copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}], "results": [{"outcome": "refusal", "meaning": "The copy is already registered.", "refusal": "refusal/lending.copy-already-registered"}]}""")[0];
+
+        var endpoint = WebApiTransportRenderer.RenderEndpointDotnet(
+            record, "CreateTodoList", "Library.Lending.WebApi.Module.CreateTodoList",
+            "Library.Lending.Application.UseCases.Module.CreateTodoList.Inputs",
+            "Library.Lending.Application.UseCases.Module.CreateTodoList.Outputs",
+            "Library.Lending.WebApi.Module.CreateTodoList.Requests",
+            "Library.Lending.WebApi.Module.CreateTodoList.Responses",
+            "Library.{Module}");
+
+        Assert.Contains(".WithMetadata(new LiteSpecEndpointMetadata(\n                \"use-case/lending.create-todo-list\",", endpoint);
+        Assert.DoesNotContain(".WithMetadata(new LiteSpecEndpointMetadata(\"use-case/lending.create-todo-list\"", endpoint, StringComparison.Ordinal);
     }
 }

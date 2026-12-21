@@ -32,7 +32,7 @@ public static class DevelopmentSignIn
     /// cast values; a slug outside this set is refused, so the route mints a
     /// session only for a declared cast person.
     /// </summary>
-    private static readonly string[] CastPersonSlugs = CastData.People.All.Select(person => person.Key).ToArray();
+    private static readonly string[] CastPersonSlugs = CastPeople.All.Select(person => person.Key).ToArray();
 
     /// <summary>Registers the development cookie session.</summary>
     /// <param name="services">The service collection.</param>

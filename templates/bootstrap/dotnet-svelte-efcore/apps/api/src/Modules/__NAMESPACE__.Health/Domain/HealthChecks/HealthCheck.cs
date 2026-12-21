@@ -30,6 +30,6 @@ internal sealed partial class HealthCheck
 
         RecordedAt = recordedAt;
         Note = note;
-        RaiseDomainEvent(new HealthCheckCheckInRecordedDomainEvent(checkInId, recordedAt));
+        RaiseDomainEvent(new HealthCheckInRecordedDomainEvent(checkInId, recordedAt));
     }
 }

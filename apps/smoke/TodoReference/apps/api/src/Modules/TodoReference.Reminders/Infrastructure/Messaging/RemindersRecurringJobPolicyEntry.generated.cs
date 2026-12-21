@@ -7,6 +7,8 @@ using System;
 namespace TodoReference.Reminders;
 
 /// <summary>One declared recurring job registration summary of the reminders module.</summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="JobId">The job identifier.</param>
 /// <param name="Interval">The repeat interval, or null.</param>
 /// <param name="Cron">The cron expression, or null.</param>

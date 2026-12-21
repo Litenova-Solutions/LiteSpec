@@ -177,7 +177,36 @@ internal static partial class ClosedFolderChecks
             CheckScreensLevel(config, screens, devGalleryScreens, declaredScreens, findings);
         }
 
-        // lib/components/product/ is the recognized home of product components, and lib/app/ is checked as the shared frame, so neither reports here.
+        var product = Path.Combine(lib, "components", "product");
+
+        if (Directory.Exists(product))
+        {
+            CheckProductComponents(config, product, findings);
+        }
+    }
+
+    /// <summary>Reports every feature folder directly in <c>lib/components/product/</c> outside kebab case and every subfolder inside one: product holds loose files beside one level of kebab-case feature folders, and each feature folder holds files only.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="product">The absolute product components folder under <c>src/lib/components/</c>.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckProductComponents(ConsumerConfig config, string product, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(product))
+        {
+            if (IsCoveredByStructureExtension(config, child))
+            {
+                continue;
+            }
+
+            var name = Path.GetFileName(child);
+
+            if (!IsKebabCase(name))
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'lib/components/product/', which holds only kebab-case feature folders; spell it '{Naming.Kebab(name)}'.", child, 1, null));
+            }
+
+            CheckUseCaseFilesOnly(config, child, "feature folder", findings);
+        }
     }
 
     /// <summary>The declared screen records that are not derived, in model order.</summary>

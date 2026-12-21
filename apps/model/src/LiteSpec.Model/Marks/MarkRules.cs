@@ -53,7 +53,7 @@ public static class MarkRules
     /// <summary>The record types a rule table mark names.</summary>
     private static readonly string[] RuleTableTypes = ["rule-table", "rulebook"];
     /// <summary>The record types a persistence part mark names.</summary>
-    private static readonly string[] PersistencePartTypes = ["aggregate", "read-model"];
+    private static readonly string[] PersistencePartTypes = ["aggregate", "read-model", "module"];
     /// <summary>The record types a module entry mark names.</summary>
     private static readonly string[] ModuleTypes = ["module"];
     /// <summary>No facets: the kind takes bare marks only.</summary>
@@ -74,8 +74,8 @@ public static class MarkRules
     private static readonly string[] TransportFacets = ["request", "response", "route", "query-string"];
     /// <summary>The facets an aggregate part mark carries on an aggregate.</summary>
     private static readonly string[] AggregatePartFacets = ["entity", "value", "closed-set", "model"];
-    /// <summary>The facets a persistence part mark carries on an aggregate.</summary>
-    private static readonly string[] PersistenceFacets = ["persistence", "snapshot"];
+    /// <summary>The facets a persistence part mark carries on an aggregate or module.</summary>
+    private static readonly string[] PersistenceFacets = ["persistence", "snapshot", "wiring"];
     /// <summary>The facets a port part mark carries on an external system.</summary>
     private static readonly string[] PortPartFacets = ["model", "options", "exception", "outcome"];
     /// <summary>The facets a read-model part mark carries on a read model.</summary>
@@ -119,7 +119,7 @@ public static class MarkRules
         "inputs", "outputs", "request", "response", "route", "query-string", "validation",
         "authorization", "audit", "tenancy", "idempotency", "hold", "parser", "mappings",
         "query", "mutation", "form", "refusal-handler",
-        "parsed", "contract", "permissions", "refusals",
+        "parsed", "contract", "permissions", "refusals", "context",
     ];
     /// <summary>The closed facet vocabulary of a screen record.</summary>
     private static readonly string[] ScreenRecordFacets = ["route", "cell", "permission-gate", "prefetch"];

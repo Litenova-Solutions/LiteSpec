@@ -5,6 +5,8 @@
 namespace TodoReference.Tasks;
 
 /// <summary>One message contract the tasks module publishes, for the generated registration helper.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="UseCaseId">The use case identifier.</param>
 /// <param name="Kind">The use case kind: command or query.</param>
 public sealed record TasksMessageContract(string UseCaseId, string Kind);

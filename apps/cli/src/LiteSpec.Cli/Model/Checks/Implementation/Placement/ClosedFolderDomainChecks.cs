@@ -2,6 +2,7 @@ using LiteSpec.Cli.Files;
 using LiteSpec.Cli.Model.Configuration;
 using LiteSpec.Model;
 using LiteSpec.Standards;
+using static LiteSpec.Cli.Model.Checks.Implementation.Placement.NamespacePlacement;
 using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
@@ -107,7 +108,7 @@ internal static partial class ClosedFolderChecks
             }
             else if (string.Equals(name, "Values", StringComparison.OrdinalIgnoreCase))
             {
-                CheckValuesLevel(config, child, root, findings);
+                CheckValuesLevel(config, child, root, model, moduleName, aggregateName, findings);
             }
             else if (string.Equals(name, "Identifiers", StringComparison.OrdinalIgnoreCase))
             {
@@ -577,7 +578,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every event file under one aggregate Exceptions folder, which holds refusals only, and every refusal file that names no aggregate root prefix or domain exception suffix.</summary>
+    /// <summary>Reports every event file under one aggregate Exceptions folder, which holds generated refusals only, every refusal file that names no aggregate root prefix or domain exception suffix, and every handwritten refusal file: Exceptions holds only generated refusal files.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="exceptions">The absolute Exceptions folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
@@ -597,18 +598,37 @@ internal static partial class ClosedFolderChecks
             if (!fileName.EndsWith("DomainException.cs", StringComparison.Ordinal) || !fileName.StartsWith(root, StringComparison.Ordinal))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Exceptions/', which holds only '<Root><Refusal>DomainException.cs' files starting with '{root}'.", file, 1, null));
+                continue;
+            }
+
+            if (!Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Exceptions/', which holds only generated '<Root><Refusal>DomainException.generated.cs' files starting with '{root}'.", file, 1, null));
             }
         }
     }
 
-    /// <summary>Reports every folder under one aggregate Values folder outside one level of PascalCase concept subfolders, every event or exception file under it, every value file that names no aggregate root prefix, and the folder past 12 files beside its concept folders.</summary>
+    /// <summary>Reports every folder under one aggregate Values folder outside one level of PascalCase concept subfolders, every concept subfolder the aggregate neither declares in its conceptGroups field nor earns by grouping past ten files, every value file directly in Values beside a concept subfolder, every value file whose declared namespace does not end with the namespace its folder states, every event or exception file under it, every value file that names no aggregate root prefix, and the folder past 12 files beside its concept folders. A Values folder is flat or grouped, never mixed: a file directly in Values declares a namespace ending in Values, and a file in Values/{Concept}/ declares a namespace ending in Values.{Concept}, so folder and namespace never diverge.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="values">The absolute Values folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <param name="model">The loaded project model that holds the declared aggregate record.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="aggregateName">The aggregate folder name as written on disk.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
-    private static void CheckValuesLevel(ConsumerConfig config, string values, string root, List<Finding> findings)
+    private static void CheckValuesLevel(ConsumerConfig config, string values, string root, ProjectModel model, string moduleName, string aggregateName, List<Finding> findings)
     {
         var children = ChildFolders(values, findings);
+        var directFiles = ChildFiles(values, findings);
+        var declared = ConceptGroupsOf(model, moduleName, aggregateName);
+        var namespaces = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        var total = directFiles.Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+
+        foreach (var child in children)
+        {
+            total += ChildFiles(child, findings).Count(file => file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase));
+        }
 
         foreach (var child in children)
         {
@@ -620,13 +640,124 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (!declared.Contains(name) && total <= ConceptSubfolderThreshold)
+            {
+                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Values/', which holds concept subfolders only when the aggregate declares them in 'conceptGroups' or groups past {ConceptSubfolderThreshold} files into one folder per concept.", child, 1, null));
+                continue;
+            }
+
             CheckUseCaseFilesOnly(config, child, "concept", findings);
             CheckGroupingEventFiles(config, child, findings);
             CheckValuesPrefix(config, child, root, findings);
+            CheckValuesNamespace(config, child, "Values." + name, root, model, namespaces, findings);
         }
 
         CheckValuesPrefix(config, values, root, findings);
+        CheckValuesNamespace(config, values, "Values", root, model, namespaces, findings);
+
+        if (children.Count > 0)
+        {
+            foreach (var file in directFiles)
+            {
+                if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+                {
+                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in 'Values/', which also holds concept subfolders; a Values folder is flat or grouped, never mixed.", file, 1, null));
+                }
+            }
+        }
+
         CheckUngrouped(config, values, children, "group them into one folder per concept", findings, [".cs"]);
+    }
+
+    /// <summary>Reports every value file directly in one Values folder or concept folder whose declared namespace does not end with the namespace its folder states: a flat file declares a namespace ending in Values, and a file in a concept folder declares a namespace ending in Values.{Concept}. The generated closed-set and hoisted data and row companions keep the prefix exemptions of the value prefix check.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute Values folder or concept folder under Domain.</param>
+    /// <param name="suffix">The namespace suffix the folder states: Values for a flat file, Values.{Concept} in a concept folder.</param>
+    /// <param name="root">The singular aggregate root name in PascalCase.</param>
+    /// <param name="model">The loaded project model holding the parsed backend trees.</param>
+    /// <param name="namespaces">The parsed namespace per file, filled as files are read.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckValuesNamespace(ConsumerConfig config, string folder, string suffix, string root, ProjectModel model, Dictionary<string, string> namespaces, List<Finding> findings)
+    {
+        var expected = suffix.Split('.');
+
+        foreach (var file in ChildFiles(folder, findings))
+        {
+            if (!file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith("Exception.cs", StringComparison.Ordinal) || fileName.EndsWith("Event.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (fileName.EndsWith("ClosedSet.generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (fileName.StartsWith(root, StringComparison.Ordinal)
+                && (fileName.EndsWith("Data.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || fileName.EndsWith("Row.generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || fileName.EndsWith("Data.cs", StringComparison.Ordinal)
+                    || fileName.EndsWith("Row.cs", StringComparison.Ordinal)))
+            {
+                continue;
+            }
+
+            var actual = NamespaceOf(file, namespaces, model);
+            var segments = actual.Split('.').Where(segment => segment.Length > 0).ToList();
+
+            var agrees = segments.Count >= expected.Length
+                && expected.Select((segment, index) => string.Equals(segments[segments.Count - expected.Length + index], segment, StringComparison.Ordinal)).All(matches => matches);
+
+            if (!agrees)
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' declares namespace '{actual}', but a file in '{Path.GetFileName(folder)}/' declares a namespace ending in '{suffix}'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>The concept subfolder names one aggregate declares for its Values folder: each conceptGroups entry of the aggregate record, in PascalCase, with any namespace prefix dropped.</summary>
+    /// <param name="model">The loaded project model that holds every declared record.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="aggregateName">The aggregate folder name as written on disk.</param>
+    /// <returns>The declared PascalCase concept names.</returns>
+    private static HashSet<string> ConceptGroupsOf(ProjectModel model, string moduleName, string aggregateName)
+    {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var record in model.Records)
+        {
+            if (record.Type != RecordTypes.Aggregate)
+            {
+                continue;
+            }
+
+            var path = PathOf(record);
+
+            if (path.Module is null || path.Aggregate is null
+                || !SameName(path.Module, moduleName) || !SameAggregate(path.Aggregate, aggregateName))
+            {
+                continue;
+            }
+
+            foreach (var entry in record.Strings("conceptGroups"))
+            {
+                var name = entry.Split('.').LastOrDefault(segment => segment.Length > 0);
+
+                if (name is { Length: > 0 })
+                {
+                    declared.Add(Naming.Pascal(name));
+                }
+            }
+        }
+
+        return declared;
     }
 
     /// <summary>Reports every value file directly in one Values folder or concept folder that names no aggregate root prefix. Standalone transition data and row records hoisted out of the aggregate root stand beside the values under their root-prefixed data and row names.</summary>
@@ -668,48 +799,19 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under one aggregate Exceptions folder outside one level of PascalCase concept subfolders, every event file under it, every refusal file that names no aggregate root prefix or domain exception suffix, and the folder past 12 files beside its concept folders.</summary>
+    /// <summary>Reports every subfolder under one aggregate Exceptions folder, which stays flat and holds generated refusal files only, and every file under it that CheckExceptionsFiles judges.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="exceptions">The absolute Exceptions folder under Domain.</param>
     /// <param name="root">The singular aggregate root name in PascalCase.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
     private static void CheckExceptionsLevel(ConsumerConfig config, string exceptions, string root, List<Finding> findings)
     {
-        var children = ChildFolders(exceptions, findings);
-
-        foreach (var child in children)
+        foreach (var child in ChildFolders(exceptions, findings))
         {
-            var name = Path.GetFileName(child);
-
-            if (!IsConceptFolder(name))
-            {
-                findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no concept in PascalCase; an Exceptions/ folder holds files and one level of PascalCase concept folders.", child, 1, null));
-                continue;
-            }
-
-            CheckUseCaseFilesOnly(config, child, "concept", findings);
-            CheckCodeFilesOnly(config, child, findings);
-
-            foreach (var file in ChildFiles(child, findings))
-            {
-                var fileName = Path.GetFileName(file);
-
-                if (fileName.EndsWith("Event.cs", StringComparison.Ordinal))
-                {
-                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' holds an event outside its Events/ folder; it belongs in 'Events/'.", file, 1, null));
-                    continue;
-                }
-
-                if (file.EndsWith(".cs", StringComparison.OrdinalIgnoreCase)
-                    && (!fileName.EndsWith("DomainException.cs", StringComparison.Ordinal) || !fileName.StartsWith(root, StringComparison.Ordinal)))
-                {
-                    findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in 'Exceptions/', which holds only '<Root><Refusal>DomainException.cs' files starting with '{root}'.", file, 1, null));
-                }
-            }
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in 'Exceptions/', which stays flat and holds only generated '<Root><Refusal>DomainException.generated.cs' files.", child, 1, null));
         }
 
         CheckExceptionsFiles(config, exceptions, root, findings);
-        CheckUngrouped(config, exceptions, children, "group them into one folder per concept", findings, [".cs"]);
     }
 
     /// <summary>Whether a folder name is one PascalCase concept: it starts with a capital letter, holds only letters and digits, and reads back from its PascalCase form unchanged.</summary>

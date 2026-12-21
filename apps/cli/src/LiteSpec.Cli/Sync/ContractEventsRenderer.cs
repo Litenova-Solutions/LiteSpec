@@ -16,10 +16,11 @@ namespace LiteSpec.Cli.Sync;
 
 /// <summary>
 ///     Renders the contract events the records declare: one public sealed
-///     non-partial record per module event or integration event under a
+///     non-partial class per module event or integration event under a
 ///     <c>[MessageContract]</c> attribute naming its stable contract, implementing
 ///     <c>IEvent</c> or, for an integration event, <c>IIntegrationEvent</c> with its
-///     envelope members, carrying the typed fields its record states, the CloudEvents
+///     envelope members, carrying the typed fields its record states in an explicit
+///     constructor and documented <c>{ get; init; }</c> properties, the CloudEvents
 ///     constants of an integration event, a computed <c>SchemaFingerprint</c> constant
 ///     over its normalized fields and CloudEvents metadata, and a deterministic
 ///     <c>From</c> factory copying the translated domain event field by field when the
@@ -27,9 +28,10 @@ namespace LiteSpec.Cli.Sync;
 ///     carries the domain <c>Money</c> type: a money field renders as a primitive decimal
 ///     amount and string currency code pair. The sync plan claims every emitted wire name
 ///     across both module and integration events and refuses a collision with a second
-///     record before any file is written. Each nested payload record an event field
-///     carries renders as its own standalone record in a file beside the event record,
-///     named for the event type and the nested type together, recursively through
+///     record before any file is written. Each nested payload an event field
+///     carries renders as its own standalone sealed class in a file beside the event
+///     class, named for the event type and the nested type together, carrying the
+///     <c>#payload</c> mark of its contract event record, recursively through
 ///     deeper nested fields, so no generated file holds a nested type.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -137,17 +139,33 @@ static class ContractEventsRenderer
         bool IsIntegrationEvent = false,
         IReadOnlyList<DomainEventsRenderer.DomainEventField>? TranslatedDomainFields = null);
 
+    /// <summary>The contract event type name of one or two name segments: the segments joined with <see cref="SyncNaming.JoinPascalNames" /> so a shared seam word is stated once, with the module or integration event suffix appended once.</summary>
+    /// <param name="firstSegment">The first name segment in kebab-case: the aggregate name when the event translates a domain event, else the record name segment.</param>
+    /// <param name="secondSegment">The second name segment in kebab-case, the translated domain event name, or null when the type name reads its record name segment alone.</param>
+    /// <param name="isIntegrationEvent">Whether the contract event is an integration event leaving the bounded context, or a module event staying inside it.</param>
+    /// <returns>The contract event type name, such as LoanBorrowedModuleEvent.</returns>
+    public static string TypeNameOf(string firstSegment, string? secondSegment, bool isIntegrationEvent)
+    {
+        var stem = secondSegment is { Length: > 0 } second
+            ? SyncNaming.JoinPascalNames(SyncNaming.ModulePascal(firstSegment), SyncNaming.ModulePascal(second))
+            : SyncNaming.ModulePascal(firstSegment);
+        var suffix = isIntegrationEvent ? "IntegrationEvent" : "ModuleEvent";
+
+        return SyncNaming.AppendSuffixOnce(SyncNaming.JoinPascalNames(stem, suffix), suffix);
+    }
+
     /// <summary>
-    ///     Renders one contract event as C#: a public sealed non-partial record under its
-    ///     message contract attribute, with one positional parameter per carried field
-    ///     in record order, implementing <c>IEvent</c> or <c>IIntegrationEvent</c>, the
-    ///     CloudEvents constants and schema fingerprint of an integration event, and
-    ///     the <c>From</c> factory when the record translates a domain event its fields
-    ///     match. On an integration event a money field renders as its primitive decimal
-    ///     amount and string currency code pair instead of the domain <c>Money</c> type.
-    ///     A field carrying a nested record renders with the standalone payload record
-    ///     type name; the payload records themselves render in their own files beside
-    ///     the event record, as <see cref="PayloadFilesOf" /> states.
+    ///     Renders one contract event as C#: a public sealed non-partial class under its
+    ///     message contract attribute, with an explicit constructor holding one documented
+    ///     parameter per carried field in record order and one documented
+    ///     <c>{ get; init; }</c> property per field, implementing <c>IEvent</c> or
+    ///     <c>IIntegrationEvent</c>, the CloudEvents constants and schema fingerprint of
+    ///     an integration event, and the <c>From</c> factory when the record translates a
+    ///     domain event its fields match. On an integration event a money field renders
+    ///     as its primitive decimal amount and string currency code pair instead of the
+    ///     domain <c>Money</c> type. A field carrying a nested record renders with the
+    ///     standalone payload class type name; the payload classes themselves render in
+    ///     their own files beside the event class, as <see cref="PayloadFilesOf" /> states.
     /// </summary>
     /// <param name="contractEvent">The contract event, its fields and its translation.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
@@ -156,41 +174,61 @@ static class ContractEventsRenderer
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(ContractEvent contractEvent, string @namespace, ProjectModel? model = null, SyncTarget? target = null)
     {
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-        var usings = new SortedSet<string>(StringComparer.Ordinal);
         var contractName = ContractNameOf(contractEvent, @namespace);
         var effectiveEvent = contractEvent with { Fields = PrimitiveMoneyFieldsOf(contractEvent) };
+        var hoistedFields = HoistedFieldsOf(effectiveEvent.Fields, contractEvent.TypeName);
+        var properties = PropertiesOf(hoistedFields);
+        var summary = contractEvent.Summary.Length > 0 ? contractEvent.Summary : SummaryOf(contractEvent);
+        string[] bases = contractEvent.IsIntegrationEvent ? ["IEvent", "IIntegrationEvent"] : ["IEvent"];
+        var classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            contractEvent.TypeName,
+            summary,
+            [SyncNaming.ImplementsLine(contractEvent.RecordId)],
+            properties,
+            BaseTypes: bases,
+            TypeAttributes: [$"[MessageContract(\"{SyncNaming.EscapeLiteral(contractName)}\", 1)]"])).ToList();
 
-        usings.UnionWith(model is not null
-            ? SyncPlan.FieldUsingsOf(effectiveEvent.Fields, @namespace, model, target)
-            : SyncPlan.FieldUsingsOf(effectiveEvent.Fields, @namespace));
-        usings.Add("LiteBus.Events.Abstractions");
-        usings.Add("LiteBus.Messaging.Abstractions");
+        var propertyNames = new HashSet<string>(properties.Select(property => property.Name), StringComparer.Ordinal);
+        var taken = new HashSet<string>(propertyNames, StringComparer.Ordinal);
+        var extraLines = new List<string>();
+        var eventTypeMember = AddConstantsOf(extraLines, contractEvent, taken);
+        AddFingerprintOf(extraLines, effectiveEvent, contractName);
+        AddEnvelopeOf(extraLines, contractEvent, contractName, eventTypeMember, propertyNames);
+        AddFromFactoryOf(extraLines, contractEvent);
+        AddWithEnvelopeOf(extraLines, contractEvent, properties);
+
+        if (extraLines.Count > 0)
+        {
+            var insertion = new List<string> { "" };
+            insertion.AddRange(extraLines);
+            classLines.InsertRange(classLines.Count - 1, insertion);
+        }
+
+        var candidates = new List<string> { "LiteBus.Events.Abstractions", "LiteBus.Messaging.Abstractions" };
+        candidates.AddRange(DirectFieldUsingsOf(hoistedFields, @namespace, model, target));
 
         if (contractEvent.IsIntegrationEvent)
         {
-            usings.Add("System");
+            candidates.Add("System");
             var fallback = @namespace.Split('.')[0] + ".Kernel.Messaging";
-            usings.Add(model is not null
+            candidates.Add(model is not null
                 ? PlatformTypeLocator.ResolveNamespace(model, "IIntegrationEvent", fallback)
                 : fallback);
         }
 
         if (contractEvent.TranslatedFields.Count > 0)
         {
-            usings.Add("System");
+            candidates.Add("System");
 
             if (contractEvent.DomainEventNamespace is { Length: > 0 })
             {
-                usings.Add(contractEvent.DomainEventNamespace);
+                candidates.Add(contractEvent.DomainEventNamespace);
             }
         }
+
+        var usings = SyncNaming.TrimUsings(candidates, string.Join('\n', classLines), @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
@@ -204,59 +242,28 @@ static class ContractEventsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines(contractEvent.Summary.Length > 0 ? contractEvent.Summary : contractEvent.RecordId, ""));
-        lines.Add(SyncNaming.ImplementsLine(contractEvent.RecordId));
-        lines.Add($"[MessageContract(\"{SyncNaming.EscapeLiteral(contractName)}\", 1)]");
+        lines.AddRange(classLines);
 
-        var bases = contractEvent.IsIntegrationEvent ? " : IEvent, IIntegrationEvent" : " : IEvent";
-        var hoistedFields = HoistedFieldsOf(effectiveEvent.Fields, contractEvent.TypeName);
-        var taken = new HashSet<string>(StringComparer.Ordinal);
-
-        if (effectiveEvent.Fields.Count == 0)
-        {
-            lines.Add($"public sealed record {contractEvent.TypeName}{bases}");
-        }
-        else
-        {
-            lines.Add($"public sealed record {contractEvent.TypeName}(");
-
-            for (var index = 0; index < hoistedFields.Count; index++)
-            {
-                var field = hoistedFields[index];
-                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-                var suffix = index + 1 < hoistedFields.Count ? "," : $"){bases}";
-
-                lines.Add($"    {field.CSharpType} {parameter}{suffix}");
-            }
-        }
-
-        lines.Add("{");
-        var positionalNames = new HashSet<string>(taken, StringComparer.Ordinal);
-        var eventTypeMember = AddConstantsOf(lines, contractEvent, taken);
-        AddFingerprintOf(lines, effectiveEvent, contractName);
-        AddEnvelopeOf(lines, contractEvent, contractName, eventTypeMember, positionalNames);
-        AddFromFactoryOf(lines, contractEvent);
-
-        lines.Add("}");
-
-        return string.Join('\n', lines) + "\n";
+        return SyncNaming.JoinLines(lines);
     }
 
-    /// <summary>One standalone payload record a contract event field carries: its type name, its meaning, and its fields.</summary>
-    /// <param name="TypeName">The standalone payload record type name, such as LoanBorrowedIntegrationEventBorrower.</param>
-    /// <param name="Meaning">The meaning the carrying field record states for the payload record.</param>
-    /// <param name="Fields">The fields of the payload record, in record order, with any deeper nested field types rendered as their standalone payload names.</param>
+    /// <summary>One standalone payload class a contract event field carries: its type name, its meaning, its fields, and the contract event record identifier whose payload mark it carries.</summary>
+    /// <param name="TypeName">The standalone payload class type name, such as LoanBorrowedIntegrationEventBorrower.</param>
+    /// <param name="Meaning">The meaning the carrying field record states for the payload class.</param>
+    /// <param name="Fields">The fields of the payload class, in record order, with any deeper nested field types rendered as their standalone payload names.</param>
+    /// <param name="RecordId">The contract event identifier the payload class implements as its payload.</param>
     private sealed record PayloadPart(
         string TypeName,
         string Meaning,
-        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields,
+        string RecordId);
 
-    /// <summary>The standalone payload record files of one contract event: one top-level record per nested object or list row field, recursively through deeper nested fields, each named for the event type and the nested type path together and rendered in the event namespace with the usings its own fields need. An integration event expands its nested money fields to primitive pairs in the payload records, as it does on the event record.</summary>
-    /// <param name="contractEvent">The contract event whose nested payload records are rendered.</param>
+    /// <summary>The standalone payload class files of one contract event: one top-level sealed class per nested object or list row field, recursively through deeper nested fields, each named for the event type and the nested type path together, carrying the <c>#payload</c> mark of the contract event record, and rendered in the event namespace with the usings its own fields need. An integration event expands its nested money fields to primitive pairs in the payload classes, as it does on the event class.</summary>
+    /// <param name="contractEvent">The contract event whose nested payload classes are rendered.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
     /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
     /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
-    /// <returns>The payload record type names and file texts, in traversal order.</returns>
+    /// <returns>The payload class type names and file texts, in traversal order.</returns>
     internal static IReadOnlyList<(string TypeName, string Content)> PayloadFilesOf(
         ContractEvent contractEvent,
         string @namespace,
@@ -266,25 +273,26 @@ static class ContractEventsRenderer
         var effectiveEvent = contractEvent with { Fields = PrimitiveMoneyFieldsOf(contractEvent) };
         var hoistedFields = HoistedFieldsOf(effectiveEvent.Fields, contractEvent.TypeName);
         var parts = new List<PayloadPart>();
-        AddPayloadPartsOf(hoistedFields, contractEvent.TypeName, contractEvent.TypeName, "", parts);
+        AddPayloadPartsOf(hoistedFields, contractEvent.TypeName, contractEvent.RecordId, "", parts);
 
         var files = new List<(string TypeName, string Content)>(parts.Count);
 
         foreach (var part in parts)
         {
-            files.Add((part.TypeName, RenderPayloadDotnet(part.TypeName, part.Meaning, part.Fields, @namespace, model, target)));
+            files.Add((part.TypeName, RenderPayloadDotnet(part.TypeName, part.Meaning, part.Fields, @namespace, model, target, part.RecordId)));
         }
 
         return files;
     }
 
-    /// <summary>Renders one standalone payload record as C#: a public sealed non-partial record in its own file, with one positional parameter per carried field in record order, or a parameterless record when it carries none.</summary>
-    /// <param name="typeName">The standalone payload record type name, matching its file stem.</param>
-    /// <param name="meaning">The meaning the payload record summary states.</param>
-    /// <param name="fields">The fields the payload record carries, in record order.</param>
+    /// <summary>Renders one standalone payload class as C#: a public sealed non-partial class in its own file, with an explicit constructor holding one documented parameter per carried field in record order and one documented <c>{ get; init; }</c> property per field, or a parameterless constructor when it carries none, carrying the <c>#payload</c> mark of its contract event record when that record is stated.</summary>
+    /// <param name="typeName">The standalone payload class type name, matching its file stem.</param>
+    /// <param name="meaning">The meaning the payload class summary states, composed by the caller when the carrying field states none.</param>
+    /// <param name="fields">The fields the payload class carries, in record order.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its Contracts, plural and Events folders.</param>
     /// <param name="model">The built project model holding sync targets, resolving typed identifier Contracts usings; null renders the Domain defaults.</param>
     /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <param name="recordId">The contract event identifier whose payload mark the class carries, or null when unstated.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderPayloadDotnet(
         string typeName,
@@ -292,20 +300,25 @@ static class ContractEventsRenderer
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
         string @namespace,
         ProjectModel? model,
-        SyncTarget? target)
+        SyncTarget? target,
+        string? recordId = null)
     {
-        var usings = new SortedSet<string>(StringComparer.Ordinal);
-        usings.UnionWith(model is not null
-            ? SyncPlan.FieldUsingsOf(fields, @namespace, model, target)
-            : SyncPlan.FieldUsingsOf(fields, @namespace));
+        var summary = meaning.Length > 0 ? meaning : $"One {HumanizedSingular(typeName)} entry carried by the contract event.";
+        IReadOnlyList<string> traceMarks = recordId is { Length: > 0 }
+            ? [SyncNaming.ImplementsLine(recordId, "payload")]
+            : [];
+        var classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            typeName,
+            summary,
+            traceMarks,
+            PropertiesOf(fields)));
 
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
+        var usings = SyncNaming.TrimUsings(
+            DirectFieldUsingsOf(fields, @namespace, model, target),
+            string.Join('\n', classLines),
+            @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
@@ -319,30 +332,88 @@ static class ContractEventsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines(meaning.Length > 0 ? meaning : typeName, ""));
+        lines.AddRange(classLines);
 
-        if (fields.Count == 0)
-        {
-            lines.Add($"public sealed record {typeName};");
-        }
-        else
-        {
-            var taken = new HashSet<string>(StringComparer.Ordinal);
-
-            lines.Add($"public sealed record {typeName}(");
-
-            for (var index = 0; index < fields.Count; index++)
-            {
-                var field = fields[index];
-                var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-                var suffix = index + 1 < fields.Count ? "," : ");";
-
-                lines.Add($"    {field.CSharpType} {parameter}{suffix}");
-            }
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return SyncNaming.JoinLines(lines);
     }
+
+    /// <summary>The documented properties of one generated contract class: one property per field in field order, each property name deduped among its siblings, each constructor parameter in camelCase, and each meaning taken from the field or composed from its humanized name when the field states none.</summary>
+    /// <param name="fields">The typed fields the class carries, in record order.</param>
+    /// <returns>The data class properties, in field order.</returns>
+    private static List<SyncNaming.DataClassProperty> PropertiesOf(IReadOnlyList<DomainEventsRenderer.DomainEventField> fields)
+    {
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var properties = new List<SyncNaming.DataClassProperty>(fields.Count);
+
+        foreach (var field in fields)
+        {
+            var propertyName = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var parameterName = SyncNaming.Camel(propertyName);
+            if (parameterName.Length == 0 || char.IsDigit(parameterName[0]))
+            {
+                parameterName = "_" + parameterName;
+            }
+
+            parameterName = SyncNaming.EscapeIdentifier(parameterName);
+            var meaning = field.Meaning is { Length: > 0 } fieldMeaning
+                ? fieldMeaning
+                : $"The {Humanized(field.Name)}.";
+            properties.Add(new SyncNaming.DataClassProperty(
+                propertyName,
+                parameterName,
+                field.CSharpType,
+                meaning));
+        }
+
+        return properties;
+    }
+
+    /// <summary>The using namespaces the direct field types of one contract class need, in sorted order: a nested payload field contributes only its own rendered type, so the usings of the payload fields it carries stay in the payload files that use them.</summary>
+    /// <param name="fields">The typed fields one generated class carries directly.</param>
+    /// <param name="namespace">The C# namespace of the synced record.</param>
+    /// <param name="model">The built project model holding sync targets, or null to use Domain defaults.</param>
+    /// <param name="target">The active sync target, used as a fallback when no typed-ids target is declared.</param>
+    /// <returns>The using namespace names in sorted order.</returns>
+    private static List<string> DirectFieldUsingsOf(
+        IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
+        string @namespace,
+        ProjectModel? model,
+        SyncTarget? target)
+    {
+        var direct = fields
+            .Select(field => field.NestedFields is null ? field : field with { NestedFields = null })
+            .ToList();
+
+        return model is not null
+            ? SyncPlan.FieldUsingsOf(direct, @namespace, model, target)
+            : SyncPlan.FieldUsingsOf(direct, @namespace);
+    }
+
+    /// <summary>The summary of one contract event whose record states no meaning: a composed sentence naming its record name segment and its kind.</summary>
+    /// <param name="contractEvent">The contract event being rendered.</param>
+    /// <returns>The composed summary text.</returns>
+    private static string SummaryOf(ContractEvent contractEvent)
+    {
+        Identifiers.TrySplit(contractEvent.RecordId, out _, out _, out var name);
+        var basis = name.Length > 0 ? name : contractEvent.TypeName;
+        var kind = contractEvent.IsIntegrationEvent ? "integration event" : "module event";
+
+        return $"The {Humanized(basis)} {kind}.";
+    }
+
+    /// <summary>The name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The field, event or type name as written.</param>
+    /// <returns>The humanized name text.</returns>
+    private static string Humanized(string name)
+    {
+        var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
+        return humanized.Length > 0 ? humanized : "value";
+    }
+
+    /// <summary>The singular name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The list field or type name as written.</param>
+    /// <returns>The humanized singular name text.</returns>
+    private static string HumanizedSingular(string name) => Humanized(SyncNaming.Singular(name));
 
     /// <summary>The fields of one contract event with every nested field type rendered as its standalone payload record name, unqualified: an object field as the payload name, a list row field as a list of the payload name, recursively through deeper nested fields.</summary>
     /// <param name="fields">The typed fields the contract event carries, with their nested fields.</param>
@@ -399,16 +470,16 @@ static class ContractEventsRenderer
         return result;
     }
 
-    /// <summary>Collects the standalone payload records the fields carry, in traversal order: one part per object or list row field, then the parts those parts carry.</summary>
-    /// <param name="fields">The typed fields of the holding record, with standalone payload type names.</param>
-    /// <param name="eventTypeName">The contract event type name, prefixing every standalone payload record name.</param>
-    /// <param name="ownerName">The simple name of the record holding the fields, for the summary fallback.</param>
+    /// <summary>Collects the standalone payload classes the fields carry, in traversal order: one part per object or list row field, then the parts those parts carry.</summary>
+    /// <param name="fields">The typed fields of the holding class, with standalone payload type names.</param>
+    /// <param name="eventTypeName">The contract event type name, prefixing every standalone payload class name and naming the carrying class in a composed summary.</param>
+    /// <param name="recordId">The contract event identifier every payload part carries for its payload mark.</param>
     /// <param name="path">The nested type names above these fields, concatenated in traversal order.</param>
     /// <param name="parts">The payload parts collected so far, appended in traversal order.</param>
     private static void AddPayloadPartsOf(
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
         string eventTypeName,
-        string ownerName,
+        string recordId,
         string path,
         List<PayloadPart> parts)
     {
@@ -421,16 +492,17 @@ static class ContractEventsRenderer
 
             var meaning = field.Meaning is { Length: > 0 } fieldMeaning
                 ? fieldMeaning
-                : $"{field.NestedTypeName} of {ownerName}.";
+                : $"One {HumanizedSingular(field.Name)} entry carried by {eventTypeName}.";
 
             parts.Add(new PayloadPart(
                 PayloadTypeNameOf(eventTypeName, path, field.NestedTypeName),
                 meaning,
-                field.NestedFields));
+                field.NestedFields,
+                recordId));
             AddPayloadPartsOf(
                 field.NestedFields,
                 eventTypeName,
-                field.NestedTypeName,
+                recordId,
                 path + field.NestedTypeName,
                 parts);
         }
@@ -610,13 +682,13 @@ static class ContractEventsRenderer
         lines.Add($"    public const string SchemaFingerprint = \"{SchemaFingerprintOf(contractEvent, contractName)}\";");
     }
 
-    /// <summary>Adds the envelope members of an integration event: its message identity, its occurrence moment, and the name it publishes, leaving out a member the payload already declares as a positional parameter.</summary>
+    /// <summary>Adds the envelope members of an integration event: its message identity, its occurrence moment, and the name it publishes, leaving out a member the payload already declares as a property.</summary>
     /// <param name="lines">The output lines to append the members to.</param>
     /// <param name="contractEvent">The contract event being rendered.</param>
     /// <param name="contractName">The stable message contract name of the event.</param>
     /// <param name="eventTypeMember">The constant member name holding the CloudEvents event type, if emitted.</param>
-    /// <param name="positionalNames">The rendered positional parameter names already declared on the record.</param>
-    private static void AddEnvelopeOf(List<string> lines, ContractEvent contractEvent, string contractName, string? eventTypeMember, HashSet<string> positionalNames)
+    /// <param name="propertyNames">The rendered property names already declared on the class.</param>
+    private static void AddEnvelopeOf(List<string> lines, ContractEvent contractEvent, string contractName, string? eventTypeMember, HashSet<string> propertyNames)
     {
         if (!contractEvent.IsIntegrationEvent)
         {
@@ -627,14 +699,14 @@ static class ContractEventsRenderer
             ? eventTypeMember
             : $"\"{SyncNaming.EscapeLiteral(contractName)}\"";
 
-        if (!positionalNames.Contains("MessageId"))
+        if (!propertyNames.Contains("MessageId"))
         {
             AddBlankBefore(lines);
             lines.Add("    /// <summary>The message identity the integration event carries across the boundary.</summary>");
             lines.Add("    public Guid MessageId { get; init; } = Guid.CreateVersion7();");
         }
 
-        if (!positionalNames.Contains("OccurredAt"))
+        if (!propertyNames.Contains("OccurredAt"))
         {
             AddBlankBefore(lines);
             lines.Add("    /// <summary>The moment the integration event occurred.</summary>");
@@ -656,10 +728,10 @@ static class ContractEventsRenderer
         }
     }
 
-    /// <summary>Adds the CloudEvents constants of an integration event: its type, source and subject, each as one public const string, avoiding collisions with positional payload parameters.</summary>
+    /// <summary>Adds the CloudEvents constants of an integration event: its type, source and subject, each as one public const string, avoiding collisions with payload properties.</summary>
     /// <param name="lines">The output lines to append the constants to.</param>
     /// <param name="contractEvent">The contract event being rendered.</param>
-    /// <param name="taken">The positional parameter names already declared on the record.</param>
+    /// <param name="taken">The rendered property names already declared on the class.</param>
     /// <returns>The emitted constant member name for <c>EventType</c>, or null when no event type constant was emitted.</returns>
     private static string? AddConstantsOf(List<string> lines, ContractEvent contractEvent, HashSet<string> taken)
     {
@@ -784,6 +856,56 @@ static class ContractEventsRenderer
             }
         }
 
+        lines.Add("    }");
+    }
+
+    /// <summary>Adds the immutable <c>WithEnvelope</c> copy helper on integration events so outbox translators stamp deterministic <c>MessageId</c> and <c>OccurredAt</c> values without record <c>with</c> syntax.</summary>
+    /// <param name="lines">The output lines to append the helper to.</param>
+    /// <param name="contractEvent">The contract event being rendered.</param>
+    /// <param name="properties">The constructor properties in declaration order.</param>
+    private static void AddWithEnvelopeOf(
+        List<string> lines,
+        ContractEvent contractEvent,
+        IReadOnlyList<SyncNaming.DataClassProperty> properties)
+    {
+        if (!contractEvent.IsIntegrationEvent)
+        {
+            return;
+        }
+
+        AddBlankBefore(lines);
+        lines.Add("    /// <summary>Returns a copy of this integration event carrying the supplied envelope metadata.</summary>");
+        lines.Add("    /// <param name=\"messageId\">The deterministic message identifier.</param>");
+        lines.Add("    /// <param name=\"occurredAt\">Optional timestamp overriding <see cref=\"OccurredAt\"/>.</param>");
+        lines.Add($"    /// <returns>A new <see cref=\"{SyncNaming.EscapeXml(contractEvent.TypeName)}\"/> carrying the supplied envelope metadata.</returns>");
+        lines.Add($"    internal {contractEvent.TypeName} WithEnvelope(Guid messageId, DateTimeOffset? occurredAt = null)");
+        lines.Add("    {");
+
+        var args = properties.Select(property => property.Name).ToList();
+
+        if (args.Count == 0)
+        {
+            lines.Add($"        return new {contractEvent.TypeName}()");
+        }
+        else if (args.Count == 1)
+        {
+            lines.Add($"        return new {contractEvent.TypeName}({args[0]})");
+        }
+        else
+        {
+            lines.Add($"        return new {contractEvent.TypeName}(");
+
+            for (var index = 0; index < args.Count; index++)
+            {
+                var suffix = index + 1 < args.Count ? "," : ")";
+                lines.Add($"            {args[index]}{suffix}");
+            }
+        }
+
+        lines.Add("        {");
+        lines.Add("            MessageId = messageId,");
+        lines.Add("            OccurredAt = occurredAt ?? OccurredAt,");
+        lines.Add("        };");
         lines.Add("    }");
     }
 
@@ -1475,7 +1597,7 @@ static partial class SyncPlan
             var translates = record.Field(RecordFields.Translates);
             DomainEventsRenderer.DomainEventField[] domainFields = [];
             string? aggregate = null;
-            string? defaultDomainEventType = null;
+            string? translatedEventName = null;
             string? domainEventType = null;
             string? domainEventNamespace = null;
             Record? domainEvent = null;
@@ -1487,7 +1609,7 @@ static partial class SyncPlan
                 && eventName.Length > 0)
             {
                 aggregate = eventHome;
-                defaultDomainEventType = DomainEventsRenderer.TypeNameOf(eventHome, eventName);
+                translatedEventName = eventName;
                 (domainEventType, domainEventNamespace, domainFields) = ResolveTranslatedDomainEvent(
                     model,
                     target,
@@ -1499,9 +1621,9 @@ static partial class SyncPlan
                     eventName);
             }
 
-            var typeName = aggregate is not null && defaultDomainEventType is not null
-                ? SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(NameSegmentOf(defaultDomainEventType, aggregate)) + "ModuleEvent"
-                : SyncNaming.ModulePascal(name) + "ModuleEvent";
+            var typeName = aggregate is not null && translatedEventName is not null
+                ? ContractEventsRenderer.TypeNameOf(aggregate, translatedEventName, isIntegrationEvent: false)
+                : ContractEventsRenderer.TypeNameOf(name, null, isIntegrationEvent: false);
             var (listed, fields) = ModuleFieldsOf(record, domainFields, typeName);
             var translated = domainEvent is not null && listed.Count > 0
                 && listed.All(fieldName => domainFields.Any(field => SameField(field.Name, fieldName)))
@@ -1610,7 +1732,9 @@ static partial class SyncPlan
                     eventName);
             }
 
-            var typeName = SyncNaming.ModulePascal(name) + "IntegrationEvent";
+            var typeName = aggregate is not null && eventName is not null
+                ? ContractEventsRenderer.TypeNameOf(aggregate, eventName, isIntegrationEvent: true)
+                : ContractEventsRenderer.TypeNameOf(name, null, isIntegrationEvent: true);
             var fields = NullableFieldsOf(record.Objects(RecordFields.Fields), DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), typeName));
             var translated = domainEvent is not null && fields.Count > 0
                 && fields.All(field => domainFields.Any(domain => SameField(domain.Name, field.Name)))
@@ -1701,18 +1825,6 @@ static partial class SyncPlan
         var domainFields = DomainEventsRenderer.FieldsOf(domainEvent.Objects(RecordFields.Fields), domainEventType).ToArray();
 
         return (domainEventType, domainEventNamespace, domainFields);
-    }
-
-    /// <summary>Returns the event name segment of one domain event type name: the type name without its aggregate prefix and DomainEvent suffix.</summary>
-    /// <param name="domainEventType">The domain event type name.</param>
-    /// <param name="aggregate">The aggregate name in kebab-case.</param>
-    /// <returns>The event name segment in kebab-case.</returns>
-    private static string NameSegmentOf(string domainEventType, string aggregate)
-    {
-        var prefix = SyncNaming.ModulePascal(aggregate);
-        var tail = domainEventType.StartsWith(prefix, StringComparison.Ordinal) ? domainEventType[prefix.Length..] : domainEventType;
-
-        return tail.EndsWith("DomainEvent", StringComparison.Ordinal) ? tail[..^"DomainEvent".Length] : tail;
     }
 
     /// <summary>Whether two field names name the same field, by exact text or by PascalCase form.</summary>

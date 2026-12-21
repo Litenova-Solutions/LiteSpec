@@ -7,9 +7,23 @@ using System.Collections.Generic;
 namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;
 
 /// <summary>The loans are listed.</summary>
-/// <param name="Loans">One row per loan: its identity, copy, reader, and due date.</param>
-/// <param name="Holds">One row per waiting hold: its identity and copy.</param>
 /// <implements>use-case/lending.list-loans#outputs</implements>
-internal sealed record ListLoansQueryResult(
-    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,
-    IReadOnlyList<ListLoansQueryResultHoldRow> Holds);
+internal sealed class ListLoansQueryResult
+{
+    /// <summary>Creates a new <see cref="ListLoansQueryResult"/>.</summary>
+    /// <param name="loans">One row per loan: its identity, copy, reader, and due date.</param>
+    /// <param name="holds">One row per waiting hold: its identity and copy.</param>
+    public ListLoansQueryResult(
+        IReadOnlyList<ListLoansQueryResultLoanRow> loans,
+        IReadOnlyList<ListLoansQueryResultHoldRow> holds)
+    {
+        Loans = loans;
+        Holds = holds;
+    }
+
+    /// <summary>One row per loan: its identity, copy, reader, and due date.</summary>
+    public IReadOnlyList<ListLoansQueryResultLoanRow> Loans { get; init; }
+
+    /// <summary>One row per waiting hold: its identity and copy.</summary>
+    public IReadOnlyList<ListLoansQueryResultHoldRow> Holds { get; init; }
+}

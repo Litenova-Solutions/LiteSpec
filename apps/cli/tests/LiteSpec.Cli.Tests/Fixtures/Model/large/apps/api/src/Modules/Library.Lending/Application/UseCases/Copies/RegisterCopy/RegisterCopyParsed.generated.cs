@@ -7,8 +7,23 @@ using Library.Lending.Domain.Copies.Identifiers;
 namespace Library.Lending.Application.UseCases.Copies.RegisterCopy;
 
 /// <summary>The parsed, strongly typed inputs of Register copy.</summary>
-/// <param name="CopyId">The parsed copy id value.</param>
-/// <param name="Shelf">The parsed shelf value.</param>
-internal sealed record RegisterCopyParsed(
-    CopyId CopyId,
-    string Shelf);
+/// <implements>use-case/lending.register-copy#parsed</implements>
+internal sealed class RegisterCopyParsed
+{
+    /// <summary>Creates a new <see cref="RegisterCopyParsed"/>.</summary>
+    /// <param name="copyId">The identity of the copy the librarian registers.</param>
+    /// <param name="shelf">The home shelf where the copy belongs.</param>
+    public RegisterCopyParsed(
+        CopyId copyId,
+        string shelf)
+    {
+        CopyId = copyId;
+        Shelf = shelf;
+    }
+
+    /// <summary>The identity of the copy the librarian registers.</summary>
+    public CopyId CopyId { get; init; }
+
+    /// <summary>The home shelf where the copy belongs.</summary>
+    public string Shelf { get; init; }
+}

@@ -64,6 +64,7 @@ public sealed class SharedCitationTests
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "principles.md"), PinnedPage);
         File.WriteAllText(Path.Combine(folder, "backend-application.md"), PinnedWaiverTarget);
+        File.WriteAllText(Path.Combine(folder, "model.md"), PinnedModelPage);
         return home;
     }
 
@@ -102,5 +103,16 @@ public sealed class SharedCitationTests
         ### Enforce target authorization in the pipeline
 
         Authorization runs once per command.
+        """;
+
+    /// <summary>The sync provision generated wiring files cite, so pinning stays complete.</summary>
+    const string PinnedModelPage = """
+        # Model
+
+        ## Standards
+
+        ### Sync Record-Determined Code From the Records
+
+        Generated files follow the records.
         """;
 }

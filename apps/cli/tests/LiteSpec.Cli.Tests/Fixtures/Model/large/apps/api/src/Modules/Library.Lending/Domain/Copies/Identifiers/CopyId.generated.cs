@@ -9,6 +9,7 @@ using Library.Kernel.Values;
 namespace Library.Lending.Domain.Copies.Identifiers;
 
 /// <summary>The identifier of the copy aggregate.</summary>
+/// <implements>aggregate/lending.copy#identifier</implements>
 public readonly record struct CopyId : ITypedId, IParsable<CopyId>
 {
     private CopyId(Guid value)

@@ -23,22 +23,52 @@ static class TypedIdsRenderer
     ///     version 7 value, a <c>From</c> factory that turns away the empty value, the
     ///     <c>Parse</c> and <c>TryParse</c> pair the parsable contract requires with
     ///     nullability attributes, and a <c>ToString</c> that writes the value text.
+    ///     The struct carries the <c>implements</c> mark of its aggregate identifier with the
+    ///     <c>identifier</c> facet. Callers that know the record identifier use the overload
+    ///     that takes it; this form reads the name segment when given a full identifier and
+    ///     otherwise forms the mark identifier from the name alone.
     /// </summary>
-    /// <param name="aggregate">The aggregate name in kebab-case, the name segment of its record identifier, such as expense.</param>
+    /// <param name="aggregate">The aggregate name in kebab-case, such as expense, or its full record identifier, such as aggregate/spending.expense.</param>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderDotnet(string aggregate, string @namespace) =>
-        RenderGroupedDotnet([aggregate], @namespace);
+        RenderDotnet(AggregateIdOf(aggregate), NameOf(aggregate), @namespace);
+
+    /// <summary>
+    ///     Renders one aggregate identifier as C# under the <c>implements</c> mark of its full
+    ///     aggregate record identifier with the <c>identifier</c> facet: a public readonly
+    ///     record struct with a private constructor over one GUID value, a <c>New</c> factory,
+    ///     a <c>From</c> factory that turns away the empty value, the <c>Parse</c> and
+    ///     <c>TryParse</c> pair, and a <c>ToString</c> that writes the value text.
+    /// </summary>
+    /// <param name="aggregateId">The aggregate record identifier, such as aggregate/spending.expense.</param>
+    /// <param name="aggregate">The aggregate name in kebab-case, the name segment of the aggregate identifier, such as expense.</param>
+    /// <param name="namespace">The C# namespace of the synced struct.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderDotnet(string aggregateId, string aggregate, string @namespace) =>
+        RenderGroupedDotnet([(SyncNaming.StripFragment(aggregateId), NameOf(aggregate))], @namespace);
 
     /// <summary>
     ///     Renders several aggregate identifiers as public readonly record structs in one file
     ///     under one namespace. One aggregate per file is the emitted shape; this grouped form
     ///     renders that single struct through the same lines.
     /// </summary>
-    /// <param name="aggregates">The aggregate names in kebab-case.</param>
+    /// <param name="aggregates">The aggregate names in kebab-case, or their full record identifiers.</param>
     /// <param name="namespace">The C# namespace shared by every synced struct.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderGroupedDotnet(string[] aggregates, string @namespace)
+    public static string RenderGroupedDotnet(string[] aggregates, string @namespace) =>
+        RenderGroupedDotnet(aggregates.Select(aggregate => (AggregateIdOf(aggregate), NameOf(aggregate))).ToArray(), @namespace);
+
+    /// <summary>
+    ///     Renders several aggregate identifiers as public readonly record structs in one file
+    ///     under one namespace, each struct under the <c>implements</c> mark of its aggregate
+    ///     record identifier with the <c>identifier</c> facet. One aggregate per file is the
+    ///     emitted shape; this grouped form renders that single struct through the same lines.
+    /// </summary>
+    /// <param name="aggregates">The aggregate record identifiers and aggregate names, in render order.</param>
+    /// <param name="namespace">The C# namespace shared by every synced struct.</param>
+    /// <returns>The file text with LF line endings.</returns>
+    public static string RenderGroupedDotnet(IReadOnlyList<(string AggregateId, string Aggregate)> aggregates, string @namespace)
     {
         var lines = new List<string>
         {
@@ -56,7 +86,7 @@ static class TypedIdsRenderer
 
         var first = true;
 
-        foreach (var aggregate in aggregates)
+        foreach (var (aggregateId, aggregate) in aggregates)
         {
             if (!first)
             {
@@ -64,22 +94,26 @@ static class TypedIdsRenderer
             }
 
             first = false;
-            lines.AddRange(StructLines(aggregate));
+            lines.AddRange(StructLines(aggregate, aggregateId));
         }
 
         return string.Join('\n', lines) + "\n";
     }
 
-    /// <summary>The lines of one public readonly record struct over one GUID value.</summary>
+    /// <summary>The lines of one public readonly record struct over one GUID value, under the implements mark of its aggregate identifier.</summary>
     /// <param name="aggregate">The aggregate name in kebab-case.</param>
+    /// <param name="aggregateId">The aggregate record identifier, such as aggregate/spending.expense.</param>
     /// <returns>The struct lines, from its summary comment to its closing brace.</returns>
-    private static List<string> StructLines(string aggregate)
+    private static List<string> StructLines(string aggregate, string aggregateId)
     {
-        var pascal = SyncNaming.ModulePascal(aggregate);
-        var kebab = Naming.Kebab(aggregate);
+        var name = NameOf(aggregate);
+        var pascal = SyncNaming.ModulePascal(name);
+        var kebab = Naming.Kebab(name);
+        var article = SyncNaming.IndefiniteArticle(kebab);
         var lines = new List<string>
         {
             $"/// <summary>The identifier of the {SyncNaming.EscapeXml(kebab)} aggregate.</summary>",
+            SyncNaming.ImplementsLine(aggregateId, "identifier"),
             $"public readonly record struct {pascal}Id : ITypedId, IParsable<{pascal}Id>",
             "{",
             $"    private {pascal}Id(Guid value)",
@@ -98,7 +132,7 @@ static class TypedIdsRenderer
         lines.AddRange(
         [
             "",
-            $"    /// <summary>Creates a {SyncNaming.EscapeXml(kebab)} identifier from its GUID value, turning away the empty value.</summary>",
+            $"    /// <summary>Creates {article} {SyncNaming.EscapeXml(kebab)} identifier from its GUID value, turning away the empty value.</summary>",
             "    /// <param name=\"value\">The GUID value.</param>",
             "    /// <exception cref=\"ArgumentException\">The value is empty.</exception>",
             $"    public static {pascal}Id From(Guid value)",
@@ -111,13 +145,13 @@ static class TypedIdsRenderer
             $"        return new {pascal}Id(value);",
             "    }",
             "",
-            $"    /// <summary>Parses a {SyncNaming.EscapeXml(kebab)} identifier from its text, for route and query binding.</summary>",
+            $"    /// <summary>Parses {article} {SyncNaming.EscapeXml(kebab)} identifier from its text, for route and query binding.</summary>",
             "    /// <param name=\"value\">The identifier text.</param>",
             "    /// <param name=\"provider\">The format provider.</param>",
             $"    public static {pascal}Id Parse(string value, IFormatProvider? provider) =>",
             "        From(Guid.Parse(value));",
             "",
-            $"    /// <summary>Tries to parse a {SyncNaming.EscapeXml(kebab)} identifier from its text, for route and query binding.</summary>",
+            $"    /// <summary>Tries to parse {article} {SyncNaming.EscapeXml(kebab)} identifier from its text, for route and query binding.</summary>",
             "    /// <param name=\"value\">The identifier text.</param>",
             "    /// <param name=\"provider\">The format provider.</param>",
             "    /// <param name=\"result\">The identifier when the text is a non-empty GUID.</param>",
@@ -142,6 +176,23 @@ static class TypedIdsRenderer
         return lines;
     }
 
+    /// <summary>The aggregate name segment of an aggregate name or record identifier: the name segment when the value is a record identifier, otherwise the value unchanged.</summary>
+    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/spending.expense.</param>
+    /// <returns>The aggregate name in kebab-case.</returns>
+    private static string NameOf(string aggregate) =>
+        Identifiers.TrySplit(SyncNaming.StripFragment(aggregate), out _, out _, out var name) && name.Length > 0
+            ? name
+            : aggregate;
+
+    /// <summary>The aggregate record identifier of an aggregate name or record identifier: the bare identifier when the value already is one, otherwise the aggregate identifier formed from the name alone.</summary>
+    /// <param name="aggregate">The aggregate name in kebab-case or its full record identifier, such as aggregate/spending.expense.</param>
+    /// <returns>The aggregate record identifier for the implements mark.</returns>
+    private static string AggregateIdOf(string aggregate)
+    {
+        var bare = SyncNaming.StripFragment(aggregate);
+        return bare.Contains('/') ? bare : $"aggregate/{Naming.Kebab(NameOf(bare))}";
+    }
+
     /// <summary>The Kernel Values namespace of a synced identifier namespace: its root segment with Kernel.Values appended, where the kernel declares ITypedId.</summary>
     /// <param name="namespace">The C# namespace of the synced struct.</param>
     /// <returns>The namespace that declares the shared typed identifier contract.</returns>
@@ -164,7 +215,7 @@ static partial class SyncPlan
     static partial void CollectTypedIds(ProjectModel model, SyncTarget target, List<SyncedFile> files)
     {
         var segment = TypedIdSegmentOf(TypedIdsPlacementOf(model, target));
-        var eligible = new List<(string Module, string Name)>();
+        var eligible = new List<(string Module, string Name, string RecordId)>();
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -189,7 +240,7 @@ static partial class SyncPlan
                 continue;
             }
 
-            eligible.Add((module, name));
+            eligible.Add((module, name, record.Id));
         }
 
         foreach (var group in eligible.GroupBy(item => item.Module, StringComparer.Ordinal))
@@ -228,7 +279,7 @@ static partial class SyncPlan
 
                     files.Add(new SyncedFile(
                         Path.Combine(contractsFolder, plural, $"{pascal}Id.generated.cs"),
-                        TypedIdsRenderer.RenderDotnet(item.Name, resolvedModule + ".Contracts")));
+                        TypedIdsRenderer.RenderDotnet(item.RecordId, item.Name, resolvedModule + ".Contracts")));
                 }
 
                 continue;
@@ -254,7 +305,7 @@ static partial class SyncPlan
 
                 files.Add(new SyncedFile(
                     Path.Combine(folder, $"{pascal}Id.generated.cs"),
-                    TypedIdsRenderer.RenderDotnet(item.Name, identifierNamespace)));
+                    TypedIdsRenderer.RenderDotnet(item.RecordId, item.Name, identifierNamespace)));
             }
         }
     }

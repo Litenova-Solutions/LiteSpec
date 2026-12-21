@@ -4,7 +4,10 @@
 
 namespace TodoReference.Reminders;
 
-/// <summary>One refusal problem catalog entry the reminders module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>
+/// <summary>One refusal problem catalog entry the reminders module publishes: a refusal code,
+/// its HTTP status, its meaning and its owning module.</summary>
+/// <implements>module/reminders#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="Code">The refusal code.</param>
 /// <param name="Status">The HTTP status the refusal answers with.</param>
 /// <param name="Meaning">What the refusal says to the caller.</param>

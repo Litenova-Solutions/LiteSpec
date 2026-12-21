@@ -458,8 +458,8 @@ public sealed class ReactionDispatchVisibilityTests
         Assert.Empty(plan.Errors);
         var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal));
         Assert.Contains("LendingOutboxWiring", wiring.Content);
-        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanLoanBorrowedTranslator.generated.cs", StringComparison.Ordinal));
-        Assert.DoesNotContain(plan.Files, file => file.Content.Contains("LoanLoanBorrowedTranslator", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedTranslator.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(plan.Files, file => file.Content.Contains("LoanBorrowedTranslator", StringComparison.Ordinal));
     }
 
     /// <summary>Generated outbox wiring keeps the translator of a module event a reaction subscribes to.</summary>
@@ -487,11 +487,11 @@ public sealed class ReactionDispatchVisibilityTests
         var plan = BuildOutboxPlan(model);
 
         Assert.Empty(plan.Errors);
-        var translator = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanLoanBorrowedTranslator.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed class LoanLoanBorrowedTranslator : IDomainEventTranslator<LoanLoanBorrowedDomainEvent>", translator.Content);
-        Assert.Contains("LoanLoanBorrowedModuleEvent.From(domainEvent)", translator.Content);
+        var translator = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedTranslator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("internal sealed class LoanBorrowedTranslator : IDomainEventTranslator<LoanBorrowedDomainEvent>", translator.Content);
+        Assert.Contains("LoanBorrowedModuleEvent.From(domainEvent)", translator.Content);
         var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("outbox.TranslateDomainEvent<LoanLoanBorrowedDomainEvent, LoanLoanBorrowedTranslator>();", wiring.Content);
+        Assert.Contains("outbox.TranslateDomainEvent<LoanBorrowedDomainEvent, LoanBorrowedTranslator>();", wiring.Content);
     }
 
     /// <summary>Generated translator output omits an unsubscribed module event while keeping the integration event translated from the same domain event.</summary>
@@ -514,12 +514,12 @@ public sealed class ReactionDispatchVisibilityTests
         var plan = BuildOutboxPlan(model);
 
         Assert.Empty(plan.Errors);
-        var translator = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanLoanBorrowedTranslator.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("LoanBorrowedIntegrationEvent.From(domainEvent) with", translator.Content);
-        Assert.DoesNotContain("LoanLoanBorrowedModuleEvent", translator.Content);
-        Assert.DoesNotContain("LoanLoanBorrowedModuleEvent.From(domainEvent)", translator.Content);
+        var translator = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("LoanBorrowedTranslator.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("LoanBorrowedIntegrationEvent.From(domainEvent).WithEnvelope(", translator.Content);
+        Assert.DoesNotContain("LoanBorrowedModuleEvent", translator.Content);
+        Assert.DoesNotContain("LoanBorrowedModuleEvent.From(domainEvent)", translator.Content);
         var wiring = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("OutboxWiring.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("outbox.TranslateDomainEvent<LoanLoanBorrowedDomainEvent, LoanLoanBorrowedTranslator>();", wiring.Content);
+        Assert.Contains("outbox.TranslateDomainEvent<LoanBorrowedDomainEvent, LoanBorrowedTranslator>();", wiring.Content);
     }
 
     /// <summary>A recurring-command job emits no schedule or job dispatch files under reaction-dispatch, because the recurring-jobs renderer owns that kind.</summary>
@@ -1033,6 +1033,88 @@ public sealed class ReactionDispatchVisibilityTests
 
         Assert.True(ok, error);
         return resolved!;
+    }
+
+    /// <summary>The handler stem strips the trailing fact segment the action already ends with, so one fact segment never repeats across the join seam.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReactionStemDeduplicatesSharedTrailingFactSegment()
+    {
+        Assert.Equal(
+            "RecordPersonUnnamedOnPersonUnnamedOnWorkspace",
+            ReactionDispatchRenderer.ReactionStemOf("RecordPersonUnnamedOnPersonUnnamed", "OnWorkspacePersonUnnamed"));
+        Assert.Equal(
+            "RecordPersonUnnamed",
+            ReactionDispatchRenderer.ReactionStemOf("RecordPersonUnnamed", "OnPersonUnnamed"));
+    }
+
+    /// <summary>The handler stem keeps the action unchanged when it already ends with the whole fact folder or its fact segment.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReactionStemKeepsActionWhenFactSegmentAlreadyPresent()
+    {
+        Assert.Equal(
+            "NotifyBorrowOnLoanBorrowed",
+            ReactionDispatchRenderer.ReactionStemOf("NotifyBorrowOnLoanBorrowed", "OnLoanBorrowed"));
+        Assert.Equal(
+            "RecordPersonUnnamedOnWorkspacePersonUnnamed",
+            ReactionDispatchRenderer.ReactionStemOf("RecordPersonUnnamedOnWorkspacePersonUnnamed", "OnWorkspacePersonUnnamed"));
+    }
+
+    /// <summary>The handler stem joins the action and the fact folder unchanged when they share no segment.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ReactionStemJoinsActionAndFactFolderWithoutSharedSegment()
+    {
+        Assert.Equal(
+            "FollowUpCirculationOnLoanBorrowed",
+            ReactionDispatchRenderer.ReactionStemOf("FollowUpCirculation", "OnLoanBorrowed"));
+    }
+
+    /// <summary>A rendered reaction handler opens with the unified header and keeps every line within the wrapping bound even for long names.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RenderedReactionHandlerHasUnifiedHeaderAndWrappedLongLines()
+    {
+        var trigger = new ReactionDispatchRenderer.ResolvedTrigger(
+            "domain-event/workspace.person-unnamed",
+            "WorkspacePersonUnnamedDomainEvent",
+            "Library.Workspace.Domain.People.Events",
+            "OnWorkspacePersonUnnamed",
+            [],
+            "domain",
+            "domain-event");
+        var spec = new ReactionDispatchRenderer.ReactionHandlerSpec(
+            "reaction/workspace.record-person-unnamed-on-person-unnamed",
+            "Records the person.",
+            "workspace",
+            "RecordPersonUnnamedOnPersonUnnamedOnWorkspacePersonUnnamedEventHandler",
+            "Library.Workspace.Application.Reactions.OnWorkspacePersonUnnamed",
+            "Library",
+            trigger,
+            [],
+            false,
+            false,
+            NotificationDispatchers:
+            [
+                "PersonUnnamedNotificationDispatcher",
+                "WorkspaceUnnamedNotificationDispatcher",
+            ]);
+
+        var text = ReactionDispatchRenderer.RenderReactionDotnet(spec);
+        var lines = text.Split('\n');
+
+        Assert.Equal("// Written by litespec sync from the records. Edit the records, then run litespec sync.", lines[0]);
+        Assert.Equal("// <auto-generated/>", lines[1]);
+        Assert.Equal("#nullable enable", lines[2]);
+        Assert.DoesNotContain("// <auto-generated />", text);
+        Assert.Contains("    : IEventHandler<WorkspacePersonUnnamedDomainEvent>", lines);
+        Assert.Contains("    public RecordPersonUnnamedOnPersonUnnamedOnWorkspacePersonUnnamedEventHandler(", lines);
+
+        foreach (var line in lines)
+        {
+            Assert.True(line.Length <= 140, $"Line exceeds 140 characters: {line}");
+        }
     }
 
     /// <summary>Builds one handler specification with no effects for one resolved trigger.</summary>

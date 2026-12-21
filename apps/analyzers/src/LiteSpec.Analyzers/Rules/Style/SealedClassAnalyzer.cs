@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Style;
 
-/// <summary>LS3004: production C# seals every concrete class that nothing derives from.</summary>
+/// <summary>LS3004: production C# seals every concrete class or record class that nothing derives from.</summary>
 /// <follows>litespec/packs/dotnet/naming#keep-implementation-style-consistent</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class SealedClassAnalyzer : LayerAnalyzer
@@ -29,9 +29,9 @@ public sealed class SealedClassAnalyzer : LayerAnalyzer
         context.RegisterCompilationEndAction(c => Analyze(c, scope));
     }
 
-    /// <summary>Analyzes the void.</summary>
+    /// <summary>Reports LS3004 on each sealable leaf type in scope that no type in the compilation derives from.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
-    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <param name="scope">The file scope that decides whether LS3004 applies to each type.</param>
     private static void Analyze(CompilationAnalysisContext context, FileScope scope)
     {
         var types = new List<INamedTypeSymbol>();
@@ -55,7 +55,7 @@ public sealed class SealedClassAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Collects the types.</summary>
+    /// <summary>Recursively collects every named type under one namespace, including nested types, into the shared list.</summary>
     /// <param name="space">The namespace that contains the types under inspection.</param>
     /// <param name="types">The types collected so far, in discovery order.</param>
     private static void CollectTypes(INamespaceSymbol space, List<INamedTypeSymbol> types)
@@ -71,7 +71,7 @@ public sealed class SealedClassAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Collects the type.</summary>
+    /// <summary>Appends one type and, recursively, every nested type it declares to the shared list.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="types">The types collected so far, in discovery order.</param>
     private static void CollectType(INamedTypeSymbol type, List<INamedTypeSymbol> types)
@@ -83,15 +83,14 @@ public sealed class SealedClassAnalyzer : LayerAnalyzer
         }
     }
 
-    /// <summary>Returns true when the type is sealable leaf; otherwise false.</summary>
+    /// <summary>Returns true when the type is a declared, unsealed, non-abstract, non-static class other than the Program composition marker and declares no virtual, unsealed override, or protected member; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is sealable leaf; otherwise false.</returns>
+    /// <returns>True only when every sealability condition in the summary holds; otherwise false.</returns>
     private static bool IsSealableLeaf(INamedTypeSymbol type)
     {
         if (type.DeclaringSyntaxReferences.Length == 0
             || type.IsImplicitlyDeclared
             || type.TypeKind != TypeKind.Class
-            || type.IsRecord
             || type.IsAbstract
             || type.IsStatic
             || type.IsSealed)
@@ -108,13 +107,18 @@ public sealed class SealedClassAnalyzer : LayerAnalyzer
         return !DesignedForExtension(type);
     }
 
-    /// <summary>Returns true when the designed-for-extension condition holds; otherwise false.</summary>
+    /// <summary>Returns true when the type declares any non-implicit virtual member, any override that is not sealed, or any protected member; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the designed-for-extension condition holds; otherwise false.</returns>
+    /// <returns>True when such a member exists, which bars sealing the type; otherwise false.</returns>
     private static bool DesignedForExtension(INamedTypeSymbol type)
     {
         foreach (var member in type.GetMembers())
         {
+            if (member.IsImplicitlyDeclared)
+            {
+                continue;
+            }
+
             if (member.IsVirtual || (member.IsOverride && !member.IsSealed) || IsProtected(member))
             {
                 return true;
@@ -124,9 +128,9 @@ public sealed class SealedClassAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the member is protected; otherwise false.</summary>
+    /// <summary>Returns true when the member's declared accessibility is Protected, ProtectedOrInternal, or ProtectedAndInternal; otherwise false.</summary>
     /// <param name="member">The member declaration under inspection.</param>
-    /// <returns>True when the member is protected; otherwise false.</returns>
+    /// <returns>True for those three accessibility values; otherwise false.</returns>
     private static bool IsProtected(ISymbol member) =>
         member.DeclaredAccessibility == Accessibility.Protected
         || member.DeclaredAccessibility == Accessibility.ProtectedOrInternal

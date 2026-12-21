@@ -8,8 +8,23 @@ using Library.Lending.Domain.Readers.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.BorrowCopy;
 
 /// <summary>The parsed, strongly typed inputs of Borrow copy.</summary>
-/// <param name="CopyId">The parsed copy id value.</param>
-/// <param name="ReaderId">The parsed reader id value.</param>
-internal sealed record BorrowCopyParsed(
-    CopyId CopyId,
-    ReaderId? ReaderId);
+/// <implements>use-case/lending.borrow-copy#parsed</implements>
+internal sealed class BorrowCopyParsed
+{
+    /// <summary>Creates a new <see cref="BorrowCopyParsed"/>.</summary>
+    /// <param name="copyId">The copy the reader borrows.</param>
+    /// <param name="readerId">The signed-in reader borrowing the copy, read from verified claims.</param>
+    public BorrowCopyParsed(
+        CopyId copyId,
+        ReaderId? readerId)
+    {
+        CopyId = copyId;
+        ReaderId = readerId;
+    }
+
+    /// <summary>The copy the reader borrows.</summary>
+    public CopyId CopyId { get; init; }
+
+    /// <summary>The signed-in reader borrowing the copy, read from verified claims.</summary>
+    public ReaderId? ReaderId { get; init; }
+}

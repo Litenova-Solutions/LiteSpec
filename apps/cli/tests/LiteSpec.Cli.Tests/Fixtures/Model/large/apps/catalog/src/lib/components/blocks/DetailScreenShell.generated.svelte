@@ -1,4 +1,5 @@
 <!-- Written by litespec sync from the records. Edit the records, then run litespec sync. -->
+<!-- @implements litespec/packs/svelte/ui-package#generate-shells-for-page-placed-crud-screens-only -->
 <script lang="ts" module>
 	import type { TemplateState } from '@fixture/ui';
 

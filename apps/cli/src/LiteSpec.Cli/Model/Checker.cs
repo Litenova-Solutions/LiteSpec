@@ -80,7 +80,7 @@ static partial class Checker
     private static TaggedCheck Proof(Action<ProjectModel, List<Finding>> run) => new(run, RecordLayer.Proof);
 
     /// <summary>The findings cache format version: bumped whenever the key inputs or the cached findings layout change, so a scoped run never reuses findings an older checker stored.</summary>
-    private const string FindingsCacheVersion = "findings-cache-v3";
+    private const string FindingsCacheVersion = "findings-cache-v5";
 
     /// <summary>The names of the checks that ran in the last timed check of each model, in reporting order.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, string[]> RanCheckNames = new();
@@ -172,6 +172,8 @@ static partial class Checker
         Implementation(DomainEventFieldParityCheck.Run),
         Implementation(AggregateTransitionParityCheck.Run),
         Implementation(RuleTableCodeParityCheck.Run),
+        Implementation(UnrecordedCode.RunParityChecks),
+        Implementation(UnrecordedCode.RunCommentOnlyChecks),
         Implementation(PersistenceMappingChecks.Run),
         Implementation(DiRegistrationChecks.Run),
         Implementation(TsConfigStrictnessChecks.Run),

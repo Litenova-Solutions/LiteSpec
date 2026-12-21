@@ -38,23 +38,27 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
         Assert.Contains("/// <summary>The generated EF Core repository of the copy aggregate (aggregate/lending.copy).</summary>", text);
         Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", text);
-        Assert.Contains("internal sealed class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", text);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", text);
+        Assert.Contains("private readonly LendingDbContext _dbContext;", text);
+        Assert.Contains("public EfCoreCopyRepository(LendingDbContext dbContext)", text);
+        Assert.Contains("_dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));", text);
+        Assert.DoesNotContain("internal sealed class EfCoreCopyRepository(LendingDbContext dbContext)", text);
         Assert.DoesNotContain("partial class EfCoreCopyRepository", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("private Task<T?> FindLocal<T>(object id, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("return dbContext.LoadForWriteAsync<T>(id, cancellationToken);", text);
+        Assert.Contains("return _dbContext.LoadForWriteAsync<T>(id, cancellationToken);", text);
         Assert.Contains("var copy = await FindLocal<Copy>(id, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("return copy ?? throw new CopyNotFoundDomainException();", text);
         Assert.Contains("/// <exception cref=\"CopyNotFoundDomainException\">No copy carries the identity.</exception>", text);
         Assert.Contains("/// <summary>Stages a new or changed copy for the pipeline commit.</summary>", text);
         Assert.Contains("public void Store(Copy copy)", text);
         Assert.Contains("ArgumentNullException.ThrowIfNull(copy);", text);
-        Assert.Contains("dbContext.StageHybrid(copy);", text);
+        Assert.Contains("_dbContext.StageHybrid(copy);", text);
         Assert.Contains("public async Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(Guid tenantId, CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", text);
-        Assert.DoesNotContain("dbContext.Set<Copy>().Add(copy);", text);
-        Assert.DoesNotContain("dbContext.Set<Copy>().Update(copy);", text);
+        Assert.DoesNotContain("_dbContext.Set<Copy>().Add(copy);", text);
+        Assert.DoesNotContain("_dbContext.Set<Copy>().Update(copy);", text);
         Assert.DoesNotContain("public void Add(Copy copy)", text);
         Assert.DoesNotContain("public void Remove(Copy copy)", text);
         Assert.DoesNotContain("RemoveHybrid", text);
@@ -74,7 +78,7 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Contains("/// <summary>Stages the removal of one copy for the pipeline commit.</summary>", text);
         Assert.Contains("public void Remove(Copy copy)", text);
         Assert.Contains("ArgumentNullException.ThrowIfNull(copy);", text);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", text);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", text);
         Assert.DoesNotContain("public void Delete(Copy copy)", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public void Store(Copy copy)", text);
@@ -91,7 +95,9 @@ public sealed class EfCoreRepositoriesSyncTests
             "Library.Lending");
 
         Assert.Contains("using Claimwick.Platform.Persistence.Context;", text);
-        Assert.Contains("internal sealed class EfCoreCopyRepository(ClaimwickDbContext dbContext) : ICopyRepository", text);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", text);
+        Assert.Contains("private readonly ClaimwickDbContext _dbContext;", text);
+        Assert.Contains("public EfCoreCopyRepository(ClaimwickDbContext dbContext)", text);
         Assert.DoesNotContain("Claimwick.Platform.Persistence.Context.ClaimwickDbContext dbContext", text);
         Assert.DoesNotContain("LendingDbContext", text);
     }
@@ -105,7 +111,7 @@ public sealed class EfCoreRepositoriesSyncTests
             new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "CustomDbContext", DbContextNamespace: null),
             "Library.Lending");
 
-        Assert.Contains("internal sealed class EfCoreCopyRepository(CustomDbContext dbContext) : ICopyRepository", text);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", text);
         Assert.DoesNotContain("using CustomDbContext;", text);
     }
 
@@ -118,13 +124,13 @@ public sealed class EfCoreRepositoriesSyncTests
             new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/spending.reminder-preference", "reminder-preference", DeclaresDeletion: true, NotFoundException: "ReminderPreferenceNotFoundDomainException", DbContextType: "SpendingDbContext", DbContextNamespace: "Claimwick.Spending.Infrastructure.Persistence"),
             "Claimwick.Spending");
 
-        Assert.Contains("internal sealed class EfCoreReminderPreferenceRepository(SpendingDbContext dbContext) : IReminderPreferenceRepository", text);
+        Assert.Contains("internal sealed class EfCoreReminderPreferenceRepository : IReminderPreferenceRepository", text);
         Assert.Contains("/// <implements>aggregate/spending.reminder-preference#repository</implements>", text);
         Assert.Contains("public async Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("var reminderPreference = await FindLocal<ReminderPreference>(id, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("return reminderPreference ?? throw new ReminderPreferenceNotFoundDomainException();", text);
         Assert.Contains("public void Store(ReminderPreference reminderPreference)", text);
-        Assert.Contains("dbContext.StageHybrid(reminderPreference);", text);
+        Assert.Contains("_dbContext.StageHybrid(reminderPreference);", text);
         Assert.DoesNotContain("public void Add(ReminderPreference reminderPreference)", text);
         Assert.Contains("public void Remove(ReminderPreference reminderPreference)", text);
         Assert.Contains("using Claimwick.Spending.Domain.ReminderPreferences.Identifiers;", text);
@@ -167,7 +173,7 @@ public sealed class EfCoreRepositoriesSyncTests
 
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Loans;", loanText);
-        Assert.Contains("internal sealed class EfCoreLoanRepository(LendingDbContext dbContext) : ILoanRepository", loanText);
+        Assert.Contains("internal sealed class EfCoreLoanRepository : ILoanRepository", loanText);
         Assert.Contains("return loan ?? throw new LoanNotFoundDomainException();", loanText);
 
         // The first pass writes the repository files; the wiring pass registers them on the next pass, so a second sync converges the tree before the check.
@@ -204,7 +210,7 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), file.AbsolutePath);
     }
 
-    /// <summary>Sync renders the canonical module DbContext type on the primary constructor.</summary>
+    /// <summary>Sync renders the canonical module DbContext type through its explicit constructor.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void DefaultDbContextTargetRendersTheModuleDbContext()
@@ -218,7 +224,7 @@ public sealed class EfCoreRepositoriesSyncTests
         var file = Assert.Single(EfCoreFiles(model));
 
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), file.AbsolutePath);
-        Assert.Contains("internal sealed class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", file.Content);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", file.Content);
         Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", file.Content);
         Assert.DoesNotContain("using Library.Lending.Infrastructure.Persistence;", file.Content);
     }
@@ -295,11 +301,11 @@ public sealed class EfCoreRepositoriesSyncTests
         var hold = files.Single(file => file.AbsolutePath.EndsWith("EfCoreHoldRepository.generated.cs", StringComparison.Ordinal));
 
         Assert.Contains("public void Remove(Copy copy)", copy.Content);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", copy.Content);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", copy.Content);
         Assert.Contains("public void Remove(Hold hold)", hold.Content);
-        Assert.Contains("dbContext.RemoveHybrid(hold);", hold.Content);
+        Assert.Contains("_dbContext.RemoveHybrid(hold);", hold.Content);
         Assert.DoesNotContain("public void Remove(Loan loan)", loan.Content);
-        Assert.DoesNotContain("dbContext.RemoveHybrid(loan);", loan.Content);
+        Assert.DoesNotContain("_dbContext.RemoveHybrid(loan);", loan.Content);
     }
 
     /// <summary>A remove command writing the aggregate declares its deletion like a delete or erase command does.</summary>
@@ -317,10 +323,10 @@ public sealed class EfCoreRepositoriesSyncTests
         var copy = Assert.Single(EfCoreFiles(model));
 
         Assert.Contains("public void Remove(Copy copy)", copy.Content);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", copy.Content);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", copy.Content);
         Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default)", copy.Content);
         Assert.Contains("public void Store(Copy copy)", copy.Content);
-        Assert.Contains("dbContext.StageHybrid(copy);", copy.Content);
+        Assert.Contains("_dbContext.StageHybrid(copy);", copy.Content);
         Assert.DoesNotContain("public void Add(Copy copy)", copy.Content);
     }
 
@@ -339,7 +345,7 @@ public sealed class EfCoreRepositoriesSyncTests
         var copy = Assert.Single(EfCoreFiles(model));
 
         Assert.Contains("public void Remove(Copy copy)", copy.Content);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", copy.Content);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", copy.Content);
     }
 
     /// <summary>A query use case with a removal-like name does not declare deletion: its repository renders the load and the store, and no Remove.</summary>
@@ -361,7 +367,7 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Contains("public void Store(Copy copy)", copy.Content);
         Assert.DoesNotContain("public void Add(Copy copy)", copy.Content);
         Assert.DoesNotContain("public void Remove(Copy copy)", copy.Content);
-        Assert.DoesNotContain("dbContext.RemoveHybrid(copy);", copy.Content);
+        Assert.DoesNotContain("_dbContext.RemoveHybrid(copy);", copy.Content);
     }
 
     /// <summary>An aggregate declaring a copy-unknown refusal throws its declared exception from GetByIdAsync, not the generic not-found name.</summary>
@@ -411,23 +417,23 @@ public sealed class EfCoreRepositoriesSyncTests
 
         Assert.Contains("using Library.Platform.Persistence;", text);
         Assert.Contains("private Task<T?> FindLocal<T>(object id, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("return dbContext.LoadForWriteAsync<T>(id, cancellationToken);", text);
+        Assert.Contains("return _dbContext.LoadForWriteAsync<T>(id, cancellationToken);", text);
         Assert.Contains("var copy = await FindLocal<Copy>(id, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("return copy ?? throw new CopyNotFoundDomainException();", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(Guid tenantId, CopyId id, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(tenantId, id, cancellationToken)", text);
+        Assert.Contains("_dbContext.LoadForWriteAsync<Copy>(tenantId, id, cancellationToken)", text);
         Assert.Contains("public async Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("return await FindLocal<Copy>(id, cancellationToken).ConfigureAwait(false);", text);
         Assert.Contains("public async Task<Copy?> FindByIdAsync(Guid tenantId, CopyId id, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("return await dbContext.LoadForWriteAsync<Copy>(tenantId, id, cancellationToken).ConfigureAwait(false);", text);
-        Assert.Contains("dbContext.StageHybrid(copy);", text);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", text);
+        Assert.Contains("return await _dbContext.LoadForWriteAsync<Copy>(tenantId, id, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("_dbContext.StageHybrid(copy);", text);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", text);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("return await dbContext.EraseWorkspaceAsync<Copy>(workspaceId, cancellationToken).ConfigureAwait(false);", text);
+        Assert.Contains("return await _dbContext.EraseWorkspaceAsync<Copy>(workspaceId, cancellationToken).ConfigureAwait(false);", text);
         Assert.DoesNotContain("FindAsync(new object[]", text);
-        Assert.DoesNotContain("dbContext.Set<Copy>().Add(copy);", text);
-        Assert.DoesNotContain("dbContext.Set<Copy>().Remove(copy);", text);
-        Assert.DoesNotContain("dbContext.Entry(copy).State", text);
+        Assert.DoesNotContain("_dbContext.Set<Copy>().Add(copy);", text);
+        Assert.DoesNotContain("_dbContext.Set<Copy>().Remove(copy);", text);
+        Assert.DoesNotContain("_dbContext.Entry(copy).State", text);
     }
 
     /// <summary>An EF Core repository without declared deletion still renders StageHybrid and EraseWorkspaceAsync while omitting RemoveHybrid.</summary>
@@ -439,7 +445,7 @@ public sealed class EfCoreRepositoriesSyncTests
             new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context"),
             "Library.Lending");
 
-        Assert.Contains("dbContext.StageHybrid(copy);", text);
+        Assert.Contains("_dbContext.StageHybrid(copy);", text);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", text);
         Assert.DoesNotContain("RemoveHybrid", text);
         Assert.DoesNotContain("public void Remove(Copy copy)", text);
@@ -454,7 +460,7 @@ public sealed class EfCoreRepositoriesSyncTests
             new EfCoreRepositoriesRenderer.EfCoreRepository("aggregate/lending.copy", "copy", DeclaresDeletion: true, NotFoundException: "CopyNotFoundDomainException", DbContextType: "LibraryDbContext", DbContextNamespace: "Library.Platform.Persistence.Context"),
             "Library.Lending");
 
-        Assert.Contains("internal sealed class EfCoreCopyRepository(LibraryDbContext dbContext) : ICopyRepository", text);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", text);
         Assert.DoesNotContain("partial class EfCoreCopyRepository", text);
         Assert.Contains("private Task<T?> FindLocal<T>(object id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
@@ -462,9 +468,9 @@ public sealed class EfCoreRepositoriesSyncTests
         Assert.Contains("public async Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public async Task<Copy?> FindByIdAsync(Guid tenantId, CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public void Store(Copy copy)", text);
-        Assert.Contains("dbContext.StageHybrid(copy);", text);
+        Assert.Contains("_dbContext.StageHybrid(copy);", text);
         Assert.Contains("public void Remove(Copy copy)", text);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", text);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", text);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", text);
     }
 
@@ -483,10 +489,10 @@ public sealed class EfCoreRepositoriesSyncTests
         var copy = Assert.Single(EfCoreFiles(model));
 
         Assert.Contains("using Library.Platform.Persistence;", copy.Content);
-        Assert.Contains("internal sealed class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", copy.Content);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", copy.Content);
         Assert.Contains("private Task<T?> FindLocal<T>(object id, CancellationToken cancellationToken = default)", copy.Content);
-        Assert.Contains("dbContext.StageHybrid(copy);", copy.Content);
-        Assert.Contains("dbContext.RemoveHybrid(copy);", copy.Content);
+        Assert.Contains("_dbContext.StageHybrid(copy);", copy.Content);
+        Assert.Contains("_dbContext.RemoveHybrid(copy);", copy.Content);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(Guid workspaceId, CancellationToken cancellationToken = default)", copy.Content);
     }
 
@@ -519,7 +525,7 @@ public sealed class EfCoreRepositoriesSyncTests
         var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
         var copy = Assert.Single(bypassed.Files, file => file.AbsolutePath.EndsWith("EfCoreCopyRepository.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("internal sealed class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", copy.Content);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", copy.Content);
         Assert.DoesNotContain("partial class EfCoreCopyRepository", copy.Content);
         Assert.Contains("public void Store(Copy copy)", copy.Content);
     }
@@ -593,13 +599,13 @@ public sealed class EfCoreRepositoriesSyncTests
 
         Assert.Contains("using Library.Kernel.Values;", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", text);
+        Assert.Contains("_dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", text);
         Assert.Contains("public async Task<Copy> GetByIdAsync(BusinessId businessId, CopyId id, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(businessId.Value, id, cancellationToken)", text);
+        Assert.Contains("_dbContext.LoadForWriteAsync<Copy>(businessId.Value, id, cancellationToken)", text);
         Assert.Contains("public async Task<Copy?> FindByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public async Task<Copy?> FindByIdAsync(BusinessId businessId, CopyId id, CancellationToken cancellationToken = default)", text);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default)", text);
-        Assert.Contains("dbContext.EraseWorkspaceAsync<Copy>(workspaceId.Value, cancellationToken)", text);
+        Assert.Contains("_dbContext.EraseWorkspaceAsync<Copy>(workspaceId.Value, cancellationToken)", text);
         Assert.DoesNotContain("Guid tenantId", text);
         Assert.DoesNotContain("(Guid workspaceId", text);
     }
@@ -653,10 +659,10 @@ public sealed class EfCoreRepositoriesSyncTests
         var copy = Assert.Single(EfCoreFiles(model));
 
         Assert.EndsWith(Path.Combine("Copies", "EfCoreCopyRepository.generated.cs"), copy.AbsolutePath);
-        Assert.Contains("internal sealed class EfCoreCopyRepository(LendingDbContext dbContext) : ICopyRepository", copy.Content);
+        Assert.Contains("internal sealed class EfCoreCopyRepository : ICopyRepository", copy.Content);
         Assert.Contains("using Library.Kernel.Values;", copy.Content);
         Assert.Contains("public async Task<Copy> GetByIdAsync(WorkspaceId workspaceId, CopyId id, CancellationToken cancellationToken = default)", copy.Content);
-        Assert.Contains("dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", copy.Content);
+        Assert.Contains("_dbContext.LoadForWriteAsync<Copy>(workspaceId.Value, id, cancellationToken)", copy.Content);
         Assert.Contains("public async Task<int> EraseWorkspaceAsync(WorkspaceId workspaceId, CancellationToken cancellationToken = default)", copy.Content);
         Assert.DoesNotContain("Guid tenantId", copy.Content);
     }

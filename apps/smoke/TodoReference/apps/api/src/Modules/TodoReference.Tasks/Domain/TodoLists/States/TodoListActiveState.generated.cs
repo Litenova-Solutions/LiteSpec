@@ -5,6 +5,7 @@
 namespace TodoReference.Tasks.Domain.TodoLists.States;
 
 /// <summary>The todo list accepts new items.</summary>
+/// <implements>aggregate/tasks.todo-list#state</implements>
 internal sealed record TodoListActiveState : TodoListState
 {
     /// <inheritdoc />

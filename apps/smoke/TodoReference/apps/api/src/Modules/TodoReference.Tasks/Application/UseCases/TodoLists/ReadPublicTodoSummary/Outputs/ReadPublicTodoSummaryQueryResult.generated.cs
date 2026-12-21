@@ -7,11 +7,29 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoLists.ReadPublicTodoSummary.Outputs;
 
 /// <summary>The public todo summary was returned.</summary>
-/// <param name="TodoListId">The summarized todo list identifier.</param>
-/// <param name="Title">The todo list title.</param>
-/// <param name="TotalItems">Count of todo items in the list.</param>
 /// <implements>use-case/tasks.read-public-todo-summary#outputs</implements>
-internal sealed record ReadPublicTodoSummaryQueryResult(
-    TodoListId TodoListId,
-    string Title,
-    int TotalItems);
+internal sealed class ReadPublicTodoSummaryQueryResult
+{
+    /// <summary>Creates a new <see cref="ReadPublicTodoSummaryQueryResult"/>.</summary>
+    /// <param name="todoListId">The summarized todo list identifier.</param>
+    /// <param name="title">The todo list title.</param>
+    /// <param name="totalItems">Count of todo items in the list.</param>
+    public ReadPublicTodoSummaryQueryResult(
+        TodoListId todoListId,
+        string title,
+        int totalItems)
+    {
+        TodoListId = todoListId;
+        Title = title;
+        TotalItems = totalItems;
+    }
+
+    /// <summary>The summarized todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>The todo list title.</summary>
+    public string Title { get; init; }
+
+    /// <summary>Count of todo items in the list.</summary>
+    public int TotalItems { get; init; }
+}

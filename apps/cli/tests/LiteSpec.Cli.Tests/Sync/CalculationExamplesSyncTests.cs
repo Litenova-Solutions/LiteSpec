@@ -14,7 +14,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> renders scenario calculation examples as strongly typed row lists.</summary>
 public sealed class CalculationExamplesSyncTests
 {
-    /// <summary>One module renders, per scenario, one top-level row record file and one top-level examples class file with the scenario constant and verbatim typed rows.</summary>
+    /// <summary>One module renders, per scenario, one top-level row class file and one top-level examples class file with the scenario constant and verbatim typed rows.</summary>
     /// <proves>litespec/core/domain-model#tabulate-every-calculation-with-examples</proves>
     [Fact]
     public void ModuleRendersTypedRowListsFromScenarioExamples()
@@ -63,30 +63,32 @@ public sealed class CalculationExamplesSyncTests
             Assert.False(file.Content.EndsWith("\n\n", StringComparison.Ordinal), file.FileName + " carries exactly one trailing newline");
         }
 
-        Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee, bool GraceApplied, string Label, string? Note);", lateFeeRow);
+        Assert.Contains("public sealed class BorrowCopyLateFeeExamplesHoldRow\n{", lateFeeRow);
+        Assert.Contains("/// <proves>scenario/borrow-copy.late-fee-examples-hold</proves>", lateFeeRow);
+        Assert.Contains("public BorrowCopyLateFeeExamplesHoldRow(\n        int daysOverdue,\n        decimal dailyRate,\n        decimal fee,\n        bool graceApplied,\n        string label,\n        string? note)", lateFeeRow);
+        Assert.Contains("public int DaysOverdue { get; init; }", lateFeeRow);
+        Assert.Contains("public decimal DailyRate { get; init; }", lateFeeRow);
+        Assert.Contains("public string? Note { get; init; }", lateFeeRow);
+        Assert.DoesNotContain("public sealed record", lateFeeRow);
         Assert.DoesNotContain("public static class", lateFeeRow);
         Assert.DoesNotContain("using System.Collections.Generic;", lateFeeRow);
-        Assert.Contains("/// <param name=\"DaysOverdue\">The <c>days-overdue</c> column of scenario <c>scenario/borrow-copy.late-fee-examples-hold</c>.</param>", lateFeeRow);
+        Assert.Contains("/// <param name=\"daysOverdue\">The days-overdue column of scenario scenario/borrow-copy.late-fee-examples-hold.</param>", lateFeeRow);
 
         Assert.Contains("public static class BorrowCopyLateFeeExamplesHoldExamples", lateFeeExamples);
         Assert.Contains("public const string ScenarioId = \"scenario/borrow-copy.late-fee-examples-hold\";", lateFeeExamples);
         Assert.Contains("/// <remarks>Scenario <c>scenario/borrow-copy.late-fee-examples-hold</c>.</remarks>", lateFeeExamples);
         Assert.Contains("public static IReadOnlyList<BorrowCopyLateFeeExamplesHoldRow> BorrowCopyLateFeeExamplesHold()", lateFeeExamples);
         Assert.Contains("using System.Collections.Generic;", lateFeeExamples);
-        Assert.DoesNotContain("public sealed record BorrowCopyLateFeeExamplesHoldRow", lateFeeExamples);
-        Assert.Contains("DaysOverdue: 3", lateFeeExamples);
-        Assert.Contains("DailyRate: 0.5m", lateFeeExamples);
-        Assert.Contains("Fee: 1.5m", lateFeeExamples);
-        Assert.Contains("Fee: 5m", lateFeeExamples);
-        Assert.Contains("GraceApplied: false", lateFeeExamples);
-        Assert.Contains("GraceApplied: true", lateFeeExamples);
-        Assert.Contains("Label: \"3 days \\\"late\\\"\"", lateFeeExamples);
-        Assert.Contains("Note: null", lateFeeExamples);
-        Assert.Contains("Note: \"charged\"", lateFeeExamples);
+        Assert.DoesNotContain("public sealed class BorrowCopyLateFeeExamplesHoldRow", lateFeeExamples);
+        Assert.Contains("/// <proves>scenario/borrow-copy.late-fee-examples-hold</proves>", lateFeeExamples);
+        Assert.Contains("new BorrowCopyLateFeeExamplesHoldRow(3, 0.5m, 1.5m, false, \"3 days \\\"late\\\"\", null),", lateFeeExamples);
+        Assert.Contains("new BorrowCopyLateFeeExamplesHoldRow(10, 0.5m, 5m, true, \"10 days\", \"charged\"),", lateFeeExamples);
 
-        Assert.Contains("public sealed record BorrowCopyExtensionExamplesHoldRow(int ExtraDays, bool Waived);", byName["BorrowCopyExtensionExamplesHoldRow.generated.cs"].Content);
+        Assert.Contains("public sealed class BorrowCopyExtensionExamplesHoldRow\n{", byName["BorrowCopyExtensionExamplesHoldRow.generated.cs"].Content);
+        Assert.Contains("public int ExtraDays { get; init; }", byName["BorrowCopyExtensionExamplesHoldRow.generated.cs"].Content);
+        Assert.DoesNotContain("public sealed record", byName["BorrowCopyExtensionExamplesHoldRow.generated.cs"].Content);
         Assert.Contains("public static IReadOnlyList<BorrowCopyExtensionExamplesHoldRow> BorrowCopyExtensionExamplesHold()", byName["BorrowCopyExtensionExamplesHoldExamples.generated.cs"].Content);
-        Assert.Contains("ExtraDays: 2,", byName["BorrowCopyExtensionExamplesHoldExamples.generated.cs"].Content);
+        Assert.Contains("new BorrowCopyExtensionExamplesHoldRow(2, true),", byName["BorrowCopyExtensionExamplesHoldExamples.generated.cs"].Content);
         Assert.DoesNotContain("ExtraDays: 2m", byName["BorrowCopyExtensionExamplesHoldExamples.generated.cs"].Content);
         Assert.DoesNotContain("LightBDD", lateFeeRow + lateFeeExamples);
         Assert.DoesNotContain("NSubstitute", lateFeeRow + lateFeeExamples);
@@ -111,12 +113,16 @@ public sealed class CalculationExamplesSyncTests
         var rowText = byName["BorrowCopyFeeExamplesHoldRow.generated.cs"].Content;
         var examplesText = byName["BorrowCopyFeeExamplesHoldExamples.generated.cs"].Content;
 
-        Assert.Contains("public sealed record BorrowCopyFeeExamplesHoldRow(decimal VatRate, decimal VatRate2, string Class, int _2ndFee, string Mixed, bool? ExtraFlag);", rowText);
-        Assert.Contains("Mixed: \"1\"", examplesText);
-        Assert.Contains("Mixed: \"one\"", examplesText);
-        Assert.Contains("ExtraFlag: null", examplesText);
-        Assert.Contains("ExtraFlag: true", examplesText);
-        Assert.Contains("/// <param name=\"VatRate\">The <c>vat-rate</c> column of scenario <c>scenario/borrow-copy.fee-examples-hold</c>.</param>", rowText);
+        Assert.Contains("public sealed class BorrowCopyFeeExamplesHoldRow\n{", rowText);
+        Assert.Contains("decimal vatRate,", rowText);
+        Assert.Contains("string @class,", rowText);
+        Assert.Contains("int _2ndFee,", rowText);
+        Assert.Contains("public string Class { get; init; }", rowText);
+        Assert.Contains("public bool? ExtraFlag { get; init; }", rowText);
+        Assert.DoesNotContain("public sealed record", rowText);
+        Assert.Contains("new BorrowCopyFeeExamplesHoldRow(1.5m, 2.5m, \"paperback\", 3, \"1\", null),", examplesText);
+        Assert.Contains("new BorrowCopyFeeExamplesHoldRow(1.5m, 2.5m, \"hardback\", 4, \"one\", true),", examplesText);
+        Assert.Contains("/// <param name=\"vatRate\">The vat-rate column of scenario scenario/borrow-copy.fee-examples-hold.</param>", rowText);
 
         foreach (var file in files)
         {
@@ -218,11 +224,13 @@ public sealed class CalculationExamplesSyncTests
         var examplesText = File.ReadAllText(examplesFile);
         Assert.Contains(".Lending.UnitTests.Calculations;", rowText);
         Assert.Contains(".Lending.UnitTests.Calculations;", examplesText);
-        Assert.Contains("public sealed record BorrowCopyLateFeeExamplesHoldRow(int DaysOverdue, decimal DailyRate, decimal Fee);", rowText);
+        Assert.Contains("public sealed class BorrowCopyLateFeeExamplesHoldRow\n{", rowText);
+        Assert.Contains("/// <proves>scenario/borrow-copy.late-fee-examples-hold</proves>", rowText);
+        Assert.DoesNotContain("public sealed record", rowText);
         Assert.Contains("public static class BorrowCopyLateFeeExamplesHoldExamples", examplesText);
         Assert.Contains("public const string ScenarioId = \"scenario/borrow-copy.late-fee-examples-hold\";", examplesText);
-        Assert.Contains("Fee: 1.5m", examplesText);
-        Assert.Contains("Fee: 5.25m", examplesText);
+        Assert.Contains("new BorrowCopyLateFeeExamplesHoldRow(3, 0.5m, 1.5m),", examplesText);
+        Assert.Contains("new BorrowCopyLateFeeExamplesHoldRow(10, 0.5m, 5.25m),", examplesText);
         Assert.DoesNotContain('\r', rowText);
         Assert.DoesNotContain('\r', examplesText);
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path, "--check").Status);

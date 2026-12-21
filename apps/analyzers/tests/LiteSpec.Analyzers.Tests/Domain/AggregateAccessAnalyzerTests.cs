@@ -1566,4 +1566,320 @@ public sealed class AggregateAccessAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    private const string SealedClassValue = """
+        namespace Claimwick.Spending.Domain.Expenses.Values;
+
+        public sealed class ClaimedAmount
+        {
+            public ClaimedAmount(decimal amount)
+            {
+                Amount = amount;
+            }
+
+            public decimal Amount { get; init; }
+        }
+        """;
+
+    /// <summary>LS1014 accepts a handler building an immutable sealed class value from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler building an immutable sealed class Domain/Values value")]
+    public Task AcceptsAHandlerBuildingAnImmutableSealedClassValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", SealedClassValue),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ClaimedAmount Handle(decimal claimed)
+                        {
+                            return new ClaimedAmount(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a parser building an immutable sealed class value held in a readonly field.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a parser building an immutable sealed class Domain/Values value")]
+    public Task AcceptsAParserBuildingAnImmutableSealedClassValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed class ClaimedAmount
+                    {
+                        private readonly decimal amount;
+
+                        public ClaimedAmount(decimal amount)
+                        {
+                            this.amount = amount;
+                        }
+
+                        public decimal Amount => amount;
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseParser.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseParser
+                    {
+                        internal ClaimedAmount Parse(decimal claimed)
+                        {
+                            return new ClaimedAmount(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a mappings class building an immutable sealed class value from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a mappings class building an immutable sealed class Domain/Values value")]
+    public Task AcceptsAMappingsBuildingAnImmutableSealedClassValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", SealedClassValue),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseMappings.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseMappings
+                    {
+                        internal ClaimedAmount Map(decimal claimed)
+                        {
+                            return new ClaimedAmount(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 accepts a handler building a readonly record struct value from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 accepts a handler building a readonly record struct Domain/Values value")]
+    public Task AcceptsAHandlerBuildingAReadonlyRecordStructValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public readonly record struct ClaimedAmount(decimal Amount);
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ClaimedAmount Handle(decimal claimed)
+                        {
+                            return new ClaimedAmount(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler building a mutable sealed class value from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building a mutable sealed class Domain/Values value")]
+    public Task ReportsAHandlerBuildingAMutableSealedClassValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed class ClaimedAmount
+                    {
+                        public ClaimedAmount(decimal amount)
+                        {
+                            Amount = amount;
+                        }
+
+                        public decimal Amount { get; set; }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ClaimedAmount Handle(decimal claimed)
+                        {
+                            return new {|LS1014:ClaimedAmount|}(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler building a sealed class value with a mutable field from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building a sealed class Domain/Values value with a mutable field")]
+    public Task ReportsAHandlerBuildingASealedClassValueWithAMutableField() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public sealed class ClaimedAmount
+                    {
+                        private decimal amount;
+
+                        public ClaimedAmount(decimal amount)
+                        {
+                            this.amount = amount;
+                        }
+
+                        public decimal Amount => amount;
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ClaimedAmount Handle(decimal claimed)
+                        {
+                            return new {|LS1014:ClaimedAmount|}(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler building a non-sealed class value from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building a non-sealed class Domain/Values value")]
+    public Task ReportsAHandlerBuildingANonSealedClassValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Values;
+
+                    public class ClaimedAmount
+                    {
+                        public ClaimedAmount(decimal amount)
+                        {
+                            Amount = amount;
+                        }
+
+                        public decimal Amount { get; init; }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ClaimedAmount Handle(decimal claimed)
+                        {
+                            return new {|LS1014:ClaimedAmount|}(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports a handler building an immutable sealed class outside the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports a handler building an immutable sealed class outside Domain/Values")]
+    public Task ReportsAHandlerBuildingAnImmutableSealedClassOutsideValues() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/ClaimedAmount.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class ClaimedAmount
+                    {
+                        public ClaimedAmount(decimal amount)
+                        {
+                            Amount = amount;
+                        }
+
+                        public decimal Amount { get; init; }
+                    }
+                    """),
+                ("Claimwick.Spending/Application/Expenses/SubmitExpense/SubmitExpenseCommandHandler.cs", """
+                    using Claimwick.Spending.Domain.Expenses;
+
+                    namespace Claimwick.Spending.Application.Expenses.SubmitExpense;
+
+                    internal sealed class SubmitExpenseCommandHandler
+                    {
+                        internal ClaimedAmount Handle(decimal claimed)
+                        {
+                            return new {|LS1014:ClaimedAmount|}(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1014 reports an Infrastructure type building an immutable sealed class value from the aggregate Values folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#construct-aggregate-parts-only-inside-the-root</proves>
+    [Fact(DisplayName = "LS1014 reports an Infrastructure type building an immutable sealed class Domain/Values value")]
+    public Task ReportsAnInfrastructureTypeBuildingAnImmutableSealedClassValue() =>
+        Verify.AnalyzerAsync<AggregateAccessAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", Root),
+                ("Claimwick.Spending/Domain/Expenses/Values/ClaimedAmount.cs", SealedClassValue),
+                ("Claimwick.Spending/Infrastructure/Persistence/ExpenseReader.cs", """
+                    using Claimwick.Spending.Domain.Expenses.Values;
+
+                    namespace Claimwick.Spending.Infrastructure.Persistence;
+
+                    internal sealed class ExpenseReader
+                    {
+                        internal ClaimedAmount Read(decimal claimed)
+                        {
+                            return new {|LS1014:ClaimedAmount|}(claimed);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

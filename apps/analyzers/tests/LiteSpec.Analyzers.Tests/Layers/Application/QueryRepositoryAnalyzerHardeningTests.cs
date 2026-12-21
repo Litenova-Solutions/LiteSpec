@@ -3,7 +3,7 @@ using LiteSpec.Analyzers.Tests.Support;
 
 namespace LiteSpec.Analyzers.Tests.Layers.Application;
 
-/// <summary>Tests for the LS2011 hardening: fields, properties, locals, method bodies, and reactions.</summary>
+/// <summary>Tests for LS2011 field, property, local, and reaction reporting, and for LS2073 sealed class dependency bag reporting.</summary>
 public sealed class QueryRepositoryAnalyzerHardeningTests
 {
     /// <summary>LS2011 reports a repository field held by a query handler.</summary>
@@ -179,6 +179,64 @@ public sealed class QueryRepositoryAnalyzerHardeningTests
             }
             """, path: "Shop.Spending/Application/Source.cs");
 
+    /// <summary>LS2011 reports a sealed class bag holding a repository taken by a query handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2011 reports a sealed class bag holding a repository taken by a query handler")]
+    public Task ReportsASealedClassBagHoldingARepositoryTakenByAQueryHandler() =>
+        Verify.AnalyzerAsync<QueryRepositoryAnalyzer>("""
+            namespace Shop.Loans;
+
+            public interface ILoanRepository
+            {
+                object GetById(object id);
+            }
+
+            public sealed class LoanAccess
+            {
+                public LoanAccess(ILoanRepository loans)
+                {
+                    Loans = loans;
+                }
+
+                public ILoanRepository Loans { get; init; }
+            }
+
+            internal sealed class ListLoansQueryHandler({|LS2011:LoanAccess|} loanAccess)
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2011 accepts a query handler taking a sealed class with methods that holds a repository.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2011 accepts a query handler taking a sealed class with methods that holds a repository")]
+    public Task AcceptsAQueryHandlerTakingASealedClassWithMethodsHoldingARepository() =>
+        Verify.AnalyzerAsync<QueryRepositoryAnalyzer>("""
+            namespace Shop.Loans;
+
+            public interface ILoanRepository
+            {
+                object GetById(object id);
+            }
+
+            public sealed class LoanAccessService
+            {
+                public LoanAccessService(ILoanRepository loans)
+                {
+                    Loans = loans;
+                }
+
+                public ILoanRepository Loans { get; init; }
+
+                public string Describe() => "loans";
+            }
+
+            internal sealed class ListLoansQueryHandler(LoanAccessService loanAccessService)
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
     /// <summary>LS2011 accepts a read session local in a query handler method.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/core/backend-application#project-queries-directly</proves>
@@ -203,4 +261,110 @@ public sealed class QueryRepositoryAnalyzerHardeningTests
                 }
             }
             """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2073 reports a handler that injects a sealed class bag holding two repositories.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2073 reports a handler that injects a sealed class bag holding two repositories")]
+    public Task ReportsAHandlerThatInjectsASealedClassBag() =>
+        Verify.AnalyzerAsync<HandlerDependencyBagAnalyzer>("""
+            namespace Shop.Spending;
+
+            public interface IExpenseRepository
+            {
+            }
+
+            public interface IEmployeeRepository
+            {
+            }
+
+            public sealed class ExpenseAccess
+            {
+                public ExpenseAccess(IExpenseRepository expenses, IEmployeeRepository employees)
+                {
+                    Expenses = expenses;
+                    Employees = employees;
+                }
+
+                public IExpenseRepository Expenses { get; init; }
+
+                public IEmployeeRepository Employees { get; init; }
+            }
+
+            internal sealed class SubmitExpenseCommandHandler
+            {
+                public SubmitExpenseCommandHandler({|LS2073:ExpenseAccess|} expenseAccess)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
+
+    /// <summary>LS2073 accepts a handler that injects a sealed class bag holding one repository.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2073 accepts a handler that injects a sealed class bag holding one repository")]
+    public Task AcceptsAHandlerThatInjectsASingleMemberSealedClassBag() =>
+        Verify.AnalyzerAsync<HandlerDependencyBagAnalyzer>("""
+            namespace Shop.Spending;
+
+            public interface IExpenseRepository
+            {
+            }
+
+            public sealed class ExpenseAccess
+            {
+                public ExpenseAccess(IExpenseRepository expenses)
+                {
+                    Expenses = expenses;
+                }
+
+                public IExpenseRepository Expenses { get; init; }
+            }
+
+            internal sealed class SubmitExpenseCommandHandler
+            {
+                public SubmitExpenseCommandHandler(ExpenseAccess expenseAccess)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
+
+    /// <summary>LS2073 accepts a handler that injects a sealed class with methods holding two repositories.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#keep-command-handlers-to-load-call-and-stage</proves>
+    [Fact(DisplayName = "LS2073 accepts a handler that injects a sealed class with methods holding two repositories")]
+    public Task AcceptsAHandlerThatInjectsASealedClassWithMethodsHoldingRepositories() =>
+        Verify.AnalyzerAsync<HandlerDependencyBagAnalyzer>("""
+            namespace Shop.Spending;
+
+            public interface IExpenseRepository
+            {
+            }
+
+            public interface IEmployeeRepository
+            {
+            }
+
+            public sealed class ExpenseAccessService
+            {
+                public ExpenseAccessService(IExpenseRepository expenses, IEmployeeRepository employees)
+                {
+                    Expenses = expenses;
+                    Employees = employees;
+                }
+
+                public IExpenseRepository Expenses { get; init; }
+
+                public IEmployeeRepository Employees { get; init; }
+
+                public string Describe() => "expenses";
+            }
+
+            internal sealed class SubmitExpenseCommandHandler
+            {
+                public SubmitExpenseCommandHandler(ExpenseAccessService expenseAccessService)
+                {
+                }
+            }
+            """, path: "Shop.Spending/Application/SubmitExpense/SubmitExpenseCommandHandler.cs");
 }

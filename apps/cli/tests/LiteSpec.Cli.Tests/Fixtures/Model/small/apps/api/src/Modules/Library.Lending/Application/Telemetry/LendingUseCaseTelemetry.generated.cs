@@ -5,7 +5,30 @@
 namespace Library.Lending;
 
 /// <summary>The telemetry metadata one use case carries: its record id and the rules and refusals the records state for it.</summary>
-/// <param name="UseCaseId">The use case record identifier.</param>
-/// <param name="Rules">The rule record identifiers the use case names, joined in record order.</param>
-/// <param name="Refusals">The refusal codes the use case declares or derives, joined in code order.</param>
-public sealed record LendingUseCaseTelemetry(string UseCaseId, string Rules, string Refusals);
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
+public sealed class LendingUseCaseTelemetry
+{
+    /// <summary>Creates a new <see cref="LendingUseCaseTelemetry"/>.</summary>
+    /// <param name="useCaseId">The use case record identifier.</param>
+    /// <param name="rules">The rule record identifiers the use case names, joined in record order.</param>
+    /// <param name="refusals">The refusal codes the use case declares or derives, joined in code order.</param>
+    public LendingUseCaseTelemetry(
+        string useCaseId,
+        string rules,
+        string refusals)
+    {
+        UseCaseId = useCaseId;
+        Rules = rules;
+        Refusals = refusals;
+    }
+
+    /// <summary>The use case record identifier.</summary>
+    public string UseCaseId { get; init; }
+
+    /// <summary>The rule record identifiers the use case names, joined in record order.</summary>
+    public string Rules { get; init; }
+
+    /// <summary>The refusal codes the use case declares or derives, joined in code order.</summary>
+    public string Refusals { get; init; }
+}

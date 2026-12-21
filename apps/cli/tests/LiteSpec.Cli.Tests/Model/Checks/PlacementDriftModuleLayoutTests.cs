@@ -269,7 +269,7 @@ public sealed class PlacementDriftModuleLayoutTests
     {
         using var temp = TestCli.Temp("placement");
         var model = DriftModel(temp.Path);
-        var file = ProductFile(temp.Path, "Admission", "Domain", "AdmissionGates", "Exceptions", "AdmissionGateEventMismatchDomainException.cs");
+        var file = ProductFile(temp.Path, "Admission", "Domain", "AdmissionGates", "Exceptions", "AdmissionGateEventMismatchDomainException.generated.cs");
         WriteCode(file, "Library.Admission.Domain.AdmissionGates.Exceptions", "AdmissionGateEventMismatchDomainException");
         model.Code.Elements.Add(Element(CodeKind.RuleException, "AdmissionGateEventMismatchDomainException", file, "rule/scanner-device.device-stands-at-own-event-gate"));
 

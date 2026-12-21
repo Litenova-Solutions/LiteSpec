@@ -23,6 +23,7 @@ namespace Library.IntegrationTests.Support;
 ///     progress and never sleep between checks; a run that waits instead of
 ///     draining is slow and proves nothing about the delivery order.
 /// </remarks>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public interface IOutboxTestHarness
 {
     /// <summary>Reads every staged envelope of one event type that no delivery step has consumed.</summary>

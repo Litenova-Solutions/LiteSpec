@@ -225,6 +225,9 @@ public sealed class FrontendStrictSyncTests
         Assert.Equal(
             expectedShells,
             files.Count(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)));
+        Assert.All(
+            files.Where(file => file.AbsolutePath.EndsWith("ScreenShell.generated.svelte", StringComparison.Ordinal)),
+            file => Assert.Contains("<!-- @implements litespec/packs/svelte/ui-package#generate-shells-for-page-placed-crud-screens-only -->", file.Content));
     }
 
     /// <summary>One refused scenario operation used to render the browser harness.</summary>

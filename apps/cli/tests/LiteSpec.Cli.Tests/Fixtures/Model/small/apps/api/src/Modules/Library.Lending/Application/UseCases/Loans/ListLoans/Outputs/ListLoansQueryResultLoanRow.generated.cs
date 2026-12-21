@@ -9,13 +9,35 @@ using System;
 namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;
 
 /// <summary>One row per loan: its identity, copy, reader, and due date.</summary>
-/// <param name="Loan">The loan identity.</param>
-/// <param name="Copy">The copy on loan.</param>
-/// <param name="Reader">The reader holding the copy.</param>
-/// <param name="DueDate">The day the loan is due.</param>
 /// <implements>use-case/lending.list-loans#outputs</implements>
-internal sealed record ListLoansQueryResultLoanRow(
-    LoanId Loan,
-    CopyId Copy,
-    string Reader,
-    DateOnly DueDate);
+internal sealed class ListLoansQueryResultLoanRow
+{
+    /// <summary>Creates a new <see cref="ListLoansQueryResultLoanRow"/>.</summary>
+    /// <param name="loan">The loan identity.</param>
+    /// <param name="copy">The copy on loan.</param>
+    /// <param name="reader">The reader holding the copy.</param>
+    /// <param name="dueDate">The day the loan is due.</param>
+    public ListLoansQueryResultLoanRow(
+        LoanId loan,
+        CopyId copy,
+        string reader,
+        DateOnly dueDate)
+    {
+        Loan = loan;
+        Copy = copy;
+        Reader = reader;
+        DueDate = dueDate;
+    }
+
+    /// <summary>The loan identity.</summary>
+    public LoanId Loan { get; init; }
+
+    /// <summary>The copy on loan.</summary>
+    public CopyId Copy { get; init; }
+
+    /// <summary>The reader holding the copy.</summary>
+    public string Reader { get; init; }
+
+    /// <summary>The day the loan is due.</summary>
+    public DateOnly DueDate { get; init; }
+}

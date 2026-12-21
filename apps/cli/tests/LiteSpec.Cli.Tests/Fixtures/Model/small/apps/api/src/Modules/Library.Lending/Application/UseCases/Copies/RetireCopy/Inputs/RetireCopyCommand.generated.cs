@@ -10,8 +10,17 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Copies.RetireCopy.Inputs;
 
 /// <summary>Retire copy.</summary>
-/// <param name="CopyId">The copy to retire.</param>
 /// <implements>use-case/lending.retire-copy#inputs</implements>
 [MessageContract("lending.retire-copy", 1)]
-internal sealed record RetireCopyCommand(
-    CopyId CopyId) : ICommand<RetireCopyCommandResult>;
+internal sealed class RetireCopyCommand : ICommand<RetireCopyCommandResult>
+{
+    /// <summary>Creates a new <see cref="RetireCopyCommand"/>.</summary>
+    /// <param name="copyId">The copy to retire.</param>
+    public RetireCopyCommand(CopyId copyId)
+    {
+        CopyId = copyId;
+    }
+
+    /// <summary>The copy to retire.</summary>
+    public CopyId CopyId { get; init; }
+}

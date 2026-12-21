@@ -33,9 +33,11 @@ public sealed class AggregateTransitionsSyncTests
             ]);
         var text = AggregateTransitionsRenderer.RenderDotnet(matrix, "App.Tests.Transitions");
 
-        Assert.Contains("public static class ApplicationTransitions", text);
+        Assert.Contains("internal static class ApplicationTransitions", text);
         Assert.DoesNotContain("AppAggregateTransitions", text);
-        Assert.Contains("public static class Application", text);
+        Assert.Contains("internal static class Application", text);
+        Assert.Contains("/// <implements>aggregate/application#transitions</implements>", text);
+        Assert.DoesNotContain("public static class", text, StringComparison.Ordinal);
         Assert.Contains("public static readonly IReadOnlyList<string> States = [\"draft\", \"submitted\", \"approved\", \"rejected\"];", text);
         Assert.Contains("(\"-\", \"draft\", \"create\"),", text);
         Assert.DoesNotContain("using Xunit;", text, StringComparison.Ordinal);
@@ -198,10 +200,11 @@ public sealed class AggregateTransitionsSyncTests
 
         var text = File.ReadAllText(file);
         Assert.Contains("namespace Library.Lending.Domain.Loans.States;", text);
-        Assert.Contains("public static class LoanTransitions", text);
+        Assert.Contains("internal static class LoanTransitions", text);
+        Assert.Contains("/// <implements>aggregate/lending.loan#transitions</implements>", text);
         Assert.DoesNotContain("LendingAggregateTransitions", text);
-        Assert.Contains("public static class CopyTransitions", File.ReadAllText(copyFile));
-        Assert.Contains("public static class HoldTransitions", File.ReadAllText(holdFile));
+        Assert.Contains("internal static class CopyTransitions", File.ReadAllText(copyFile));
+        Assert.Contains("internal static class HoldTransitions", File.ReadAllText(holdFile));
         Assert.Contains("public static readonly IReadOnlyList<string> States = [\"active\", \"returned\", \"overdue\"];", text);
         Assert.Contains("(\"-\", \"active\", \"use-case/lending.borrow-copy\"),", text);
         Assert.Contains("(\"returned\", \"\", \"use-case/lending.return-copy\"),", text);

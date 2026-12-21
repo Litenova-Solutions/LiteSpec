@@ -7,7 +7,16 @@ using Library.Lending.Domain.Copies.Identifiers;
 namespace Library.Lending.Application.UseCases.Copies.RetireCopy.Outputs;
 
 /// <summary>The copy is retired.</summary>
-/// <param name="CopyId">The identity of the copy.</param>
 /// <implements>use-case/lending.retire-copy#outputs</implements>
-internal sealed record RetireCopyCommandResult(
-    CopyId CopyId);
+internal sealed class RetireCopyCommandResult
+{
+    /// <summary>Creates a new <see cref="RetireCopyCommandResult"/>.</summary>
+    /// <param name="copyId">The identity of the copy.</param>
+    public RetireCopyCommandResult(CopyId copyId)
+    {
+        CopyId = copyId;
+    }
+
+    /// <summary>The identity of the copy.</summary>
+    public CopyId CopyId { get; init; }
+}

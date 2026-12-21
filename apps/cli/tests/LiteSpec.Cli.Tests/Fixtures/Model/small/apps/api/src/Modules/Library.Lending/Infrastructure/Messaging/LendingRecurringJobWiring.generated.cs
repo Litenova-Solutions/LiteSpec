@@ -15,21 +15,21 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
-using System.Linq;
-using System.Text.Json;
 
 namespace Library.Lending;
 
 /// <summary>The generated recurring job wiring of the lending module: its failure policies, job policies, and job registrations.</summary>
+/// <implements>module/lending#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class LendingRecurringJobWiring
 {
     /// <summary>Every reaction and job failure policy declared for the module, in identifier order.</summary>
-    public static readonly IReadOnlyList<LendingReactionFailurePolicyEntry> ReactionFailurePolicies = new List<LendingReactionFailurePolicyEntry>
+    public static readonly IReadOnlyList<LendingReactionFailurePolicyEntry> ReactionFailurePolicies =
+        new List<LendingReactionFailurePolicyEntry>
     {
     };
 

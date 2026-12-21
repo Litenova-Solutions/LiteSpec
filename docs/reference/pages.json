@@ -137,7 +137,7 @@
       "path": "analyzers/rules/ls1007",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS1007: Domain Event Is Not an Immutable Record",
+      "title": "LS1007: Domain Event Is Not an Immutable Sealed Class",
       "intent": "",
       "sections": [
         "Reference",
@@ -1397,7 +1397,7 @@
       "path": "analyzers/rules/ls3009",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS3009: Message Part Record Declares Behavior or Injected Services",
+      "title": "LS3009: Message Part Data Type Declares Behavior or Injected Services",
       "intent": "",
       "sections": [
         "Reference",
@@ -1410,6 +1410,18 @@
       "style": "reference",
       "area": "analyzers",
       "title": "LS3010: Production Type or Folder Uses a Banned Vague Name",
+      "intent": "",
+      "sections": [
+        "Reference",
+        "Notes"
+      ]
+    },
+    {
+      "file": "docs/analyzers/rules/ls3011.md",
+      "path": "analyzers/rules/ls3011",
+      "style": "reference",
+      "area": "analyzers",
+      "title": "LS3011: Comment-Only Code File Declares No Types",
       "intent": "",
       "sections": [
         "Reference",

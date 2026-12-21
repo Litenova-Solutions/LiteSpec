@@ -7,7 +7,16 @@ using Library.Lending.Domain.Loans.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ReturnCopy.Outputs;
 
 /// <summary>The copy is returned.</summary>
-/// <param name="LoanId">The identity of the loan.</param>
 /// <implements>use-case/lending.return-copy#outputs</implements>
-internal sealed record ReturnCopyCommandResult(
-    LoanId LoanId);
+internal sealed class ReturnCopyCommandResult
+{
+    /// <summary>Creates a new <see cref="ReturnCopyCommandResult"/>.</summary>
+    /// <param name="loanId">The identity of the loan.</param>
+    public ReturnCopyCommandResult(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The identity of the loan.</summary>
+    public LoanId LoanId { get; init; }
+}

@@ -5,6 +5,7 @@
 namespace __NAMESPACE__.Health.Domain.HealthChecks.States;
 
 /// <summary>The check-in is stored with its time and note.</summary>
+/// <implements>aggregate/health.health-check#state</implements>
 internal sealed record HealthCheckRecordedState : HealthCheckState
 {
     /// <inheritdoc />

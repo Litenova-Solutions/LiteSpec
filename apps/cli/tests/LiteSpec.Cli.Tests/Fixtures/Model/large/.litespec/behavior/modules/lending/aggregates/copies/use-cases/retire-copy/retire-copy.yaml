@@ -54,3 +54,5 @@ scenarios:
   when: The librarian retires the copy.
   then: The retirement is refused because the copy is on loan.
   result: result/retire-copy.copy-on-loan
+  exercises:
+  - rule/copy.retired-off-loan

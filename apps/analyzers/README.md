@@ -14,7 +14,7 @@ The package reports 133 diagnostics in five categories:
 
 - `LiteSpec.Domain` (`LS1001` to `LS1028`) covers Domain only, except `LS1014`, which covers every layer, `LS1020`, which covers Domain and Application, and `LS1023`, which covers every production layer.
 - `LiteSpec.Layers` (`LS2001` and `LS2003` to `LS2078`) covers Application, Ports, Infrastructure, WebApi, and Worker as each rule states.
-- `LiteSpec.Style` (`LS3001` to `LS3010`) covers production files, and `LiteSpec.Tests` (`LS4001` to `LS4010`) covers test files only.
+- `LiteSpec.Style` (`LS3001` to `LS3011`) covers production files, and `LiteSpec.Tests` (`LS4001` to `LS4010`) covers test files only.
 - `LiteSpec.Traceability` (`LS5003` to `LS5005`, `LS5009`, `LS5011`, `LS5012`, and `LS5014` to `LS5018`) covers every layer as each rule states.
 
 Each diagnostic is an error by default, names the provision it enforces, and links to that provision on `litespec.dev` through its help link.
@@ -67,12 +67,12 @@ Add the package to a consumer project, or once in `Directory.Build.props`, follo
 | `src/LiteSpec.Analyzers/LayerMap/References.cs` | Resolves the type one written name refers to, skipping names an enclosing construct covers. |
 | `../model/src/LiteSpec.Model/Layers/` | The shared layer surface the analyzers, the CLI, and the checks read: the `ArchitectureLayer` enum and `ArchitectureLayerResolver`, which reads a file's layer from the nearest layer folder, the file's role suffix, or the assembly name. |
 | `src/LiteSpec.Analyzers/Rules/LayerAnalyzer.cs` | Base class of the layer-gated rules: skips compilations whose claims exclude the rule, and registers the rule for per-file gating. |
-| `src/LiteSpec.Analyzers/Rules/Descriptors.cs` | All 131 analyzer descriptors with IDs, categories, messages, provisions, and help links, including `LS2062` to `LS2078`, `LS1027`, `LS1028`, `LS3009`, `LS3010`, `LS4002` to `LS4010`, and `LS5014` to `LS5017`. The other diagnostics, `LS5009` in its two forms and `LS5012`, live in `Generation/GeneratorDiagnostics.cs`, for 133 diagnostic IDs in all. |
+| `src/LiteSpec.Analyzers/Rules/Descriptors.cs` | All 132 analyzer descriptors with IDs, categories, messages, provisions, and help links, including `LS2062` to `LS2078`, `LS1027`, `LS1028`, `LS3009` to `LS3011`, `LS4002` to `LS4010`, and `LS5014` to `LS5017`. The other diagnostics, `LS5009` in its two forms and `LS5012`, live in `Generation/GeneratorDiagnostics.cs`, for 134 diagnostic IDs in all. |
 | `src/LiteSpec.Analyzers/Generation/GeneratorDiagnostics.cs` | The generator diagnostics for `LS5009` and `LS5012` (three descriptors: the permission and role forms of `LS5009`, and `LS5012`) with IDs, messages, provisions, and help links. |
 | `src/LiteSpec.Analyzers/Rules/Provision.cs` | Provision IDs and help links, pinned to release `7.0.0`. |
 | `src/LiteSpec.Analyzers/Rules/Domain/` | 26 analyzers for `LS1001` to `LS1028`. |
 | `src/LiteSpec.Analyzers/Rules/Layers/` | 74 analyzers for `LS2001` and `LS2003` to `LS2078`, by the page each cites: `Application/` (handlers, the command pipeline, repositories, the message and event mediators, message definitions, clock reads, typed-identifier queries, closed-set literals, infrastructure work), `Architecture/` (layer direction, module and use case boundaries, controllers, visibility, platform ownership, adapters, duplicate models, Contracts data), `Infrastructure/` (repository scope and query shape), `Rulebooks/` (variant set references, set logic, key literals), and `Naming/` (the naming rules). |
-| `src/LiteSpec.Analyzers/Rules/Style/` | 9 analyzers for `LS3001` to `LS3010`. |
+| `src/LiteSpec.Analyzers/Rules/Style/` | 9 analyzers for `LS3001` to `LS3011`. |
 | `src/LiteSpec.Analyzers/Rules/Tests/` | 10 analyzers for `LS4001` to `LS4010`. |
 | `src/LiteSpec.Analyzers/Rules/Traceability/` | 7 analyzers for `LS5003` to `LS5005` and `LS5014` to `LS5017`. |
 | `src/LiteSpec.Analyzers/Generation/` | The source generator, which emits `LS5009`, `LS5011`, and `LS5012` beside the code it writes. |
@@ -205,6 +205,7 @@ The resolver reads each file: the nearest layer folder (`Domain/`, `Application/
 | `LS3008` | `BooleanTrapParameterAnalyzer` | Every production layer |
 | `LS3009` | `PureMessagePartRecordAnalyzer` | Application |
 | `LS3010` | `ProductionBannedNameAnalyzer` | Every production layer outside the Kernel |
+| `LS3011` | `UnclassifiedCodeFileAnalyzer` | Every production layer |
 | `LS4001` | `TestAssertionAnalyzer` | Test |
 | `LS4002` | `ScenarioPhaseRoleAnalyzer` | Test |
 | `LS4003` | `SingleProvedActAnalyzer` | Test |

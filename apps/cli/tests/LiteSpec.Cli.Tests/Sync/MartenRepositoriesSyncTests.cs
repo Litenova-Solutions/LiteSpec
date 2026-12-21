@@ -34,9 +34,13 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Copies;", text);
         Assert.Contains("/// <summary>The generated Marten repository of the copy aggregate (aggregate/lending.copy).</summary>", text);
         Assert.Contains("/// <implements>aggregate/lending.copy#repository</implements>", text);
-        Assert.Contains("internal sealed class MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains("internal sealed class MartenCopyRepository", text);
+        Assert.Contains("public MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains(": base(session, collector)", text);
+        Assert.DoesNotContain("internal sealed class MartenCopyRepository(IDocumentSession", text);
+        Assert.DoesNotContain("using System;", text);
         Assert.DoesNotContain("partial class MartenCopyRepository", text);
-        Assert.Contains(": MartenDocumentRepository<Copy, CopyId>(session, collector), ICopyRepository", text);
+        Assert.Contains(": MartenDocumentRepository<Copy, CopyId>, ICopyRepository", text);
         Assert.Contains("public Task<Copy> GetByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
         Assert.Contains("LoadRequiredAsync<CopyNotFoundDomainException>(id, cancellationToken);", text);
         Assert.Contains("public Task<Copy?> FindByIdAsync(CopyId id, CancellationToken cancellationToken) =>", text);
@@ -77,8 +81,8 @@ public sealed class MartenRepositoriesSyncTests
             new MartenRepositoriesRenderer.MartenRepository("aggregate/spending.reminder-preference", "reminder-preference", DeclaresDeletion: true, NotFoundException: "ReminderPreferenceNotFoundDomainException"),
             "Claimwick.Spending");
 
-        Assert.Contains("internal sealed class MartenReminderPreferenceRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
-        Assert.Contains(": MartenDocumentRepository<ReminderPreference, ReminderPreferenceId>(session, collector), IReminderPreferenceRepository", text);
+        Assert.Contains("internal sealed class MartenReminderPreferenceRepository", text);
+        Assert.Contains(": MartenDocumentRepository<ReminderPreference, ReminderPreferenceId>, IReminderPreferenceRepository", text);
         Assert.Contains("public Task<ReminderPreference> GetByIdAsync(ReminderPreferenceId id, CancellationToken cancellationToken) =>", text);
         Assert.Contains("LoadRequiredAsync<ReminderPreferenceNotFoundDomainException>(id, cancellationToken);", text);
         Assert.Contains("public void Store(ReminderPreference reminderPreference) => Stage(reminderPreference);", text);
@@ -123,8 +127,8 @@ public sealed class MartenRepositoriesSyncTests
 
         var loanText = File.ReadAllText(loan);
         Assert.Contains("namespace Library.Lending.Infrastructure.Persistence.Loans;", loanText);
-        Assert.Contains("internal sealed class MartenLoanRepository(IDocumentSession session, IChangedAggregateCollector collector)", loanText);
-        Assert.Contains(": MartenDocumentRepository<Loan, LoanId>(session, collector), ILoanRepository", loanText);
+        Assert.Contains("internal sealed class MartenLoanRepository", loanText);
+        Assert.Contains(": MartenDocumentRepository<Loan, LoanId>, ILoanRepository", loanText);
         Assert.Contains("LoadRequiredAsync<LoanNotFoundDomainException>(id, cancellationToken);", loanText);
         var collectorInterfaceFile = Path.Combine(folder, "IChangedAggregateCollector.generated.cs");
         var collectorFile = Path.Combine(folder, "ChangedAggregateCollector.generated.cs");
@@ -135,7 +139,7 @@ public sealed class MartenRepositoriesSyncTests
         Assert.False(File.Exists(Path.Combine(folder, "MartenDocumentRepositoryBase.generated.cs")), "bundled base file");
         Assert.Contains("internal interface IChangedAggregateCollector", File.ReadAllText(collectorInterfaceFile));
         Assert.Contains("internal sealed class ChangedAggregateCollector : IChangedAggregateCollector", File.ReadAllText(collectorFile));
-        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", File.ReadAllText(documentRepositoryFile));
+        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>", File.ReadAllText(documentRepositoryFile));
 
         // The first pass writes the repository files; the wiring pass registers them on the next pass, so a second sync converges the tree before the check.
         Assert.Equal(0, TestCli.Run("sync", "--root", temp.Path).Status);
@@ -310,7 +314,7 @@ public sealed class MartenRepositoriesSyncTests
         Assert.DoesNotContain("class MartenDocumentRepository", collectorText);
         Assert.DoesNotContain("internal interface IChangedAggregateCollector", text);
         Assert.DoesNotContain("class ChangedAggregateCollector", text);
-        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains("internal abstract class MartenDocumentRepository<T, TId>", text);
         Assert.Contains("where T : class, IAggregateRootEvents", text);
         Assert.Contains("where TId : struct, ITypedId", text);
         Assert.Contains("public IReadOnlyCollection<T> LoadedAggregates => _loaded;", text);
@@ -323,7 +327,14 @@ public sealed class MartenRepositoriesSyncTests
         Assert.Contains("Collector.Track(aggregate);", text);
         Assert.Contains("protected void StageRemoval(T aggregate)", text);
         Assert.Contains("Session.Delete(aggregate);", text);
-        Assert.DoesNotContain("_session", text);
+        Assert.Contains("private readonly IDocumentSession _session;", text);
+        Assert.Contains("private readonly IChangedAggregateCollector _collector;", text);
+        Assert.Contains("protected MartenDocumentRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains("_session = session ?? throw new ArgumentNullException(nameof(session));", text);
+        Assert.Contains("_collector = collector ?? throw new ArgumentNullException(nameof(collector));", text);
+        Assert.Contains("protected IDocumentSession Session => _session;", text);
+        Assert.Contains("protected IChangedAggregateCollector Collector => _collector;", text);
+        Assert.DoesNotContain("internal abstract class MartenDocumentRepository<T, TId>(IDocumentSession", text);
         Assert.DoesNotContain("SaveChanges", text);
         Assert.DoesNotContain('\r', text);
         Assert.EndsWith("}\n", text);
@@ -338,7 +349,7 @@ public sealed class MartenRepositoriesSyncTests
             new MartenRepositoriesRenderer.MartenRepository("aggregate/lending.copy", "copy", DeclaresDeletion: false, NotFoundException: "CopyNotFoundDomainException"),
             "Library.Lending");
 
-        Assert.Contains("internal sealed class MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", text);
+        Assert.Contains("internal sealed class MartenCopyRepository", text);
         Assert.DoesNotContain("partial class MartenCopyRepository", text);
         Assert.Contains("public void Store(Copy copy) => Stage(copy);", text);
         Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", text);
@@ -396,7 +407,7 @@ public sealed class MartenRepositoriesSyncTests
         var bypassed = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
         var copy = Assert.Single(bypassed.Files, file => file.AbsolutePath.EndsWith("MartenCopyRepository.generated.cs", StringComparison.Ordinal));
 
-        Assert.Contains("internal sealed class MartenCopyRepository(IDocumentSession session, IChangedAggregateCollector collector)", copy.Content);
+        Assert.Contains("internal sealed class MartenCopyRepository", copy.Content);
         Assert.DoesNotContain("partial class MartenCopyRepository", copy.Content);
         Assert.Contains("public void Store(Copy copy) => Stage(copy);", copy.Content);
         Assert.Contains("public new void Stage(Copy copy) => base.Stage(copy);", copy.Content);
@@ -501,7 +512,7 @@ public sealed class MartenRepositoriesSyncTests
 
         Assert.EndsWith("MartenPortBackedRepository.generated.cs", rendered.AbsolutePath);
         Assert.Contains("using Library.Lending.Ports;", rendered.Content);
-        Assert.Contains(": MartenDocumentRepository<PortBacked, PortBackedId>(session, collector), IPortBackedRepository", rendered.Content);
+        Assert.Contains(": MartenDocumentRepository<PortBacked, PortBackedId>, IPortBackedRepository", rendered.Content);
     }
 
     /// <summary>Indirect interface implementation and a partial companion under a case-insensitive acronym name each suppress duplicate repository generation.</summary>

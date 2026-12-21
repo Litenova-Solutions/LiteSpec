@@ -12,12 +12,10 @@ using LiteBus.Outbox;
 using LiteBus.Outbox.Abstractions;
 using LiteBus.Queries;
 using LiteBus.Runtime.Abstractions;
-using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.CodeDom.Compiler;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using __NAMESPACE__.Health.Domain.HealthChecks;
 using __NAMESPACE__.Health.Domain.HealthChecks.Events;
 using __NAMESPACE__.Health.Infrastructure.CheckInSender;
@@ -26,7 +24,10 @@ using __NAMESPACE__.Health.Ports.CheckInSender;
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>The generated outbox wiring of the health module: its harvest entries, decisions, contract registrations, and reaction retry policies.</summary>
+/// <summary>The generated outbox wiring of the health module: its harvest entries, decisions, contract registrations, and reaction
+/// retry policies.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 [GeneratedCode("LiteSpec.Cli", "7.0.0")]
 public static class HealthOutboxWiring
 {
@@ -36,7 +37,8 @@ public static class HealthOutboxWiring
         new HealthOutboxHarvestEntry("__NAMESPACE__.Health.Domain.HealthChecks.HealthCheck"),
     };
 
-    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations, aggregate event harvesting, and reaction retry policies.</summary>
+    /// <summary>Configures the module outbox decisions, domain event translators, contract registrations,
+    /// aggregate event harvesting, and reaction retry policies.</summary>
     /// <param name="outbox">The outbox module builder.</param>
     public static void ConfigureGeneratedOutbox(OutboxModuleBuilder outbox)
     {
@@ -44,6 +46,6 @@ public static class HealthOutboxWiring
         outbox.HarvestDomainEvents<__NAMESPACE__.Health.Domain.HealthChecks.HealthCheck>(
             aggregate => aggregate.StagedDomainEvents.Select(domainEvent => (object)domainEvent),
             aggregate => aggregate.DrainDomainEvents());
-        outbox.IgnoreDomainEvent<HealthCheckCheckInRecordedDomainEvent>();
+        outbox.IgnoreDomainEvent<HealthCheckInRecordedDomainEvent>();
     }
 }

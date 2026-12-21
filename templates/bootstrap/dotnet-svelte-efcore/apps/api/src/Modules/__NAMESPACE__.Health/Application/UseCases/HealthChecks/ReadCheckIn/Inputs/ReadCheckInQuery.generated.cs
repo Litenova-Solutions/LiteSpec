@@ -10,8 +10,17 @@ using __NAMESPACE__.Health.Domain.HealthChecks.Identifiers;
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn.Inputs;
 
 /// <summary>Read Check-in.</summary>
-/// <param name="CheckInId">The check-in to read.</param>
 /// <implements>use-case/health.read-check-in#inputs</implements>
 [MessageContract("health.read-check-in", 1)]
-internal sealed record ReadCheckInQuery(
-    HealthCheckId CheckInId) : IQuery<ReadCheckInQueryResult>;
+internal sealed class ReadCheckInQuery : IQuery<ReadCheckInQueryResult>
+{
+    /// <summary>Creates a new <see cref="ReadCheckInQuery"/>.</summary>
+    /// <param name="checkInId">The check-in to read.</param>
+    public ReadCheckInQuery(HealthCheckId checkInId)
+    {
+        CheckInId = checkInId;
+    }
+
+    /// <summary>The check-in to read.</summary>
+    public HealthCheckId CheckInId { get; init; }
+}

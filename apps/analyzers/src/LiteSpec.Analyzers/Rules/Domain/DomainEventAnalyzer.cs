@@ -2,11 +2,12 @@ using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1007: Domain raises each fact as a sealed immutable record implementing IDomainEvent. LS2031 owns the event suffix.</summary>
+/// <summary>LS1007: Domain raises each fact as a sealed immutable class implementing IDomainEvent. LS2031 owns the event suffix.</summary>
 /// <follows>litespec/packs/dotnet/domain#raise-immutable-domain-facts</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class DomainEventAnalyzer : LayerAnalyzer
@@ -28,7 +29,7 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
         context.RegisterSymbolAction(c => Analyze(c, scope), SymbolKind.NamedType);
     }
 
-    /// <summary>Analyzes the void.</summary>
+    /// <summary>Analyzes one named type and reports it when it implements IDomainEvent but is not a sealed immutable class with an explicit constructor.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
     /// <param name="scope">Whether the rule applies to each file.</param>
     private static void Analyze(SymbolAnalysisContext context, FileScope scope)
@@ -44,7 +45,7 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (IsImmutableEventRecord(type))
+        if (IsImmutableSealedClass(type))
         {
             return;
         }
@@ -68,40 +69,75 @@ public sealed class DomainEventAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is immutable event record; otherwise false.</summary>
+    /// <summary>Returns true when the type is a sealed immutable class with an explicit constructor; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
-    /// <returns>True when the type is immutable event record; otherwise false.</returns>
-    private static bool IsImmutableEventRecord(INamedTypeSymbol type)
+    /// <returns>True when the type is a sealed immutable class with an explicit constructor; otherwise false.</returns>
+    private static bool IsImmutableSealedClass(INamedTypeSymbol type)
     {
-        if (type.TypeKind != TypeKind.Class || !type.IsRecord)
+        if (type.TypeKind != TypeKind.Class || type.IsRecord || !type.IsSealed)
         {
             return false;
         }
 
-        if (!type.IsSealed)
+        if (HasPrimaryConstructor(type) || !HasExplicitConstructor(type))
         {
             return false;
         }
 
-        foreach (var member in type.GetMembers())
+        for (var current = type; current is not null; current = current.BaseType)
         {
-            if (member is IPropertySymbol property
-                && property.SetMethod is not null
-                && !property.SetMethod.IsInitOnly)
+            foreach (var member in current.GetMembers())
             {
-                return false;
-            }
+                if (member is IPropertySymbol property
+                    && property.SetMethod is not null
+                    && !property.SetMethod.IsInitOnly)
+                {
+                    return false;
+                }
 
-            if (member is IFieldSymbol field
-                && !field.IsImplicitlyDeclared
-                && !field.IsStatic
-                && !field.IsReadOnly
-                && !field.IsConst)
-            {
-                return false;
+                if (member is IFieldSymbol field
+                    && !field.IsImplicitlyDeclared
+                    && !field.IsReadOnly
+                    && !field.IsConst)
+                {
+                    return false;
+                }
             }
         }
 
         return true;
+    }
+
+    /// <summary>Returns true when any declaration of the type carries a primary constructor parameter list; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type declares a primary constructor; otherwise false.</returns>
+    private static bool HasPrimaryConstructor(INamedTypeSymbol type)
+    {
+        foreach (var syntaxReference in type.DeclaringSyntaxReferences)
+        {
+            if (syntaxReference.GetSyntax() is TypeDeclarationSyntax declaration
+                && declaration.ParameterList is not null)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type declares at least one explicit instance constructor; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when the type declares an explicit instance constructor; otherwise false.</returns>
+    private static bool HasExplicitConstructor(INamedTypeSymbol type)
+    {
+        foreach (var constructor in type.InstanceConstructors)
+        {
+            if (!constructor.IsImplicitlyDeclared)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

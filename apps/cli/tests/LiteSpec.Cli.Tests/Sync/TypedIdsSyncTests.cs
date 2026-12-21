@@ -31,6 +31,7 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("using System.Diagnostics.CodeAnalysis;", text);
         Assert.Contains("namespace Claimwick.Spending.Domain.Expenses.Identifiers;", text);
         Assert.Contains("public readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
+        Assert.Contains("/// <implements>aggregate/expense#identifier</implements>", text);
         Assert.DoesNotContain("internal readonly record struct", text);
         Assert.Contains("private ExpenseId(Guid value)", text);
         Assert.Contains("public Guid Value { get; }", text);
@@ -59,6 +60,38 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("/// <summary>The identifier of the reminder-preference aggregate.</summary>", text);
     }
 
+    /// <summary>Given the full aggregate identifier, the struct carries its identifier trace mark and keeps the public readonly record struct shape.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void FullAggregateIdRendersIdentifierTraceMark()
+    {
+        var text = TypedIdsRenderer.RenderDotnet("aggregate/spending.expense", "expense", "Claimwick.Spending.Domain.Expenses.Identifiers");
+
+        Assert.Contains("/// <implements>aggregate/spending.expense#identifier</implements>", text);
+        Assert.Contains("public readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", text);
+
+        var byIdentifierOnly = TypedIdsRenderer.RenderDotnet("aggregate/spending.expense", "Claimwick.Spending.Domain.Expenses.Identifiers");
+        Assert.Contains("/// <implements>aggregate/spending.expense#identifier</implements>", byIdentifierOnly);
+        Assert.Contains("public readonly record struct ExpenseId : ITypedId, IParsable<ExpenseId>", byIdentifierOnly);
+    }
+
+    /// <summary>A vowel-initial aggregate name takes the article an in its factory summaries, and a consonant-initial name keeps a.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void VowelInitialAggregateUsesAnArticle()
+    {
+        var entry = TypedIdsRenderer.RenderDotnet("entry", "Library.Lending.Domain.Entries.Identifiers");
+
+        Assert.Contains("Creates an entry identifier from its GUID value", entry);
+        Assert.Contains("Parses an entry identifier from its text", entry);
+        Assert.Contains("Tries to parse an entry identifier from its text", entry);
+        Assert.DoesNotContain("a entry identifier", entry);
+
+        var loan = TypedIdsRenderer.RenderDotnet("loan", "Library.Lending.Domain.Loans.Identifiers");
+        Assert.Contains("Creates a loan identifier from its GUID value", loan);
+        Assert.DoesNotContain("an loan identifier", loan);
+    }
+
     /// <summary>The same aggregate renders the same text byte for byte, with LF line endings and one trailing newline.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
@@ -85,6 +118,8 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("using Library.Kernel.Values;", text);
         Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", text);
         Assert.Contains("public readonly record struct CopyId : ITypedId, IParsable<CopyId>", text);
+        Assert.Contains("/// <implements>aggregate/loan#identifier</implements>", text);
+        Assert.Contains("/// <implements>aggregate/copy#identifier</implements>", text);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", text);
         Assert.Contains("public static CopyId New() => new(Guid.CreateVersion7());", text);
         Assert.DoesNotContain("internal readonly record struct", text);
@@ -120,6 +155,7 @@ public sealed class TypedIdsSyncTests
         Assert.Contains("namespace Library.Lending.Domain.Loans.Identifiers;", loanText);
         Assert.Contains("using Library.Kernel.Values;", loanText);
         Assert.Contains("public readonly record struct LoanId : ITypedId, IParsable<LoanId>", loanText);
+        Assert.Contains("/// <implements>aggregate/lending.loan#identifier</implements>", loanText);
         Assert.DoesNotContain("internal readonly record struct", loanText);
         Assert.Contains("public static LoanId New() => new(Guid.CreateVersion7());", loanText);
 

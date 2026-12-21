@@ -10,4 +10,5 @@ namespace __NAMESPACE__.IntegrationTests.Support;
 /// <summary>Delivers one hop of staged envelopes through the store delivery API.</summary>
 /// <param name="cancellationToken">The cancellation token.</param>
 /// <returns>The number of envelopes the hop delivered.</returns>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public delegate Task<int> HopDelivery(CancellationToken cancellationToken);

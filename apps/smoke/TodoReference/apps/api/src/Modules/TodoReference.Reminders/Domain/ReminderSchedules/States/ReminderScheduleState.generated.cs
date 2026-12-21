@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace TodoReference.Reminders.Domain.ReminderSchedules.States;
 
 /// <summary>The lifecycle states of one reminder-schedule.</summary>
+/// <implements>aggregate/reminders.reminder-schedule#state</implements>
 internal abstract record ReminderScheduleState
 {
     /// <summary>The stable code the store carries for the state.</summary>

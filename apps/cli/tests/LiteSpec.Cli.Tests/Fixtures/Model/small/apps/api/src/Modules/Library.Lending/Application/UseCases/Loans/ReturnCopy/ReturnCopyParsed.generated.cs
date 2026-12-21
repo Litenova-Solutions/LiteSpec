@@ -7,5 +7,16 @@ using Library.Lending.Domain.Loans.Identifiers;
 namespace Library.Lending.Application.UseCases.Loans.ReturnCopy;
 
 /// <summary>The parsed, strongly typed inputs of Return copy.</summary>
-/// <param name="LoanId">The parsed loan id value.</param>
-internal sealed record ReturnCopyParsed(LoanId LoanId);
+/// <implements>use-case/lending.return-copy#parsed</implements>
+internal sealed class ReturnCopyParsed
+{
+    /// <summary>Creates a new <see cref="ReturnCopyParsed"/>.</summary>
+    /// <param name="loanId">The loan whose copy the reader returns.</param>
+    public ReturnCopyParsed(LoanId loanId)
+    {
+        LoanId = loanId;
+    }
+
+    /// <summary>The loan whose copy the reader returns.</summary>
+    public LoanId LoanId { get; init; }
+}

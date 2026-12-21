@@ -367,7 +367,7 @@ static class ScreenDataSlicesRenderer
 
         files.Add(new SyncPlan.SyncedFile(
             Path.Combine(sliceFolder, "queries.generated.ts"),
-            RenderQueriesBarrel(hasPermissions, stems)));
+            RenderQueriesBarrel(contract, queries, stems)));
     }
 
     /// <summary>Renders <c>permissions.generated.ts</c>: the permission tuple of one screen.</summary>
@@ -377,7 +377,7 @@ static class ScreenDataSlicesRenderer
     {
         var folder = ScreenScaffoldRender.FolderOf(contract.Id);
         var screenCamel = SyncNaming.Camel(folder);
-        var lines = HeaderLines();
+        var lines = HeaderLines([contract.Id]);
         lines.Add("");
         lines.Add($"export const {screenCamel}Permissions = [{StringList(contract.Permissions)}] as const;");
         return string.Join('\n', lines) + "\n";
@@ -399,7 +399,7 @@ static class ScreenDataSlicesRenderer
         string svelteQueryFile,
         bool hasOptions)
     {
-        var lines = HeaderLines();
+        var lines = HeaderLines([query.UseCaseId]);
 
         if (hasOptions)
         {
@@ -421,12 +421,17 @@ static class ScreenDataSlicesRenderer
     }
 
     /// <summary>Renders the thin <c>queries.generated.ts</c> compatibility barrel: re-exports of the permission tuple module and every per-query module, in contract order.</summary>
-    /// <param name="hasPermissions">Whether a permissions module was emitted for the screen.</param>
+    /// <param name="contract">The screen contract.</param>
+    /// <param name="queries">Every offered query of the screen, in contract order.</param>
     /// <param name="stems">The file stems of the per-query modules, in contract order.</param>
     /// <returns>The file text with LF line endings.</returns>
-    private static string RenderQueriesBarrel(bool hasPermissions, List<string> stems)
+    private static string RenderQueriesBarrel(
+        ScreenContractsRenderer.ScreenContract contract,
+        List<QuerySlice> queries,
+        List<string> stems)
     {
-        var lines = HeaderLines();
+        var hasPermissions = contract.Permissions.Count > 0;
+        var lines = HeaderLines([contract.Id, .. queries.Select(query => query.UseCaseId)]);
         var exports = new List<string>();
 
         if (hasPermissions)
@@ -454,7 +459,7 @@ static class ScreenDataSlicesRenderer
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderRestrictedQueries(ScreenContractsRenderer.ScreenContract contract, bool hasPermissions)
     {
-        var lines = HeaderLines();
+        var lines = HeaderLines([contract.Id]);
         lines.AddRange(RouteHelperLines(contract));
 
         if (hasPermissions)
@@ -501,7 +506,8 @@ static class ScreenDataSlicesRenderer
 
         if (query.Params.Count == 0)
         {
-            lines.Add($"export type {query.Pascal}Params = Record<string, never>;");
+            lines.Add($"export interface {query.Pascal}Params {{");
+            lines.Add("}");
         }
         else
         {
@@ -668,7 +674,7 @@ static class ScreenDataSlicesRenderer
         string svelteQueryFile,
         bool hasMutation)
     {
-        var lines = HeaderLines();
+        var lines = HeaderLines([command.UseCaseId + "#mutation"]);
         lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
 
         if (hasMutation)
@@ -709,7 +715,7 @@ static class ScreenDataSlicesRenderer
     /// <returns>The file text with LF line endings.</returns>
     private static string RenderCommandsBarrel(List<CommandSlice> commands, List<string> stems)
     {
-        var lines = HeaderLines();
+        var lines = HeaderLines(commands.Select(command => command.UseCaseId + "#mutation"));
         var marks = commands.Select(command => $"\"{SyncNaming.EscapeLiteral(command.UseCaseId)}#mutation\"");
         lines.Add("");
         lines.Add($"export const litespec = {{ implements: [{string.Join(", ", marks)}] }} as const;");
@@ -794,7 +800,7 @@ static class ScreenDataSlicesRenderer
         var folder = ScreenScaffoldRender.FolderOf(contract.Id);
         var screenPascal = SyncNaming.Pascal(folder);
         var activeQueries = queries.Where(query => HasQueryOptions(query, tanStackExports)).ToList();
-        var lines = HeaderLines();
+        var lines = HeaderLines([contract.Id]);
         lines.Add("import type { QueryClient } from \"@tanstack/svelte-query\";");
 
         if (activeQueries.Count > 0)
@@ -871,7 +877,7 @@ static class ScreenDataSlicesRenderer
             prefetchTargets.Add((query, callLine));
         }
 
-        var lines = HeaderLines();
+        var lines = HeaderLines([contract.Id]);
 
         if (audience == "device-key" && prefetchTargets.Count > 0)
         {
@@ -2142,10 +2148,16 @@ static class ScreenDataSlicesRenderer
         ? TextOf(http, RecordFields.Route)
         : null;
 
-    /// <summary>The header lines every generated slice file opens with.</summary>
-    /// <returns>The two header lines.</returns>
-    private static List<string> HeaderLines() =>
-        [SyncNaming.HeaderLine, "// Auto-generated by litespec sync. Do not edit."];
+    /// <summary>The header lines every generated slice file opens with: the two written-by lines and one top-of-file trace comment per record identifier the file covers.</summary>
+    /// <param name="ids">The record identifiers the file covers, in file order.</param>
+    /// <returns>The header lines.</returns>
+    private static List<string> HeaderLines(IEnumerable<string> ids) =>
+        [
+            SyncNaming.HeaderLine,
+            "// Auto-generated by litespec sync. Do not edit.",
+            .. ids.Distinct(StringComparer.Ordinal)
+                .Select(id => $"/** @implements {SyncNaming.EscapeLiteral(id)} */"),
+        ];
 
     /// <summary>The comma-separated double-quoted literals of a string list, in the order given.</summary>
     /// <param name="values">The values to quote.</param>

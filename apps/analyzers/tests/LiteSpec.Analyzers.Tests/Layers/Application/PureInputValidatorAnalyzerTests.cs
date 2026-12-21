@@ -508,4 +508,138 @@ public sealed class PureInputValidatorAnalyzerTests
                     }
                     """),
             ]);
+
+    /// <summary>LS2064 accepts a sealed class session-named data carrier in an Inputs folder held by a validator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 accepts a sealed class session-named data carrier held by a validator")]
+    public Task AcceptsASealedClassSessionDataCarrierHeldByAValidator() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>("""
+            using System;
+
+            namespace Shop.Spending.Application.UseCases.SubmitLoan.Inputs;
+
+            public sealed class LoanSession
+            {
+                public LoanSession(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            public sealed class SubmitLoanCommand
+            {
+                public SubmitLoanCommand(string amount)
+                {
+                    Amount = amount;
+                }
+
+                public string Amount { get; init; }
+            }
+
+            internal sealed class SubmitLoanCommandValidator(LoanSession loanSession)
+            {
+                public bool Validate(SubmitLoanCommand command)
+                {
+                    if (command.Amount.Length == 0)
+                    {
+                        throw new ArgumentException("The amount is required.");
+                    }
+
+                    return true;
+                }
+            }
+            """, path: "Shop.Spending/Application/UseCases/SubmitLoan/Inputs/Source.cs");
+
+    /// <summary>LS2064 reports a sealed class session service with a method held by a validator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 reports a sealed class session service held by a validator")]
+    public Task ReportsASealedClassSessionServiceHeldByAValidator() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public sealed class LoanSession
+            {
+                public LoanSession(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+
+                public string Describe() => LoanId;
+            }
+
+            public sealed class SubmitLoanCommand
+            {
+                public SubmitLoanCommand(string amount)
+                {
+                    Amount = amount;
+                }
+
+                public string Amount { get; init; }
+            }
+
+            internal sealed class SubmitLoanCommandValidator({|LS2064:LoanSession|} loanSession)
+            {
+                public bool Validate(SubmitLoanCommand command)
+                {
+                    if (command.Amount.Length == 0)
+                    {
+                        throw new ArgumentException("The amount is required.");
+                    }
+
+                    return true;
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2064 reports a method-less sealed class session service held by a validator.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#separate-input-validation-from-invariants</proves>
+    [Fact(DisplayName = "LS2064 reports a method-less sealed class session service held by a validator")]
+    public Task ReportsAMethodLessSealedClassSessionServiceHeldByAValidator() =>
+        Verify.AnalyzerAsync<PureInputValidatorAnalyzer>("""
+            using System;
+
+            namespace Shop.Loans;
+
+            public sealed class LoanSession
+            {
+                public LoanSession(string loanId)
+                {
+                    LoanId = loanId;
+                }
+
+                public string LoanId { get; init; }
+            }
+
+            public sealed class SubmitLoanCommand
+            {
+                public SubmitLoanCommand(string amount)
+                {
+                    Amount = amount;
+                }
+
+                public string Amount { get; init; }
+            }
+
+            internal sealed class SubmitLoanCommandValidator({|LS2064:LoanSession|} loanSession)
+            {
+                public bool Validate(SubmitLoanCommand command)
+                {
+                    if (command.Amount.Length == 0)
+                    {
+                        throw new ArgumentException("The amount is required.");
+                    }
+
+                    return true;
+                }
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
 }

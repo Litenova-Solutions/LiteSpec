@@ -144,6 +144,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `configurationPath` field.</summary>
     public const string ConfigurationPath = "configurationPath";
 
+    /// <summary>Gets the name of the `conceptGroups` field.</summary>
+    public const string ConceptGroups = "conceptGroups";
+
     /// <summary>Gets the name of the `conclusion` field.</summary>
     public const string Conclusion = "conclusion";
 

@@ -315,4 +315,31 @@ public sealed class QueryRepositoryAnalyzerTests
             {
             }
             """, path: "Shop.Spending/Application/Source.cs");
+
+    /// <summary>LS2011 reports a sealed class bag holding a document session field taken by a query handler.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/backend-application#project-queries-directly</proves>
+    [Fact(DisplayName = "LS2011 reports a sealed class bag holding a document session field taken by a query handler")]
+    public Task ReportsASealedClassBagHoldingADocumentSessionField() =>
+        Verify.AnalyzerAsync<QueryRepositoryAnalyzer>("""
+            namespace Shop.Loans;
+
+            public interface IDocumentSession
+            {
+            }
+
+            public sealed class LoanAccess
+            {
+                private readonly IDocumentSession session;
+
+                public LoanAccess(IDocumentSession session)
+                {
+                    this.session = session;
+                }
+            }
+
+            internal sealed class ListLoansQueryHandler({|LS2011:LoanAccess|} loanAccess)
+            {
+            }
+            """, path: "Shop.Spending/Application/Source.cs");
 }

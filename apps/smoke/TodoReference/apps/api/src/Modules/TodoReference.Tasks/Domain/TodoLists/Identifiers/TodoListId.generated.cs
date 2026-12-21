@@ -9,6 +9,7 @@ using TodoReference.Kernel.Values;
 namespace TodoReference.Tasks.Domain.TodoLists.Identifiers;
 
 /// <summary>The identifier of the todo-list aggregate.</summary>
+/// <implements>aggregate/tasks.todo-list#identifier</implements>
 public readonly record struct TodoListId : ITypedId, IParsable<TodoListId>
 {
     private TodoListId(Guid value)

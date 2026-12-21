@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Loans.States;
 
 /// <summary>The copy came back.</summary>
+/// <implements>aggregate/lending.loan#state</implements>
 internal sealed record LoanReturnedState : LoanState
 {
     /// <inheritdoc />

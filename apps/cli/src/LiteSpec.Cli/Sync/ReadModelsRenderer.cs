@@ -9,7 +9,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace LiteSpec.Cli.Sync;
 
 /// <summary>
-///     Renders the read model the records declare: one flat sealed record per
+///     Renders the read model the records declare: one flat sealed class per
 ///     read model, public in the module's ReadModels folder when a keyed
 ///     cross-module reader exposes it and when emitted into a separate
 ///     Contracts project, internal otherwise, carrying the typed fields its
@@ -19,12 +19,16 @@ namespace LiteSpec.Cli.Sync;
 ///     tuple of fields,
 ///     that composite key as the <c>Id</c> identity of a tuple-keyed model, and a
 ///     <c>Version</c> concurrency property when the closed EF Core binding
-///     requires one. Under that binding the document is instead a sealed class
-///     with private setters and an <c>ApplyUpdate</c> method for in-place
-///     projection updates. Each object field or multi-field list row renders as
-///     its own standalone sealed record file beside the document, named for the
-///     document and the nested record, recursively, and the document references
-///     it by that standalone name.
+///     requires one. A Marten document is a sealed class with an explicit
+///     constructor and documented <c>{ get; init; }</c> properties. Under the EF
+///     Core binding the document is instead a sealed class with private setters
+///     and an <c>ApplyUpdate</c> method for in-place projection updates. Each
+///     object field or multi-field list row renders as its own standalone sealed
+///     class row file beside the document, named for the document and the nested
+///     record, recursively, carrying the <c>#row</c> mark of the read-model
+///     record, and the document references it by that standalone name. The
+///     composite key stays a <c>readonly record struct</c> carrying the
+///     <c>#key</c> mark of the read-model record.
 /// </summary>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReadModelsRenderer
@@ -38,7 +42,7 @@ static class ReadModelsRenderer
     /// <param name="KeyNamespace">The namespace the key identifier type lives in, or null when the key type needs no using directive.</param>
     /// <param name="KeyFields">The composite key parts of a tuple key, in declaration order; empty for an aggregate key.</param>
     /// <param name="RequiresVersion">Whether the closed EF Core binding requires a <c>Version</c> concurrency property on the document.</param>
-    /// <param name="UseClassStyle">Whether the document renders as a sealed class with private setters for EF Core projection updates, instead of a positional record.</param>
+    /// <param name="UseClassStyle">Whether the document renders as a sealed class with private setters for EF Core projection updates, instead of the Marten sealed class with init-only properties.</param>
     public sealed record ReadModel(
         string RecordId,
         string Name,
@@ -50,9 +54,9 @@ static class ReadModelsRenderer
         bool RequiresVersion = false,
         bool UseClassStyle = false);
 
-    /// <summary>One standalone nested record a read-model document references: an object field or a multi-field list row of the document, or of another standalone nested record, rendered in its own file.</summary>
+    /// <summary>One standalone nested row type a read-model document references: an object field or a multi-field list row of the document, or of another standalone nested row type, rendered as a sealed class in its own file.</summary>
     /// <param name="StandaloneName">The standalone type name, the document name followed by the nested record names along the nesting path.</param>
-    /// <param name="Summary">The meaning the nested record states, or the nested record of its holding record when it states none.</param>
+    /// <param name="Summary">The meaning the nested record states, or a composed sentence naming the nested entry and the record carrying it when it states none.</param>
     /// <param name="Fields">The typed fields the nested record carries, in record order.</param>
     public sealed record NestedFieldRecord(
         string StandaloneName,
@@ -60,21 +64,22 @@ static class ReadModelsRenderer
         IReadOnlyList<DomainEventsRenderer.DomainEventField> Fields);
 
     /// <summary>
-    ///     Renders one read model as C#: a sealed record with one positional parameter
-    ///     per declared field in record order, public when the model is keyed because
-    ///     its cross-module reader interface is public and internal otherwise, the
-    ///     keyed aggregate's typed identifier first when no declared field already
-    ///     carries it, the composite key as <c>Id</c> first on a tuple-keyed model, and a
-    ///     <c>Version</c> parameter last when the dialect requires one. The composite
-    ///     key struct of a tuple-keyed model renders into its own file through
-    ///     <see cref="RenderKeyDotnet" />. With
+    ///     Renders one read model as C#: a sealed class with an explicit constructor
+    ///     holding one documented parameter per declared field in record order and
+    ///     one documented <c>{ get; init; }</c> property per field, public when the
+    ///     model is keyed because its cross-module reader interface is public and
+    ///     internal otherwise, the keyed aggregate's typed identifier first when no
+    ///     declared field already carries it, the composite key as <c>Id</c> first on
+    ///     a tuple-keyed model, and a <c>Version</c> property last when the dialect
+    ///     requires one. The composite key struct of a tuple-keyed model renders
+    ///     into its own file through <see cref="RenderKeyDotnet" />. With
     ///     <see cref="ReadModel.UseClassStyle" /> the document renders as a sealed
     ///     class with one private-set property per parameter and a
     ///     constructor taking every parameter, for EF Core projection updates. An
     ///     object field or a list of multi-field rows renders as a standalone
-    ///     top-level record in its own file, named for the document and the
-    ///     nested record, through <see cref="RenderNestedFieldDotnet" />, and the
-    ///     document parameter carries that standalone name.
+    ///     top-level sealed class row in its own file, named for the document and
+    ///     the nested record, through <see cref="RenderNestedFieldDotnet" />, and
+    ///     the document parameter carries that standalone name.
     /// </summary>
     /// <param name="model">The read model, its fields and its key.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
@@ -91,21 +96,42 @@ static class ReadModelsRenderer
     {
         var pascal = SyncNaming.ModulePascal(model.Name);
         var visibility = VisibilityOf(model, @namespace, projectModel, isPublic);
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        var summary = model.Summary.Length > 0 ? model.Summary : $"One {Humanized(model.Name)} read model.";
+        var parameters = ParametersWithMeaningOf(model);
+        List<string> classLines;
 
-        usings.UnionWith(UsingsOf(model.Fields, @namespace, projectModel, target));
+        if (model.UseClassStyle)
+        {
+            classLines = new List<string>();
+            classLines.AddRange(SyncNaming.XmlDocLines(summary, ""));
+            classLines.Add(SyncNaming.ImplementsLine(model.RecordId));
+            RenderClass(classLines, model, pascal, parameters, visibility);
+        }
+        else
+        {
+            classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+                visibility,
+                pascal,
+                summary,
+                [SyncNaming.ImplementsLine(model.RecordId)],
+                parameters
+                    .Select(parameter => new SyncNaming.DataClassProperty(
+                        parameter.Name,
+                        ParameterNameOf(parameter.Name),
+                        parameter.Type,
+                        parameter.Meaning))
+                    .ToList())).ToList();
+        }
+
+        var candidates = new List<string>(UsingsOf(model.Fields, @namespace, projectModel, target));
 
         if (model.KeyNamespace is { Length: > 0 })
         {
-            usings.Add(model.KeyNamespace);
+            candidates.Add(model.KeyNamespace);
         }
+
+        var usings = SyncNaming.TrimUsings(candidates, string.Join('\n', classLines), @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
@@ -119,42 +145,18 @@ static class ReadModelsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines(model.Summary.Length > 0 ? model.Summary : model.RecordId, ""));
-        lines.Add(SyncNaming.ImplementsLine(model.RecordId));
+        lines.AddRange(classLines);
 
-        var parameters = ParametersOf(model);
-
-        if (model.UseClassStyle)
-        {
-            RenderClass(lines, model, pascal, parameters, visibility);
-            return string.Join('\n', lines) + "\n";
-        }
-
-        if (parameters.Count == 0)
-        {
-            lines.Add($"{visibility} sealed record {pascal};");
-            return string.Join('\n', lines) + "\n";
-        }
-
-        lines.Add($"{visibility} sealed record {pascal}(");
-
-        for (var index = 0; index < parameters.Count; index++)
-        {
-            var parameter = parameters[index];
-            var suffix = index + 1 < parameters.Count ? "," : ");";
-
-            lines.Add($"    {parameter.Type} {parameter.Name}{suffix}");
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return SyncNaming.JoinLines(lines);
     }
 
     /// <summary>
     ///     Renders the composite key struct of a tuple-keyed read model as C#: one
-    ///     <c>readonly record struct</c> holding only the tuple key parts, in the
-    ///     document's folder and namespace, carrying the document's visibility. The
-    ///     caller emits it beside the document file only when the model declares
-    ///     tuple key parts.
+    ///     <c>readonly record struct</c> holding only the tuple key parts, each
+    ///     documented with the meaning its field states or a composed sentence, in
+    ///     the document's folder and namespace, carrying the document's visibility
+    ///     and the <c>#key</c> trace mark of the read-model record. The caller emits
+    ///     it beside the document file only when the model declares tuple key parts.
     /// </summary>
     /// <param name="model">The read model, its fields and its key.</param>
     /// <param name="namespace">The C# namespace of the synced record, including its ReadModels and plural folders.</param>
@@ -171,16 +173,51 @@ static class ReadModelsRenderer
     {
         var pascal = SyncNaming.ModulePascal(model.Name);
         var visibility = VisibilityOf(model, @namespace, projectModel, isPublic);
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        var keyTaken = new HashSet<string>(StringComparer.Ordinal);
+        var keyParameters = new List<(string Type, string Name, string Meaning)>();
 
-        usings.UnionWith(UsingsOf(model.KeyFields, @namespace, projectModel, target));
+        foreach (var field in model.KeyFields)
+        {
+            var meaning = field.Meaning is { Length: > 0 } fieldMeaning
+                ? fieldMeaning
+                : $"The {Humanized(field.Name)}.";
+            keyParameters.Add((
+                StandaloneTypeOf(field, pascal),
+                SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), keyTaken),
+                meaning));
+        }
+
+        var bodyLines = new List<string>
+        {
+            $"/// <summary>The composite key of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))} read model.</summary>",
+            SyncNaming.ImplementsLine(model.RecordId, "key"),
+        };
+
+        foreach (var parameter in keyParameters)
+        {
+            bodyLines.Add($"/// <param name=\"{SyncNaming.EscapeXml(parameter.Name.TrimStart('@'))}\">{SyncNaming.EscapeXml(parameter.Meaning)}</param>");
+        }
+
+        bodyLines.Add($"{visibility} readonly record struct {pascal}Key(");
+
+        for (var index = 0; index < keyParameters.Count; index++)
+        {
+            var parameter = keyParameters[index];
+            var comma = index + 1 < keyParameters.Count ? "," : ");";
+
+            bodyLines.Add($"    {parameter.Type} {parameter.Name}{comma}");
+        }
+
+        if (keyParameters.Count == 0)
+        {
+            bodyLines[^1] = $"{visibility} readonly record struct {pascal}Key();";
+        }
+
+        var usings = SyncNaming.TrimUsings(
+            UsingsOf(model.KeyFields, @namespace, projectModel, target),
+            string.Join('\n', bodyLines),
+            @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
@@ -194,34 +231,19 @@ static class ReadModelsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.Add($"/// <summary>The composite key of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))} read model.</summary>");
-        lines.Add($"{visibility} readonly record struct {pascal}Key(");
+        lines.AddRange(bodyLines);
 
-        var keyTaken = new HashSet<string>(StringComparer.Ordinal);
-
-        for (var index = 0; index < model.KeyFields.Count; index++)
-        {
-            var field = model.KeyFields[index];
-            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), keyTaken);
-            var comma = index + 1 < model.KeyFields.Count ? "," : ");";
-
-            lines.Add($"    {StandaloneTypeOf(field, pascal)} {parameter}{comma}");
-        }
-
-        if (model.KeyFields.Count == 0)
-        {
-            lines[^1] = $"{visibility} readonly record struct {pascal}Key();";
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return SyncNaming.JoinLines(lines);
     }
 
     /// <summary>
-    ///     Renders one standalone nested record of a read model as C#: a sealed
-    ///     record with one positional parameter per nested field in record order,
-    ///     in the document folder and namespace and with the document visibility.
-    ///     A nested field that carries its own nested record renders with the
-    ///     deeper standalone name, the document name followed by the nested
+    ///     Renders one standalone nested row of a read model as C#: a sealed class
+    ///     with an explicit constructor holding one documented parameter per nested
+    ///     field in record order and one documented <c>{ get; init; }</c> property
+    ///     per field, in the document folder and namespace and with the document
+    ///     visibility, carrying the <c>#row</c> trace mark of the read-model
+    ///     record. A nested field that carries its own nested record renders with
+    ///     the deeper standalone name, the document name followed by the nested
     ///     record names along the nesting path, so this file declares no nested
     ///     type.
     /// </summary>
@@ -241,16 +263,33 @@ static class ReadModelsRenderer
         bool isPublic = false)
     {
         var visibility = VisibilityOf(model, @namespace, projectModel, isPublic);
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-        var usings = new SortedSet<string>(StringComparer.Ordinal);
+        var taken = new HashSet<string>(StringComparer.Ordinal);
+        var properties = new List<SyncNaming.DataClassProperty>(nested.Fields.Count);
 
-        usings.UnionWith(UsingsOf(nested.Fields, @namespace, projectModel, target));
+        foreach (var field in nested.Fields)
+        {
+            var propertyName = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
+            var meaning = field.Meaning is { Length: > 0 } fieldMeaning
+                ? fieldMeaning
+                : $"The {Humanized(field.Name)}.";
+            properties.Add(new SyncNaming.DataClassProperty(
+                propertyName,
+                ParameterNameOf(propertyName),
+                StandaloneTypeOf(field, nested.StandaloneName),
+                meaning));
+        }
+
+        var classLines = SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            visibility,
+            nested.StandaloneName,
+            nested.Summary.Length > 0 ? nested.Summary : NestedSummaryOf(model, nested),
+            [SyncNaming.ImplementsLine(model.RecordId, "row")],
+            properties)).ToList();
+        var usings = SyncNaming.TrimUsings(
+            UsingsOf(nested.Fields, @namespace, projectModel, target),
+            string.Join('\n', classLines),
+            @namespace);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
         {
@@ -264,28 +303,23 @@ static class ReadModelsRenderer
 
         lines.Add($"namespace {@namespace};");
         lines.Add("");
-        lines.AddRange(SyncNaming.XmlDocLines(nested.Summary.Length > 0 ? nested.Summary : nested.StandaloneName, ""));
+        lines.AddRange(classLines);
 
-        if (nested.Fields.Count == 0)
-        {
-            lines.Add($"{visibility} sealed record {nested.StandaloneName};");
-            return string.Join('\n', lines) + "\n";
-        }
+        return SyncNaming.JoinLines(lines);
+    }
 
-        var taken = new HashSet<string>(StringComparer.Ordinal);
+    /// <summary>The summary of one standalone nested row whose record states no meaning: a composed sentence naming its entry and the read model carrying it.</summary>
+    /// <param name="model">The read model the nested record belongs to.</param>
+    /// <param name="nested">The standalone nested record being summarized.</param>
+    /// <returns>The composed summary text.</returns>
+    private static string NestedSummaryOf(ReadModel model, NestedFieldRecord nested)
+    {
+        var document = SyncNaming.ModulePascal(model.Name);
+        var entry = nested.StandaloneName.StartsWith(document, StringComparison.Ordinal)
+            ? nested.StandaloneName[document.Length..]
+            : nested.StandaloneName;
 
-        lines.Add($"{visibility} sealed record {nested.StandaloneName}(");
-
-        for (var index = 0; index < nested.Fields.Count; index++)
-        {
-            var field = nested.Fields[index];
-            var parameter = SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken);
-            var suffix = index + 1 < nested.Fields.Count ? "," : ");";
-
-            lines.Add($"    {StandaloneTypeOf(field, nested.StandaloneName)} {parameter}{suffix}");
-        }
-
-        return string.Join('\n', lines) + "\n";
+        return $"One {Humanized(entry)} entry carried by {document}.";
     }
 
     /// <summary>The visibility of one read-model document and its composite key: public when the model is keyed because its cross-module reader interface is public or when a Contracts placement applies, and internal otherwise. A keyed model is returned by the public cross-module reader interface in the Contracts namespace, so the document, its composite key struct, and its standalone nested records must be public too; an internal document behind a public interface does not compile. An unkeyed model gets no reader, so it stays internal unless a Contracts placement applies.</summary>
@@ -307,17 +341,17 @@ static class ReadModelsRenderer
         return emitPublic ? "public" : "internal";
     }
 
-    /// <summary>Adds the sealed class form of one read model: a constructor taking every parameter, one private-set property per parameter, and an <c>ApplyUpdate</c> method so an EF Core projection mutates a tracked instance in place.</summary>
+    /// <summary>Adds the sealed class form of one read model: a constructor taking every parameter, one private-set property per parameter, and an <c>ApplyUpdate</c> method so an EF Core projection mutates a tracked instance in place. Every constructor and <c>ApplyUpdate</c> parameter and every property carries the meaning its field states, or a composed sentence when the field states none.</summary>
     /// <param name="lines">The output lines to append the class declaration to.</param>
     /// <param name="model">The read model being rendered.</param>
     /// <param name="pascal">The PascalCase document type name.</param>
-    /// <param name="parameters">The document parameters in declaration order.</param>
+    /// <param name="parameters">The document parameters in declaration order, each with its rendered type, its property name, and its meaning.</param>
     /// <param name="visibility">The accessibility modifier (<c>public</c> or <c>internal</c>).</param>
     private static void RenderClass(
         List<string> lines,
         ReadModel model,
         string pascal,
-        List<(string Type, string Name)> parameters,
+        List<(string Type, string Name, string Meaning)> parameters,
         string visibility)
     {
         var hasSyntheticId = model.KeyFields.Count > 0
@@ -331,6 +365,13 @@ static class ReadModelsRenderer
 
         if (parameters.Count > 0)
         {
+            lines.Add($"    /// <summary>Creates a new <see cref=\"{pascal}\"/>.</summary>");
+
+            foreach (var parameter in parameters)
+            {
+                lines.Add($"    /// <param name=\"{SyncNaming.EscapeXml(ParameterNameOf(parameter.Name).TrimStart('@'))}\">{SyncNaming.EscapeXml(parameter.Meaning)}</param>");
+            }
+
             lines.Add($"    {visibility} {pascal}(");
 
             for (var index = 0; index < parameters.Count; index++)
@@ -338,16 +379,23 @@ static class ReadModelsRenderer
                 var parameter = parameters[index];
                 var comma = index + 1 < parameters.Count ? "," : ")";
 
-                lines.Add($"        {parameter.Type} {CamelOf(parameter.Name)}{comma}");
+                lines.Add($"        {parameter.Type} {ParameterNameOf(parameter.Name)}{comma}");
             }
 
             lines.Add("    {");
 
             foreach (var parameter in parameters)
             {
-                lines.Add($"        {parameter.Name} = {CamelOf(parameter.Name)};");
+                lines.Add($"        {parameter.Name} = {ParameterNameOf(parameter.Name)};");
             }
 
+            lines.Add("    }");
+        }
+        else
+        {
+            lines.Add($"    /// <summary>Creates a new <see cref=\"{pascal}\"/>.</summary>");
+            lines.Add($"    {visibility} {pascal}()");
+            lines.Add("    {");
             lines.Add("    }");
         }
 
@@ -355,6 +403,12 @@ static class ReadModelsRenderer
         {
             lines.Add("");
             lines.Add("    /// <summary>Applies updated field values and concurrency version to the tracked read-model instance.</summary>");
+
+            foreach (var parameter in updateParameters)
+            {
+                lines.Add($"    /// <param name=\"{SyncNaming.EscapeXml(ParameterNameOf(parameter.Name).TrimStart('@'))}\">{SyncNaming.EscapeXml(parameter.Meaning)}</param>");
+            }
+
             lines.Add($"    {visibility} void ApplyUpdate(");
 
             for (var index = 0; index < updateParameters.Count; index++)
@@ -362,14 +416,14 @@ static class ReadModelsRenderer
                 var parameter = updateParameters[index];
                 var comma = index + 1 < updateParameters.Count ? "," : ")";
 
-                lines.Add($"        {parameter.Type} {CamelOf(parameter.Name)}{comma}");
+                lines.Add($"        {parameter.Type} {ParameterNameOf(parameter.Name)}{comma}");
             }
 
             lines.Add("    {");
 
             foreach (var parameter in updateParameters)
             {
-                lines.Add($"        {parameter.Name} = {CamelOf(parameter.Name)};");
+                lines.Add($"        {parameter.Name} = {ParameterNameOf(parameter.Name)};");
             }
 
             lines.Add("    }");
@@ -378,47 +432,80 @@ static class ReadModelsRenderer
         foreach (var parameter in parameters)
         {
             lines.Add("");
-            lines.Add($"    /// <summary>The {SyncNaming.EscapeXml(Naming.Kebab(parameter.Name))} of the {SyncNaming.EscapeXml(Naming.Kebab(model.Name))}.</summary>");
+            lines.AddRange(SyncNaming.XmlDocLines(parameter.Meaning, "    "));
             lines.Add($"    public {parameter.Type} {parameter.Name} {{ get; private set; }}");
         }
 
         lines.Add("}");
     }
 
-    /// <summary>The camelCase parameter name of one PascalCase document parameter.</summary>
-    /// <param name="name">The PascalCase parameter name.</param>
-    /// <returns>The camelCase form of the name.</returns>
-    private static string CamelOf(string name) =>
-        name.Length > 0 && char.IsLetter(name[0])
-            ? char.ToLowerInvariant(name[0]) + name[1..]
-            : name;
+    /// <summary>The camelCase constructor parameter name of one PascalCase property name: the camelCase form of the name, prefixed with an underscore when it opens with a digit or is empty, and escaped with an at sign when it is a reserved keyword.</summary>
+    /// <param name="name">The PascalCase property name.</param>
+    /// <returns>The constructor parameter name.</returns>
+    private static string ParameterNameOf(string name)
+    {
+        var parameterName = SyncNaming.Camel(name);
+
+        if (parameterName.Length == 0 || char.IsDigit(parameterName[0]))
+        {
+            parameterName = "_" + parameterName;
+        }
+
+        return SyncNaming.EscapeIdentifier(parameterName);
+    }
+
+    /// <summary>The field name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The field name as written.</param>
+    /// <returns>The humanized name text.</returns>
+    private static string Humanized(string name)
+    {
+        var humanized = SyncNaming.Kebab(name).Replace('-', ' ');
+        return humanized.Length > 0 ? humanized : "value";
+    }
+
+    /// <summary>The singular field name as spaced lowercase words, such as kept line for keptLines, or value when no word survives.</summary>
+    /// <param name="name">The list field name as written.</param>
+    /// <returns>The humanized singular name text.</returns>
+    private static string HumanizedSingular(string name) => Humanized(SyncNaming.Singular(name));
 
     /// <summary>The positional parameters of one read-model document: the composite key as Id first on a tuple-keyed model, the keyed aggregate's typed identifier as Id first when the record keys the model by an aggregate and no declared field already carries that identity, then one parameter per declared field in record order, and the <c>Version</c> concurrency property last when the dialect requires one and no declared field already carries it.</summary>
     /// <param name="model">The read model being rendered.</param>
     /// <returns>The parameters in declaration order, with unique names.</returns>
-    internal static List<(string Type, string Name)> ParametersOf(ReadModel model)
+    internal static List<(string Type, string Name)> ParametersOf(ReadModel model) =>
+        ParametersWithMeaningOf(model)
+            .Select(parameter => (parameter.Type, parameter.Name))
+            .ToList();
+
+    /// <summary>The document parameters of one read model with the meaning each carries: the composite key as Id first on a tuple-keyed model, the keyed aggregate's typed identifier as Id first when no declared field already carries that identity, then one parameter per declared field in record order carrying the meaning its field states or a composed sentence when it states none, and the <c>Version</c> concurrency property last when the dialect requires one and no declared field already carries it.</summary>
+    /// <param name="model">The read model being rendered.</param>
+    /// <returns>The parameters in declaration order, with unique names and meanings.</returns>
+    private static List<(string Type, string Name, string Meaning)> ParametersWithMeaningOf(ReadModel model)
     {
-        var parameters = new List<(string Type, string Name)>();
+        var parameters = new List<(string Type, string Name, string Meaning)>();
         var taken = new HashSet<string>(StringComparer.Ordinal);
         var pascal = SyncNaming.ModulePascal(model.Name);
+        var modelKebab = SyncNaming.EscapeXml(Naming.Kebab(model.Name));
 
         if (model.KeyFields.Count > 0)
         {
-            parameters.Add((pascal + "Key", SyncNaming.UniqueName("Id", taken)));
+            parameters.Add((pascal + "Key", SyncNaming.UniqueName("Id", taken), $"The composite key of the {modelKebab} read model."));
         }
         else if (model.KeyType is not null && !CarriesKey(model))
         {
-            parameters.Add((model.KeyType, SyncNaming.UniqueName("Id", taken)));
+            parameters.Add((model.KeyType, SyncNaming.UniqueName("Id", taken), $"The {modelKebab} identity."));
         }
 
         foreach (var field in model.Fields)
         {
-            parameters.Add((StandaloneTypeOf(field, pascal), SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken)));
+            var meaning = field.Meaning is { Length: > 0 } fieldMeaning
+                ? fieldMeaning
+                : $"The {Humanized(field.Name)}.";
+            parameters.Add((StandaloneTypeOf(field, pascal), SyncNaming.UniqueName(SyncNaming.SanitizeConstName(field.Name), taken), meaning));
         }
 
         if (HasSyntheticVersion(model))
         {
-            parameters.Add(("int", SyncNaming.UniqueName("Version", taken)));
+            parameters.Add(("int", SyncNaming.UniqueName("Version", taken), $"The concurrency version of the {modelKebab} read model."));
         }
 
         return parameters;
@@ -440,7 +527,7 @@ static class ReadModelsRenderer
     /// <summary>Appends the standalone nested record of every field that carries one, and then the records nested inside it, in field order.</summary>
     /// <param name="fields">The fields of the holding record.</param>
     /// <param name="prefix">The standalone name of the holding record, the prefix every nested record under it carries.</param>
-    /// <param name="ownerName">The simple name of the holding record, for the summary fallback.</param>
+    /// <param name="ownerName">The simple name of the holding record carrying the nested entry, for the composed summary sentence.</param>
     /// <param name="records">The output list to append the standalone nested records to.</param>
     private static void CollectNestedRecordsOf(
         IReadOnlyList<DomainEventsRenderer.DomainEventField> fields,
@@ -459,7 +546,7 @@ static class ReadModelsRenderer
             var standaloneName = prefix + nestedName;
             var summary = field.Meaning is { Length: > 0 } meaning
                 ? meaning
-                : $"{nestedName} of {ownerName}.";
+                : $"One {HumanizedSingular(field.Name)} entry carried by {ownerName}.";
 
             records.Add(new NestedFieldRecord(standaloneName, summary, field.NestedFields));
             CollectNestedRecordsOf(field.NestedFields, standaloneName, nestedName, records);
@@ -540,11 +627,11 @@ static class ReadModelsRenderer
             : SyncNaming.SanitizeConstName(field.Name);
     }
 
-    /// <summary>The row record name of a list field, such as LineRow for lines, named as the scaffold row records are named.</summary>
+    /// <summary>The row type name of a list field, such as LineRow for lines, named as the scaffold row types are named, with the Row suffix stated once.</summary>
     /// <param name="fieldName">The list field name as written.</param>
-    /// <returns>The row record name.</returns>
+    /// <returns>The row type name.</returns>
     private static string RowNameOf(string fieldName) =>
-        SyncNaming.SanitizeConstName(SyncNaming.Singular(fieldName)) + "Row";
+        SyncNaming.AppendSuffixOnce(SyncNaming.SanitizeConstName(SyncNaming.Singular(fieldName)), "Row");
 
     /// <summary>The using namespaces the direct field types of one record need, in sorted order: a nested record renders in its own file, so only the direct types of the holding record count here.</summary>
     /// <param name="fields">The typed fields of the holding record.</param>

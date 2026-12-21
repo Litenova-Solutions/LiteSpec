@@ -5,6 +5,7 @@
 namespace TodoReference.Reminders.Domain.ReminderSchedules.States;
 
 /// <summary>The reminder is queued for delivery.</summary>
+/// <implements>aggregate/reminders.reminder-schedule#state</implements>
 internal sealed record ReminderSchedulePendingState : ReminderScheduleState
 {
     /// <inheritdoc />

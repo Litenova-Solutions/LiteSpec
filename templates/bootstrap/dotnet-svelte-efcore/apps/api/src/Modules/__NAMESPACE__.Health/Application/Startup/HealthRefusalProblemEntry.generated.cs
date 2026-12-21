@@ -4,7 +4,10 @@
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>One refusal problem catalog entry the health module publishes: a refusal code, its HTTP status, its meaning and its owning module.</summary>
+/// <summary>One refusal problem catalog entry the health module publishes: a refusal code,
+/// its HTTP status, its meaning and its owning module.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="Code">The refusal code.</param>
 /// <param name="Status">The HTTP status the refusal answers with.</param>
 /// <param name="Meaning">What the refusal says to the caller.</param>

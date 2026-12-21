@@ -9,6 +9,7 @@ using Library.Kernel.Values;
 namespace Library.Lending.Domain.Holds.Identifiers;
 
 /// <summary>The identifier of the hold aggregate.</summary>
+/// <implements>aggregate/lending.hold#identifier</implements>
 public readonly record struct HoldId : ITypedId, IParsable<HoldId>
 {
     private HoldId(Guid value)

@@ -404,6 +404,12 @@ static partial class SyncPlan
             }
 
             var deletions = options.SkipDeletions ? [] : DeletionsOf(model, files, errors);
+
+            // Blocking self-check: every rendered generated C# file must carry the unified
+            // header, a nullable directive, zero nested types, no placeholder summary, and a
+            // trace mark. It runs after deletions are collected so a self-check failure does
+            // not stand the recursive orphan sweep down.
+            errors.AddRange(SyncVerifyRunner.SelfCheckFiles(files, model.Config.Root));
             return new Plan(files, deletions, errors, warnings);
         }
         finally
@@ -1176,9 +1182,14 @@ static partial class SyncPlan
 
             if (contracts.Count > 0)
             {
-                files.Add(new SyncedFile(
-                    Path.Combine(frontend.FrameRoot, "screen-contracts.generated.ts"),
-                    ScreenContractsRenderer.RenderTypeScript(contracts, EntryPointFormatsOf(model, frontend), moneyWireAmount)));
+                var formats = EntryPointFormatsOf(model, frontend);
+
+                foreach (var splitFile in ScreenContractsRenderer.RenderFiles(contracts, formats, moneyWireAmount))
+                {
+                    files.Add(new SyncedFile(
+                        Path.Combine(frontend.FrameRoot, splitFile.RelativePath.Replace('/', Path.DirectorySeparatorChar)),
+                        splitFile.Content));
+                }
             }
 
             if (split)
@@ -2010,7 +2021,8 @@ static partial class SyncPlan
         var seenLevels = new HashSet<string>(StringComparer.Ordinal);
         string? storage = null;
 
-        foreach (var point in FrontendRecords.EntryPointsOf(model, frontend))
+        var recordIds = FrontendRecords.EntryPointsOf(model, frontend);
+        foreach (var point in recordIds)
         {
             if (!model.ById.TryGetValue(point, out var entry)
                 || entry.Raw.ValueKind != JsonValueKind.Object)
@@ -2042,7 +2054,7 @@ static partial class SyncPlan
             storage ??= JsonString(entry.Raw, "detailLevelStorage");
         }
 
-        return NavigationRenderer.RenderTypeScript(groups, levels, storage);
+        return NavigationRenderer.RenderTypeScript(groups, levels, storage, recordIds);
     }
 
     /// <summary>The navigation groups one entry point declares, with each item href resolved from its screen route.</summary>
@@ -2779,6 +2791,7 @@ static partial class SyncPlan
         HashSet<string> deleted,
         List<DeletedFile> deletions)
     {
+        CollectLegacyWithheldDeletions(model, produced, deleted, deletions);
         CollectLegacyGeneratedFolderDeletions(model, produced, deleted, deletions);
         CollectLegacyProjectorDeletions(model, produced, deleted, deletions);
         CollectLegacyUnprefixedStemDeletions(model, produced, deleted, deletions);
@@ -3190,6 +3203,148 @@ static partial class SyncPlan
         }
 
         return false;
+    }
+
+    /// <summary>
+    ///     Appends every generated C# file standing in a legacy withheld tests folder to the
+    ///     deletion list, so sync removes the duplicate layout and keeps only the resolved
+    ///     withheld project folder: every withheld-named sibling folder beside the resolved
+    ///     folder under the withheld proof root, the declared target folder when resolution
+    ///     moved the target to an existing project folder, and withheld-named folders at the
+    ///     consumer root and under the test roots. Only <c>*.generated.cs</c> files the current
+    ///     plan does not produce are scheduled; hand-written files are never scheduled here.
+    /// </summary>
+    /// <param name="model">The built project model holding the consumer root and the withheld target.</param>
+    /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
+    /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
+    /// <param name="deletions">The deletion list to append the legacy files to.</param>
+    private static void CollectLegacyWithheldDeletions(
+        ProjectModel model,
+        HashSet<string> produced,
+        HashSet<string> deleted,
+        List<DeletedFile> deletions)
+    {
+        if (!string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+            && !string.Equals(CurrentOptions.FilterKind, "withheld-tests", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        var targets = model.Config.Sync.Count > 0 ? model.Config.Sync : DeriveTargets(model);
+        var target = targets.FirstOrDefault(
+            candidate => string.Equals(candidate.Kind, "withheld-tests", StringComparison.OrdinalIgnoreCase));
+
+        if (target is null)
+        {
+            return;
+        }
+
+        var root = model.Config.Root;
+        var resolved = ResolveWithheldTarget(root, target);
+        var resolvedFolder = Path.GetFullPath(Combine(root, resolved.Path));
+        var legacyFolders = new SortedSet<string>(StringComparer.Ordinal);
+
+        void AddFolder(string? folder)
+        {
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                return;
+            }
+
+            var full = Path.GetFullPath(folder);
+
+            if (!string.Equals(full, resolvedFolder, StringComparison.Ordinal) && Directory.Exists(full))
+            {
+                legacyFolders.Add(full);
+            }
+        }
+
+        void AddWithheldNamedChildren(string? parent)
+        {
+            if (string.IsNullOrWhiteSpace(parent) || !Directory.Exists(parent))
+            {
+                return;
+            }
+
+            string[] children;
+
+            try
+            {
+                children = Directory.GetDirectories(parent);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return;
+            }
+
+            foreach (var child in children)
+            {
+                var leaf = Path.GetFileName(Path.GetFullPath(child).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+
+                if (leaf.Contains("Withheld", StringComparison.OrdinalIgnoreCase))
+                {
+                    AddFolder(child);
+                }
+            }
+        }
+
+        AddWithheldNamedChildren(Path.Combine(root, ".litespec", "proof", "withheld"));
+        AddFolder(Combine(root, target.Path));
+        AddWithheldNamedChildren(root);
+        AddWithheldNamedChildren(Path.Combine(root, "apps", "api", "tests"));
+
+        foreach (var testRoot in model.Config.TestRoots)
+        {
+            AddWithheldNamedChildren(Path.IsPathRooted(testRoot) ? testRoot : Combine(root, testRoot));
+        }
+
+        var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "bin",
+            "obj",
+            "node_modules",
+            ".git",
+        };
+
+        foreach (var legacyFolder in legacyFolders)
+        {
+            var found = new List<string>();
+            var pending = new Stack<string>();
+            pending.Push(legacyFolder);
+
+            while (pending.Count > 0)
+            {
+                var folder = pending.Pop();
+
+                try
+                {
+                    foreach (var file in Directory.GetFiles(folder, "*.generated.cs"))
+                    {
+                        found.Add(Path.GetFullPath(file));
+                    }
+
+                    foreach (var subfolder in Directory.GetDirectories(folder))
+                    {
+                        if (!skipped.Contains(Path.GetFileName(subfolder)))
+                        {
+                            pending.Push(Path.GetFullPath(subfolder));
+                        }
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+            }
+
+            foreach (var candidate in found.OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (!produced.Contains(candidate) && PathMatchesModuleFilter(candidate) && deleted.Add(candidate))
+                {
+                    deletions.Add(new DeletedFile(candidate, candidate));
+                }
+            }
+        }
     }
 
     /// <summary>Appends the legacy projector file beside each read model the records declare, directly under its ReadModels folder, to the deletion list.</summary>

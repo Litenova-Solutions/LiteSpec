@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
+using LiteSpec.Model.Roslyn;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
 
@@ -29,6 +30,21 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         "Command", "Query", "Event", "Result", "Notification", "Repository",
         "Mediator", "Session", "Validator", "Parser", "DomainService",
         "Options", "ReadModel", "State", "Exception",
+    ];
+
+    /// <summary>The folder segments that hold data carriers rather than services.</summary>
+    private static readonly string[] DataCarrierFolders =
+    [
+        "Inputs", "Outputs", "Requests", "Responses", "Events", "Models", "Values",
+    ];
+
+    /// <summary>The code kinds that carry data rather than service behavior.</summary>
+    private static readonly CodeKind[] DataCarrierKinds =
+    [
+        CodeKind.DomainEvent, CodeKind.ContractEvent, CodeKind.InputPart, CodeKind.OutputPart,
+        CodeKind.TransportPart, CodeKind.PortPart, CodeKind.ReadModelDocument,
+        CodeKind.TypedIdentifier, CodeKind.AggregateState, CodeKind.RuleTableRow, CodeKind.ProcessPart,
+        CodeKind.AggregatePart,
     ];
 
     /// <inheritdoc />
@@ -432,14 +448,35 @@ public sealed class ArchitecturalSuffixAnalyzer : LayerAnalyzer
         return false;
     }
 
+    /// <summary>Returns true when the type is a data carrier by its folder or its code kind; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when a declaring file sits in a data carrier folder or the kind reader reads a data kind; otherwise false.</returns>
+    private static bool IsDataCarrier(INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            var segments = (reference.SyntaxTree.FilePath ?? string.Empty).Split('/', '\\');
+            foreach (var segment in segments)
+            {
+                if (DataCarrierFolders.Contains(segment, StringComparer.Ordinal))
+                {
+                    return true;
+                }
+            }
+        }
+
+        var kind = KindReader.KindOf(type, KindContext.Empty, type.ContainingAssembly?.Name);
+        return kind is { } found && DataCarrierKinds.Contains(found);
+    }
+
     /// <summary>Returns true when the type stands in for an aggregate root in a compilation without an AggregateRoot base; otherwise false.</summary>
     /// <param name="type">The parameter type under inspection.</param>
-    /// <returns>True when a non-system Domain class filed under an aggregate folder carries no non-root ending; otherwise false.</returns>
+    /// <returns>True when a non-system Domain class or struct filed under a Domain folder carries no non-root ending and is no data carrier; otherwise false.</returns>
     private static bool IsDomainAggregateStandIn(INamedTypeSymbol type)
     {
-        if (type.TypeKind != TypeKind.Class
+        if (type.TypeKind is not (TypeKind.Class or TypeKind.Struct)
             || type.IsStatic
-            || type.IsRecord
+            || IsDataCarrier(type)
             || type.ContainingNamespace.ToDisplayString().StartsWith("System", StringComparison.Ordinal))
         {
             return false;

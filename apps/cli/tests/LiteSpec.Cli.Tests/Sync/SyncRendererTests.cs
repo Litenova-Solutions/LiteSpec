@@ -230,28 +230,24 @@ public sealed class SyncRendererTests
     {
         using var prepared = PrepareLibrary();
         var model = ModelBuilder.Build(ConsumerConfig.Load(prepared.Path));
-        var plan = SyncPlan.Build(model);
-        var file = Assert.Single(
-            plan.Files,
-            candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal));
-        var text = file.Content;
+        var files = SyncPlan.Build(model).Files;
 
-        var record = ScreenBlock(text, "screen/library-app.loan");
-        Assert.Contains("      read: \"use-case/lending.read-loan\",\n      identity: \"loan\",\n", record);
+        var record = ScreenContractText(files, "screen/library-app.loan");
+        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loan\",\n", record);
         Assert.Contains(
-            "        { name: \"loan\", kind: \"id\" },\n        { name: \"copy\", kind: \"id\" },\n        { name: \"reader\", kind: \"text\" },\n        { name: \"dueDate\", kind: \"date\" },\n",
+            "      { name: \"loan\", kind: \"id\" },\n      { name: \"copy\", kind: \"id\" },\n      { name: \"reader\", kind: \"text\" },\n      { name: \"dueDate\", kind: \"date\" },\n",
             record);
         Assert.DoesNotContain("list-loans", record);
 
-        var extend = ScreenBlock(text, "screen/library-app.loan-extend");
-        Assert.Contains("      command: \"use-case/lending.extend-loan\",\n", extend);
+        var extend = ScreenContractText(files, "screen/library-app.loan-extend");
+        Assert.Contains("    command: \"use-case/lending.extend-loan\",\n", extend);
         Assert.Contains(
-            "        { name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },\n"
-            + "        { name: \"days\", kind: \"integer\", required: true },\n",
+            "      { name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },\n"
+            + "      { name: \"days\", kind: \"integer\", required: true },\n",
             extend);
         Assert.DoesNotContain("name: \"readerId\"", extend);
 
-        Assert.DoesNotContain("form: {", ScreenBlock(text, "screen/library-app.loan"));
+        Assert.DoesNotContain("form: {", record);
     }
 
     /// <summary>
@@ -265,11 +261,9 @@ public sealed class SyncRendererTests
     {
         using var prepared = PrepareLibrary();
         var model = ModelBuilder.Build(ConsumerConfig.Load(prepared.Path));
-        var text = Assert.Single(
-            SyncPlan.Build(model).Files,
-            candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal)).Content;
+        var files = SyncPlan.Build(model).Files;
 
-        var settings = ScreenBlock(text, "screen/library-app.settings");
+        var settings = ScreenContractText(files, "screen/library-app.settings");
         Assert.True(
             settings.IndexOf("use-case/lending.extend-loan", StringComparison.Ordinal)
                 < settings.IndexOf("use-case/lending.return-copy", StringComparison.Ordinal),
@@ -277,22 +271,22 @@ public sealed class SyncRendererTests
         Assert.Contains("{ name: \"days\", kind: \"integer\", required: true },", settings);
         Assert.Contains("{ name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\" },", settings);
 
-        var report = ScreenBlock(text, "screen/library-app.loan-report");
-        Assert.Contains("      query: \"use-case/lending.list-loans\",\n", report);
-        Assert.Contains("      parameters: [] as const,\n", report);
+        var report = ScreenContractText(files, "screen/library-app.loan-report");
+        Assert.Contains("    query: \"use-case/lending.list-loans\",\n", report);
+        Assert.Contains("    parameters: [] as const,\n", report);
         Assert.Contains("{ name: \"loan\", kind: \"id\" },", report);
         Assert.Contains("{ name: \"copy\", kind: \"id\" },", report);
         Assert.Contains("{ name: \"reader\", kind: \"text\" },", report);
         Assert.Contains("{ name: \"dueDate\", kind: \"date\" },", report);
-        Assert.Contains("      exports: [] as const,\n", report);
+        Assert.Contains("    exports: [] as const,\n", report);
         Assert.DoesNotContain("use-case/lending.read-loan\"", report);
 
-        var workbench = ScreenBlock(text, "screen/library-app.loan-review");
-        Assert.Contains("      read: \"use-case/lending.read-loan\",\n      identity: \"loanId\",\n", workbench);
+        var workbench = ScreenContractText(files, "screen/library-app.loan-review");
+        Assert.Contains("    read: \"use-case/lending.read-loan\",\n    identity: \"loanId\",\n", workbench);
         Assert.Contains(
-            "          command: \"use-case/lending.extend-loan\",\n"
-            + "          fields: [\n"
-            + "            { name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },\n",
+            "        command: \"use-case/lending.extend-loan\",\n"
+            + "        fields: [\n"
+            + "          { name: \"loanId\", kind: \"id\", required: true, identifies: \"aggregate/lending.loan\", fromRoute: \"loanId\" },\n",
             workbench);
         Assert.True(
             workbench.IndexOf("use-case/lending.extend-loan", StringComparison.Ordinal)
@@ -307,11 +301,9 @@ public sealed class SyncRendererTests
     public void RenderedLibraryWizardRendersItsCommandAsAForm()
     {
         var model = ModelBuilder.Build(ConsumerConfig.Load(TestCli.Fixture("Model/large")));
-        var text = Assert.Single(
-            SyncPlan.Build(model).Files,
-            candidate => candidate.AbsolutePath.EndsWith("screen-contracts.generated.ts", StringComparison.Ordinal)).Content;
+        var files = SyncPlan.Build(model).Files;
 
-        Assert.Contains("    form: {\n      command: \"use-case/lending.place-hold\",\n", ScreenBlock(text, "screen/library-app.place-hold"));
+        Assert.Contains("  form: {\n    command: \"use-case/lending.place-hold\",\n", ScreenContractText(files, "screen/library-app.place-hold"));
     }
 
     /// <summary>Prepares the large fixture copy with the extra screens these tests render.</summary>
@@ -354,17 +346,14 @@ public sealed class SyncRendererTests
         File.WriteAllText(Path.Combine(folder, $"{name}.yaml"), yaml);
     }
 
-    /// <summary>The text of one screen's object in the generated contracts, from its key to its closing line.</summary>
-    /// <param name="text">The generated contracts file.</param>
-    /// <param name="screenId">The screen record id.</param>
-    /// <returns>The screen's block.</returns>
-    private static string ScreenBlock(string text, string screenId)
-    {
-        var start = text.IndexOf($"  \"{screenId}\": {{", StringComparison.Ordinal);
-        Assert.True(start >= 0, $"The contracts hold no screen '{screenId}'.");
-        var end = text.IndexOf("\n  },\n", start, StringComparison.Ordinal);
-        return text[start..end];
-    }
+    /// <summary>The generated text of the per-screen module of one screen contract, found by its trace marker.</summary>
+    /// <param name="files">Every file of the sync plan.</param>
+    /// <param name="screenId">The screen record identifier.</param>
+    /// <returns>The per-screen module text.</returns>
+    private static string ScreenContractText(IReadOnlyList<SyncPlan.SyncedFile> files, string screenId) =>
+        files.Single(file => file.AbsolutePath.Contains("screen-contracts" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+            && !file.AbsolutePath.EndsWith("shared.generated.ts", StringComparison.Ordinal)
+            && file.Content.Contains($"/** @implements {screenId} */", StringComparison.Ordinal)).Content;
 
     /// <summary>Closed sets render as nested C# classes with sanitized constant names.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
@@ -483,7 +472,7 @@ public sealed class SyncRendererTests
         Assert.DoesNotContain("new LendingMessageContract(", moduleText);
     }
 
-    /// <summary>A GET operation renders its route identities and query inputs as separate FromRoute and FromQuery records, binds them with AsParameters, constrains the typed route parameter to guid, and declares summary, description, authorization and endpoint metadata on the mapped route.</summary>
+    /// <summary>A GET operation renders its route identities and query inputs as separate FromRoute and FromQuery sealed classes with explicit constructors and init properties, binds them with AsParameters, constrains the typed route parameter to guid, and declares summary, description, authorization and endpoint metadata on the mapped route.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void GetOperationRendersRouteAndQueryStringBindings()
@@ -504,13 +493,16 @@ public sealed class SyncRendererTests
             "Library.Lending.WebApi.Loans.ReadLoan.Responses",
             "Library.{Module}", model);
 
-        Assert.Contains("public sealed record ReadLoanRoute(", route);
-        Assert.Contains("[FromRoute] LoanId LoanId", route);
+        Assert.Contains("public sealed class ReadLoanRoute", route);
+        Assert.Contains("public ReadLoanRoute(LoanId loanId)", route);
+        Assert.Contains("[FromRoute]", route);
+        Assert.Contains("public LoanId LoanId { get; init; }", route);
         Assert.Contains("/// <implements>use-case/lending.read-loan#route</implements>", route);
         Assert.Contains("using Microsoft.AspNetCore.Mvc;", route);
         Assert.DoesNotContain("[FromQuery", route);
-        Assert.Contains("public sealed record ReadLoanQueryString(", queryString);
-        Assert.Contains("[FromQuery(Name = \"status\")] string? Status", queryString);
+        Assert.Contains("public sealed class ReadLoanQueryString", queryString);
+        Assert.Contains("[FromQuery(Name = \"status\")]", queryString);
+        Assert.Contains("public string? Status { get; init; }", queryString);
         Assert.Contains("/// <implements>use-case/lending.read-loan#query-string</implements>", queryString);
         Assert.DoesNotContain("[FromRoute]", queryString);
         Assert.Contains("[AsParameters] ReadLoanRoute route", endpoint);

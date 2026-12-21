@@ -7,8 +7,23 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoLists.CreateTodoList;
 
 /// <summary>The parsed, strongly typed inputs of Create Todo List.</summary>
-/// <param name="TodoListId">The parsed todo list id value.</param>
-/// <param name="Title">The parsed title value.</param>
-internal sealed record CreateTodoListParsed(
-    TodoListId TodoListId,
-    string Title);
+/// <implements>use-case/tasks.create-todo-list#parsed</implements>
+internal sealed class CreateTodoListParsed
+{
+    /// <summary>Creates a new <see cref="CreateTodoListParsed"/>.</summary>
+    /// <param name="todoListId">The client-supplied or generated todo list identifier.</param>
+    /// <param name="title">The display title of the todo list.</param>
+    public CreateTodoListParsed(
+        TodoListId todoListId,
+        string title)
+    {
+        TodoListId = todoListId;
+        Title = title;
+    }
+
+    /// <summary>The client-supplied or generated todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+
+    /// <summary>The display title of the todo list.</summary>
+    public string Title { get; init; }
+}

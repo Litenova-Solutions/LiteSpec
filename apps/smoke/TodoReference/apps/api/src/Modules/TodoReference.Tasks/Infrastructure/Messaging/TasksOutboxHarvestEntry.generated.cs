@@ -5,5 +5,7 @@
 namespace TodoReference.Tasks;
 
 /// <summary>One outbox harvest entry the tasks module publishes: the aggregate whose domain events the outbox harvests.</summary>
+/// <implements>module/tasks#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 /// <param name="AggregateName">The harvested aggregate type name.</param>
 public sealed record TasksOutboxHarvestEntry(string AggregateName);

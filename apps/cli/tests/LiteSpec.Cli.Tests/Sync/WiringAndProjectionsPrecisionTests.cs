@@ -44,8 +44,14 @@ public sealed class WiringAndProjectionsPrecisionTests
         foreach (var code in new[] { "tasks.todo-not-found", "tasks.todo-already-completed" })
         {
             Assert.Equal(1, CountOccurrences(combined, $"new TasksRefusalProblemEntry(\"{code}\""));
-            Assert.Equal(1, CountOccurrences(combined, $"refusals.Map(\"{code}\""));
-            Assert.Equal(1, CountOccurrences(combined, $"catalog.Replace(\"{code}\""));
+            Assert.Equal(
+                1,
+                CountOccurrences(combined, $"refusals.Map(\"{code}\"")
+                + CountOccurrences(combined, $"refusals.Map(\n            \"{code}\""));
+            Assert.Equal(
+                1,
+                CountOccurrences(combined, $"catalog.Replace(\"{code}\"")
+                + CountOccurrences(combined, $"catalog.Replace(\n            \"{code}\""));
         }
     }
 
@@ -130,6 +136,12 @@ public sealed class WiringAndProjectionsPrecisionTests
         Assert.Contains("public sealed record TasksOutboxHarvestEntry(string AggregateName);", harvestRecord);
         Assert.Contains("public sealed record TasksReactionFailurePolicyEntry(", failurePolicyRecord);
         Assert.Contains("public sealed record TasksRecurringJobPolicyEntry(", recurringPolicyRecord);
+        Assert.Contains("/// <implements>module/tasks#wiring</implements>", messageContractRecord);
+        Assert.Contains("/// <implements>module/tasks#wiring</implements>", refusalProblemRecord);
+        Assert.Contains("/// <implements>module/tasks#wiring</implements>", harvestRecord);
+        Assert.Contains("/// <implements>module/tasks#wiring</implements>", failurePolicyRecord);
+        Assert.Contains("/// <implements>module/tasks#wiring</implements>", recurringPolicyRecord);
+        Assert.Contains("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", messageContractRecord);
 
         foreach (var declaration in new[]
         {
@@ -357,6 +369,53 @@ public sealed class WiringAndProjectionsPrecisionTests
         Assert.Contains("internal sealed class TodoListSummaryStoreConfiguration", file.Content);
         Assert.Contains("internal static void ConfigureGeneratedProjections(StoreOptions options)", file.Content);
         Assert.Contains("ConfigureGeneratedProjections(options);", file.Content);
+    }
+
+    /// <summary>The refusal, outbox, and recurring job wiring files carry no using whose namespace the rendered body never names, while the module wiring file keeps the dependency injection, JSON, and LINQ usings its startup verification body names.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void WiringFilesCarryOnlyUsingsTheirBodiesUse()
+    {
+        var (moduleText, refusalText, _, outboxText, recurringText, _) = RenderTasksWiring();
+
+        Assert.Contains("using Microsoft.Extensions.DependencyInjection;", moduleText);
+        Assert.Contains("using System.Text.Json;", moduleText);
+        Assert.Contains("using System.Linq;", moduleText);
+
+        foreach (var text in new[] { refusalText, outboxText, recurringText })
+        {
+            Assert.DoesNotContain("using System.Linq;", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("using System.Text.Json;", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("using Microsoft.Extensions.DependencyInjection;", text, StringComparison.Ordinal);
+            Assert.Contains("using System;", text);
+        }
+    }
+
+    /// <summary>A module event translating a domain event whose name shares a word with its aggregate registers the contract type name with the shared seam word stated once.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ModuleEventContractTypeNameDeduplicatesSharedSeamWord()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            DomainEventRecord("domain-event/bank-statement.statement-already-imported", "banking"),
+            ModuleEventRecord(
+                "module-event/banking.bank-statement-already-imported",
+                "banking",
+                "domain-event/bank-statement.statement-already-imported"));
+        var target = new LiteSpec.Cli.Model.Configuration.SyncTarget(
+            "contract-events",
+            "dotnet",
+            "apps/api/src/Modules/Library.{Module}",
+            "Library.{Module}",
+            "");
+
+        var (contracts, _) = OutboxWiringRenderer.CollectContractAndInboundEvents(model, target, "banking");
+
+        var contract = Assert.Single(contracts);
+        Assert.Equal("BankStatementAlreadyImportedModuleEvent", contract.EventType);
+        Assert.DoesNotContain("StatementStatement", contract.EventType, StringComparison.Ordinal);
     }
 
     /// <summary>Renders the focused wiring texts and the module entry text of the tasks module for the same refusals, use case, services, and LiteBus specification.</summary>

@@ -10,6 +10,7 @@ namespace TodoReference.Reminders.Application.Jobs.SyncReminderInbox;
 
 /// <summary>The schedule constants of the sync-reminder-inbox fan-out worker job (Sync Reminder Inbox).</summary>
 /// <implements>job/reminders.sync-reminder-inbox</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 internal static class SyncReminderInboxSchedule
 {
     /// <summary>Gets the job record identifier.</summary>

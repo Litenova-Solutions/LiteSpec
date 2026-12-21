@@ -33,7 +33,7 @@ public sealed partial class TasksModule
         services.AddScoped<ITodoItemRepository, InMemoryTodoItemRepository>();
         services.AddScoped<ITodoItemReadSource, InMemoryTodoItemRepository>();
         services.AddScoped<ITodoListSummaryReader, InMemoryTodoListSummaryReader>();
-        services.TryAddScoped<IDomainEventTranslator<TodoItemTodoItemAddedDomainEvent>, TodoItemTodoItemAddedTranslator>();
+        services.TryAddScoped<IDomainEventTranslator<TodoItemAddedDomainEvent>, TodoItemAddedTranslator>();
     }
 
     /// <summary>Applies the generated outbox decisions: harvest, translation, and contract registration.</summary>

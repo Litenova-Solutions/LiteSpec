@@ -2,13 +2,13 @@ using LiteSpec.Cli.Sync;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
-/// <summary>Proves an integration event whose payload declares MessageId or OccurredAt renders that member once, as a positional parameter.</summary>
+/// <summary>Proves an integration event whose payload declares MessageId or OccurredAt renders that member once, as a constructor parameter and property.</summary>
 public sealed class ContractEventsPayloadCollisionTests
 {
-    /// <summary>An integration event whose payload includes occurred-at renders OccurredAt as a positional parameter and not as a body property.</summary>
+    /// <summary>An integration event whose payload includes occurred-at renders OccurredAt as a constructor parameter and property and not as an envelope property.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void IntegrationEventWithOccurredAtPayloadFieldRendersOccurredAtOnlyAsPositionalParameter()
+    public void IntegrationEventWithOccurredAtPayloadFieldRendersOccurredAtOnlyAsConstructorParameter()
     {
         var text = ContractEventsRenderer.RenderDotnet(
             IntegrationEventWith(
@@ -16,15 +16,16 @@ public sealed class ContractEventsPayloadCollisionTests
                 new DomainEventsRenderer.DomainEventField("occurred-at", "DateTimeOffset")),
             "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    DateTimeOffset OccurredAt) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("        DateTimeOffset occurredAt)", text);
+        Assert.Contains("public DateTimeOffset OccurredAt { get; init; }", text);
         Assert.DoesNotContain("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
         Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
     }
 
-    /// <summary>An integration event whose payload includes message-id renders MessageId as a positional parameter and not as a body property.</summary>
+    /// <summary>An integration event whose payload includes message-id renders MessageId as a constructor parameter and property and not as an envelope property.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void IntegrationEventWithMessageIdPayloadFieldRendersMessageIdOnlyAsPositionalParameter()
+    public void IntegrationEventWithMessageIdPayloadFieldRendersMessageIdOnlyAsConstructorParameter()
     {
         var text = ContractEventsRenderer.RenderDotnet(
             IntegrationEventWith(
@@ -32,7 +33,8 @@ public sealed class ContractEventsPayloadCollisionTests
                 new DomainEventsRenderer.DomainEventField("message-id", "Guid")),
             "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    Guid MessageId) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("        Guid messageId)", text);
+        Assert.Contains("public Guid MessageId { get; init; }", text);
         Assert.DoesNotContain("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
         Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
     }
@@ -47,12 +49,12 @@ public sealed class ContractEventsPayloadCollisionTests
                 new DomainEventsRenderer.DomainEventField("loanId", "LoanId", "aggregate/lending.loan")),
             "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    LoanId LoanId) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public LoanBorrowedIntegrationEvent(LoanId loanId)", text);
         Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
         Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
     }
 
-    /// <summary>An integration event whose nested payload field is named occurred-at keeps the envelope OccurredAt property on the event record and renders the payload field inside the standalone payload record.</summary>
+    /// <summary>An integration event whose nested payload field is named occurred-at keeps the envelope OccurredAt property on the event record and renders the payload field inside the standalone payload class.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void IntegrationEventWithNestedOccurredAtFieldKeepsEnvelopeAndRendersPayloadParameter()
@@ -80,14 +82,16 @@ public sealed class ContractEventsPayloadCollisionTests
             IsIntegrationEvent: true);
         var text = ContractEventsRenderer.RenderDotnet(contractEvent, "Library.Lending.Contracts.Loans.Events");
 
-        Assert.Contains("    LoanBorrowedIntegrationEventBorrower Borrower) : IEvent, IIntegrationEvent\n", text);
+        Assert.Contains("public LoanBorrowedIntegrationEvent(LoanBorrowedIntegrationEventBorrower borrower)", text);
         Assert.Contains("public DateTimeOffset OccurredAt { get; init; } = DateTimeOffset.UtcNow;", text);
         Assert.Contains("public Guid MessageId { get; init; } = Guid.CreateVersion7();", text);
 
         var payload = Assert.Single(ContractEventsRenderer.PayloadFilesOf(contractEvent, "Library.Lending.Contracts.Loans.Events"));
 
         Assert.Equal("LoanBorrowedIntegrationEventBorrower", payload.TypeName);
-        Assert.Contains("    DateTimeOffset OccurredAt);", payload.Content);
+        Assert.Contains("public LoanBorrowedIntegrationEventBorrower(DateTimeOffset occurredAt)", payload.Content);
+        Assert.Contains("public DateTimeOffset OccurredAt { get; init; }", payload.Content);
+        Assert.Contains("/// <implements>integration-event/lending.loan-borrowed#payload</implements>", payload.Content);
     }
 
     /// <summary>An integration event carrying the given payload fields and no translated domain event.</summary>

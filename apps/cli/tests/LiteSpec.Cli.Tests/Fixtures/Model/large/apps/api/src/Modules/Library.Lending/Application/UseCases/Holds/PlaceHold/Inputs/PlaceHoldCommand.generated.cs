@@ -11,10 +11,24 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Inputs;
 
 /// <summary>Place hold.</summary>
-/// <param name="CopyId">The copy the reader places a hold on.</param>
-/// <param name="ReaderId">The signed-in reader waiting for the copy, read from verified claims.</param>
 /// <implements>use-case/lending.place-hold#inputs</implements>
 [MessageContract("lending.place-hold", 1)]
-internal sealed record PlaceHoldCommand(
-    CopyId CopyId,
-    ReaderId? ReaderId) : ICommand<PlaceHoldCommandResult>;
+internal sealed class PlaceHoldCommand : ICommand<PlaceHoldCommandResult>
+{
+    /// <summary>Creates a new <see cref="PlaceHoldCommand"/>.</summary>
+    /// <param name="copyId">The copy the reader places a hold on.</param>
+    /// <param name="readerId">The signed-in reader waiting for the copy, read from verified claims.</param>
+    public PlaceHoldCommand(
+        CopyId copyId,
+        ReaderId? readerId)
+    {
+        CopyId = copyId;
+        ReaderId = readerId;
+    }
+
+    /// <summary>The copy the reader places a hold on.</summary>
+    public CopyId CopyId { get; init; }
+
+    /// <summary>The signed-in reader waiting for the copy, read from verified claims.</summary>
+    public ReaderId? ReaderId { get; init; }
+}

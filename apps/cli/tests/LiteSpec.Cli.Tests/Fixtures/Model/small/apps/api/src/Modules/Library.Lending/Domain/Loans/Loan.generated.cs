@@ -10,7 +10,7 @@ using Library.Lending.Domain.Loans.States;
 
 namespace Library.Lending.Domain.Loans;
 
-/// <summary>Loan.</summary>
+/// <summary>The loan aggregate root.</summary>
 /// <implements>aggregate/lending.loan</implements>
 internal sealed partial class Loan : AggregateRoot<LoanId>
 {

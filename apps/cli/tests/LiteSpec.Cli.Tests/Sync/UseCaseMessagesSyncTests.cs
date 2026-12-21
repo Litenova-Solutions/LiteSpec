@@ -13,10 +13,10 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <summary>Proves <c>litespec sync</c> writes one generated command or query message and one generated result per use case record, under the Application folder the scaffold resolves, unless a hand-written file of the same name already stands there.</summary>
 public sealed class UseCaseMessagesSyncTests
 {
-    /// <summary>A command message renders as a public sealed record implementing ICommand of its result, with typed inputs in record order, their meanings, and its implements mark.</summary>
+    /// <summary>A command message renders as a public sealed class implementing ICommand of its result, with an explicit constructor and documented init properties for its typed inputs in record order, their meanings, and its implements mark.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void CommandMessageRendersAsSealedRecordImplementingCommandOfItsResult()
+    public void CommandMessageRendersAsSealedClassImplementingCommandOfItsResult()
     {
         var text = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.borrow-copy",
@@ -44,20 +44,30 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", text);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", text);
         Assert.Contains("/// <summary>Borrow copy.</summary>", text);
-        Assert.Contains("/// <param name=\"CopyId\">The copy the reader borrows.</param>", text);
+        Assert.Contains("/// <param name=\"copyId\">The copy the reader borrows.</param>", text);
         Assert.Contains("/// <implements>use-case/lending.borrow-copy#inputs</implements>", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.Contains("public sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{", text);
         Assert.Contains(
-            "public sealed record BorrowCopyCommand(\n"
-            + "    CopyId CopyId,\n"
-            + "    ReaderId? ReaderId,\n"
-            + "    string? Note) : ICommand<BorrowCopyCommandResult>;\n",
+            "    public BorrowCopyCommand(\n"
+            + "        CopyId copyId,\n"
+            + "        ReaderId? readerId,\n"
+            + "        string? note)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        ReaderId = readerId;\n"
+            + "        Note = note;\n"
+            + "    }",
             text);
+        Assert.Contains("public CopyId CopyId { get; init; }", text);
+        Assert.Contains("public ReaderId? ReaderId { get; init; }", text);
+        Assert.Contains("public string? Note { get; init; }", text);
     }
 
-    /// <summary>A query message with no inputs renders with no parameter list, implementing IQuery of its result.</summary>
+    /// <summary>A query message with no inputs renders as an empty sealed class with a parameterless constructor, implementing IQuery of its result.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void QueryMessageWithNoInputsRendersNoParameterList()
+    public void QueryMessageWithNoInputsRendersEmptySealedClass()
     {
         var text = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.list-loans",
@@ -73,11 +83,20 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using LiteBus.Queries.Abstractions;", text);
         Assert.Contains("[MessageContract(\"lending.list-loans\", 1)]", text);
         Assert.DoesNotContain("LiteBus.Commands.Abstractions", text);
-        Assert.Contains("public sealed record ListLoansQuery : IQuery<ListLoansQueryResult>;", text);
+        Assert.Contains(
+            "public sealed class ListLoansQuery : IQuery<ListLoansQueryResult>\n"
+            + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"ListLoansQuery\"/>.</summary>\n"
+            + "    public ListLoansQuery()\n"
+            + "    {\n"
+            + "    }\n"
+            + "}\n",
+            text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
         Assert.DoesNotContain("using System;", text);
     }
 
-    /// <summary>A result with an object output and a list of rows renders the result flat, with both parts as top-level records in their own files bringing their own usings.</summary>
+    /// <summary>A result with an object output and a list of rows renders the result flat, with both parts as top-level sealed classes in their own files bringing their own usings.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void ResultWithObjectAndListOutputsRendersTopLevelPartRecords()
@@ -118,15 +137,21 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using System.Collections.Generic;", text);
         Assert.DoesNotContain("using System;", text);
         Assert.DoesNotContain("Identifiers;", text);
-        Assert.DoesNotContain("record ListLoansQueryResultLoanRow(", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.ListLoans.Outputs;", text);
         Assert.Contains("/// <implements>use-case/lending.list-loans#outputs</implements>", text);
+        Assert.Contains("public sealed class ListLoansQueryResult\n{", text);
         Assert.Contains(
-            "public sealed record ListLoansQueryResult(\n"
-            + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
-            + "    ListLoansQueryResultBorrower Borrower);\n",
+            "    public ListLoansQueryResult(\n"
+            + "        IReadOnlyList<ListLoansQueryResultLoanRow> loans,\n"
+            + "        ListLoansQueryResultBorrower borrower)\n"
+            + "    {\n"
+            + "        Loans = loans;\n"
+            + "        Borrower = borrower;\n"
+            + "    }",
             text);
-        Assert.EndsWith("    ListLoansQueryResultBorrower Borrower);\n", text);
+        Assert.Contains("public IReadOnlyList<ListLoansQueryResultLoanRow> Loans { get; init; }", text);
+        Assert.EndsWith("    public ListLoansQueryResultBorrower Borrower { get; init; }\n}\n", text);
         Assert.False(text.EndsWith("}\n\n", StringComparison.Ordinal), "exactly one trailing newline");
 
         var loanRow = UseCaseMessagesRenderer.RenderResultPartDotnet(
@@ -141,12 +166,22 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", loanRow);
         Assert.Contains("/// <summary>One row per loan.</summary>", loanRow);
         Assert.Contains("/// <implements>use-case/lending.list-loans#outputs</implements>", loanRow);
+        Assert.Contains("public sealed class ListLoansQueryResultLoanRow\n{", loanRow);
         Assert.Contains(
-            "public sealed record ListLoansQueryResultLoanRow(\n"
-            + "    LoanId LoanId,\n"
-            + "    DateOnly DueDate,\n"
-            + "    string? Note);\n",
+            "    public ListLoansQueryResultLoanRow(\n"
+            + "        LoanId loanId,\n"
+            + "        DateOnly dueDate,\n"
+            + "        string? note)\n"
+            + "    {\n"
+            + "        LoanId = loanId;\n"
+            + "        DueDate = dueDate;\n"
+            + "        Note = note;\n"
+            + "    }",
             loanRow);
+        Assert.Contains("public LoanId LoanId { get; init; }", loanRow);
+        Assert.Contains("public DateOnly DueDate { get; init; }", loanRow);
+        Assert.Contains("public string? Note { get; init; }", loanRow);
+        Assert.DoesNotContain("sealed record", loanRow, StringComparison.Ordinal);
 
         var borrower = UseCaseMessagesRenderer.RenderResultPartDotnet(
             "use-case/lending.list-loans",
@@ -157,10 +192,9 @@ public sealed class UseCaseMessagesSyncTests
             "Library.{Module}");
 
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower);
-        Assert.Contains(
-            "public sealed record ListLoansQueryResultBorrower(\n"
-            + "    ReaderId ReaderId);\n",
-            borrower);
+        Assert.Contains("public sealed class ListLoansQueryResultBorrower\n{", borrower);
+        Assert.Contains("public ListLoansQueryResultBorrower(ReaderId readerId)", borrower);
+        Assert.Contains("public ReaderId ReaderId { get; init; }", borrower);
     }
 
     /// <summary>The same record renders the same text byte for byte, with LF line endings only, and markup characters in a meaning render escaped.</summary>
@@ -189,9 +223,9 @@ public sealed class UseCaseMessagesSyncTests
 
         Assert.Equal(first, second);
         Assert.Contains("<summary>Fees &lt; 5 &amp; late &gt; 2 were charged.</summary>", first);
-        Assert.Contains("/// <param name=\"Amount\">Fees &lt; 5 &amp; late &gt; 2 were charged.</param>", first);
+        Assert.Contains("/// <param name=\"amount\">Fees &lt; 5 &amp; late &gt; 2 were charged.</param>", first);
         Assert.DoesNotContain("\r", first);
-        Assert.EndsWith("    decimal Amount);\n", first);
+        Assert.EndsWith("    public decimal Amount { get; init; }\n}\n", first);
     }
 
     /// <summary>The plan writes the message and result of an aggregate command under its aggregate Application folder, excludes its derived input, keeps its verified-claim input optional, and states the aggregate identity for a command that declares no outputs.</summary>
@@ -225,11 +259,17 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;", message.Content);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", message.Content);
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", message.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{", message.Content);
         Assert.Contains(
-            "internal sealed record BorrowCopyCommand(\n"
-            + "    CopyId CopyId,\n"
-            + "    ReaderId? ReaderId) : ICommand<BorrowCopyCommandResult>;\n",
+            "    public BorrowCopyCommand(\n"
+            + "        CopyId copyId,\n"
+            + "        ReaderId? readerId)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        ReaderId = readerId;\n"
+            + "    }",
             message.Content);
+        Assert.DoesNotContain("sealed record", message.Content, StringComparison.Ordinal);
         Assert.Contains("[MessageContract(\"lending.borrow-copy\", 1)]", message.Content);
         Assert.Contains("using LiteBus.Messaging.Abstractions;", message.Content);
         Assert.DoesNotContain("IdempotencyKey", message.Content);
@@ -244,8 +284,10 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs;", result.Content);
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", result.Content);
         Assert.Contains("/// <summary>The copy is lent.</summary>", result.Content);
-        Assert.Contains("/// <param name=\"LoanId\">The identity of the loan.</param>", result.Content);
-        Assert.Contains("internal sealed record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
+        Assert.Contains("/// <param name=\"loanId\">The identity of the loan.</param>", result.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommandResult\n{", result.Content);
+        Assert.Contains("public BorrowCopyCommandResult(LoanId loanId)", result.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", result.Content);
     }
 
     /// <summary>A field that identifies an aggregate or an actor of another module brings the using of that module identifier folder, not the use case module folder.</summary>
@@ -269,10 +311,15 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using Library.Spending.Domain.Approvers.Identifiers;", message.Content);
         Assert.DoesNotContain("using Library.Lending.Domain.Expenses.Identifiers;", message.Content);
         Assert.DoesNotContain("using Library.Lending.Domain.Approvers.Identifiers;", message.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{", message.Content);
         Assert.Contains(
-            "internal sealed record BorrowCopyCommand(\n"
-            + "    ExpenseId ExpenseId,\n"
-            + "    ApproverId ApproverId) : ICommand<BorrowCopyCommandResult>;\n",
+            "    public BorrowCopyCommand(\n"
+            + "        ExpenseId expenseId,\n"
+            + "        ApproverId approverId)\n"
+            + "    {\n"
+            + "        ExpenseId = expenseId;\n"
+            + "        ApproverId = approverId;\n"
+            + "    }",
             message.Content);
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
@@ -304,7 +351,9 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Inputs", "ListLoansQuery.generated.cs"),
             message.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Inputs;", message.Content);
-        Assert.Contains("internal sealed record ListLoansQuery(\n    ReaderId? ReaderId) : IQuery<ListLoansQueryResult>;\n", message.Content);
+        Assert.Contains("internal sealed class ListLoansQuery : IQuery<ListLoansQueryResult>\n{", message.Content);
+        Assert.Contains("public ListLoansQuery(ReaderId? readerId)", message.Content);
+        Assert.Contains("public ReaderId? ReaderId { get; init; }", message.Content);
 
         var result = plan.Files[1];
         Assert.EndsWith(
@@ -312,25 +361,37 @@ public sealed class UseCaseMessagesSyncTests
             result.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Application.UseCases.Module.ListLoans.Outputs;", result.Content);
         Assert.DoesNotContain("Identifiers;", result.Content);
+        Assert.Contains("internal sealed class ListLoansQueryResult\n{", result.Content);
         Assert.Contains(
-            "internal sealed record ListLoansQueryResult(\n"
-            + "    IReadOnlyList<ListLoansQueryResultLoanRow> Loans,\n"
-            + "    int Total);\n",
+            "    public ListLoansQueryResult(\n"
+            + "        IReadOnlyList<ListLoansQueryResultLoanRow> loans,\n"
+            + "        int total)\n"
+            + "    {\n"
+            + "        Loans = loans;\n"
+            + "        Total = total;\n"
+            + "    }",
             result.Content);
+        Assert.Contains("public int Total { get; init; }", result.Content);
 
         var loanRow = plan.Files[2];
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ListLoans", "Outputs", "ListLoansQueryResultLoanRow.generated.cs"),
             loanRow.AbsolutePath);
         Assert.Contains("using Library.Lending.Domain.Loans.Identifiers;", loanRow.Content);
+        Assert.Contains("internal sealed class ListLoansQueryResultLoanRow\n{", loanRow.Content);
         Assert.Contains(
-            "internal sealed record ListLoansQueryResultLoanRow(\n"
-            + "    LoanId Loan,\n"
-            + "    DateOnly DueDate);\n",
+            "    public ListLoansQueryResultLoanRow(\n"
+            + "        LoanId loan,\n"
+            + "        DateOnly dueDate)\n"
+            + "    {\n"
+            + "        Loan = loan;\n"
+            + "        DueDate = dueDate;\n"
+            + "    }",
             loanRow.Content);
+        Assert.Contains("public LoanId Loan { get; init; }", loanRow.Content);
     }
 
-    /// <summary>The plan renders list and object inputs as top-level part records in Inputs beside the flat message, with leaf identities typed and optional leaves nullable.</summary>
+    /// <summary>The plan renders list and object inputs as top-level part classes in Inputs beside the flat message, with leaf identities typed and optional leaves nullable.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PlanRendersListAndObjectInputsAsNestedRecords()
@@ -351,10 +412,15 @@ public sealed class UseCaseMessagesSyncTests
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
 
         Assert.DoesNotContain("Identifiers;", message.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{", message.Content);
         Assert.Contains(
-            "internal sealed record BorrowCopyCommand(\n"
-            + "    IReadOnlyList<BorrowCopyCommandLineRow> Lines,\n"
-            + "    BorrowCopyCommandBorrower? Borrower) : ICommand<BorrowCopyCommandResult>;\n",
+            "    public BorrowCopyCommand(\n"
+            + "        IReadOnlyList<BorrowCopyCommandLineRow> lines,\n"
+            + "        BorrowCopyCommandBorrower? borrower)\n"
+            + "    {\n"
+            + "        Lines = lines;\n"
+            + "        Borrower = borrower;\n"
+            + "    }",
             message.Content);
 
         var lineRow = Assert.Single(
@@ -364,11 +430,17 @@ public sealed class UseCaseMessagesSyncTests
                 StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", lineRow.Content);
         Assert.Contains("/// <summary>The lines of the loan.</summary>", lineRow.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommandLineRow\n{", lineRow.Content);
         Assert.Contains(
-            "internal sealed record BorrowCopyCommandLineRow(\n"
-            + "    CopyId CopyId,\n"
-            + "    string? Note);\n",
+            "    public BorrowCopyCommandLineRow(\n"
+            + "        CopyId copyId,\n"
+            + "        string? note)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        Note = note;\n"
+            + "    }",
             lineRow.Content);
+        Assert.Contains("public string? Note { get; init; }", lineRow.Content);
 
         var borrower = Assert.Single(
             plan.Files,
@@ -377,10 +449,36 @@ public sealed class UseCaseMessagesSyncTests
                 StringComparison.Ordinal));
         Assert.Contains("using Library.Lending.Domain.Readers.Identifiers;", borrower.Content);
         Assert.Contains("/// <summary>The borrower who takes the copy.</summary>", borrower.Content);
-        Assert.Contains(
-            "internal sealed record BorrowCopyCommandBorrower(\n"
-            + "    ReaderId ReaderId);\n",
-            borrower.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommandBorrower\n{", borrower.Content);
+        Assert.Contains("public BorrowCopyCommandBorrower(ReaderId readerId)", borrower.Content);
+        Assert.Contains("public ReaderId ReaderId { get; init; }", borrower.Content);
+    }
+
+    /// <summary>A list field whose singular name already ends in Row renders its part record with the Row suffix stated once, never RowRow.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void ListFieldEndingInRowRendersRowSuffixOnce()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "Borrow copy", "kind": "command", "inputs": [{"name": "loanRows", "meaning": "The loan rows.", "type": "list", "required": true, "origin": "caller", "items": {"fields": [{"name": "copyId", "meaning": "The copy in one row.", "type": "id", "identifies": "aggregate/lending.copy", "required": true}]}}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
+
+        Assert.Empty(plan.Errors);
+        var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("IReadOnlyList<BorrowCopyCommandLoanRow> LoanRows", message.Content);
+        Assert.DoesNotContain("RowRow", message.Content);
+        var row = Assert.Single(
+            plan.Files,
+            file => file.AbsolutePath.EndsWith(
+                Path.Combine("Inputs", "BorrowCopyCommandLoanRow.generated.cs"),
+                StringComparison.Ordinal));
+        Assert.Contains("internal sealed class BorrowCopyCommandLoanRow\n{", row.Content);
+        Assert.DoesNotContain("RowRow", row.Content);
     }
 
     /// <summary>Every remaining record field type maps to its scaffold C# type in the plan message, an optional scalar list stays nullable, and a list of identities takes the Guid list the scaffold types it with.</summary>
@@ -405,15 +503,18 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using System.Collections.Generic;", message.Content);
         Assert.Contains("using Library.Kernel.Values;", message.Content);
         Assert.DoesNotContain("Identifiers;", message.Content);
-        Assert.Contains("internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n", message.Content);
-        Assert.Contains("    public required string Label { get; init; }\n", message.Content);
-        Assert.Contains("    public required int Count { get; init; }\n", message.Content);
-        Assert.Contains("    public required Money Price { get; init; }\n", message.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{\n", message.Content);
+        Assert.Contains("    public string Label { get; init; }\n", message.Content);
+        Assert.Contains("    public int Count { get; init; }\n", message.Content);
+        Assert.Contains("    public Money Price { get; init; }\n", message.Content);
         Assert.Contains("    public bool? Rush { get; init; }\n", message.Content);
-        Assert.Contains("    public required TimeSpan Span { get; init; }\n", message.Content);
-        Assert.Contains("    public required byte[] Blob { get; init; }\n", message.Content);
+        Assert.Contains("    public TimeSpan Span { get; init; }\n", message.Content);
+        Assert.Contains("    public byte[] Blob { get; init; }\n", message.Content);
         Assert.Contains("    public IReadOnlyList<string>? Tags { get; init; }\n", message.Content);
-        Assert.Contains("    public required IReadOnlyList<Guid> CopyIds { get; init; }\n", message.Content);
+        Assert.Contains("    public IReadOnlyList<Guid> CopyIds { get; init; }\n", message.Content);
+        Assert.Contains("IReadOnlyList<Guid> copyIds)", message.Content);
+        Assert.DoesNotContain("required ", message.Content);
+        Assert.DoesNotContain("sealed record", message.Content, StringComparison.Ordinal);
     }
 
     /// <summary>A hand-written message file suppresses only the generated message; the generated result still renders.</summary>
@@ -472,10 +573,10 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Empty(plan.Files);
     }
 
-    /// <summary>A use case with no inputs and no outputs renders an empty message and an empty result with no parameter list.</summary>
+    /// <summary>A use case with no inputs and no outputs renders an empty message class and an empty result class with parameterless constructors.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PlanRendersEmptyInputsAndOutputsAsEmptyRecords()
+    public void PlanRendersEmptyInputsAndOutputsAsEmptyClasses()
     {
         using var temp = ModelFixture.Prepare("small");
         AppendUseCaseMessagesTarget(temp.Path);
@@ -491,9 +592,9 @@ public sealed class UseCaseMessagesSyncTests
 
         Assert.Empty(plan.Errors);
         Assert.Equal(2, plan.Files.Count);
-        Assert.Contains("internal sealed record ListLoansQuery : IQuery<ListLoansQueryResult>;\n", plan.Files[0].Content);
+        Assert.Contains("internal sealed class ListLoansQuery : IQuery<ListLoansQueryResult>\n{\n    /// <summary>Creates a new <see cref=\"ListLoansQuery\"/>.</summary>\n    public ListLoansQuery()\n", plan.Files[0].Content);
         Assert.Contains("[MessageContract(\"lending.list-loans\", 1)]", plan.Files[0].Content);
-        Assert.Contains("internal sealed record ListLoansQueryResult;\n", plan.Files[1].Content);
+        Assert.Contains("internal sealed class ListLoansQueryResult\n{\n    /// <summary>Creates a new <see cref=\"ListLoansQueryResult\"/>.</summary>\n    public ListLoansQueryResult()\n", plan.Files[1].Content);
         Assert.DoesNotContain("using System;", plan.Files[0].Content);
         Assert.DoesNotContain("using System;", plan.Files[1].Content);
     }
@@ -519,13 +620,13 @@ public sealed class UseCaseMessagesSyncTests
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ExpireLoans", "Inputs", "ExpireLoansCommand.generated.cs"),
             plan.Files[0].AbsolutePath);
-        Assert.Contains(
-            "internal sealed record ExpireLoansCommand(\n    DateTimeOffset AsOf) : ICommand<ExpireLoansCommandResult>;\n",
-            plan.Files[0].Content);
+        Assert.Contains("internal sealed class ExpireLoansCommand : ICommand<ExpireLoansCommandResult>\n{", plan.Files[0].Content);
+        Assert.Contains("public ExpireLoansCommand(DateTimeOffset asOf)", plan.Files[0].Content);
+        Assert.Contains("public DateTimeOffset AsOf { get; init; }", plan.Files[0].Content);
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Application", "UseCases", "Module", "ExpireLoans", "Outputs", "ExpireLoansCommandResult.generated.cs"),
             plan.Files[1].AbsolutePath);
-        Assert.Contains("internal sealed record ExpireLoansCommandResult;\n", plan.Files[1].Content);
+        Assert.Contains("internal sealed class ExpireLoansCommandResult\n{\n    /// <summary>Creates a new <see cref=\"ExpireLoansCommandResult\"/>.</summary>\n    public ExpireLoansCommandResult()\n", plan.Files[1].Content);
     }
 
     /// <summary>A command that declares outputs carries its title as the result summary, not its success meaning.</summary>
@@ -545,7 +646,9 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Empty(plan.Errors);
         var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
         Assert.Contains("/// <summary>Borrow copy.</summary>", result.Content);
-        Assert.Contains("internal sealed record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommandResult\n{", result.Content);
+        Assert.Contains("public BorrowCopyCommandResult(LoanId loanId)", result.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", result.Content);
     }
 
     /// <summary>A derived use case, a use case whose kind is neither command nor query, a use case identifier with no module segment, and another record type render no file.</summary>
@@ -601,10 +704,9 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("namespace Library.Lending.Contracts.Loans.BorrowCopy.Inputs;", message.Content);
         Assert.Contains("using Library.Lending.Contracts.Loans.BorrowCopy.Outputs;", message.Content);
         Assert.Contains("[MessageContract(\"lending.borrow-copy\", 1)]", message.Content);
-        Assert.Contains(
-            "public sealed record BorrowCopyCommand(\n"
-            + "    CopyId CopyId) : ICommand<BorrowCopyCommandResult>;\n",
-            message.Content);
+        Assert.Contains("public sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{", message.Content);
+        Assert.Contains("public BorrowCopyCommand(CopyId copyId)", message.Content);
+        Assert.Contains("public CopyId CopyId { get; init; }", message.Content);
         var dispatch = plan.Files[1];
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommandDispatch.generated.cs"),
@@ -616,7 +718,9 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Outputs", "BorrowCopyCommandResult.generated.cs"),
             result.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Loans.BorrowCopy.Outputs;", result.Content);
-        Assert.Contains("public sealed record BorrowCopyCommandResult(\n    LoanId LoanId);\n", result.Content);
+        Assert.Contains("public sealed class BorrowCopyCommandResult\n{", result.Content);
+        Assert.Contains("public BorrowCopyCommandResult(LoanId loanId)", result.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", result.Content);
     }
 
     /// <summary>A use case whose via names a consuming module renders public in Contracts.</summary>
@@ -649,7 +753,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("public sealed record BorrowCopyCommand(", message.Content);
+        Assert.Contains("public sealed class BorrowCopyCommand", message.Content);
     }
 
     /// <summary>A module-internal use case without a consuming module in via renders internal in Application.</summary>
@@ -682,13 +786,13 @@ public sealed class UseCaseMessagesSyncTests
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Application", "UseCases", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("internal sealed record BorrowCopyCommand(", message.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommand", message.Content);
     }
 
-    /// <summary>The init-properties style renders a required init property per required field and an optional init property per optional field, with no parameter list or parameter documents.</summary>
+    /// <summary>A message renders as a sealed class with an explicit constructor and documented init properties, with no required modifier and no record parameter list, whatever record style was declared.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void InitPropertiesStyleRendersRequiredAndOptionalInitProperties()
+    public void MessageRendersAsSealedClassWithConstructorAndInitProperties()
     {
         var text = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.borrow-copy",
@@ -707,14 +811,23 @@ public sealed class UseCaseMessagesSyncTests
             recordStyle: "init-properties");
 
         Assert.Contains(
-            "internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
+            "internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
             + "{\n"
-            + "    /// <summary>The copy the reader borrows.</summary>\n"
-            + "    public required CopyId CopyId { get; init; }\n",
+            + "    /// <summary>Creates a new <see cref=\"BorrowCopyCommand\"/>.</summary>\n"
+            + "    /// <param name=\"copyId\">The copy the reader borrows.</param>\n"
+            + "    /// <param name=\"note\">The note recorded with the loan, if any.</param>\n"
+            + "    public BorrowCopyCommand(\n"
+            + "        CopyId copyId,\n"
+            + "        string? note)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        Note = note;\n"
+            + "    }\n",
             text);
+        Assert.Contains("    public CopyId CopyId { get; init; }\n", text);
         Assert.Contains("    public string? Note { get; init; }\n", text);
-        Assert.DoesNotContain("record BorrowCopyCommand(", text);
-        Assert.DoesNotContain("<param name=\"CopyId\">", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("required ", text);
         Assert.EndsWith("}\n", text);
 
         var result = UseCaseMessagesRenderer.RenderResultDotnet(
@@ -727,14 +840,16 @@ public sealed class UseCaseMessagesSyncTests
             visibility: "internal",
             recordStyle: "init-properties");
 
-        Assert.Contains("    public required LoanId LoanId { get; init; }\n", result);
-        Assert.DoesNotContain("record BorrowCopyCommandResult(", result);
+        Assert.Contains("internal sealed class BorrowCopyCommandResult\n{", result);
+        Assert.Contains("    public BorrowCopyCommandResult(LoanId loanId)\n", result);
+        Assert.Contains("    public LoanId LoanId { get; init; }\n", result);
+        Assert.DoesNotContain("sealed record", result, StringComparison.Ordinal);
     }
 
-    /// <summary>With no declared record style, six fields render positional and seven fields render init properties.</summary>
+    /// <summary>With no declared record style, six fields and seven fields alike render as sealed classes with explicit constructors and init properties; no field-count threshold switches the shape.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void RecordStyleAutoSwitchesToInitPropertiesAboveSixFields()
+    public void MessageShapeDoesNotSwitchAtSixFields()
     {
         UseCaseMessagesRenderer.MessageField[] Fields(int count) =>
             [.. Enumerable.Range(1, count).Select(index => new UseCaseMessagesRenderer.MessageField($"field{index}", $"Field {index}.", "string"))];
@@ -752,10 +867,14 @@ public sealed class UseCaseMessagesSyncTests
         var six = Render(6);
         var seven = Render(7);
 
-        Assert.Contains("record ListLoansQuery(\n", six);
-        Assert.DoesNotContain("{ get; init; }", six);
-        Assert.DoesNotContain("record ListLoansQuery(", seven);
-        Assert.Contains("    public required string Field7 { get; init; }\n", seven);
+        Assert.Contains("public sealed class ListLoansQuery : IQuery<ListLoansQueryResult>\n{", six);
+        Assert.Contains("public ListLoansQuery(\n        string field1,", six);
+        Assert.Contains("    public string Field1 { get; init; }", six);
+        Assert.Contains("public sealed class ListLoansQuery : IQuery<ListLoansQueryResult>\n{", seven);
+        Assert.Contains("        string field7)", seven);
+        Assert.Contains("    public string Field7 { get; init; }\n", seven);
+        Assert.DoesNotContain("sealed record", seven, StringComparison.Ordinal);
+        Assert.DoesNotContain("required ", seven);
     }
 
     /// <summary>A command that declares an idempotency key template renders a computed key property over its inputs; an unknown placeholder stays literal, and a query renders none.</summary>
@@ -777,13 +896,23 @@ public sealed class UseCaseMessagesSyncTests
             idempotencyKeyTemplate: "{copyId}");
 
         Assert.Contains(
-            "public sealed record BorrowCopyCommand(\n"
-            + "    CopyId CopyId) : ICommand<BorrowCopyCommandResult>\n"
+            "public sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
             + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"BorrowCopyCommand\"/>.</summary>\n"
+            + "    /// <param name=\"copyId\">The copy the reader borrows.</param>\n"
+            + "    public BorrowCopyCommand(CopyId copyId)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "    }\n"
+            + "\n"
+            + "    /// <summary>The copy the reader borrows.</summary>\n"
+            + "    public CopyId CopyId { get; init; }\n"
+            + "\n"
             + "    /// <summary>The idempotency key the command declares.</summary>\n"
             + "    public string IdempotencyKey => CopyId.ToString();\n"
             + "}\n",
             text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
 
         var interpolated = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.borrow-copy",
@@ -831,7 +960,8 @@ public sealed class UseCaseMessagesSyncTests
 
         Assert.Empty(plan.Errors);
         var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed record BorrowCopyCommand(\n    CopyId CopyId) : ICommand<BorrowCopyCommandResult>\n{\n", message.Content);
+        Assert.Contains("internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{\n", message.Content);
+        Assert.Contains("    public BorrowCopyCommand(CopyId copyId)\n", message.Content);
         Assert.Contains("    public string IdempotencyKey => CopyId.ToString();\n", message.Content);
     }
 
@@ -944,7 +1074,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.EndsWith(
             Path.Combine("Library.Lending", "Contracts", "Loans", "BorrowCopy", "Inputs", "BorrowCopyCommand.generated.cs"),
             message.AbsolutePath);
-        Assert.Contains("public sealed record BorrowCopyCommand(", message.Content);
+        Assert.Contains("public sealed class BorrowCopyCommand", message.Content);
         Assert.Contains(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
     }
 
@@ -971,7 +1101,7 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Contracts", "Module", "ExpireLoans", "Inputs", "ExpireLoansCommand.generated.cs"),
             message.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Module.ExpireLoans.Inputs;", message.Content);
-        Assert.Contains("public sealed record ExpireLoansCommand(", message.Content);
+        Assert.Contains("public sealed class ExpireLoansCommand", message.Content);
 
         var dispatch = plan.Files[1];
         Assert.EndsWith(
@@ -984,13 +1114,13 @@ public sealed class UseCaseMessagesSyncTests
             Path.Combine("Library.Lending", "Contracts", "Module", "ExpireLoans", "Outputs", "ExpireLoansCommandResult.generated.cs"),
             result.AbsolutePath);
         Assert.Contains("namespace Library.Lending.Contracts.Module.ExpireLoans.Outputs;", result.Content);
-        Assert.Contains("public sealed record ExpireLoansCommandResult;", result.Content);
+        Assert.Contains("public sealed class ExpireLoansCommandResult\n{", result.Content);
     }
 
-    /// <summary>An explicit positional recordStyle keeps records with more than six fields positional.</summary>
+    /// <summary>An explicit positional recordStyle above six fields renders the same sealed class with an explicit constructor and init properties.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void PositionalRecordStyleStaysPositionalAboveSixFields()
+    public void PositionalRecordStyleRendersSealedClassAboveSixFields()
     {
         var fields = Enumerable.Range(1, 8)
             .Select(index => new UseCaseMessagesRenderer.MessageField($"field{index}", $"Field {index}.", "string"))
@@ -1008,15 +1138,40 @@ public sealed class UseCaseMessagesSyncTests
             "Library.{Module}",
             recordStyle: "positional");
 
-        Assert.Contains("public sealed record ListLoansQuery(\n", text);
-        Assert.Contains("    string Field8) : IQuery<ListLoansQueryResult>;\n", text);
-        Assert.DoesNotContain("{ get; init; }", text);
+        Assert.Contains("public sealed class ListLoansQuery : IQuery<ListLoansQueryResult>\n{", text);
+        Assert.Contains("        string field8)", text);
+        Assert.Contains("    public string Field8 { get; init; }\n", text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("required ", text);
     }
 
-    /// <summary>The init-properties recordStyle combines with a computed IdempotencyKey property inside the same record body.</summary>
+    /// <summary>A use case with no stated title renders its message and result summaries from the identifier stem as spaced words, never the bare use case identifier.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
-    public void InitPropertiesStyleCombinesWithIdempotencyKey()
+    public void TitlelessUseCaseRendersStemSummaryNotBareUseCaseId()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeleteHandWrittenBorrowCopyMessage(temp.Path);
+        var record = UseCaseMessagesRecord(
+            temp.Path,
+            """{"title": "", "kind": "command", "inputs": [{"name": "copyId", "meaning": "The copy.", "type": "id", "identifies": "aggregate/lending.copy", "required": true, "origin": "caller"}], "outputs": [{"name": "loanId", "meaning": "The recorded loan.", "type": "id", "identifies": "aggregate/lending.loan"}]}""");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanAggregateRecord(temp.Path), record);
+
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "use-case-messages"));
+
+        Assert.Empty(plan.Errors);
+        var message = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
+        var result = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
+        Assert.Contains("<summary>Borrow copy.</summary>", message.Content);
+        Assert.Contains("<summary>Borrow copy.</summary>", result.Content);
+        Assert.DoesNotContain("<summary>use-case/lending.borrow-copy.</summary>", message.Content);
+        Assert.DoesNotContain("<summary>use-case/lending.borrow-copy.</summary>", result.Content);
+    }
+
+    /// <summary>The computed IdempotencyKey property sits inside the sealed class body after its constructor and init properties.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SealedClassCombinesConstructorWithIdempotencyKey()
     {
         var text = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.borrow-copy",
@@ -1036,10 +1191,21 @@ public sealed class UseCaseMessagesSyncTests
             idempotencyKeyTemplate: "{copyId}");
 
         Assert.Contains(
-            "internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
+            "internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n"
             + "{\n"
+            + "    /// <summary>Creates a new <see cref=\"BorrowCopyCommand\"/>.</summary>\n"
+            + "    /// <param name=\"copyId\">The copy the reader borrows.</param>\n"
+            + "    /// <param name=\"note\">Optional note.</param>\n"
+            + "    public BorrowCopyCommand(\n"
+            + "        CopyId copyId,\n"
+            + "        string? note)\n"
+            + "    {\n"
+            + "        CopyId = copyId;\n"
+            + "        Note = note;\n"
+            + "    }\n"
+            + "\n"
             + "    /// <summary>The copy the reader borrows.</summary>\n"
-            + "    public required CopyId CopyId { get; init; }\n"
+            + "    public CopyId CopyId { get; init; }\n"
             + "\n"
             + "    /// <summary>Optional note.</summary>\n"
             + "    public string? Note { get; init; }\n"
@@ -1048,9 +1214,10 @@ public sealed class UseCaseMessagesSyncTests
             + "    public string IdempotencyKey => CopyId.ToString();\n"
             + "}\n",
             text);
+        Assert.DoesNotContain("sealed record", text, StringComparison.Ordinal);
     }
 
-    /// <summary>Cross-module commands in Contracts emit a static dispatch factory with ForSystem overloads matching keyedness, typed tenant IDs, and init-properties; queries emit none, and hand-written files suppress generation.</summary>
+    /// <summary>Cross-module commands in Contracts emit a static dispatch factory with ForSystem overloads matching keyedness and typed tenant IDs, constructing the command through its explicit constructor; queries emit none, and hand-written files suppress generation.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void PlanEmitsStaticDispatchFactoryForCrossModuleCommands()
@@ -1091,6 +1258,8 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("using LiteBus.Messaging.Abstractions;", dispatch.Content);
         Assert.Contains("using Library.Lending.Domain.Copies.Identifiers;", dispatch.Content);
         Assert.Contains("[GeneratedCode(\"LiteSpec.Cli\", \"7.0.0\")]", dispatch.Content);
+        Assert.Contains("/// <implements>use-case/lending.borrow-copy#inputs</implements>", dispatch.Content);
+        Assert.Contains("/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>", dispatch.Content);
         Assert.Contains("public static class BorrowCopyCommandDispatch", dispatch.Content);
         Assert.Contains(
             "    public static (BorrowCopyCommand Command, CommandMediationSettings Settings) ForSystem(\n"
@@ -1104,7 +1273,7 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("[nameof(SuppliedIdempotencyKey)] = new SuppliedIdempotencyKey(idempotencyKey),", dispatch.Content);
         Assert.Contains("var command = new BorrowCopyCommand(\n            copyId,\n            note);", dispatch.Content);
 
-        // Typed TenantId + init-properties + unkeyed command
+        // Typed TenantId + unkeyed command
         var contractsInitText = UseCaseMessagesRenderer.RenderDispatchDotnet(
             "BorrowCopyCommand",
             [
@@ -1200,7 +1369,8 @@ public sealed class UseCaseMessagesSyncTests
             "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
             "Library.{Module}",
             actingAccountMarker: "IActingAccountCommand");
-        Assert.Contains("    Guid ActingAccountId,\n    string? Note) : ICommand<BorrowCopyCommandResult>, IActingAccountCommand;\n", marked);
+        Assert.Contains("public sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountCommand\n{", marked);
+        Assert.Contains("    public BorrowCopyCommand(\n        Guid actingAccountId,\n        string? note)\n", marked);
 
         var unmarked = UseCaseMessagesRenderer.RenderMessageDotnet(
             "use-case/lending.borrow-copy",
@@ -1213,7 +1383,8 @@ public sealed class UseCaseMessagesSyncTests
             "Library.Lending.Application.UseCases.Loans.BorrowCopy.Outputs",
             "Library.{Module}");
         Assert.DoesNotContain("IActingAccount", unmarked);
-        Assert.Contains("    Guid ActingAccountId,\n    string? Note) : ICommand<BorrowCopyCommandResult>;\n", unmarked);
+        Assert.Contains("public sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>\n{", unmarked);
+        Assert.Contains("    public BorrowCopyCommand(\n        Guid actingAccountId,\n        string? note)\n", unmarked);
     }
 
     /// <summary>The plan marks no message with an acting-account marker: a command and a query declaring a verified-claim input keep the claim property and implement no marker interface.</summary>
@@ -1335,10 +1506,12 @@ public sealed class UseCaseMessagesSyncTests
         Assert.Contains("public static class BorrowCopyCommandDispatch", dispatch.Content);
         Assert.Contains("ForSystem(", dispatch.Content);
         var noneResult = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("public sealed record BorrowCopyCommandResult;\n", noneResult.Content);
+        Assert.Contains("public sealed class BorrowCopyCommandResult\n{", noneResult.Content);
         Assert.DoesNotContain("LoanId", noneResult.Content);
         var omittedResult = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommandResult.generated.cs", StringComparison.Ordinal));
-        Assert.Contains("internal sealed record ExtendLoanCommandResult(\n    LoanId LoanId);\n", omittedResult.Content);
+        Assert.Contains("internal sealed class ExtendLoanCommandResult\n{", omittedResult.Content);
+        Assert.Contains("public ExtendLoanCommandResult(LoanId loanId)", omittedResult.Content);
+        Assert.Contains("public LoanId LoanId { get; init; }", omittedResult.Content);
     }
 
     /// <summary>The plan records a suppressed audit entry for a hand-written message, and suppression bypass renders the message through it with a generated audit entry instead.</summary>
@@ -1569,7 +1742,9 @@ public sealed class UseCaseMessagesSyncTests
         var context = ContextLoadersRenderer.RenderContextDotnet(spec);
         var loader = ContextLoadersRenderer.RenderContextLoaderDotnet(spec);
 
-        Assert.Contains("internal sealed record BorrowCopyContext(Copy Copy);", context);
+        Assert.Contains("internal sealed class BorrowCopyContext\n{", context);
+        Assert.Contains("public BorrowCopyContext(Copy copy)", context);
+        Assert.Contains("public Copy Copy { get; init; }", context);
         Assert.Contains("using Library.Lending.Domain.Copies;", context);
         Assert.Contains("<implements>use-case/lending.borrow-copy#context</implements>", context);
         Assert.DoesNotContain("partial", context);
@@ -1601,7 +1776,9 @@ public sealed class UseCaseMessagesSyncTests
         var loader = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyContextLoader.generated.cs", StringComparison.Ordinal));
         Assert.Contains("Application/UseCases/Loans/BorrowCopy/BorrowCopyContext.generated.cs", context.AbsolutePath.Replace('\\', '/'));
         Assert.Contains("Application/UseCases/Loans/BorrowCopy/BorrowCopyContextLoader.generated.cs", loader.AbsolutePath.Replace('\\', '/'));
-        Assert.Contains("internal sealed record BorrowCopyContext(Copy Copy);", context.Content);
+        Assert.Contains("internal sealed class BorrowCopyContext\n{", context.Content);
+        Assert.Contains("public BorrowCopyContext(Copy copy)", context.Content);
+        Assert.Contains("public Copy Copy { get; init; }", context.Content);
         Assert.Contains("using Library.Lending.Domain.Copies;", context.Content);
         Assert.Contains("IMessageContextLoader<BorrowCopyCommand, BorrowCopyContext>", loader.Content);
         Assert.Contains("message.CopyId", loader.Content);
@@ -2052,8 +2229,8 @@ public sealed class UseCaseMessagesSyncTests
 
         Assert.Contains("using Library.Platform.Access.Contracts;", rendered);
         Assert.Contains("using Library.Kernel.Domain;", rendered);
-        Assert.Contains("internal sealed record BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountCommand", rendered);
-        Assert.Contains("    Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", rendered);
+        Assert.Contains("internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>, IActingAccountCommand", rendered);
+        Assert.Contains("    /// <summary>The acting account.</summary>\n    Guid IActingAccountMessage.ActingAccountGuid => ActingAccountId.Value;", rendered);
     }
 
     /// <summary>A cross-module message emitted into a separate Contracts project carries no acting-account marker and no Platform reference.</summary>
@@ -2094,13 +2271,13 @@ public sealed class UseCaseMessagesSyncTests
         var contractsMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommand.generated.cs", StringComparison.Ordinal));
         Assert.Contains("Library.Lending.Contracts", contractsMessage.AbsolutePath);
         Assert.DoesNotContain("Library.Platform", contractsMessage.Content);
-        Assert.Contains("public sealed record BorrowCopyCommand(", contractsMessage.Content);
+        Assert.Contains("public sealed class BorrowCopyCommand", contractsMessage.Content);
         Assert.DoesNotContain("IActingAccount", contractsMessage.Content);
         Assert.DoesNotContain("ActingAccountGuid", contractsMessage.Content);
 
         var internalMessage = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ExtendLoanCommand.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("Library.Platform", internalMessage.Content);
-        Assert.Contains("internal sealed record ExtendLoanCommand(", internalMessage.Content);
+        Assert.Contains("internal sealed class ExtendLoanCommand", internalMessage.Content);
         Assert.DoesNotContain("IActingAccount", internalMessage.Content);
     }
 
@@ -2150,7 +2327,9 @@ public sealed class UseCaseMessagesSyncTests
         Assert.DoesNotContain("Library.Spending", message.Content);
         Assert.DoesNotContain("Library.Tenancy", message.Content);
         Assert.DoesNotContain("Identifiers;", message.Content);
-        Assert.Contains("Guid ExpenseId,\n    Guid? WorkspaceId) : ICommand<BorrowCopyCommandResult>;", message.Content);
+        Assert.Contains("public BorrowCopyCommand(\n        Guid expenseId,\n        Guid? workspaceId)\n", message.Content);
+        Assert.Contains("public Guid ExpenseId { get; init; }", message.Content);
+        Assert.Contains("public Guid? WorkspaceId { get; init; }", message.Content);
 
         var dispatch = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("BorrowCopyCommandDispatch.generated.cs", StringComparison.Ordinal));
         Assert.DoesNotContain("Library.Spending", dispatch.Content);
@@ -2244,7 +2423,9 @@ public sealed class UseCaseMessagesSyncTests
             entry.RecordId == "use-case/lending.borrow-copy"
             && entry.TargetPath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal)
             && entry.Status == "shape-refused"
-            && entry.Trigger == "shape-gate");
+            && entry.Trigger == "shape-gate"
+            && entry.Reason is not null
+            && entry.Reason.Contains("without a constructor", StringComparison.Ordinal));
         Assert.DoesNotContain(report.Suppressed, pair =>
             pair.RecordId == "use-case/lending.borrow-copy"
             && pair.GeneratedPath.EndsWith("BorrowCopyCommandResult.generated.cs", StringComparison.Ordinal));

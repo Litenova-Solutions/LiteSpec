@@ -23,7 +23,10 @@ using __NAMESPACE__.Health.Ports.CheckInSender;
 
 namespace __NAMESPACE__.Health;
 
-/// <summary>The generated module wiring of the health module: its service registrations, LiteBus mediation pipeline, and startup producer verification.</summary>
+/// <summary>The generated module wiring of the health module: its service registrations, LiteBus mediation pipeline, and startup
+/// producer verification.</summary>
+/// <implements>module/health#wiring</implements>
+/// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 public static class HealthModuleWiring
 {
     /// <summary>Inbound integration event type names that originate from external systems rather than local producers.</summary>
@@ -31,7 +34,8 @@ public static class HealthModuleWiring
     {
     };
 
-    /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and startup event-producer verification for the module.</summary>
+    /// <summary>Configures LiteBus commands, queries, events, recurring jobs, refusals, outbox wiring, and
+    /// startup event-producer verification for the module.</summary>
     /// <param name="liteBus">The LiteBus builder.</param>
     /// <returns>The LiteBus builder.</returns>
     public static ILiteBusBuilder ConfigureGeneratedLiteBus(this ILiteBusBuilder liteBus)
@@ -61,7 +65,8 @@ public static class HealthModuleWiring
         return liteBus;
     }
 
-    /// <summary>Asserts at host composition startup that every registered reaction handler's subscribed event in this module has a registered producer or outbound outbox decision in the composed host.</summary>
+    /// <summary>Asserts at host composition startup that every registered reaction handler's subscribed event
+    /// in this module has a registered producer or outbound outbox decision in the composed host.</summary>
     /// <param name="composition">The composed LiteBus model across all modules.</param>
     public static void VerifyEventProducers(ICompositionModel composition)
     {
@@ -173,12 +178,15 @@ public static class HealthModuleWiring
             if (!hasProducer)
             {
                 throw new InvalidOperationException(
-                    $"Reaction handler '{handler.HandlerType.FullName}' subscribes to event '{subscribedFullName}', which has no registered producer or outbox contract in the composed host.");
+                    $"Reaction handler '{handler.HandlerType.FullName}' subscribes to event '{subscribedFullName}', " +
+                    "which has no registered producer or outbox contract in the composed host."
             }
         }
     }
 
-    /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model readers, domain services, and translators, its marked options validated on start, and its outbox harvest and refusal problem catalog entries.</summary>
+    /// <summary>Registers every generated service of the module: its repositories, port adapters, read-model
+    /// readers, domain services, and translators, its marked options validated on start, and its outbox
+    /// harvest and refusal problem catalog entries.</summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The service collection.</returns>
     public static IServiceCollection AddHealthGeneratedServices(this IServiceCollection services)

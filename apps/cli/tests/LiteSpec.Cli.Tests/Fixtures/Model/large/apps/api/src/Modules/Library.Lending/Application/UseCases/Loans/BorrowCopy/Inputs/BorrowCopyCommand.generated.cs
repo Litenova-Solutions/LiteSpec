@@ -11,10 +11,24 @@ using LiteBus.Messaging.Abstractions;
 namespace Library.Lending.Application.UseCases.Loans.BorrowCopy.Inputs;
 
 /// <summary>Borrow copy.</summary>
-/// <param name="CopyId">The copy the reader borrows.</param>
-/// <param name="ReaderId">The signed-in reader borrowing the copy, read from verified claims.</param>
 /// <implements>use-case/lending.borrow-copy#inputs</implements>
 [MessageContract("lending.borrow-copy", 1)]
-internal sealed record BorrowCopyCommand(
-    CopyId CopyId,
-    ReaderId? ReaderId) : ICommand<BorrowCopyCommandResult>;
+internal sealed class BorrowCopyCommand : ICommand<BorrowCopyCommandResult>
+{
+    /// <summary>Creates a new <see cref="BorrowCopyCommand"/>.</summary>
+    /// <param name="copyId">The copy the reader borrows.</param>
+    /// <param name="readerId">The signed-in reader borrowing the copy, read from verified claims.</param>
+    public BorrowCopyCommand(
+        CopyId copyId,
+        ReaderId? readerId)
+    {
+        CopyId = copyId;
+        ReaderId = readerId;
+    }
+
+    /// <summary>The copy the reader borrows.</summary>
+    public CopyId CopyId { get; init; }
+
+    /// <summary>The signed-in reader borrowing the copy, read from verified claims.</summary>
+    public ReaderId? ReaderId { get; init; }
+}

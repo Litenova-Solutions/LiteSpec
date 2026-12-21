@@ -9,12 +9,20 @@ using __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Outpu
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.RecordCheckIn.Inputs;
 
 /// <summary>Record Check-in.</summary>
-/// <param name="Note">The note recorded with the check-in, if any.</param>
 /// <implements>use-case/health.record-check-in#inputs</implements>
 [MessageContract("health.record-check-in", 1)]
-internal sealed record RecordCheckInCommand(
-    string? Note) : ICommand<RecordCheckInCommandResult>
+internal sealed class RecordCheckInCommand : ICommand<RecordCheckInCommandResult>
 {
+    /// <summary>Creates a new <see cref="RecordCheckInCommand"/>.</summary>
+    /// <param name="note">The note recorded with the check-in, if any.</param>
+    public RecordCheckInCommand(string? note)
+    {
+        Note = note;
+    }
+
+    /// <summary>The note recorded with the check-in, if any.</summary>
+    public string? Note { get; init; }
+
     /// <summary>The idempotency key the command declares.</summary>
     public string IdempotencyKey => $"{{checkInId}}";
 }

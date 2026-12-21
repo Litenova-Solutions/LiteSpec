@@ -10,8 +10,17 @@ using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 namespace TodoReference.Tasks.Application.UseCases.TodoLists.ReadPublicTodoSummary.Inputs;
 
 /// <summary>Read Public Todo Summary.</summary>
-/// <param name="TodoListId">The public todo list identifier.</param>
 /// <implements>use-case/tasks.read-public-todo-summary#inputs</implements>
 [MessageContract("tasks.read-public-todo-summary", 1)]
-internal sealed record ReadPublicTodoSummaryQuery(
-    TodoListId TodoListId) : IQuery<ReadPublicTodoSummaryQueryResult>;
+internal sealed class ReadPublicTodoSummaryQuery : IQuery<ReadPublicTodoSummaryQueryResult>
+{
+    /// <summary>Creates a new <see cref="ReadPublicTodoSummaryQuery"/>.</summary>
+    /// <param name="todoListId">The public todo list identifier.</param>
+    public ReadPublicTodoSummaryQuery(TodoListId todoListId)
+    {
+        TodoListId = todoListId;
+    }
+
+    /// <summary>The public todo list identifier.</summary>
+    public TodoListId TodoListId { get; init; }
+}

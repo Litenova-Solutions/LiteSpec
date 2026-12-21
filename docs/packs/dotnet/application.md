@@ -48,7 +48,7 @@ An Application use-case folder holds the message, the result, the handler, the v
 
 An ordinary single-aggregate command or query carries no boilerplate `{UseCase}Context` and `{UseCase}ContextLoader` pair just to move repository reads out of the handler; the handler injects its repositories or readers directly instead. Legacy shared `Application/Contexts/` folders are retired and forbidden (`code-placement-drift`), and repository-bag interfaces stay forbidden.
 
-An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds pure inbound command-to-domain-input mapping and outbound result projections. Flat message and result sub-types beside the handler, nested DTO records inside messages and results, behavior or services inside `Inputs/` or `Outputs/` records (`LS3009`), unrecognized Application types (`LS5017`), and invented flat helpers are not allowed: every part lives in `Inputs/` or `Outputs/`.
+An optional `{Message}Parser` with its `Parsed{UseCase}` shape turns raw primitives into Domain values beside the handler, and an optional `{UseCase}Mappings` class holds pure inbound command-to-domain-input mapping and outbound result projections. Flat message and result sub-types beside the handler, nested types inside messages and results, behavior or services inside `Inputs/` or `Outputs/` pure data types (`LS3009`), unrecognized Application types (`LS5017`), and invented flat helpers are not allowed: every part lives in `Inputs/` or `Outputs/` as a standalone top-level `sealed class` data carrier with an explicit constructor and `{ get; init; }` properties and zero nested types.
 
 Complex sub-types of the message and the parsed shape live in an `Inputs/` subfolder with one top-level type per file and namespaces ending in `.Inputs`, and complex sub-types of the result live in an `Outputs/` subfolder with one top-level type per file and namespaces ending in `.Outputs`, each subfolder created only when it holds a part. Each holds files only until past 10 files, when one level of concept subfolders groups them further.
 
@@ -58,7 +58,7 @@ In Claimwick, the list-expenses result item lives as one file in the use-case `O
 
 ### Parse Raw Input Beside the Handler
 
-A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser completely owns raw primitive conversion into the `Parsed{UseCase}` shape (with complex sub-types in `Inputs/`), and the handler reads `IParsedMessage<TParsed>` without re-parsing raw text. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
+A message that carries raw primitives the handler must not parse itself carries an optional parser beside the message: `ICommandParser<TCommand, TParsed>` for a command and `IQueryParser<TQuery, TParsed>` for a query, each checked as an `IMessageParser<TMessage, TParsed>` implementation. The parser completely owns raw primitive conversion into the `Parsed{UseCase}` shape as a standalone top-level `sealed class` pure data type with an explicit constructor and `{ get; init; }` properties carrying `<implements>{useCaseId}#parsed</implements>` (with complex sub-types as standalone top-level files in `Inputs/`), and the handler reads `IParsedMessage<TParsed>` without re-parsing raw text. The parser is strictly pure and structural: zero repositories, read contexts, mediators, rulebooks, or ports, and no invariant decisions. A message that needs no parsing carries no parser.
 
 ```csharp
 internal sealed class ListExpensesQueryParser
@@ -172,8 +172,24 @@ A command handler changes its aggregate and returns; it dispatches nothing. The 
 
 ```csharp
 // Claimwick.Spending.Contracts/Expenses/Events/ExpenseReimbursedModuleEvent.generated.cs
-public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeId EmployeeId, Money Amount, DateTimeOffset ReimbursedAt)
+public sealed class ExpenseReimbursedModuleEvent
 {
+    public ExpenseReimbursedModuleEvent(ExpenseId expenseId, EmployeeId employeeId, Money amount, DateTimeOffset reimbursedAt)
+    {
+        ExpenseId = expenseId;
+        EmployeeId = employeeId;
+        Amount = amount;
+        ReimbursedAt = reimbursedAt;
+    }
+
+    public ExpenseId ExpenseId { get; init; }
+
+    public EmployeeId EmployeeId { get; init; }
+
+    public Money Amount { get; init; }
+
+    public DateTimeOffset ReimbursedAt { get; init; }
+
     public static ExpenseReimbursedModuleEvent From(ExpenseReimbursedDomainEvent fact) =>
         new(fact.ExpenseId, fact.EmployeeId, fact.Amount, fact.ReimbursedAt);
 }
@@ -329,8 +345,24 @@ A use case whose record declares `consistency: atomic` over several aggregates i
 outbox.StageCollectedEvents();
 
 // Claimwick.Spending.Contracts/Expenses/Events/ExpenseReimbursedModuleEvent.generated.cs: built from its domain event alone.
-public sealed record ExpenseReimbursedModuleEvent(ExpenseId ExpenseId, EmployeeId EmployeeId, Money Amount, DateTimeOffset ReimbursedAt)
+public sealed class ExpenseReimbursedModuleEvent
 {
+    public ExpenseReimbursedModuleEvent(ExpenseId expenseId, EmployeeId employeeId, Money amount, DateTimeOffset reimbursedAt)
+    {
+        ExpenseId = expenseId;
+        EmployeeId = employeeId;
+        Amount = amount;
+        ReimbursedAt = reimbursedAt;
+    }
+
+    public ExpenseId ExpenseId { get; init; }
+
+    public EmployeeId EmployeeId { get; init; }
+
+    public Money Amount { get; init; }
+
+    public DateTimeOffset ReimbursedAt { get; init; }
+
     public static ExpenseReimbursedModuleEvent From(ExpenseReimbursedDomainEvent fact) =>
         new(fact.ExpenseId, fact.EmployeeId, fact.Amount, fact.ReimbursedAt);
 }
@@ -435,9 +467,9 @@ The settings carry the identity the nested command runs as, so its access check 
 
 **Applies to:** artifact: use-case
 
-**Statement:** A use case MUST keep only sealed generated files and their allowed hand-written companions at its root: `{Message}Handler.generated.cs` plus `{Message}Handler.cs` only when the record sets `customHandler: true`, `{Message}Validator.generated.cs` plus optional `{Message}Validator.cs` cross-field pair, strictly optional `{UseCase}Context.generated.cs` and `{UseCase}ContextLoader.generated.cs` only for a snapshot shared across two or more pipeline stages or a complex multi-aggregate or cross-module snapshot, never as boilerplate for an ordinary single-aggregate use case, and optional `*Mappings.cs` and `*Parser.cs`, placing its top-level message and input sub-types in `Inputs/`, its top-level result and output sub-types in `Outputs/`, and its pipeline definitions (including the hold definition) in `Definitions/`, with one top-level type per file, no nested DTO records, and each subfolder created only when it holds a part.
+**Statement:** A use case MUST keep only sealed generated files and their allowed hand-written companions at its root: `{Message}Handler.generated.cs` plus `{Message}Handler.cs` only when the record sets `customHandler: true`, `{Message}Validator.generated.cs` plus optional `{Message}Validator.cs` cross-field pair, strictly optional `{UseCase}Context.generated.cs` and `{UseCase}ContextLoader.generated.cs` only for a snapshot shared across two or more pipeline stages or a complex multi-aggregate or cross-module snapshot, never as boilerplate for an ordinary single-aggregate use case, and optional `*Mappings.cs` and `*Parser.cs`, placing its top-level message and input sub-types in `Inputs/`, its top-level result and output sub-types in `Outputs/`, and its pipeline definitions (including the hold definition) in `Definitions/` as standalone top-level `sealed class` pure data types with explicit constructors and `{ get; init; }` properties, with one top-level type per file, zero nested types, and each subfolder created only when it holds a part.
 
-**Rationale:** A nested record hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Inputs`, `.Outputs`, and `.Definitions` namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time. The top-level message and result live with their parts so each `Inputs/` and `Outputs/` folder shows the complete input and output contract of its use case.
+**Rationale:** A nested type hides a type the reviewer never opens: the message file grows while the sub-type answers to no record of its own. One file per type puts each sub-type where the use-case layout says it lives, and the `.Inputs`, `.Outputs`, and `.Definitions` namespaces mirror the folders holding them. The closed set of part subfolders keeps every use-case folder shaped alike, so a reviewer finds the definitions and the sub-types in the same place each time. The top-level message and result live with their parts so each `Inputs/` and `Outputs/` folder shows the complete input and output contract of its use case.
 
 The `{UseCase}Context` and `{UseCase}ContextLoader` pair is strictly optional, reserved for a snapshot shared across two or more pipeline stages or a complex multi-aggregate or cross-module snapshot that keeps the handler on its write transition. An ordinary single-aggregate use case carries no pair and its handler injects repositories or readers directly. Any justified pair lives in its single use-case folder (`Application/UseCases/{Segment}/{Stem}/`), and a legacy shared `Application/Contexts/` folder is retired and forbidden (`code-placement-drift`).
 
@@ -450,7 +482,7 @@ Application/UseCases/Expenses/ReimburseExpense/Definitions/ReimburseExpenseComma
 
 The result item declares namespace `Claimwick.Spending.Application.UseCases.Expenses.ListExpenses.Outputs`, and each definition declares the matching `.Definitions` namespace.
 
-**Checked by:** `dotnet build` reports `LS3009` for a message part record under `Inputs/` or `Outputs/` that declares behavior or injects services, and `LS5017` for a type in Application without a recognized role suffix or exempt folder.
+**Checked by:** `dotnet build` reports `LS3009` for a pure data type under `Inputs/` or `Outputs/`, whether a `sealed class` or a record, that declares behavior or injects services, since a message part is a pure data type and never a service, and `LS5017` for a type in Application without a recognized role suffix or exempt folder.
 
 ### Declare Each Pipeline Position Beside Its Message
 
@@ -540,7 +572,7 @@ public ApproveExpenseCommandHandler(IExpenseRepository expenseRepository, IExecu
 
 **Applies to:** artifact: command-handler, query-handler
 
-**Statement:** A use case that parses raw primitives into Domain values MUST carry a `{Message}Parser` beside its handler implementing `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` with the parsed shape in `Parsed{UseCase}`, owning all raw primitive conversion so the handler reads `IParsedMessage<TParsed>` without re-parsing raw text, keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports with no invariant decisions, and a message carrying only typed values or primitives that need no conversion carries no parser.
+**Statement:** A use case that parses raw primitives into Domain values MUST carry a `{Message}Parser` beside its handler implementing `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` with the parsed shape in the standalone top-level `sealed class` pure data type `Parsed{UseCase}` carrying `<implements>{useCaseId}#parsed</implements>`, owning all raw primitive conversion so the handler reads `IParsedMessage<TParsed>` without re-parsing raw text, keeping the parser free of repositories, read contexts, mediators, rulebooks, and ports with no invariant decisions, and a message carrying only typed values or primitives that need no conversion carries no parser.
 
 **Rationale:** Raw strings, page tokens, and filter text are structural concerns: owning their conversion completely in `ICommandParser<TCommand, TParsed>` or `IQueryParser<TQuery, TParsed>` keeps handlers reading typed `IParsedMessage<TParsed>` values instead of re-parsing raw text. A parser that reads a store or calls a port judges state the record left to Domain, and a parsing rule copied per caller drifts the way a copied domain rule does.
 

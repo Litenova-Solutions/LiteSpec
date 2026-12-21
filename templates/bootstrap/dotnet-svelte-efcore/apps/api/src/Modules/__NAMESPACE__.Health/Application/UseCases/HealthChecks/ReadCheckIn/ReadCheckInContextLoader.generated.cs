@@ -12,6 +12,12 @@ using __NAMESPACE__.Health.Domain.HealthChecks;
 namespace __NAMESPACE__.Health.Application.UseCases.HealthChecks.ReadCheckIn;
 
 /// <summary>Loads the read-only ReadCheckInContext of Read Check-in at PreStage.ContextLoad, after holds and parsing.</summary>
+/// <remarks>
+/// LiteBus discovers this loader when its scanner registers every
+/// IMessageContextLoader implementation in the application assemblies, so no
+/// explicit registration call is required. It runs at PreStage.ContextLoad,
+/// after holds and parsing, and hands its context to the handler.
+/// </remarks>
 /// <implements>use-case/health.read-check-in#context</implements>
 internal sealed class ReadCheckInContextLoader : IMessageContextLoader<ReadCheckInQuery, ReadCheckInContext>
 {

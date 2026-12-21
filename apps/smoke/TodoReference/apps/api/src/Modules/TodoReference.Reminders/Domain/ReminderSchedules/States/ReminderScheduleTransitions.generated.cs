@@ -8,7 +8,8 @@ using System.Collections.Generic;
 namespace TodoReference.Reminders.Domain.ReminderSchedules.States;
 
 /// <summary>The transition matrix of one reminder-schedule.</summary>
-public static class ReminderScheduleTransitions
+/// <implements>aggregate/reminders.reminder-schedule#transitions</implements>
+internal static class ReminderScheduleTransitions
 {
 
     /// <summary>Every declared state code of the reminder-schedule aggregate, in declaration order.</summary>

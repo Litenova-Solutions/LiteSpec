@@ -10,14 +10,27 @@ using TodoReference.Reminders.Application.UseCases.ReminderSchedules.ScheduleRem
 namespace TodoReference.Reminders.Application.UseCases.ReminderSchedules.ScheduleReminder.Inputs;
 
 /// <summary>Schedule Reminder.</summary>
-/// <param name="TodoItemId">The todo item identifier from the Tasks integration event.</param>
-/// <param name="RemindAt">The scheduled UTC reminder timestamp.</param>
 /// <implements>use-case/reminders.schedule-reminder#inputs</implements>
 [MessageContract("reminders.schedule-reminder", 1)]
-internal sealed record ScheduleReminderCommand(
-    Guid TodoItemId,
-    DateTimeOffset RemindAt) : ICommand<ScheduleReminderCommandResult>
+internal sealed class ScheduleReminderCommand : ICommand<ScheduleReminderCommandResult>
 {
+    /// <summary>Creates a new <see cref="ScheduleReminderCommand"/>.</summary>
+    /// <param name="todoItemId">The todo item identifier from the Tasks integration event.</param>
+    /// <param name="remindAt">The scheduled UTC reminder timestamp.</param>
+    public ScheduleReminderCommand(
+        Guid todoItemId,
+        DateTimeOffset remindAt)
+    {
+        TodoItemId = todoItemId;
+        RemindAt = remindAt;
+    }
+
+    /// <summary>The todo item identifier from the Tasks integration event.</summary>
+    public Guid TodoItemId { get; init; }
+
+    /// <summary>The scheduled UTC reminder timestamp.</summary>
+    public DateTimeOffset RemindAt { get; init; }
+
     /// <summary>The idempotency key the command declares.</summary>
     public string IdempotencyKey => $"reminder-{TodoItemId}";
 }

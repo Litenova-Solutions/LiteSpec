@@ -11,8 +11,8 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Style;
 
-/// <summary>LS3003: a C# file holds one primary top-level type and takes its name.</summary>
-/// <remarks>LS3003 also checks generated sync files, so this analyzer opts into generated code analysis instead of inheriting the generated-code skip from <see cref="LayerAnalyzer"/>.</remarks>
+/// <summary>LS3003: a C# file holds one primary top-level type and takes its name, and a generated sync file holds no nested type.</summary>
+/// <remarks>LS3003 also checks generated sync files, so this analyzer opts into generated code analysis instead of inheriting the generated-code skip from <see cref="LayerAnalyzer"/>. Any nested type declaration inside a generated sync file reports, so each hoisted payload, row, and contract type takes its own top-level file.</remarks>
 /// <follows>litespec/packs/dotnet/naming#match-c-files-and-primary-types</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
@@ -51,9 +51,9 @@ public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
         context.RegisterSyntaxTreeAction(tree => Analyze(tree, scope));
     }
 
-    /// <summary>Analyzes the void.</summary>
+    /// <summary>Checks one file against LS3003: reports nested types in a generated sync file and a top-level type whose name differs from its file stem.</summary>
     /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
-    /// <param name="scope">Whether the rule applies to each file.</param>
+    /// <param name="scope">The file scope that resolves each tree to its architecture layer.</param>
     private static void Analyze(SyntaxTreeAnalysisContext context, FileScope scope)
     {
         var displayName = Path.GetFileName(context.Tree.FilePath);
@@ -78,6 +78,11 @@ public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
         if (!scope.AppliesTo(context.Tree) && !AppliesToGeneratedSyncFile(context, scope))
         {
             return;
+        }
+
+        if (IsGeneratedSyncFile(context.Tree.FilePath))
+        {
+            ReportNestedTypes(context, root, displayName);
         }
 
         var expected = ExpectedTypeName(displayName);
@@ -143,6 +148,36 @@ public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
         for (var i = 1; i < found.Count; i++)
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS3003, found[i].Location, found[i].Name, display));
+        }
+    }
+
+    /// <summary>Reports every type declared inside another type in a generated sync file.</summary>
+    /// <remarks>Nested types stay allowed in hand-written files, where a private companion shape keeps its owner. A generated sync file hoists every payload, row, and contract type to its own top-level file, so any nested declaration reports.</remarks>
+    /// <param name="context">The analysis context supplied by the analyzer host for the current element or compilation.</param>
+    /// <param name="root">The compilation unit under inspection.</param>
+    /// <param name="displayName">The file name of the tree under inspection, as the diagnostic message states it.</param>
+    private static void ReportNestedTypes(SyntaxTreeAnalysisContext context, CompilationUnitSyntax root, string displayName)
+    {
+        foreach (var node in root.DescendantNodes())
+        {
+            var identifier = default(SyntaxToken);
+            if (node is BaseTypeDeclarationSyntax typeDeclaration && node.Parent is TypeDeclarationSyntax)
+            {
+                identifier = typeDeclaration.Identifier;
+            }
+            else if (node is DelegateDeclarationSyntax delegateDeclaration && node.Parent is TypeDeclarationSyntax)
+            {
+                identifier = delegateDeclaration.Identifier;
+            }
+            else
+            {
+                continue;
+            }
+
+            if (!identifier.IsMissing)
+            {
+                context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS3003, identifier.GetLocation(), identifier.ValueText, displayName));
+            }
         }
     }
 
@@ -282,17 +317,17 @@ public sealed class FileTypeNameAnalyzer : DiagnosticAnalyzer
         return false;
     }
 
-    /// <summary>Counts the int.</summary>
-    /// <param name="parameters">The parameters supplied for the check, or null when the compilation does not provide it.</param>
-    /// <returns>The int.</returns>
+    /// <summary>Returns the number of type parameters in a type parameter list, or zero when the list is absent.</summary>
+    /// <param name="parameters">The type parameter list of the type or delegate under inspection, or null when the declaration carries no type parameters.</param>
+    /// <returns>The parameter count, or zero for a null list.</returns>
     private static int Count(TypeParameterListSyntax? parameters) =>
         parameters is null ? 0 : parameters.Parameters.Count;
 
-    /// <summary>Returns true when the already-seen condition holds; otherwise false.</summary>
-    /// <param name="found">The grants collected so far, by use-case identifier.</param>
-    /// <param name="name">The name to convert or match.</param>
-    /// <param name="arity">The generic arity of the type name.</param>
-    /// <returns>True when the already-seen condition holds; otherwise false.</returns>
+    /// <summary>Returns true when a top-level type with the same name and generic arity was already collected for the file; otherwise false.</summary>
+    /// <param name="found">The top-level type names, arities, and locations collected so far for the file.</param>
+    /// <param name="name">The declared identifier of the top-level type or delegate under inspection.</param>
+    /// <param name="arity">The number of type parameters on the declaration under inspection.</param>
+    /// <returns>True when an earlier collected type carries the same name and arity; otherwise false.</returns>
     private static bool AlreadySeen(List<(string Name, int Arity, Location Location)> found, string name, int arity)
     {
         foreach (var seen in found)

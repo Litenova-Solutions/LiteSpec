@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace TodoReference.Tasks.Domain.TodoLists.States;
 
 /// <summary>The lifecycle states of one todo-list.</summary>
+/// <implements>aggregate/tasks.todo-list#state</implements>
 internal abstract record TodoListState
 {
     /// <summary>The stable code the store carries for the state.</summary>

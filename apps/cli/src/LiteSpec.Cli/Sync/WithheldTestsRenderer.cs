@@ -21,7 +21,7 @@ namespace LiteSpec.Cli.Sync;
 ///     Every generated assertion uses AwesomeAssertions inside an
 ///     <c>AssertionScope</c>. Each primary type stands in its own generated file
 ///     in the module folder (or the Platform folder) of the withheld tests
-///     project, so the row record of one file is a top-level type the sibling
+///     project, so the row class of one file is a top-level type the sibling
 ///     data and test files name directly and no generated file stands at the
 ///     project root.
 /// </summary>
@@ -65,7 +65,7 @@ static class WithheldTestsRenderer
 
     /// <summary>One case column besides the cited rule: its record key, its row property name, its value kind and whether a case may hold null for it.</summary>
     /// <param name="Name">The column key as written in the withheld file.</param>
-    /// <param name="PropertyName">The sanitized PascalCase property name on the row record.</param>
+    /// <param name="PropertyName">The sanitized PascalCase property name on the row class.</param>
     /// <param name="Kind">How the column values read.</param>
     /// <param name="Nullable">Whether some case holds null for the column, omits it, or every case holds null.</param>
     private sealed record Column(string Name, string PropertyName, ColumnKind Kind, bool Nullable);
@@ -93,14 +93,14 @@ static class WithheldTestsRenderer
     /// <summary>
     ///     Renders the withheld proof tests as one generated file per primary type
     ///     in the target namespace: the <c>WithheldProofData</c> file holding the
-    ///     generated <c>ExpectedRuleIds</c> list, one top-level row record file,
+    ///     generated <c>ExpectedRuleIds</c> list, one top-level row class file,
     ///     one typed data file and one theory test file per withheld file in file
     ///     name order, and the completeness guard file that holds the generated
     ///     data to that list. Each per-file triple renders into the folder its
     ///     withheld-relative path names in PascalCase (the module folder, or the
     ///     Platform folder for a platform path), and the two cross-file files
     ///     render into the Platform folder, so no generated file stands at the
-    ///     withheld tests project root. The row record is a top-level type, so
+    ///     withheld tests project root. The row class is a top-level type, so
     ///     the sibling data and test files name it directly and the set compiles
     ///     without a nested-type lookup.
     /// </summary>
@@ -120,63 +120,70 @@ static class WithheldTestsRenderer
             .OrderBy(ruleId => ruleId, StringComparer.Ordinal)
             .ToList();
         var plans = PlansOf(planned);
+        var proofDataBody = ExpectedRuleLines(expectedRuleIds);
         var rendered = new List<GeneratedFile>
         {
-            new($"{PlatformFolder}/WithheldProofData.generated.cs", Join(HeaderLines(@namespace), ExpectedRuleLines(expectedRuleIds))),
+            new($"{PlatformFolder}/WithheldProofData.generated.cs", Join(HeaderLines(@namespace, proofDataBody), proofDataBody)),
         };
 
         foreach (var plan in plans)
         {
             var folder = FolderOf(plan.File.FileName);
+            var rowBody = RowLines(plan);
             rendered.Add(new(
                 $"{folder}/{plan.RowName}.generated.cs",
-                Join(HeaderLines(@namespace, RowUsingsOf(plan)), RowLines(plan))));
+                Join(HeaderLines(@namespace, rowBody, "System"), rowBody)));
+            var dataBody = DataLines(plan);
             rendered.Add(new(
                 $"{folder}/{plan.DataClass}.generated.cs",
-                Join(HeaderLines(@namespace, DataUsingsOf(plan)), DataLines(plan))));
+                Join(HeaderLines(@namespace, dataBody, "System", "System.Collections.Generic"), dataBody)));
+            var testsBody = TestsLines(plan);
             rendered.Add(new(
                 $"{folder}/{plan.TestClass}.generated.cs",
                 Join(
                     HeaderLines(
                         @namespace,
-                        "using System;",
-                        "using System.Threading.Tasks;",
-                        "using AwesomeAssertions.Execution;",
-                        "using Xunit;"),
-                    TestsLines(plan))));
+                        testsBody,
+                        "System",
+                        "System.Threading.Tasks",
+                        "AwesomeAssertions.Execution",
+                        "Xunit"),
+                    testsBody)));
         }
 
+        var completenessBody = CompletenessLines(plans);
         rendered.Add(new(
             $"{PlatformFolder}/ExpectedRulesWithheldTests.generated.cs",
             Join(
                 HeaderLines(
                     @namespace,
-                    "using System;",
-                    "using System.Collections.Generic;",
-                    "using AwesomeAssertions;",
-                    "using AwesomeAssertions.Execution;",
-                    "using Xunit;"),
-                CompletenessLines(plans))));
+                    completenessBody,
+                    "System",
+                    "System.Collections.Generic",
+                    "AwesomeAssertions",
+                    "AwesomeAssertions.Execution",
+                    "Xunit"),
+                completenessBody)));
 
         return rendered;
     }
 
-    /// <summary>The header lines every generated withheld file opens with: the sync header, the generated mark, the nullable context, the usings and the namespace.</summary>
+    /// <summary>The header lines every generated withheld file opens with: the unified sync header, the trimmed usings its body needs, and the namespace.</summary>
     /// <param name="namespace">The C# namespace of the synced withheld tests.</param>
-    /// <param name="usings">The using directives the file needs.</param>
+    /// <param name="body">The body lines of the file, used to trim the candidate usings.</param>
+    /// <param name="candidates">The candidate using namespaces the file may need.</param>
     /// <returns>The header lines, ending with a blank line.</returns>
-    private static List<string> HeaderLines(string @namespace, params string[] usings)
+    private static List<string> HeaderLines(string @namespace, IReadOnlyList<string> body, params string[] candidates)
     {
-        var lines = new List<string>
-        {
-            SyncNaming.HeaderLine,
-            "// <auto-generated/>",
-            "#nullable enable",
-            "",
-        };
-        lines.AddRange(usings);
+        var lines = new List<string>(SyncNaming.FileHeaderLines());
+        var usings = SyncNaming.TrimUsings(candidates, string.Join('\n', body), @namespace);
 
-        if (usings.Length > 0)
+        foreach (var usingName in usings)
+        {
+            lines.Add($"using {usingName};");
+        }
+
+        if (usings.Count > 0)
         {
             lines.Add("");
         }
@@ -186,37 +193,23 @@ static class WithheldTestsRenderer
         return lines;
     }
 
+    /// <summary>The proves lines of one withheld file or of the whole withheld render: one line per distinct cited rule identifier, in ordinal order.</summary>
+    /// <param name="ruleIds">The cited rule identifiers.</param>
+    /// <returns>The proves documentation lines.</returns>
+    private static List<string> ProvesLinesOf(IEnumerable<string> ruleIds) =>
+        ruleIds
+            .Where(ruleId => ruleId.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(ruleId => ruleId, StringComparer.Ordinal)
+            .Select(ruleId => $"/// <proves>{SyncNaming.EscapeXml(ruleId)}</proves>")
+            .ToList();
+
     /// <summary>Joins the header lines and the body lines of one generated file into its text with LF line endings.</summary>
     /// <param name="header">The header lines of the file.</param>
     /// <param name="body">The body lines of the file, without a trailing blank line.</param>
     /// <returns>The file text with LF line endings.</returns>
     private static string Join(List<string> header, List<string> body) =>
         string.Join('\n', [.. header, .. body]) + "\n";
-
-    /// <summary>The using directives of the row record file of one withheld file: System when a column reads as a date.</summary>
-    /// <param name="plan">The withheld file with its generated type names.</param>
-    /// <returns>The using directives of the row record file.</returns>
-    private static string[] RowUsingsOf(FilePlan plan) =>
-        ColumnsOf(plan.File.Cases.Select(caseSpec => caseSpec.Row).ToList()).Any(column => column.Kind == ColumnKind.DateOnly)
-            ? ["using System;"]
-            : [];
-
-    /// <summary>The using directives of the typed data file of one withheld file: the collections namespace, with System when a column reads as a date.</summary>
-    /// <param name="plan">The withheld file with its generated type names.</param>
-    /// <returns>The using directives of the typed data file.</returns>
-    private static string[] DataUsingsOf(FilePlan plan)
-    {
-        var columns = ColumnsOf(plan.File.Cases.Select(caseSpec => caseSpec.Row).ToList());
-        var usings = new List<string>();
-
-        if (columns.Any(column => column.Kind == ColumnKind.DateOnly))
-        {
-            usings.Add("using System;");
-        }
-
-        usings.Add("using System.Collections.Generic;");
-        return [.. usings];
-    }
 
     /// <summary>The generated expected rule list of the withheld data class.</summary>
     /// <param name="expectedRuleIds">Every distinct cited rule identifier, in ordinal order.</param>
@@ -226,10 +219,14 @@ static class WithheldTestsRenderer
         var lines = new List<string>
         {
             "/// <summary>The withheld proof rule identifiers generated from the withheld YAML cases.</summary>",
+        };
+        lines.AddRange(ProvesLinesOf(expectedRuleIds));
+        lines.AddRange(
+        [
             "public static class WithheldProofData",
             "{",
             "    /// <summary>Every rule identifier at least one withheld case cites, in ordinal order.</summary>",
-        };
+        ]);
 
         if (expectedRuleIds.Count == 0)
         {
@@ -255,7 +252,7 @@ static class WithheldTestsRenderer
     /// <summary>One withheld file with the unique type names its generated classes take.</summary>
     /// <param name="File">The withheld proof file.</param>
     /// <param name="DataClass">The typed data class name.</param>
-    /// <param name="RowName">The typed case row record name.</param>
+    /// <param name="RowName">The typed case row class name.</param>
     /// <param name="TestClass">The partial theory test class name.</param>
     private sealed record FilePlan(WithheldFileSpec File, string DataClass, string RowName, string TestClass);
 
@@ -269,34 +266,40 @@ static class WithheldTestsRenderer
 
         foreach (var file in files)
         {
-            var stem = SyncNaming.UniqueName(StemOf(file.FileName) + "Withheld", taken);
-            plans.Add(new FilePlan(file, stem + "Data", stem + "Row", stem + "Tests"));
+            var stem = SyncNaming.UniqueName(SyncNaming.JoinPascalNames(StemOf(file.FileName), "Withheld"), taken);
+            plans.Add(new FilePlan(
+                file,
+                SyncNaming.JoinPascalNames(stem, "Data"),
+                SyncNaming.JoinPascalNames(stem, "Row"),
+                SyncNaming.JoinPascalNames(stem, "Tests")));
         }
 
         return plans;
     }
 
-    /// <summary>The lines of the top-level row record of one withheld file.</summary>
+    /// <summary>The lines of the top-level row class of one withheld file.</summary>
     /// <param name="plan">The withheld file with its generated type names.</param>
-    /// <returns>The row record lines without a trailing blank line.</returns>
+    /// <returns>The row class lines without a trailing blank line.</returns>
     private static List<string> RowLines(FilePlan plan)
     {
-        var fileName = SyncNaming.EscapeXml(plan.File.FileName);
+        var fileName = plan.File.FileName;
         var columns = ColumnsOf(plan.File.Cases.Select(caseSpec => caseSpec.Row).ToList());
-        var lines = new List<string>
+        var properties = new List<SyncNaming.DataClassProperty>
         {
-            $"/// <summary>One withheld case of <c>{fileName}</c>.</summary>",
-            "/// <param name=\"RuleId\">The rule identifier the case cites.</param>",
+            new("RuleId", ParameterNameOf("RuleId"), "string", "The rule identifier the case cites."),
         };
+        properties.AddRange(columns.Select(column => new SyncNaming.DataClassProperty(
+            column.PropertyName,
+            ParameterNameOf(column.PropertyName),
+            TypeOf(column),
+            $"The {column.Name} column of {fileName}.")));
 
-        foreach (var column in columns)
-        {
-            lines.Add($"/// <param name=\"{column.PropertyName}\">The <c>{SyncNaming.EscapeXml(column.Name)}</c> column of <c>{fileName}</c>.</param>");
-        }
-
-        var rowParameters = string.Join(", ", columns.Select(column => $"{TypeOf(column)} {column.PropertyName}"));
-        lines.Add($"public sealed record {plan.RowName}(string RuleId{(rowParameters.Length > 0 ? ", " : "")}{rowParameters});");
-        return lines;
+        return SyncNaming.RenderDataClass(new SyncNaming.DataClassSpec(
+            "public",
+            plan.RowName,
+            $"One withheld case of {fileName}.",
+            ProvesLinesOf(plan.File.Cases.Select(caseSpec => caseSpec.RuleId)),
+            properties)).ToList();
     }
 
     /// <summary>The lines of the typed data class of one withheld file.</summary>
@@ -311,11 +314,15 @@ static class WithheldTestsRenderer
         var lines = new List<string>
         {
             $"/// <summary>Typed withheld proof data of <c>{fileName}</c>.</summary>",
+        };
+        lines.AddRange(ProvesLinesOf(file.Cases.Select(caseSpec => caseSpec.RuleId)));
+        lines.AddRange(
+        [
             $"public static class {plan.DataClass}",
             "{",
             $"    /// <summary>Every withheld case of <c>{fileName}</c>, verbatim.</summary>",
             $"    public static readonly IReadOnlyList<{plan.RowName}> Cases =",
-        };
+        ]);
 
         if (file.Cases.Count == 0)
         {
@@ -327,8 +334,8 @@ static class WithheldTestsRenderer
 
             foreach (var caseSpec in file.Cases)
             {
-                var arguments = string.Join(", ", columns.Select(column => $"{column.PropertyName}: {LiteralOf(ValueOf(caseSpec.Row, column.Name), column)}"));
-                lines.Add($"        new {plan.RowName}(RuleId: \"{SyncNaming.EscapeLiteral(caseSpec.RuleId)}\"{(arguments.Length > 0 ? ", " : "")}{arguments}),");
+                var arguments = string.Join(", ", columns.Select(column => LiteralOf(ValueOf(caseSpec.Row, column.Name), column)));
+                lines.Add($"        new {plan.RowName}(\"{SyncNaming.EscapeLiteral(caseSpec.RuleId)}\"{(arguments.Length > 0 ? ", " : "")}{arguments}),");
             }
 
             lines.Add("    ];");
@@ -358,9 +365,13 @@ static class WithheldTestsRenderer
         var lines = new List<string>
         {
             $"/// <summary>Proves every withheld case of <c>{fileName}</c> through its generated runner.</summary>",
+        };
+        lines.AddRange(ProvesLinesOf(plan.File.Cases.Select(caseSpec => caseSpec.RuleId)));
+        lines.AddRange(
+        [
             $"public sealed partial class {plan.TestClass}",
             "{",
-        };
+        ]);
         lines.Add($"    /// <summary>Asserts one withheld case of <c>{fileName}</c> against the ending the case states.</summary>");
         lines.Add("    /// <param name=\"row\">The withheld case under proof.</param>");
         lines.Add("    [Theory]");
@@ -406,6 +417,10 @@ static class WithheldTestsRenderer
         var lines = new List<string>
         {
             "/// <summary>Completeness guard of the withheld proof cases: the generated data cites exactly the expected rule identifiers.</summary>",
+        };
+        lines.AddRange(ProvesLinesOf(plans.SelectMany(plan => plan.File.Cases).Select(caseSpec => caseSpec.RuleId)));
+        lines.AddRange(
+        [
             "public sealed class ExpectedRulesWithheldTests",
             "{",
             "    /// <summary>Asserts every expected rule identifier is cited by at least one withheld case, and no withheld case cites an unexpected or empty rule.</summary>",
@@ -414,7 +429,7 @@ static class WithheldTestsRenderer
             "    {",
             "        using var scope = new AssertionScope();",
             "        var cited = new HashSet<string>(StringComparer.Ordinal);",
-        };
+        ]);
 
         foreach (var plan in plans)
         {
@@ -447,7 +462,9 @@ static class WithheldTestsRenderer
         var segments = Path.GetDirectoryName(fileName) is { Length: > 0 } folder
             ? folder.Split('/', '\\').Append(withoutExtension)
             : [withoutExtension];
-        var stem = string.Concat(segments.Select(segment => SyncNaming.SanitizeConstName(segment)));
+        var stem = segments
+            .Select(segment => SyncNaming.SanitizeConstName(segment))
+            .Aggregate("", (accumulated, part) => accumulated.Length == 0 ? part : SyncNaming.JoinPascalNames(accumulated, part));
 
         if (stem is "" or "_")
         {
@@ -736,6 +753,21 @@ static class WithheldTestsRenderer
         }
 
         return SyncNaming.UniqueName(candidate, taken);
+    }
+
+    /// <summary>The constructor parameter name of one row property: its camelCase form, prefixed with an underscore when it would open with a digit and escaped when it is a C# keyword.</summary>
+    /// <param name="propertyName">The PascalCase property name.</param>
+    /// <returns>The constructor parameter name.</returns>
+    private static string ParameterNameOf(string propertyName)
+    {
+        var parameterName = SyncNaming.Camel(propertyName);
+
+        if (parameterName.Length == 0 || char.IsDigit(parameterName[0]))
+        {
+            parameterName = "_" + parameterName;
+        }
+
+        return SyncNaming.EscapeIdentifier(parameterName);
     }
 
     /// <summary>

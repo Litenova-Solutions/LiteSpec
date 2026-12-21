@@ -8,8 +8,23 @@ using Library.Lending.Domain.Readers.Identifiers;
 namespace Library.Lending.Application.UseCases.Holds.PlaceHold;
 
 /// <summary>The parsed, strongly typed inputs of Place hold.</summary>
-/// <param name="CopyId">The parsed copy id value.</param>
-/// <param name="ReaderId">The parsed reader id value.</param>
-internal sealed record PlaceHoldParsed(
-    CopyId CopyId,
-    ReaderId? ReaderId);
+/// <implements>use-case/lending.place-hold#parsed</implements>
+internal sealed class PlaceHoldParsed
+{
+    /// <summary>Creates a new <see cref="PlaceHoldParsed"/>.</summary>
+    /// <param name="copyId">The copy the reader places a hold on.</param>
+    /// <param name="readerId">The signed-in reader waiting for the copy, read from verified claims.</param>
+    public PlaceHoldParsed(
+        CopyId copyId,
+        ReaderId? readerId)
+    {
+        CopyId = copyId;
+        ReaderId = readerId;
+    }
+
+    /// <summary>The copy the reader places a hold on.</summary>
+    public CopyId CopyId { get; init; }
+
+    /// <summary>The signed-in reader waiting for the copy, read from verified claims.</summary>
+    public ReaderId? ReaderId { get; init; }
+}

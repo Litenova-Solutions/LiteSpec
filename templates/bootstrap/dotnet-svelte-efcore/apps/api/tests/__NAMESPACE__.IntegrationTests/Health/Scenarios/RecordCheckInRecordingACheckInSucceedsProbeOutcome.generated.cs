@@ -7,7 +7,29 @@ using System.Collections.Generic;
 namespace __NAMESPACE__.IntegrationTests.Health.Scenarios;
 
 /// <summary>The outcome one probe run returns: its status, its refusal code and its response fields as text.</summary>
-/// <param name="Status">The HTTP status the probe run received.</param>
-/// <param name="Refusal">The refusal code the probe run received, or null on success.</param>
-/// <param name="Fields">The response fields the probe run received, by JSON path, as text.</param>
-public sealed record RecordCheckInRecordingACheckInSucceedsProbeOutcome(int Status, string? Refusal, IReadOnlyDictionary<string, string> Fields);
+/// <proves>scenario/record-check-in.recording-a-check-in-succeeds#http</proves>
+public sealed class RecordCheckInRecordingACheckInSucceedsProbeOutcome
+{
+    /// <summary>Creates a new <see cref="RecordCheckInRecordingACheckInSucceedsProbeOutcome"/>.</summary>
+    /// <param name="status">The HTTP status the probe run received.</param>
+    /// <param name="refusal">The refusal code the probe run received, or null on success.</param>
+    /// <param name="fields">The response fields the probe run received, by JSON path, as text.</param>
+    public RecordCheckInRecordingACheckInSucceedsProbeOutcome(
+        int status,
+        string? refusal,
+        IReadOnlyDictionary<string, string> fields)
+    {
+        Status = status;
+        Refusal = refusal;
+        Fields = fields;
+    }
+
+    /// <summary>The HTTP status the probe run received.</summary>
+    public int Status { get; init; }
+
+    /// <summary>The refusal code the probe run received, or null on success.</summary>
+    public string? Refusal { get; init; }
+
+    /// <summary>The response fields the probe run received, by JSON path, as text.</summary>
+    public IReadOnlyDictionary<string, string> Fields { get; init; }
+}

@@ -8,6 +8,7 @@ using System.Diagnostics.CodeAnalysis;
 namespace Library.Lending.Domain.Holds.States;
 
 /// <summary>The lifecycle states of one hold.</summary>
+/// <implements>aggregate/lending.hold#state</implements>
 internal abstract record HoldState
 {
     /// <summary>The stable code the store carries for the state.</summary>

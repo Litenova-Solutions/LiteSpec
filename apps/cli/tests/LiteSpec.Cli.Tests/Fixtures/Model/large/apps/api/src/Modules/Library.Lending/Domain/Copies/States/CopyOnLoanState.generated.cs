@@ -5,6 +5,7 @@
 namespace Library.Lending.Domain.Copies.States;
 
 /// <summary>A reader holds the copy.</summary>
+/// <implements>aggregate/lending.copy#state</implements>
 internal sealed record CopyOnLoanState : CopyState
 {
     /// <inheritdoc />

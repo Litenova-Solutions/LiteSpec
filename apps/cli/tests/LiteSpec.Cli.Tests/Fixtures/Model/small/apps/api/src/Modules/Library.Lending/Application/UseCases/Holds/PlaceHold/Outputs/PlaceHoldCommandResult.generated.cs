@@ -7,7 +7,16 @@ using Library.Lending.Domain.Holds.Identifiers;
 namespace Library.Lending.Application.UseCases.Holds.PlaceHold.Outputs;
 
 /// <summary>The hold is placed.</summary>
-/// <param name="HoldId">The identity of the hold.</param>
 /// <implements>use-case/lending.place-hold#outputs</implements>
-internal sealed record PlaceHoldCommandResult(
-    HoldId HoldId);
+internal sealed class PlaceHoldCommandResult
+{
+    /// <summary>Creates a new <see cref="PlaceHoldCommandResult"/>.</summary>
+    /// <param name="holdId">The identity of the hold.</param>
+    public PlaceHoldCommandResult(HoldId holdId)
+    {
+        HoldId = holdId;
+    }
+
+    /// <summary>The identity of the hold.</summary>
+    public HoldId HoldId { get; init; }
+}
