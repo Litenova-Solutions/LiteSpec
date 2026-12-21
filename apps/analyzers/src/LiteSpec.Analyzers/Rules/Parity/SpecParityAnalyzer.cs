@@ -120,10 +120,64 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
         }
 
         if (TryEventOf(type, out var eventName, out var eventSymbol)
-            && eventSymbol?.TypeKind != TypeKind.Interface)
+            && eventSymbol?.TypeKind != TypeKind.Interface
+            && !IsHostCompositionType(type))
         {
             CheckReaction(context, index, type, eventName, marks);
         }
+    }
+
+    /// <summary>Returns true when any declaring syntax tree of the type sits inside a host composition folder (such as Hosting/Composition or Hosts/*/Seeding).</summary>
+    /// <param name="type">The named type under inspection.</param>
+    /// <returns>True when the type belongs to host composition wiring or development seeding; otherwise false.</returns>
+    private static bool IsHostCompositionType(INamedTypeSymbol type)
+    {
+        foreach (var reference in type.DeclaringSyntaxReferences)
+        {
+            if (IsHostCompositionPath(reference.SyntaxTree.FilePath))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when a source path sits inside a host composition root folder (Hosting/Composition or Hosts/*/Seeding) rather than a module handler or reaction.</summary>
+    /// <param name="filePath">The source file path.</param>
+    /// <returns>True when the file belongs to host composition wiring or development seeding; otherwise false.</returns>
+    private static bool IsHostCompositionPath(string? filePath)
+    {
+        if (filePath is null || filePath.Length == 0)
+        {
+            return false;
+        }
+
+        var segments = filePath.Replace('\\', '/').Split('/');
+        var inHosts = false;
+
+        for (var i = 0; i < segments.Length; i++)
+        {
+            if (segments[i].Equals("Hosts", StringComparison.OrdinalIgnoreCase))
+            {
+                inHosts = true;
+            }
+
+            if (i + 1 < segments.Length
+                && segments[i].Equals("Hosting", StringComparison.OrdinalIgnoreCase)
+                && segments[i + 1].Equals("Composition", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (inHosts && (segments[i].Equals("Composition", StringComparison.OrdinalIgnoreCase)
+                || segments[i].Equals("Seeding", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>Reports a reaction handler whose subscribed event disagrees with its synced reaction entry.</summary>
@@ -456,6 +510,11 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
 
         if (IsMediatorCall(invocation.TargetMethod))
         {
+            if (IsHostCompositionPath(syntax.SyntaxTree.FilePath))
+            {
+                return;
+            }
+
             if (TrySourceUseCase(enclosing, index, out var useCase, out var handlerType))
             {
                 CheckDispatch(context, index, useCase!, invocation, handlerType.Name);
@@ -465,6 +524,11 @@ public sealed class SpecParityAnalyzer : LayerAnalyzer
             var reported = new HashSet<string>(StringComparer.Ordinal);
             foreach (var source in LookupDispatchSources(context.ContainingSymbol, dispatchSources.Value))
             {
+                if (IsHostCompositionType(source.HandlerType))
+                {
+                    continue;
+                }
+
                 if (reported.Add(source.UseCase.Id + "/" + source.HandlerType.Name))
                 {
                     CheckDispatch(context, index, source.UseCase, invocation, source.HandlerType.Name);

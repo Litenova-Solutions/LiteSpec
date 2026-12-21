@@ -1567,6 +1567,53 @@ public sealed class SpecParityAnalyzerTests
         }
         """;
 
+    /// <summary>LS5018 skips host composition-root bridge handlers and development seeders under Hosting/Composition.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/system#point-code-and-tests-up-to-records</proves>
+    [Fact(DisplayName = "LS5018 skips host composition-root bridge handlers and development seeders")]
+    public Task SkipsHostCompositionRootBridgeHandlersAndDevelopmentSeeders() =>
+        Verify.AnalyzerWithRecordsAsync<SpecParityAnalyzer>(
+            [
+                ("Hosts/Shop.WebApi/Hosting/Composition/BridgeOrderConfirmedHandler.cs", """
+                    using System;
+
+                    namespace Shop.WebApi.Hosting.Composition;
+
+                    public interface IEventHandler<TEvent> { }
+
+                    public sealed record OrderConfirmedIntegrationEvent(Guid OrderId);
+
+                    internal sealed class BridgeOrderConfirmedHandler : IEventHandler<OrderConfirmedIntegrationEvent>
+                    {
+                    }
+                    """),
+                ("Hosts/Shop.WebApi/Hosting/Composition/Seeding/SeedWorkbench.cs", """
+                    using System.Threading.Tasks;
+
+                    namespace Shop.WebApi.Hosting.Composition.Seeding;
+
+                    public interface ICommandMediator
+                    {
+                        Task SendAsync<TMessage>(TMessage message);
+                    }
+
+                    public sealed record ScheduleReminderCommand(string TodoId);
+
+                    /// <implements>use-case/shop.run-seed-packs</implements>
+                    internal sealed class SeedWorkbench(ICommandMediator mediator)
+                    {
+                        public async Task RunAsync() =>
+                            await mediator.SendAsync(new ScheduleReminderCommand("todo-1"));
+                    }
+                    """),
+            ],
+            [(".litespec/generated/litespec-model.json", Model(
+                useCasesJson: UseCase("use-case/shop.run-seed-packs", "shop", "RunSeedPacksCommand")
+                    + ","
+                    + UseCase("use-case/reminders.schedule-reminder", "reminders", "ScheduleReminderCommand"),
+                eventsJson: Event("event/shop.order-confirmed", "integration", "OrderConfirmedIntegrationEvent"),
+                reactionsJson: Reaction("reaction/reminders.notify-order", "event/shop.order-confirmed", "integration")))]);
+
     /// <summary>Builds a complete litespec-model.json payload from entry JSON fragments.</summary>
     /// <param name="useCasesJson">The comma-separated use-case entry objects, or empty for none.</param>
     /// <param name="eventsJson">The comma-separated event entry objects, or empty for none.</param>
