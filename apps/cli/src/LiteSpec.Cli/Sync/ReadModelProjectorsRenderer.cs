@@ -209,7 +209,7 @@ static class ReadModelProjectorsRenderer
         if (projectModel is not null)
         {
             const string missingSentinel = "__missing__";
-            var enrichedNamespace = PlatformTypeLocator.ResolveNamespace(projectModel, "IEnrichedProjection", missingSentinel);
+            var enrichedNamespace = ResolveEnrichedProjectionNamespace(projectModel, @namespace, projector.DbContextNamespace, missingSentinel);
 
             if (!string.Equals(enrichedNamespace, missingSentinel, StringComparison.Ordinal))
             {
@@ -1618,6 +1618,126 @@ static class ReadModelProjectorsRenderer
     /// <returns>The DbContext type name and namespace.</returns>
     private static (string TypeName, string? NamespaceName) DbContextOf(SyncTarget target, string module, string moduleNamespace) =>
         (SyncNaming.ModulePascal(module) + "DbContext", moduleNamespace + ".Infrastructure.Persistence");
+
+    /// <summary>
+    ///     Resolves the namespace declaring <c>IEnrichedProjection</c> without leaking an internal
+    ///     namespace from a different module that the current module does not reference.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="projectorNamespace">The namespace of the generated projector handler.</param>
+    /// <param name="dbContextNamespace">The module's EF Core DbContext namespace, when known.</param>
+    /// <param name="missingSentinel">The sentinel returned when no visible declaration exists.</param>
+    /// <returns>The visible namespace declaring <c>IEnrichedProjection</c>, or <paramref name="missingSentinel"/>.</returns>
+    private static string ResolveEnrichedProjectionNamespace(
+        ProjectModel model, string projectorNamespace, string? dbContextNamespace, string missingSentinel)
+    {
+        var moduleRoot = ModuleRootOf(projectorNamespace);
+
+        if (dbContextNamespace is { Length: > 0 } && DeclaresTypeInNamespace(model, "IEnrichedProjection", dbContextNamespace))
+        {
+            return dbContextNamespace;
+        }
+
+        if (moduleRoot.Length > 0 && FindDeclarationInPrefix(model, "IEnrichedProjection", moduleRoot) is { } ownNamespace)
+        {
+            return ownNamespace;
+        }
+
+        var resolved = PlatformTypeLocator.ResolveNamespace(model, "IEnrichedProjection", missingSentinel);
+
+        if (string.Equals(resolved, missingSentinel, StringComparison.Ordinal))
+        {
+            return missingSentinel;
+        }
+
+        if (IsVisibleToModule(resolved, moduleRoot))
+        {
+            return resolved;
+        }
+
+        return missingSentinel;
+    }
+
+    /// <summary>Extracts the two-segment module root namespace (for example <c>Product.Billing</c>) from a projector namespace.</summary>
+    /// <param name="namespaceName">The full projector namespace.</param>
+    /// <returns>The module root namespace, or empty when the namespace has fewer than two segments.</returns>
+    private static string ModuleRootOf(string namespaceName)
+    {
+        var parts = namespaceName.Split('.');
+        return parts.Length >= 2 ? parts[0] + "." + parts[1] : string.Empty;
+    }
+
+    /// <summary>Returns true when a parsed source file in the model declares the named type inside the exact namespace.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple type name to look for.</param>
+    /// <param name="namespaceName">The exact namespace to match.</param>
+    /// <returns>True when the declaration exists in the namespace; otherwise false.</returns>
+    private static bool DeclaresTypeInNamespace(ProjectModel model, string typeName, string namespaceName) =>
+        FindDeclarationInPrefix(model, typeName, namespaceName, exact: true) is not null;
+
+    /// <summary>Finds a namespace matching the prefix (or exact name) that declares the requested interface or type.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple type name to look for.</param>
+    /// <param name="prefix">The namespace prefix to search.</param>
+    /// <param name="exact">True to require an exact namespace match.</param>
+    /// <returns>The first matching namespace in ordinal order, or null when none exists.</returns>
+    private static string? FindDeclarationInPrefix(ProjectModel model, string typeName, string prefix, bool exact = false)
+    {
+        var matches = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var tree in model.SourceTrees.Values)
+        {
+            var text = tree.GetText().ToString();
+
+            if (!text.Contains(typeName, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            foreach (var line in text.Split('\n'))
+            {
+                var trimmed = line.Trim();
+
+                if (!trimmed.StartsWith("namespace ", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var ns = trimmed["namespace ".Length..].TrimEnd(';', ' ', '\r', '{');
+
+                if (exact
+                    ? string.Equals(ns, prefix, StringComparison.Ordinal)
+                    : string.Equals(ns, prefix, StringComparison.Ordinal) || ns.StartsWith(prefix + ".", StringComparison.Ordinal))
+                {
+                    matches.Add(ns);
+                }
+
+                break;
+            }
+        }
+
+        return matches.Count > 0 ? matches.Min : null;
+    }
+
+    /// <summary>Returns true when a resolved namespace belongs to the same module, Platform, Kernel, or a Contracts assembly.</summary>
+    /// <param name="resolvedNamespace">The namespace returned by the platform type locator.</param>
+    /// <param name="moduleRoot">The current module's root namespace.</param>
+    /// <returns>True when the current module may reference the namespace; otherwise false.</returns>
+    private static bool IsVisibleToModule(string resolvedNamespace, string moduleRoot)
+    {
+        if (moduleRoot.Length > 0
+            && (string.Equals(resolvedNamespace, moduleRoot, StringComparison.Ordinal)
+                || resolvedNamespace.StartsWith(moduleRoot + ".", StringComparison.Ordinal)))
+        {
+            return true;
+        }
+
+        var segments = resolvedNamespace.Split('.');
+        return segments.Any(segment =>
+            string.Equals(segment, "Platform", StringComparison.Ordinal)
+            || string.Equals(segment, "Kernel", StringComparison.Ordinal)
+            || string.Equals(segment, "Contracts", StringComparison.Ordinal));
+    }
 }
 
 /// <summary>The read-model-projectors part of the sync plan: collects one generated projector file per read-model record.</summary>

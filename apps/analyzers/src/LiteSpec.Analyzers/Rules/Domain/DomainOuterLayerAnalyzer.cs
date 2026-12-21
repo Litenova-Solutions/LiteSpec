@@ -161,13 +161,15 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         return false;
     }
 
-    /// <summary>Returns true when the type is a module-wide generated refusal-code catalog: a type whose name ends in RefusalCodes, declared in a matching RefusalCodes.cs or RefusalCodes.generated.cs file in an Application/Refusals folder; otherwise false.</summary>
+    /// <summary>Returns true when the type is a module-wide generated refusal-code or permission constant catalog declared in Application/Refusals or Application/Security; otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
     /// <param name="compilation">The compilation whose types and references the check reads.</param>
-    /// <returns>True when the type is a module-wide refusal-code catalog; otherwise false.</returns>
+    /// <returns>True when the type is a module-wide refusal-code or permission catalog; otherwise false.</returns>
     private static bool IsRefusalCodeCatalog(INamedTypeSymbol type, Compilation compilation)
     {
-        if (!type.Name.EndsWith("RefusalCodes", StringComparison.Ordinal))
+        var isRefusals = type.Name.EndsWith("RefusalCodes", StringComparison.Ordinal);
+        var isPermissions = type.Name.EndsWith("Permissions", StringComparison.Ordinal);
+        if (!isRefusals && !isPermissions)
         {
             return false;
         }
@@ -179,8 +181,11 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
 
         var segments = file.Replace('\\', '/').Split('/');
         var fileName = segments[segments.Length - 1];
-        if (!fileName.EndsWith("RefusalCodes.generated.cs", StringComparison.Ordinal)
-            && !fileName.EndsWith("RefusalCodes.cs", StringComparison.Ordinal))
+        var expectedSubfolder = isRefusals ? "Refusals" : "Security";
+        var matchesFile = isRefusals
+            ? fileName.EndsWith("RefusalCodes.generated.cs", StringComparison.Ordinal) || fileName.EndsWith("RefusalCodes.cs", StringComparison.Ordinal)
+            : fileName.EndsWith("Permissions.generated.cs", StringComparison.Ordinal) || fileName.EndsWith("Permissions.cs", StringComparison.Ordinal);
+        if (!matchesFile)
         {
             return false;
         }
@@ -188,7 +193,7 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         for (var index = 0; index + 1 < segments.Length; index++)
         {
             if (segments[index].Equals("Application", StringComparison.Ordinal)
-                && segments[index + 1].Equals("Refusals", StringComparison.Ordinal))
+                && segments[index + 1].Equals(expectedSubfolder, StringComparison.Ordinal))
             {
                 return true;
             }

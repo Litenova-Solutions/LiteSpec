@@ -1164,4 +1164,29 @@ public sealed class DomainOuterLayerAnalyzerTests
                     }
                     """),
             ], assemblyName: "Library.Modules");
+
+    /// <summary>LS1001 accepts a Domain type naming a generated permission constant catalog in Application/Security.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts a Domain type naming a generated permission catalog in Application/Security")]
+    public Task AcceptsADomainTypeNamingAGeneratedPermissionCatalog() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Library.Modules/Lending/Domain/Roles/Role.cs", """
+                    namespace Library.Lending.Domain.Roles;
+
+                    internal sealed class Role
+                    {
+                        internal static bool IsReserved(string permission) => permission == Library.Lending.LendingPermissions.ManageAccess;
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Security/LendingPermissions.generated.cs", """
+                    namespace Library.Lending;
+
+                    public static class LendingPermissions
+                    {
+                        public const string ManageAccess = "lending.manage-access";
+                    }
+                    """),
+            ], assemblyName: "Library.Modules");
 }

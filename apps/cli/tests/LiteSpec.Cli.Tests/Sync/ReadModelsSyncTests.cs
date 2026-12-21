@@ -1551,6 +1551,45 @@ public sealed class ReadModelsSyncTests
             suppressed.SuppressorPath ?? "");
     }
 
+    /// <summary>An EF Core projector resolves its own module's IEnrichedProjection namespace instead of importing a foreign module's internal persistence namespace.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EfCoreProjectorDoesNotImportForeignModuleInternalEnrichedProjectionNamespace()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        DeclareEfCore(temp.Path);
+
+        var foreignPersistence = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Billing", "Infrastructure", "Persistence");
+        Directory.CreateDirectory(foreignPersistence);
+        File.WriteAllText(
+            Path.Combine(foreignPersistence, "IEnrichedProjection.cs"),
+            "namespace Library.Billing.Infrastructure.Persistence;\ninternal interface IEnrichedProjection { }\n");
+
+        var ownPersistence = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence");
+        Directory.CreateDirectory(ownPersistence);
+        File.WriteAllText(
+            Path.Combine(ownPersistence, "IEnrichedProjection.cs"),
+            "namespace Library.Lending.Infrastructure.Persistence;\ninternal interface IEnrichedProjection { }\n");
+
+        var domainEvent = TestModel.Record(
+            "domain-event",
+            "domain-event/loan.reimbursed",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "loan-reimbursed.yaml"),
+            """{"title": "Loan reimbursed", "summary": "A loan was reimbursed.", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true}]}""");
+        var record = TestModel.Record(
+            "read-model",
+            "read-model/lending.reimbursed-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "read-models", "reimbursed-loan", "reimbursed-loan.yaml"),
+            """{"title": "Reimbursed loan", "summary": "Loans reimbursed to their readers.", "keyedBy": "aggregate/lending.loan", "fields": [{"name": "loanId", "meaning": "The reimbursed loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": true, "from": "domain-event/loan.reimbursed#loanId", "classification": "public"}]}""");
+
+        var model = TestModel.Model(TestModel.Config(temp.Path), domainEvent, record);
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(FilterKind: "read-model-projectors"));
+        var projector = Assert.Single(plan.Files, file => file.AbsolutePath.EndsWith("ProjectReimbursedLoanOnLoanReimbursedEventHandler.generated.cs", StringComparison.Ordinal));
+
+        Assert.Contains("using Library.Lending.Infrastructure.Persistence;", projector.Content);
+        Assert.DoesNotContain("using Library.Billing.Infrastructure.Persistence;", projector.Content);
+    }
+
     /// <summary>Builds the keyed reimbursed-loan read model carrying an object field with a nested object field and a list of multi-field rows, in the shapes the record fields produce.</summary>
     /// <param name="useClassStyle">Whether the document renders in EF Core class style.</param>
     /// <returns>The read model.</returns>
