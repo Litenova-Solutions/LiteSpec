@@ -160,4 +160,62 @@ public sealed class LayerDirectionAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS2018 accepts a Ports exception naming a generated refusal-code catalog in Application/Refusals.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 accepts a Ports exception naming a generated refusal-code catalog")]
+    public Task AcceptsAPortsExceptionNamingAGeneratedRefusalCodeCatalog() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Library.Modules/Lending/Ports/Loans/LoanNotAvailableException.cs", """
+                    using Library.Lending.Application.Refusals;
+                    using System;
+
+                    namespace Library.Lending.Ports.Loans;
+
+                    internal sealed class LoanNotAvailableException : Exception
+                    {
+                        internal string Code => LendingRefusalCodes.CopyNotAvailable;
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Refusals/LendingRefusalCodes.generated.cs", """
+                    namespace Library.Lending.Application.Refusals;
+
+                    internal static class LendingRefusalCodes
+                    {
+                        internal const string CopyNotAvailable = "copy-not-available";
+                    }
+                    """),
+            ],
+            assemblyName: "Library.Modules");
+
+    /// <summary>LS2018 reports a Ports file naming a catalog-named type outside Application/Refusals.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#follow-layer-direction-in-every-file</proves>
+    [Fact(DisplayName = "LS2018 reports a Ports file naming a catalog-named type outside Application/Refusals")]
+    public Task ReportsAPortsFileNamingACatalogNamedTypeOutsideApplicationRefusals() =>
+        Verify.AnalyzerAsync<LayerDirectionAnalyzer>(
+            [
+                ("Library.Modules/Lending/Ports/Loans/LoanNotAvailableException.cs", """
+                    using Library.Lending.Application.Loans;
+                    using System;
+
+                    namespace Library.Lending.Ports.Loans;
+
+                    internal sealed class LoanNotAvailableException : Exception
+                    {
+                        internal string Code => LendingRefusalCodes.{|LS2018:CopyNotAvailable|};
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Loans/LendingRefusalCodes.cs", """
+                    namespace Library.Lending.Application.Loans;
+
+                    internal static class LendingRefusalCodes
+                    {
+                        internal const string CopyNotAvailable = "copy-not-available";
+                    }
+                    """),
+            ],
+            assemblyName: "Library.Modules");
 }

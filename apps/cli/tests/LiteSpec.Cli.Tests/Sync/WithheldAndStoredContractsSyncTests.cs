@@ -16,7 +16,7 @@ namespace LiteSpec.Cli.Tests.Sync;
 /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
 public sealed class WithheldAndStoredContractsSyncTests
 {
-    /// <summary>One withheld render declares one top-level row file, one typed data file and one theory test file per withheld file, the generated expected rule list file, and the completeness guard file, and every file parses cleanly.</summary>
+    /// <summary>One withheld render declares one top-level row file, one typed data file and one theory test file per withheld file, the generated expected rule list file, and the completeness guard file, every file parses cleanly, and the flat withheld files render into the Platform folder, never the project root.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
     public void WithheldRenderDeclaresTypedTheoryDataExpectedRulesAndCompleteness()
@@ -41,14 +41,14 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.Equal(files, again);
         Assert.Equal(
             [
-                "WithheldProofData.generated.cs",
-                "LateFeeCasesWithheldRow.generated.cs",
-                "LateFeeCasesWithheldData.generated.cs",
-                "LateFeeCasesWithheldTests.generated.cs",
-                "WaiverCasesWithheldRow.generated.cs",
-                "WaiverCasesWithheldData.generated.cs",
-                "WaiverCasesWithheldTests.generated.cs",
-                "ExpectedRulesWithheldTests.generated.cs",
+                "Platform/WithheldProofData.generated.cs",
+                "Platform/LateFeeCasesWithheldRow.generated.cs",
+                "Platform/LateFeeCasesWithheldData.generated.cs",
+                "Platform/LateFeeCasesWithheldTests.generated.cs",
+                "Platform/WaiverCasesWithheldRow.generated.cs",
+                "Platform/WaiverCasesWithheldData.generated.cs",
+                "Platform/WaiverCasesWithheldTests.generated.cs",
+                "Platform/ExpectedRulesWithheldTests.generated.cs",
             ],
             files.Select(file => file.FileName));
         Assert.All(files, file =>
@@ -63,7 +63,7 @@ public sealed class WithheldAndStoredContractsSyncTests
             AssertParsesCleanly(file.Content);
         });
 
-        var proofData = files.Single(file => file.FileName == "WithheldProofData.generated.cs").Content;
+        var proofData = files.Single(file => Path.GetFileName(file.FileName) == "WithheldProofData.generated.cs").Content;
         Assert.Contains("public static class WithheldProofData", proofData);
         Assert.Contains("public static readonly string[] ExpectedRuleIds =", proofData);
         Assert.Contains("\"rule/loan.late-fee-totals\",", proofData);
@@ -74,19 +74,19 @@ public sealed class WithheldAndStoredContractsSyncTests
             "expected rule identifiers render in ordinal order");
         Assert.DoesNotContain("public sealed record", proofData);
 
-        var lateRow = files.Single(file => file.FileName == "LateFeeCasesWithheldRow.generated.cs").Content;
+        var lateRow = files.Single(file => Path.GetFileName(file.FileName) == "LateFeeCasesWithheldRow.generated.cs").Content;
         Assert.Contains("public sealed record LateFeeCasesWithheldRow(string RuleId, int Days, decimal Fee);", lateRow);
         Assert.DoesNotContain("using System;", lateRow);
         Assert.DoesNotContain("public static class LateFeeCasesWithheldData", lateRow);
 
-        var lateData = files.Single(file => file.FileName == "LateFeeCasesWithheldData.generated.cs").Content;
+        var lateData = files.Single(file => Path.GetFileName(file.FileName) == "LateFeeCasesWithheldData.generated.cs").Content;
         Assert.Contains("public static class LateFeeCasesWithheldData", lateData);
         Assert.Contains("Days: 3, Fee: 1.5m", lateData);
         Assert.Contains("Days: 10, Fee: 5m", lateData);
         Assert.Contains("public static IEnumerable<object[]> CasesData()", lateData);
         Assert.DoesNotContain("public sealed record LateFeeCasesWithheldRow", lateData);
 
-        var lateTests = files.Single(file => file.FileName == "LateFeeCasesWithheldTests.generated.cs").Content;
+        var lateTests = files.Single(file => Path.GetFileName(file.FileName) == "LateFeeCasesWithheldTests.generated.cs").Content;
         Assert.Contains("[MemberData(nameof(LateFeeCasesWithheldData.CasesData), MemberType = typeof(LateFeeCasesWithheldData))]", lateTests);
         Assert.Contains("public async Task WithheldCaseHoldsAsync(LateFeeCasesWithheldRow row)", lateTests);
         Assert.Contains("await ExecuteWithheldCaseAsync(row).ConfigureAwait(false);", lateTests);
@@ -94,13 +94,13 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.Contains("public async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)\n    {\n        ArgumentNullException.ThrowIfNull(row);\n        using var scope = new AssertionScope();", lateTests);
         Assert.Contains("partial void ArrangeWithheldCase(LateFeeCasesWithheldRow row, ref Task? invocation);", lateTests);
 
-        var waiverRow = files.Single(file => file.FileName == "WaiverCasesWithheldRow.generated.cs").Content;
+        var waiverRow = files.Single(file => Path.GetFileName(file.FileName) == "WaiverCasesWithheldRow.generated.cs").Content;
         Assert.Contains("using System;", waiverRow);
         Assert.Contains("WaiverCasesWithheldRow(string RuleId, string Reason, bool Waived, DateOnly DecidedOn)", waiverRow);
-        var waiverData = files.Single(file => file.FileName == "WaiverCasesWithheldData.generated.cs").Content;
+        var waiverData = files.Single(file => Path.GetFileName(file.FileName) == "WaiverCasesWithheldData.generated.cs").Content;
         Assert.Contains("DecidedOn: new DateOnly(2026, 1, 15)", waiverData);
 
-        var completeness = files.Single(file => file.FileName == "ExpectedRulesWithheldTests.generated.cs").Content;
+        var completeness = files.Single(file => Path.GetFileName(file.FileName) == "ExpectedRulesWithheldTests.generated.cs").Content;
         Assert.Contains("public sealed class ExpectedRulesWithheldTests", completeness);
         Assert.DoesNotContain("public sealed partial class ExpectedRulesWithheldTests", completeness);
         Assert.Contains("public void EveryExpectedRuleIsCited()", completeness);
@@ -218,7 +218,7 @@ public sealed class WithheldAndStoredContractsSyncTests
         var files = WithheldTestsRenderer.RenderDotnetFiles("Library.Withheld.Tests.Generated", []);
 
         Assert.Equal(
-            ["WithheldProofData.generated.cs", "ExpectedRulesWithheldTests.generated.cs"],
+            ["Platform/WithheldProofData.generated.cs", "Platform/ExpectedRulesWithheldTests.generated.cs"],
             files.Select(file => file.FileName));
         Assert.All(files, file =>
         {
@@ -226,14 +226,58 @@ public sealed class WithheldAndStoredContractsSyncTests
             AssertParsesCleanly(file.Content);
         });
 
-        var proofData = files.Single(file => file.FileName == "WithheldProofData.generated.cs").Content;
+        var proofData = files.Single(file => Path.GetFileName(file.FileName) == "WithheldProofData.generated.cs").Content;
 
         Assert.Contains("public static readonly string[] ExpectedRuleIds = [];", proofData);
 
-        var completeness = files.Single(file => file.FileName == "ExpectedRulesWithheldTests.generated.cs").Content;
+        var completeness = files.Single(file => Path.GetFileName(file.FileName) == "ExpectedRulesWithheldTests.generated.cs").Content;
 
         Assert.Contains("public sealed class ExpectedRulesWithheldTests", completeness);
         Assert.DoesNotContain("public sealed partial class ExpectedRulesWithheldTests", completeness);
+    }
+
+    /// <summary>A withheld render places each file triple in the PascalCase folder its withheld-relative path names first (the module folder, or Platform for the platform folder), and no generated file at the project root.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void WithheldRenderPlacesFilesInModuleAndPlatformFolders()
+    {
+        var errors = new List<string>();
+        var lending = WithheldTestsRenderer.SpecOf(
+            "lending/loan-cases.yaml",
+            "cases:\n- cites: rule/lending.loan-fee\n  days: 3\n",
+            errors);
+        var platform = WithheldTestsRenderer.SpecOf(
+            "platform/platform-cases.yaml",
+            "cases:\n- cites: rule/platform.startup\n  enabled: true\n",
+            errors);
+        var archive = WithheldTestsRenderer.SpecOf(
+            "archive/old-cases.yaml",
+            "cases:\n- cites: rule/lending.old-fee\n  days: 1\n",
+            errors);
+
+        Assert.Empty(errors);
+        Assert.NotNull(lending);
+        Assert.NotNull(platform);
+        Assert.NotNull(archive);
+
+        var files = WithheldTestsRenderer.RenderDotnetFiles("Library.Withheld.Tests.Generated", [platform!, archive!, lending!]);
+
+        Assert.Equal(
+            [
+                "Platform/WithheldProofData.generated.cs",
+                "Archive/ArchiveOldCasesWithheldRow.generated.cs",
+                "Archive/ArchiveOldCasesWithheldData.generated.cs",
+                "Archive/ArchiveOldCasesWithheldTests.generated.cs",
+                "Lending/LendingLoanCasesWithheldRow.generated.cs",
+                "Lending/LendingLoanCasesWithheldData.generated.cs",
+                "Lending/LendingLoanCasesWithheldTests.generated.cs",
+                "Platform/PlatformPlatformCasesWithheldRow.generated.cs",
+                "Platform/PlatformPlatformCasesWithheldData.generated.cs",
+                "Platform/PlatformPlatformCasesWithheldTests.generated.cs",
+                "Platform/ExpectedRulesWithheldTests.generated.cs",
+            ],
+            files.Select(file => file.FileName));
+        Assert.All(files, file => Assert.Contains('/', file.FileName));
     }
 
     /// <summary>Sync collects one generated file per primary withheld type from the withheld YAML cases at the convention-derived folder, with no plan error.</summary>
@@ -264,6 +308,8 @@ public sealed class WithheldAndStoredContractsSyncTests
             ],
             files.Select(file => Path.GetFileName(file.AbsolutePath)).OrderBy(name => name, StringComparer.Ordinal));
         Assert.All(files, file => Assert.Contains("namespace Library.WithheldTests;", file.Content));
+        Assert.All(files, file => Assert.Equal("Platform", Path.GetFileName(Path.GetDirectoryName(file.AbsolutePath) ?? "")));
+        Assert.All(files, file => Assert.NotEqual(Path.GetFullPath(Path.Combine(temp.Path, folder)), Path.GetDirectoryName(file.AbsolutePath)));
         Assert.DoesNotContain(
             files,
             file => string.Equals(Path.GetFileName(file.AbsolutePath), "WithheldTests.generated.cs", StringComparison.Ordinal));
@@ -310,11 +356,66 @@ public sealed class WithheldAndStoredContractsSyncTests
 
         Assert.Equal(5, files.Count);
         Assert.All(files, file => Assert.Contains("namespace Demo.Withheld.Tests;", file.Content));
+        Assert.All(files, file => Assert.Equal("Platform", Path.GetFileName(Path.GetDirectoryName(file.AbsolutePath) ?? "")));
+        Assert.All(files, file => Assert.NotEqual(projectFolder, Path.GetDirectoryName(file.AbsolutePath)));
         Assert.DoesNotContain(
             plan.Files,
             file => file.AbsolutePath.Contains(
                 Path.Combine("proof", "withheld", "Library.WithheldTests"),
                 StringComparison.Ordinal));
+    }
+
+    /// <summary>Sync places the withheld files of a module folder into the PascalCase module folder of the withheld tests project, the cross-file files into its Platform folder, and schedules every legacy flat generated file at the project root for deletion.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanPlacesModuleWithheldFilesInModuleFolderAndDeletesLegacyFlatFiles()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var config = TestModel.Config(temp.Path);
+        WriteWithheldFile(config, "lending/loan-cases.yaml", "cases:\n- cites: rule/lending.loan-fee\n  days: 3\n");
+
+        var docsRoot = config.RecordRoots.Count > 0
+            ? config.RecordRoots[0]
+            : Path.Combine(config.Root, ".litespec");
+        var projectFolder = Path.Combine(docsRoot, "proof", "withheld", "Library.WithheldTests");
+        Directory.CreateDirectory(projectFolder);
+
+        var legacyNames = new[]
+        {
+            "ExpectedRulesWithheldTests.generated.cs",
+            "LendingLoanCasesWithheldData.generated.cs",
+            "LendingLoanCasesWithheldRow.generated.cs",
+            "LendingLoanCasesWithheldTests.generated.cs",
+            "WithheldProofData.generated.cs",
+        };
+
+        foreach (var legacyName in legacyNames)
+        {
+            File.WriteAllText(Path.Combine(projectFolder, legacyName), "// Legacy flat withheld file.\n");
+        }
+
+        var model = TestModel.Model(config);
+        var plan = SyncPlan.Build(model);
+
+        Assert.Empty(plan.Errors);
+
+        var files = plan.Files
+            .Where(file => file.AbsolutePath.Contains(projectFolder, StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Equal(5, files.Count);
+        Assert.All(
+            files.Where(file => Path.GetFileName(file.AbsolutePath).Contains("LendingLoanCases", StringComparison.Ordinal)),
+            file => Assert.Equal("Lending", Path.GetFileName(Path.GetDirectoryName(file.AbsolutePath) ?? "")));
+        Assert.All(
+            files.Where(file => !Path.GetFileName(file.AbsolutePath).Contains("LendingLoanCases", StringComparison.Ordinal)),
+            file => Assert.Equal("Platform", Path.GetFileName(Path.GetDirectoryName(file.AbsolutePath) ?? "")));
+        Assert.All(files, file => Assert.NotEqual(projectFolder, Path.GetDirectoryName(file.AbsolutePath)));
+        Assert.All(
+            legacyNames,
+            legacyName => Assert.Contains(
+                plan.Deletions,
+                deletion => deletion.AbsolutePath == Path.GetFullPath(Path.Combine(projectFolder, legacyName))));
     }
 
     /// <summary>Sync reports an invalid withheld YAML file by name and renders no withheld tests file for it.</summary>
@@ -387,12 +488,12 @@ public sealed class WithheldAndStoredContractsSyncTests
             AssertParsesCleanly(file.Content);
         });
 
-        var entry = files.Single(file => file.FileName == "StoredContractEntry.generated.cs").Content;
+        var entry = files.Single(file => Path.GetFileName(file.FileName) == "StoredContractEntry.generated.cs").Content;
 
         Assert.Contains("public sealed record StoredContractEntry(string RecordId, Type StoredType);", entry);
         Assert.DoesNotContain("public static class StoredContractCatalog", entry);
 
-        var catalog = files.Single(file => file.FileName == "StoredContractCatalog.generated.cs").Content;
+        var catalog = files.Single(file => Path.GetFileName(file.FileName) == "StoredContractCatalog.generated.cs").Content;
 
         Assert.Contains("public static class StoredContractCatalog", catalog);
         Assert.Contains("new StoredContractEntry(\"aggregate/lending.copy\", typeof(Library.Lending.Domain.Copies.Copy)),", catalog);
@@ -413,11 +514,11 @@ public sealed class WithheldAndStoredContractsSyncTests
             files.Select(file => file.FileName));
         Assert.All(files, file => AssertParsesCleanly(file.Content));
 
-        var entry = files.Single(file => file.FileName == "StoredContractEntry.generated.cs").Content;
+        var entry = files.Single(file => Path.GetFileName(file.FileName) == "StoredContractEntry.generated.cs").Content;
 
         Assert.Contains("public sealed record StoredContractEntry(string RecordId, Type StoredType);", entry);
 
-        var catalog = files.Single(file => file.FileName == "StoredContractCatalog.generated.cs").Content;
+        var catalog = files.Single(file => Path.GetFileName(file.FileName) == "StoredContractCatalog.generated.cs").Content;
 
         Assert.Contains("public static readonly IReadOnlyList<StoredContractEntry> Entries = [];", catalog);
         Assert.Contains("public static readonly IReadOnlyList<Type> StoredTypes = Entries.Select(entry => entry.StoredType).ToList();", catalog);
@@ -639,7 +740,8 @@ public sealed class WithheldAndStoredContractsSyncTests
             ? config.RecordRoots[0]
             : Path.Combine(config.Root, ".litespec");
         var folder = Path.Combine(docsRoot, "proof", "withheld");
-        Directory.CreateDirectory(folder);
-        File.WriteAllText(Path.Combine(folder, fileName), text);
+        var destination = Path.Combine(folder, fileName.Replace('/', Path.DirectorySeparatorChar));
+        Directory.CreateDirectory(Path.GetDirectoryName(destination) ?? folder);
+        File.WriteAllText(destination, text);
     }
 }

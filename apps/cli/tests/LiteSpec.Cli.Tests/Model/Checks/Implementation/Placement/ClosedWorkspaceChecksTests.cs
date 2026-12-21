@@ -32,6 +32,23 @@ public sealed class ClosedWorkspaceChecksTests
         Assert.DoesNotContain(findings, finding => finding.Path.EndsWith(".prettierrc.json", StringComparison.Ordinal));
     }
 
+    /// <summary>A root node_modules folder reports nothing, and an undeclared root folder still reports workspace-entry-undeclared.</summary>
+    [Fact]
+    public void RootNodeModulesIsAdmittedAndStrayFolderReports()
+    {
+        using var temp = TestCli.Temp("workspace");
+        var model = Model(temp.Path, DefaultProject());
+        WriteFile(temp.Path, "node_modules/demo/index.js", "export {};\n");
+        WriteFile(temp.Path, "scratch/notes.txt", "notes\n");
+
+        var findings = Run(model);
+
+        Assert.DoesNotContain(findings, finding => finding.Code == "workspace-entry-undeclared"
+            && finding.Path.EndsWith(Path.Combine("node_modules"), StringComparison.Ordinal));
+        Assert.Contains(findings, finding => finding.Code == "workspace-entry-undeclared"
+            && finding.Path.EndsWith(Path.Combine("scratch"), StringComparison.Ordinal));
+    }
+
     /// <summary>Workspace entries declared in the project file admit their root folder and file.</summary>
     [Fact]
     public void DeclaredWorkspaceEntriesAdmitRootEntries()

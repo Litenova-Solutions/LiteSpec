@@ -8,7 +8,7 @@ using static LiteSpec.Cli.Model.Checks.Implementation.Placement.PlacementPath;
 
 namespace LiteSpec.Cli.Model.Checks.Implementation.Placement;
 
-/// <summary>The closed-folder check for the infrastructure: the module Infrastructure folder with its persistence, messaging, pipeline and adapter folders, and each adapter folder with its models and collaborators.</summary>
+/// <summary>The closed-folder check for the infrastructure: the module Infrastructure folder with its persistence, messaging, pipeline, readers and adapter folders, and each adapter folder with its models and collaborators.</summary>
 internal static partial class ClosedFolderChecks
 {
     /// <summary>The file count past which an adapter root groups its collaborators into 1-level concept subfolders.</summary>
@@ -48,7 +48,7 @@ internal static partial class ClosedFolderChecks
         }
     }
 
-    /// <summary>Reports every folder under a module Infrastructure folder that names no Persistence folder, no Messaging folder, no Pipeline folder and no port folder of the module, and every file directly in Infrastructure/: each adapter folder pairs with one port folder of the same name. An adapter folder naming a provider module is drift: a module reaches another module through its Contracts, not an adapter.</summary>
+    /// <summary>Reports every folder under a module Infrastructure folder that names no Persistence folder, no Messaging folder, no Pipeline folder, no Readers folder and no port folder of the module, and every file directly in Infrastructure/: each adapter folder pairs with one port folder of the same name, and the Readers folder holds one folder per read model with its generated reader. An adapter folder naming a provider module is drift: a module reaches another module through its Contracts, not an adapter.</summary>
     /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
     /// <param name="infrastructure">The absolute Infrastructure folder of one module.</param>
     /// <param name="moduleName">The module folder name as written on disk.</param>
@@ -89,6 +89,12 @@ internal static partial class ClosedFolderChecks
                 continue;
             }
 
+            if (string.Equals(name, "Readers", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckReadersLevel(config, child, moduleName, homes, findings);
+                continue;
+            }
+
             if (modules.Count > 0 && modules.FirstOrDefault(declared => SameName(name, declared)) is { } provider)
             {
                 findings.Add(new Finding("code-placement-drift", $"Adapter folder '{PathText.Relative(config.Root, child)}' names the module '{provider}'; a module reaches another module through its Contracts, not an adapter.", child, 1, null));
@@ -106,7 +112,7 @@ internal static partial class ClosedFolderChecks
 
         foreach (var file in ChildFiles(infrastructure, findings))
         {
-            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Infrastructure/, which holds only 'Persistence/', 'Messaging/', 'Pipeline/' and one adapter folder per port.", file, 1, null));
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Infrastructure/, which holds only 'Persistence/', 'Messaging/', 'Pipeline/' and one adapter folder per port. Its 'Readers/' folder holds one folder per read model with its reader files.", file, 1, null));
         }
     }
 
@@ -586,6 +592,74 @@ internal static partial class ClosedFolderChecks
                 && !fileName.EndsWith("ReadModelReader.generated.cs", StringComparison.Ordinal))
             {
                 findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Persistence read model '{Path.GetFileName(folder)}', which holds only '*Configuration.cs', '*Configuration.generated.cs', or optional '*ReadModelReader.cs'.", file, 1, null));
+            }
+        }
+    }
+
+    /// <summary>
+    ///     Reports every folder under a module Infrastructure Readers folder that names no declared read model of
+    ///     the module, and every file directly beside them outside the reader files: each read model's generated
+    ///     cross-module reader sits in its own plural folder as an EF Core or Marten reader file.
+    /// </summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="readers">The absolute Readers folder under Infrastructure of one module.</param>
+    /// <param name="moduleName">The module folder name as written on disk.</param>
+    /// <param name="homes">The declared trigger, process and read model folders by module, container and folder name.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckReadersLevel(ConsumerConfig config, string readers, string moduleName, IReadOnlyList<(string Module, string Container, string Folder)> homes, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(readers, findings))
+        {
+            var name = Path.GetFileName(child);
+
+            if (homes.Any(home => SameName(moduleName, home.Module) && string.Equals(home.Container, "ReadModels", StringComparison.OrdinalIgnoreCase) && SameName(name, home.Folder)))
+            {
+                CheckReadersReadModelLevel(config, child, findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' names no read model of module '{moduleName}'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(readers, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (fileName.EndsWith("Reader.cs", StringComparison.Ordinal)
+                || fileName.EndsWith("Reader.generated.cs", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits directly in Infrastructure/Readers/, which holds only one folder per read model with its reader files.", file, 1, null));
+        }
+    }
+
+    /// <summary>Reports every subfolder under one Infrastructure Readers read model folder outside Models and every file under it outside its reader files: each read model folder holds its generated EF Core or Marten reader with its optional Models folder.</summary>
+    /// <param name="config">The project configuration that holds the consumer root for relative paths.</param>
+    /// <param name="folder">The absolute read model folder under Infrastructure Readers.</param>
+    /// <param name="findings">The list that receives each finding this check raises.</param>
+    private static void CheckReadersReadModelLevel(ConsumerConfig config, string folder, List<Finding> findings)
+    {
+        foreach (var child in ChildFolders(folder, findings))
+        {
+            if (string.Equals(Path.GetFileName(child), "Models", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckUseCaseFilesOnly(config, child, "read model", findings);
+                continue;
+            }
+
+            findings.Add(new Finding("code-placement-drift", $"Folder '{PathText.Relative(config.Root, child)}' sits in read model '{Path.GetFileName(folder)}' under Infrastructure/Readers/, which holds only its reader files with its 'Models/'.", child, 1, null));
+        }
+
+        foreach (var file in ChildFiles(folder, findings))
+        {
+            var fileName = Path.GetFileName(file);
+
+            if (!fileName.EndsWith("Reader.cs", StringComparison.Ordinal)
+                && !fileName.EndsWith("Reader.generated.cs", StringComparison.Ordinal))
+            {
+                findings.Add(new Finding("code-placement-drift", $"File '{PathText.Relative(config.Root, file)}' sits in Infrastructure Readers read model '{Path.GetFileName(folder)}', which holds only '*Reader.cs' and '*Reader.generated.cs' files.", file, 1, null));
             }
         }
     }

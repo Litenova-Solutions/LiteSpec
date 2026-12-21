@@ -8,6 +8,7 @@ using LiteSpec.Cli.Tests.Model.Checks;
 using LiteSpec.Cli.Tests.Support;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace LiteSpec.Cli.Tests.Sync;
 
@@ -58,6 +59,122 @@ public sealed class RuleTablesSyncTests
         Assert.EndsWith("string? RefersTo);\n", rowText);
         Assert.EndsWith("}\n", tableText);
     }
+
+    /// <summary>Each emitted rule-table file holds exactly one primary top-level type matching its file stem, and the row and table files compile cleanly together in the same namespace.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void EachGeneratedRuleTableFileHoldsOneTopLevelTypeMatchingItsStemAndCompilesWithItsSibling()
+    {
+        var files = RuleTablesRenderer.RenderDotnetFiles(
+            new RuleTablesRenderer.RuleTable(
+                "rule-table/lending.loan-period",
+                "loan-period",
+                "How long a loan runs before it falls overdue.",
+                Unit: "days",
+                Visibility: "public",
+                Rows:
+                [
+                    new RuleTablesRenderer.RuleTableRow("standard", null, null, "number", "14", new DateOnly(2026, 1, 1), null, "requirement/borrowing.loan-period"),
+                    new RuleTablesRenderer.RuleTableRow("extended", "renewal", null, "number", "28", new DateOnly(2026, 1, 1), new DateOnly(2027, 1, 1), "requirement/borrowing.loan-period"),
+                ]),
+            "Library.Lending.Domain.Rulebooks");
+
+        Assert.Equal(
+            ["LoanPeriodTableRow.generated.cs", "LoanPeriodTable.generated.cs"],
+            files.Select(file => file.FileName));
+
+        foreach (var file in files)
+        {
+            var stem = file.FileName[..^".generated.cs".Length];
+            Assert.Equal([stem], TopLevelTypeNames(file.Content, file.FileName));
+            Assert.Contains("namespace Library.Lending.Domain.Rulebooks;", file.Content);
+        }
+
+        var rowText = files.Single(file => file.FileName == "LoanPeriodTableRow.generated.cs").Content;
+        var tableText = files.Single(file => file.FileName == "LoanPeriodTable.generated.cs").Content;
+        Assert.Contains("/// <param name=\"Key\">", rowText);
+        Assert.Contains("/// <param name=\"Value\">", rowText);
+        Assert.Contains("/// <param name=\"RefersTo\">", rowText);
+
+        var assembly = CompileTables(rowText, tableText);
+        Assert.NotNull(assembly.GetType("Library.Lending.Domain.Rulebooks.LoanPeriodTableRow"));
+        Assert.NotNull(assembly.GetType("Library.Lending.Domain.Rulebooks.LoanPeriodTable"));
+    }
+
+    /// <summary>A hand-written row file suppresses only the generated row file, and a bypassed build renders it again.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenRowFileSuppressesOnlyTheGeneratedRowFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanPeriodRecord(temp.Path));
+        var firstPlan = SyncPlan.Build(model);
+        var rowPath = Assert.Single(firstPlan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal)).AbsolutePath;
+        var folder = Path.GetDirectoryName(rowPath)!;
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "LoanPeriodTableRow.cs"),
+            "using System;\n\nnamespace Library.Lending.Domain.Rulebooks;\n\ninternal sealed record LoanPeriodTableRow(\n    string? Key,\n    string? Role,\n    DateOnly EffectiveFrom,\n    DateOnly? EffectiveTo,\n    decimal Value,\n    string Source,\n    string? RefersTo);\n");
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.DoesNotContain(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal));
+        Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Domain", "Rulebooks", "LoanPeriodTable.generated.cs"), StringComparison.Ordinal));
+        var suppressed = Assert.Single(audit, entry => entry.Status == "suppressed" && entry.TargetPath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith("LoanPeriodTableRow.cs", suppressed.SuppressorPath);
+
+        var bypassPlan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(BypassSuppression: true));
+        Assert.Single(bypassPlan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal));
+        Assert.Single(bypassPlan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTable.generated.cs", StringComparison.Ordinal));
+    }
+
+    /// <summary>A hand-written table file suppresses only the generated table file, while the generated row file still renders.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void HandWrittenTableFileSuppressesOnlyTheGeneratedTableFile()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var model = TestModel.Model(TestModel.Config(temp.Path), LoanPeriodRecord(temp.Path));
+        var firstPlan = SyncPlan.Build(model);
+        var tablePath = Assert.Single(firstPlan.Files, candidate => candidate.AbsolutePath.EndsWith(Path.Combine("Domain", "Rulebooks", "LoanPeriodTable.generated.cs"), StringComparison.Ordinal)).AbsolutePath;
+        var folder = Path.GetDirectoryName(tablePath)!;
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "LoanPeriodTable.cs"),
+            "namespace Library.Lending.Domain.Rulebooks;\n\ninternal static class LoanPeriodTable\n{\n}\n");
+
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions(AuditSink: audit));
+
+        Assert.DoesNotContain(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTable.generated.cs", StringComparison.Ordinal));
+        Assert.Single(plan.Files, candidate => candidate.AbsolutePath.EndsWith("LoanPeriodTableRow.generated.cs", StringComparison.Ordinal));
+        var suppressed = Assert.Single(audit, entry => entry.Status == "suppressed" && entry.TargetPath.EndsWith("LoanPeriodTable.generated.cs", StringComparison.Ordinal));
+        Assert.EndsWith("LoanPeriodTable.cs", suppressed.SuppressorPath);
+    }
+
+    /// <summary>One loan-period rule-table record for the suppression tests.</summary>
+    /// <param name="root">The prepared fixture root.</param>
+    /// <returns>The loan-period rule-table record.</returns>
+    static LiteSpec.Cli.Model.Records.Record LoanPeriodRecord(string root) =>
+        TestModel.Record(
+            "rule-table",
+            "rule-table/lending.loan-period",
+            Path.Combine(root, ".litespec", "behavior", "modules", "lending", "rule-tables", "loan-period", "loan-period.yaml"),
+            """{"title": "Loan period", "summary": "How long a loan runs before it falls overdue.", "unit": "days", "rows": [{"key": "standard", "value": 14, "effectiveFrom": "2026-01-01", "source": "requirement/borrowing.loan-period"}]}""");
+
+    /// <summary>The names of the primary top-level types one generated source text declares, in declaration order.</summary>
+    /// <param name="source">The C# source text.</param>
+    /// <param name="path">The file path the syntax tree carries, such as its generated file name.</param>
+    /// <returns>The top-level type names.</returns>
+    static List<string> TopLevelTypeNames(string source, string path) =>
+        CSharpSyntaxTree.ParseText(source, path: path, cancellationToken: TestContext.Current.CancellationToken)
+            .GetRoot()
+            .DescendantNodes()
+            .OfType<BaseTypeDeclarationSyntax>()
+            .Where(node => node.Parent is CompilationUnitSyntax or FileScopedNamespaceDeclarationSyntax)
+            .Select(node => node.Identifier.ValueText)
+            .ToList();
 
     /// <summary>A table whose values are all boolean renders bool row values, and renders identically on a second render.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>

@@ -146,4 +146,125 @@ public sealed class UseCaseIsolationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Modules");
+
+    /// <summary>LS2019 accepts a use case handler naming refusal codes in Application/Refusals.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a use case handler naming refusal codes in Application/Refusals")]
+    public Task AcceptsAHandlerNamingApplicationRefusalCodes() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Library.Modules/Lending/Application/Loans/IssueLoan/IssueLoanHandler.cs", """
+                    using Library.Lending.Application.Refusals;
+
+                    namespace Library.Lending.Application.Loans.IssueLoan;
+
+                    internal sealed class IssueLoanHandler
+                    {
+                        internal string Refuse() => LendingRefusalCodes.CopyNotAvailable;
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Refusals/LendingRefusalCodes.generated.cs", """
+                    namespace Library.Lending.Application.Refusals;
+
+                    internal static class LendingRefusalCodes
+                    {
+                        internal const string CopyNotAvailable = "copy-not-available";
+                    }
+                    """),
+            ],
+            assemblyName: "Library.Modules");
+
+    /// <summary>LS2019 accepts a use case handler naming permissions in Application/Security.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a use case handler naming permissions in Application/Security")]
+    public Task AcceptsAHandlerNamingApplicationPermissions() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Library.Modules/Lending/Application/Loans/ReturnLoan/ReturnLoanHandler.cs", """
+                    using Library.Lending.Application.Security;
+
+                    namespace Library.Lending.Application.Loans.ReturnLoan;
+
+                    internal sealed class ReturnLoanHandler
+                    {
+                        internal string Permission() => LendingPermissions.CanIssueLoans;
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Security/LendingPermissions.generated.cs", """
+                    namespace Library.Lending.Application.Security;
+
+                    internal static class LendingPermissions
+                    {
+                        internal const string CanIssueLoans = "can-issue-loans";
+                    }
+                    """),
+            ],
+            assemblyName: "Library.Modules");
+
+    /// <summary>LS2019 accepts a use case endpoint naming refusal fields in WebApi/Refusals.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a use case endpoint naming refusal fields in WebApi/Refusals")]
+    public Task AcceptsAnEndpointNamingWebApiRefusalFields() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Library.Modules/Lending/WebApi/Loans/IssueLoan/IssueLoanEndpoint.cs", """
+                    using Library.Lending.WebApi.Refusals;
+
+                    namespace Library.Lending.WebApi.Loans.IssueLoan;
+
+                    internal sealed class IssueLoanEndpoint
+                    {
+                        internal string Code() => CopyNotAvailableRefusalFields.Code;
+                    }
+                    """),
+                ("Library.Modules/Lending/WebApi/Refusals/CopyNotAvailableRefusalFields.generated.cs", """
+                    namespace Library.Lending.WebApi.Refusals;
+
+                    internal static class CopyNotAvailableRefusalFields
+                    {
+                        internal const string Code = "copy-not-available";
+                    }
+                    """),
+            ],
+            assemblyName: "Library.Modules");
+
+    /// <summary>LS2019 accepts a use case handler naming types in Application/Startup and Application/Telemetry.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</proves>
+    [Fact(DisplayName = "LS2019 accepts a use case handler naming types in Application/Startup and Application/Telemetry")]
+    public Task AcceptsAHandlerNamingStartupAndTelemetryTypes() =>
+        Verify.AnalyzerAsync<UseCaseIsolationAnalyzer>(
+            [
+                ("Library.Modules/Lending/Application/Loans/IssueLoan/IssueLoanHandler.cs", """
+                    using Library.Lending.Application.Startup;
+                    using Library.Lending.Application.Telemetry;
+
+                    namespace Library.Lending.Application.Loans.IssueLoan;
+
+                    internal sealed class IssueLoanHandler
+                    {
+                        internal void Handle(LendingStartupOptions options, LendingTelemetry telemetry)
+                        {
+                        }
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Startup/LendingStartupOptions.cs", """
+                    namespace Library.Lending.Application.Startup;
+
+                    internal sealed class LendingStartupOptions
+                    {
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Telemetry/LendingTelemetry.cs", """
+                    namespace Library.Lending.Application.Telemetry;
+
+                    internal sealed class LendingTelemetry
+                    {
+                    }
+                    """),
+            ],
+            assemblyName: "Library.Modules");
 }

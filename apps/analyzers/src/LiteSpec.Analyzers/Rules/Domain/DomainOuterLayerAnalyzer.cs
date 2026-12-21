@@ -10,7 +10,7 @@ using Microsoft.CodeAnalysis.Diagnostics;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1001: Domain references only an allowed base class library namespace, a same-module Domain or Kernel type, a generated LiteSpec mark, a Contracts value type or rule refusal, or a rulebook model type. Every other external namespace and every Application, Ports, Infrastructure or WebApi type is reported. A rulebook model file reads as Domain and follows the same rule with no exception.</summary>
+/// <summary>LS1001: Domain references only an allowed base class library namespace, a same-module Domain or Kernel type, a generated LiteSpec mark, a Contracts value type or rule refusal, a module-wide generated refusal-code catalog, or a rulebook model type. Every other external namespace and every Application, Ports, Infrastructure or WebApi type is reported. A rulebook model file reads as Domain and follows the same rule with no exception.</summary>
 /// <follows>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</follows>
 /// <follows>litespec/core/rulebooks#read-each-rulebook-through-its-model</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -136,10 +136,14 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
     // A value type in a module Contracts project or folder is a typed identifier or shared value the module
     // publishes, and an exception there is a rule refusal the module publishes; Domain may name both.
     // A port or an integration event there stays outer.
+    // A module-wide generated refusal-code catalog in Application/Refusals holds only string refusal code
+    // constants; a Domain exception names it to stamp the refusal code, so it stays allowed across the layer
+    // boundary. A catalog-named type anywhere else, and every other Application type, stays outer.
     private static bool IsOuter(INamedTypeSymbol type, CodeMap map, Compilation compilation, SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken) =>
-        IsForeignNamespace(type, compilation, semanticModel, node, cancellationToken, out _)
+        !IsRefusalCodeCatalog(type, compilation)
+        && (IsForeignNamespace(type, compilation, semanticModel, node, cancellationToken, out _)
         || (map.ReferencedLayer(type, compilation) is ArchitectureLayer.Application or ArchitectureLayer.Ports or ArchitectureLayer.Infrastructure or ArchitectureLayer.WebApi
-            && !((type.IsValueType || IsException(type)) && CodeMap.IsContracts(CodeMap.SourceFileOf(type, compilation))));
+            && !((type.IsValueType || IsException(type)) && CodeMap.IsContracts(CodeMap.SourceFileOf(type, compilation)))));
 
     /// <summary>Whether the type derives from <see cref="System.Exception" />.</summary>
     /// <param name="type">The type under inspection.</param>
@@ -149,6 +153,42 @@ public sealed class DomainOuterLayerAnalyzer : LayerAnalyzer
         for (var current = type.BaseType; current is not null; current = current.BaseType)
         {
             if (current.ToDisplayString() == "System.Exception")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Returns true when the type is a module-wide generated refusal-code catalog: a type whose name ends in RefusalCodes, declared in a matching RefusalCodes.cs or RefusalCodes.generated.cs file in an Application/Refusals folder; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <param name="compilation">The compilation whose types and references the check reads.</param>
+    /// <returns>True when the type is a module-wide refusal-code catalog; otherwise false.</returns>
+    private static bool IsRefusalCodeCatalog(INamedTypeSymbol type, Compilation compilation)
+    {
+        if (!type.Name.EndsWith("RefusalCodes", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (CodeMap.SourceFileOf(type, compilation) is not string file)
+        {
+            return false;
+        }
+
+        var segments = file.Replace('\\', '/').Split('/');
+        var fileName = segments[segments.Length - 1];
+        if (!fileName.EndsWith("RefusalCodes.generated.cs", StringComparison.Ordinal)
+            && !fileName.EndsWith("RefusalCodes.cs", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (var index = 0; index + 1 < segments.Length; index++)
+        {
+            if (segments[index].Equals("Application", StringComparison.Ordinal)
+                && segments[index + 1].Equals("Refusals", StringComparison.Ordinal))
             {
                 return true;
             }

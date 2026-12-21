@@ -84,6 +84,13 @@ static class RuleTablesRenderer
 
         lines.AddRange(SyncNaming.XmlDocLines(table.Summary.Length > 0 ? table.Summary : table.RecordId, ""));
         lines.Add(SyncNaming.ImplementsLine(table.RecordId, "row"));
+        lines.Add("/// <param name=\"Key\">The stable key of the row, or null when the row states none.</param>");
+        lines.Add("/// <param name=\"Role\">The role the row plays, or null when the row states none.</param>");
+        lines.Add("/// <param name=\"EffectiveFrom\">The date the value takes effect.</param>");
+        lines.Add("/// <param name=\"EffectiveTo\">The date the value stops applying, or null while it still applies.</param>");
+        lines.Add("/// <param name=\"Value\">The row value as written in the record: a boolean, a number, or text.</param>");
+        lines.Add("/// <param name=\"Source\">The constraint, research or decision identifier behind the value.</param>");
+        lines.Add("/// <param name=\"RefersTo\">The rule-table row this row reads, or null when the row states none.</param>");
         lines.Add($"{table.Visibility} sealed record {pascal}TableRow(");
         lines.Add("    string? Key,");
         lines.Add("    string? Role,");
@@ -547,7 +554,7 @@ static class RuleTablesRenderer
 #pragma warning disable SA1402 // The partial sync plan hook lives beside its renderer in this file by the wave contract.
 static partial class SyncPlan
 {
-    /// <summary>Collects generated rule-table data files when linked.</summary>
+    /// <summary>Collects generated rule-table data files when linked: the row file and the table file of one table are suppressed independently, each by a hand-written file of its own type name in the target folder, so a hand-written row never blocks the generated table and a hand-written table never blocks the generated row. A suppressed file is recorded on the active audit sink, and a bypassed build renders it anyway.</summary>
     /// <param name="model">The built project model.</param>
     /// <param name="target">The validated sync target.</param>
     /// <param name="files">The output list to append generated files to.</param>
@@ -612,12 +619,122 @@ static partial class SyncPlan
                     tableNamespace = moduleNamespace + ".Domain.Rulebooks";
                 }
 
-                foreach (var rendered in RuleTablesRenderer.RenderDotnetFiles(table, tableNamespace))
+                var pascal = SyncNaming.ModulePascal(name);
+
+                AddRuleTableFile(
+                    files,
+                    model,
+                    target,
+                    module,
+                    record.Id,
+                    folder,
+                    $"{pascal}TableRow.generated.cs",
+                    $"{pascal}TableRow",
+                    RuleTablesRenderer.RenderRowDotnet(table, tableNamespace),
+                    $"Hand-written rule table row '{pascal}TableRow' suppresses the generated row file.");
+                AddRuleTableFile(
+                    files,
+                    model,
+                    target,
+                    module,
+                    record.Id,
+                    folder,
+                    $"{pascal}Table.generated.cs",
+                    $"{pascal}Table",
+                    RuleTablesRenderer.RenderTableDotnet(table, tableNamespace),
+                    $"Hand-written rule table '{pascal}Table' suppresses the generated table file.");
+            }
+        }
+    }
+
+    /// <summary>Adds one rendered rule-table file to the plan, or records it as suppressed when a hand-written file of its type name stands in the target folder and suppression is not bypassed.</summary>
+    /// <param name="files">The output list to append the generated file to.</param>
+    /// <param name="model">The built project model.</param>
+    /// <param name="target">The validated sync target.</param>
+    /// <param name="module">The kebab-case module name of the record.</param>
+    /// <param name="recordId">The rule-table identifier the file implements.</param>
+    /// <param name="folder">The folder the generated file lands in.</param>
+    /// <param name="fileName">The generated file name, such as LoanPeriodTableRow.generated.cs.</param>
+    /// <param name="typeName">The one top-level type the generated file holds.</param>
+    /// <param name="content">The rendered file text.</param>
+    /// <param name="suppressionReason">The audit detail recorded when a hand-written file suppresses the file.</param>
+    private static void AddRuleTableFile(
+        List<SyncedFile> files,
+        ProjectModel model,
+        SyncTarget target,
+        string module,
+        string recordId,
+        string folder,
+        string fileName,
+        string typeName,
+        string content,
+        string suppressionReason)
+    {
+        var targetPath = Path.Combine(folder, fileName);
+
+        if (!CurrentOptions.BypassSuppression
+            && HandWrittenRuleTableSuppressorOf(folder, typeName) is { } suppressor)
+        {
+            RecordAudit(new SyncAuditEntry(
+                target.Kind,
+                module,
+                recordId,
+                RelativeTo(model.Config.Root, targetPath),
+                "suppressed",
+                RelativeTo(model.Config.Root, suppressor.Path),
+                suppressor.Trigger,
+                suppressionReason));
+            return;
+        }
+
+        files.Add(new SyncedFile(targetPath, content));
+    }
+
+    /// <summary>The hand-written file that suppresses one generated rule-table file, if one stands in its folder: the file named for the generated type, or any non-generated file declaring that type, partial or non-partial. A generated file from an earlier sync is the standard itself, not an override, and files deleted in the active adoption pass never suppress.</summary>
+    /// <param name="folder">The folder the generated file lands in.</param>
+    /// <param name="typeName">The generated type name in PascalCase.</param>
+    /// <returns>The suppressor path and its trigger, or null when no hand-written file suppresses the generated file.</returns>
+    private static (string Path, string Trigger)? HandWrittenRuleTableSuppressorOf(string folder, string typeName)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return null;
+        }
+
+        var named = Path.Combine(folder, typeName + ".cs");
+
+        if (File.Exists(named) && !IsDeletedPath(named))
+        {
+            // The file named for the type claims the generated file on its own; a partial
+            // declaration of the type in it is a companion suppressor.
+            return DeclaresType(named, typeName) is true
+                ? (named, "partial-companion")
+                : (named, "file-name");
+        }
+
+        try
+        {
+            foreach (var file in Directory.EnumerateFiles(folder, "*.cs", SearchOption.TopDirectoryOnly)
+                         .OrderBy(path => path, StringComparer.Ordinal))
+            {
+                if (Path.GetFileName(file).EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(file))
                 {
-                    files.Add(new SyncedFile(Path.Combine(folder, rendered.FileName), rendered.Content));
+                    continue;
+                }
+
+                if (DeclaresType(file, typeName) is { } verdict)
+                {
+                    return (file, verdict ? "partial-companion" : "non-partial-type");
                 }
             }
         }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return null;
     }
 
     /// <summary>The folder one variant rule table writes into: the matching rulebook set project folder under the rulebooks root when that root stands on disk, else the module rulebooks folder.</summary>

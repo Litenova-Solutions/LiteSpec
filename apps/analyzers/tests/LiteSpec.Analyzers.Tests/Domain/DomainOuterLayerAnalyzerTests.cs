@@ -1080,4 +1080,88 @@ public sealed class DomainOuterLayerAnalyzerTests
                     }
                     """),
             ]);
+
+    /// <summary>LS1001 accepts a Domain exception naming a generated refusal-code catalog in Application/Refusals.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts a Domain exception naming a generated refusal-code catalog")]
+    public Task AcceptsADomainExceptionNamingAGeneratedRefusalCodeCatalog() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Library.Modules/Lending/Domain/Loans/LoanNotAvailableException.cs", """
+                    using Library.Lending.Application.Refusals;
+                    using System;
+
+                    namespace Library.Lending.Domain.Loans;
+
+                    internal sealed class LoanNotAvailableException : Exception
+                    {
+                        internal string Code => LendingRefusalCodes.CopyNotAvailable;
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Refusals/LendingRefusalCodes.generated.cs", """
+                    namespace Library.Lending.Application.Refusals;
+
+                    internal static class LendingRefusalCodes
+                    {
+                        internal const string CopyNotAvailable = "copy-not-available";
+                    }
+                    """),
+            ], assemblyName: "Library.Modules");
+
+    /// <summary>LS1001 accepts a Domain exception naming a refusal-code catalog file without the generated suffix.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 accepts a Domain exception naming a refusal-code catalog file")]
+    public Task AcceptsADomainExceptionNamingARefusalCodeCatalogFile() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Library.Modules/Lending/Domain/Loans/LoanNotAvailableException.cs", """
+                    using Library.Lending.Application.Refusals;
+                    using System;
+
+                    namespace Library.Lending.Domain.Loans;
+
+                    internal sealed class LoanNotAvailableException : Exception
+                    {
+                        internal string Code => LendingRefusalCodes.CopyNotAvailable;
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Refusals/LendingRefusalCodes.cs", """
+                    namespace Library.Lending.Application.Refusals;
+
+                    internal static class LendingRefusalCodes
+                    {
+                        internal const string CopyNotAvailable = "copy-not-available";
+                    }
+                    """),
+            ], assemblyName: "Library.Modules");
+
+    /// <summary>LS1001 reports a Domain file naming a catalog-named type outside Application/Refusals.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-domain-free-of-outer-layer-concerns</proves>
+    [Fact(DisplayName = "LS1001 reports a Domain file naming a catalog-named type outside Application/Refusals")]
+    public Task ReportsADomainFileNamingACatalogNamedTypeOutsideApplicationRefusals() =>
+        Verify.AnalyzerAsync<DomainOuterLayerAnalyzer>(
+            [
+                ("Library.Modules/Lending/Domain/Loans/LoanNotAvailableException.cs", """
+                    using Library.Lending.Application.Loans;
+                    using System;
+
+                    namespace Library.Lending.Domain.Loans;
+
+                    internal sealed class LoanNotAvailableException : Exception
+                    {
+                        internal string Code => LendingRefusalCodes.{|LS1001:CopyNotAvailable|};
+                    }
+                    """),
+                ("Library.Modules/Lending/Application/Loans/LendingRefusalCodes.cs", """
+                    namespace Library.Lending.Application.Loans;
+
+                    internal static class LendingRefusalCodes
+                    {
+                        internal const string CopyNotAvailable = "copy-not-available";
+                    }
+                    """),
+            ], assemblyName: "Library.Modules");
 }

@@ -14,7 +14,7 @@ internal static class ClosedWorkspaceChecks
         ".github", ".dockerignore", ".nvmrc", ".node-version", ".npmrc", ".prettierignore", ".eslintignore",
         "AGENTS.md", "CLAUDE.md", "README.md", "LICENSE", "LICENSE.md", "LICENSE.txt", "apps", "deploy", "packages",
         "global.json", "Directory.Build.props", "Directory.Build.targets", "Directory.Packages.props",
-        "nuget.config", "NuGet.Config", "package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml",
+        "nuget.config", "NuGet.Config", "package.json", "node_modules", "pnpm-workspace.yaml", "pnpm-lock.yaml",
         "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", "tsconfig.json", "tsconfig.base.json",
         "eslint.config.js", "eslint.config.mjs", "eslint.config.ts", ".idea", ".vs", ".DS_Store",
         "Thumbs.db", "desktop.ini",

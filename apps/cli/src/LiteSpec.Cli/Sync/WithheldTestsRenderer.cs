@@ -20,8 +20,10 @@ namespace LiteSpec.Cli.Sync;
 ///     hook; no declaration-only <c>partial Task</c> method is ever emitted.
 ///     Every generated assertion uses AwesomeAssertions inside an
 ///     <c>AssertionScope</c>. Each primary type stands in its own generated file
-///     in the withheld tests project folder, so the row record of one file is a
-///     top-level type the sibling data and test files name directly.
+///     in the module folder (or the Platform folder) of the withheld tests
+///     project, so the row record of one file is a top-level type the sibling
+///     data and test files name directly and no generated file stands at the
+///     project root.
 /// </summary>
 /// <follows>litespec/quality/testing#prove-each-scenario-through-the-public-boundary</follows>
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
@@ -37,8 +39,8 @@ static class WithheldTestsRenderer
     /// <param name="Cases">The proof cases the file declares.</param>
     public sealed record WithheldFileSpec(string FileName, IReadOnlyList<WithheldCaseSpec> Cases);
 
-    /// <summary>One generated withheld tests file: its file name and its C# text.</summary>
-    /// <param name="FileName">The generated file name, such as LateFeeCasesWithheldRow.generated.cs.</param>
+    /// <summary>One generated withheld tests file: its project-relative path and its C# text.</summary>
+    /// <param name="FileName">The generated file path relative to the withheld tests project folder, with forward slashes, such as Lending/LendingLoanCasesWithheldRow.generated.cs.</param>
     /// <param name="Content">The file text with LF line endings.</param>
     public sealed record GeneratedFile(string FileName, string Content);
 
@@ -85,15 +87,22 @@ static class WithheldTestsRenderer
     /// <summary>The case keys that cite the rule a case proves, in reading order.</summary>
     private static readonly string[] CitationKeys = ["cites", "rule"];
 
+    /// <summary>The folder of the withheld tests project that holds the generated files whose withheld path names no module folder.</summary>
+    private const string PlatformFolder = "Platform";
+
     /// <summary>
     ///     Renders the withheld proof tests as one generated file per primary type
     ///     in the target namespace: the <c>WithheldProofData</c> file holding the
     ///     generated <c>ExpectedRuleIds</c> list, one top-level row record file,
     ///     one typed data file and one theory test file per withheld file in file
     ///     name order, and the completeness guard file that holds the generated
-    ///     data to that list. The row record is a top-level type, so the sibling
-    ///     data and test files name it directly and the set compiles without a
-    ///     nested-type lookup.
+    ///     data to that list. Each per-file triple renders into the folder its
+    ///     withheld-relative path names in PascalCase (the module folder, or the
+    ///     Platform folder for a platform path), and the two cross-file files
+    ///     render into the Platform folder, so no generated file stands at the
+    ///     withheld tests project root. The row record is a top-level type, so
+    ///     the sibling data and test files name it directly and the set compiles
+    ///     without a nested-type lookup.
     /// </summary>
     /// <param name="namespace">The C# namespace of the synced withheld tests.</param>
     /// <param name="files">The withheld proof files, in any order.</param>
@@ -113,19 +122,20 @@ static class WithheldTestsRenderer
         var plans = PlansOf(planned);
         var rendered = new List<GeneratedFile>
         {
-            new("WithheldProofData.generated.cs", Join(HeaderLines(@namespace), ExpectedRuleLines(expectedRuleIds))),
+            new($"{PlatformFolder}/WithheldProofData.generated.cs", Join(HeaderLines(@namespace), ExpectedRuleLines(expectedRuleIds))),
         };
 
         foreach (var plan in plans)
         {
+            var folder = FolderOf(plan.File.FileName);
             rendered.Add(new(
-                $"{plan.RowName}.generated.cs",
+                $"{folder}/{plan.RowName}.generated.cs",
                 Join(HeaderLines(@namespace, RowUsingsOf(plan)), RowLines(plan))));
             rendered.Add(new(
-                $"{plan.DataClass}.generated.cs",
+                $"{folder}/{plan.DataClass}.generated.cs",
                 Join(HeaderLines(@namespace, DataUsingsOf(plan)), DataLines(plan))));
             rendered.Add(new(
-                $"{plan.TestClass}.generated.cs",
+                $"{folder}/{plan.TestClass}.generated.cs",
                 Join(
                     HeaderLines(
                         @namespace,
@@ -137,7 +147,7 @@ static class WithheldTestsRenderer
         }
 
         rendered.Add(new(
-            "ExpectedRulesWithheldTests.generated.cs",
+            $"{PlatformFolder}/ExpectedRulesWithheldTests.generated.cs",
             Join(
                 HeaderLines(
                     @namespace,
@@ -446,6 +456,41 @@ static class WithheldTestsRenderer
 
         return Keywords.Contains(stem) ? stem + "Value" : stem;
     }
+
+    /// <summary>
+    ///     The folder inside the withheld tests project one withheld file renders
+    ///     into: the first folder segment of its withheld-relative path in
+    ///     PascalCase, which is the declared module folder for a proof file in a
+    ///     module folder and <c>Platform</c> for a proof file in the platform
+    ///     folder. A flat proof file names no folder and renders into
+    ///     <c>Platform</c>, so a generated file never stands at the project root.
+    ///     A withheld tests project folder segment names no module and is
+    ///     skipped, so a proof file read inside the project folder still renders
+    ///     into its module folder.
+    /// </summary>
+    /// <param name="relativePath">The file path relative to the withheld folder, with forward slashes.</param>
+    /// <returns>The module folder name, or <c>Platform</c>.</returns>
+    private static string FolderOf(string relativePath)
+    {
+        var segments = relativePath.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
+        for (var index = 0; index + 1 < segments.Length; index++)
+        {
+            if (!IsWithheldProjectFolderSegment(segments[index]))
+            {
+                return SyncNaming.ModulePascal(segments[index]);
+            }
+        }
+
+        return PlatformFolder;
+    }
+
+    /// <summary>Whether one withheld-relative folder segment is the withheld tests project folder itself.</summary>
+    /// <param name="segment">The folder segment as written in the withheld-relative path.</param>
+    /// <returns>True when the segment ends in a withheld tests project name.</returns>
+    private static bool IsWithheldProjectFolderSegment(string segment) =>
+        segment.EndsWith(".WithheldTests", StringComparison.OrdinalIgnoreCase)
+        || segment.EndsWith(".Withheld.Tests", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     ///     The columns of one withheld file besides the cited rule: the first case
@@ -891,7 +936,9 @@ static partial class SyncPlan
 
         foreach (var rendered in WithheldTestsRenderer.RenderDotnetFiles(testsNamespace, specs))
         {
-            files.Add(new SyncedFile(Path.Combine(folder, rendered.FileName), rendered.Content));
+            files.Add(new SyncedFile(
+                Path.Combine(folder, rendered.FileName.Replace('/', Path.DirectorySeparatorChar)),
+                rendered.Content));
         }
     }
 

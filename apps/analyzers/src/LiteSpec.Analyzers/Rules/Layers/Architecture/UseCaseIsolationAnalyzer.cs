@@ -17,6 +17,8 @@ namespace LiteSpec.Analyzers.Rules.Layers.Architecture;
 ///     folder, and its presence beside a use case folder does not shorten that folder to the aggregate folder. A
 ///     Contracts use case folder is the folder above its <c>Inputs/</c> or <c>Outputs/</c> folder; a Contracts or
 ///     Domain file outside such a folder belongs to its aggregate, not to a use case named for the aggregate folder.
+///     Module-wide folders directly below Application and WebApi, such as Refusals, Security, Startup, Telemetry,
+///     Notifications and Settings, hold no use case, so a type declared in one is no other use case.
 /// </summary>
 /// <follows>litespec/packs/dotnet/architecture#keep-use-case-folders-isolated</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -196,6 +198,9 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
     ///     folder, and neither does a Domain aggregate file; keying either by its aggregate folder would name that
     ///     folder as a use case. An Application file takes its key from its aggregate and use case folders, so a
     ///     file beside the use case folder in the aggregate folder does not shorten its key to the aggregate either.
+    ///     Module-wide folders directly below Application and WebApi, such as Refusals, Security, Startup and
+    ///     Telemetry, hold no use case folder, so a file in one belongs to no use case; the shared map fallback
+    ///     cannot name such a folder as a use case either.
     /// </summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
     /// <param name="map">The architectural home of every source file.</param>
@@ -229,7 +234,7 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
         var normalized = string.Join("/", segments);
         if (!normalized.StartsWith(module + "/", StringComparison.Ordinal))
         {
-            return map.UseCaseOf(filePath);
+            return IsInModuleWideFolder(segments) ? null : map.UseCaseOf(filePath);
         }
 
         var rest = normalized.Substring(module.Length + 1).Split('/');
@@ -249,6 +254,12 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
 
         if (rest[0].Equals("WebApi", StringComparison.Ordinal))
         {
+            if ((rest.Length >= 2 && IsSharedApplicationFolder(rest[1]))
+                || (rest.Length >= 3 && rest[2].Equals("Refusals", StringComparison.Ordinal)))
+            {
+                return null;
+            }
+
             return rest.Length >= 3 ? module + "/" + rest[1] + "/" + rest[2] : null;
         }
 
@@ -256,21 +267,33 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
         {
             if (rest.Length >= 2 && rest[1].Equals("UseCases", StringComparison.Ordinal))
             {
+                if ((rest.Length >= 3 && IsSharedApplicationFolder(rest[2]))
+                    || (rest.Length >= 4 && rest[3].Equals("Refusals", StringComparison.Ordinal)))
+                {
+                    return null;
+                }
+
                 return rest.Length >= 4
                     && !IsSharedApplicationFolder(rest[2])
                     && !IsApplicationGroupFolder(rest[3])
                         ? module + "/" + rest[2] + "/" + rest[3]
-                        : map.UseCaseOf(filePath);
+                        : (IsInModuleWideFolder(segments) ? null : map.UseCaseOf(filePath));
+            }
+
+            if ((rest.Length >= 2 && IsSharedApplicationFolder(rest[1]))
+                || (rest.Length >= 3 && rest[2].Equals("Refusals", StringComparison.Ordinal)))
+            {
+                return null;
             }
 
             return rest.Length >= 3
                 && !IsSharedApplicationFolder(rest[1])
                 && !IsApplicationGroupFolder(rest[2])
                     ? module + "/" + rest[1] + "/" + rest[2]
-                    : map.UseCaseOf(filePath);
+                    : (IsInModuleWideFolder(segments) ? null : map.UseCaseOf(filePath));
         }
 
-        return map.UseCaseOf(filePath);
+        return IsInModuleWideFolder(segments) ? null : map.UseCaseOf(filePath);
     }
 
     /// <summary>Returns true when the folder names a sibling Contracts project: it ends with .Contracts on a dotted owner name; otherwise false.</summary>
@@ -299,11 +322,45 @@ public sealed class UseCaseIsolationAnalyzer : LayerAnalyzer
         IsContractsGroupFolder(segment)
         || segment.Equals("Definitions", StringComparison.Ordinal);
 
-    /// <summary>Returns true when the folder is shared by every use case of the module under Application; otherwise false.</summary>
+    /// <summary>Returns true when the folder is shared by every use case of the module and holds no use case of its own, directly below Application or WebApi; otherwise false.</summary>
     /// <param name="segment">The folder segment under inspection.</param>
-    /// <returns>True when the segment names a shared Application folder; otherwise false.</returns>
+    /// <returns>True when the segment names a shared module-wide folder; otherwise false.</returns>
     private static bool IsSharedApplicationFolder(string segment) =>
-        segment is "Contexts" or "Notifications" or "ExternalSystems" or "ReadModels" or "Settings";
+        segment is "Contexts" or "Notifications" or "ExternalSystems" or "ReadModels" or "Settings" or "Refusals" or "Security" or "Startup" or "Telemetry";
+
+    /// <summary>Returns true when the folder path sits in a module-wide folder that holds no use case: a shared folder directly below Application or WebApi, a shared folder below Application/UseCases, or a Refusals folder below a WebApi or Application aggregate folder; otherwise false.</summary>
+    /// <param name="segments">The folder segments of the file path under inspection.</param>
+    /// <returns>True when a module-wide folder holds the file; otherwise false.</returns>
+    private static bool IsInModuleWideFolder(string[] segments)
+    {
+        for (var index = 0; index + 1 < segments.Length; index++)
+        {
+            if ((segments[index].Equals("Application", StringComparison.Ordinal)
+                    || segments[index].Equals("WebApi", StringComparison.Ordinal))
+                && IsSharedApplicationFolder(segments[index + 1]))
+            {
+                return true;
+            }
+
+            if (index > 0
+                && segments[index].Equals("UseCases", StringComparison.Ordinal)
+                && segments[index - 1].Equals("Application", StringComparison.Ordinal)
+                && IsSharedApplicationFolder(segments[index + 1]))
+            {
+                return true;
+            }
+
+            if (index + 2 < segments.Length
+                && (segments[index].Equals("Application", StringComparison.Ordinal)
+                    || segments[index].Equals("WebApi", StringComparison.Ordinal))
+                && segments[index + 2].Equals("Refusals", StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Returns true when the name sits in a process orchestration: a file under Application Processes, or a type named *ProcessOrchestrator coordinating declared process steps across use cases; otherwise false.</summary>
     /// <param name="node">The name under inspection.</param>

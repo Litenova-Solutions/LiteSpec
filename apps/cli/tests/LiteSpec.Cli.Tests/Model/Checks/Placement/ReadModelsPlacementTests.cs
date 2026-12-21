@@ -196,6 +196,33 @@ public sealed class ReadModelsPlacementTests
         Assert.Contains("names no read model of module 'Reporting'.", finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>An Infrastructure Readers folder holding the generated EF Core reader of a declared read model in its plural folder reports nothing.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void InfrastructureReadersFolderForDeclaredReadModelPasses()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = ReadModelsModel(temp.Path);
+        WriteGenerated(ModuleFolder(temp.Path, "Reporting", "Infrastructure", "Readers", "ReimbursedExpenses", "EfCoreReimbursedExpenseReader.generated.cs"));
+
+        Assert.Empty(FolderDrift(model));
+    }
+
+    /// <summary>An Infrastructure Readers folder holding a folder that names no declared read model reports the folder.</summary>
+    /// <proves>litespec/packs/dotnet/architecture#keep-closed-folder-sets-at-every-level</proves>
+    [Fact]
+    public void InfrastructureReadersFolderNamingNoReadModelReports()
+    {
+        using var temp = TestCli.Temp("placement");
+        var model = ReadModelsModel(temp.Path);
+        var folder = ModuleFolder(temp.Path, "Reporting", "Infrastructure", "Readers", "SomethingElse");
+        Directory.CreateDirectory(folder);
+
+        var finding = Assert.Single(FolderDrift(model));
+        Assert.Equal("code-placement-drift", finding.Code);
+        Assert.Contains("names no read model of module 'Reporting'.", finding.Message, StringComparison.Ordinal);
+    }
+
     /// <summary>A projection in the top-level ReadModels folder of its read model reports nothing.</summary>
     /// <proves>litespec/core/model#match-each-backend-mark-to-its-folder</proves>
     [Fact]

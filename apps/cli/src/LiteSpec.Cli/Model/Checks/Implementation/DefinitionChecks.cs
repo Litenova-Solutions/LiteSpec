@@ -25,6 +25,9 @@ internal static class DefinitionChecks
     /// <summary>The one-hop static helper index each model resolves, built once per model from its parsed source trees.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, Dictionary<string, List<HelperFact>>> HelperFactsByModel = new();
 
+    /// <summary>The backend C# files indexed once per model by simple file name so on-demand helper lookups avoid repeated full-tree scans.</summary>
+    private static readonly ConditionalWeakTable<ProjectModel, Dictionary<string, List<string>>> BackendSourceFilesByModel = new();
+
     /// <summary>
     ///     Reports every message without its definitions, every definition that disagrees with its use case
     ///     record: the authorization policy against access.grant, the audit declaration against audit, the
@@ -2210,6 +2213,73 @@ internal static class DefinitionChecks
         return index;
     }
 
+    /// <summary>The backend C# files of a model keyed by simple file name, built once per model while skipping build outputs.</summary>
+    /// <param name="model">The loaded project model that names the backend roots.</param>
+    /// <returns>The matching backend file paths grouped by simple file name.</returns>
+    private static Dictionary<string, List<string>> BackendSourceFilesOf(ProjectModel model) =>
+        BackendSourceFilesByModel.GetValue(model, static candidate => BuildBackendSourceFileIndex(candidate));
+
+    /// <summary>Walks every configured backend root once and indexes all C# files by simple file name, skipping bin, obj, .git, and node_modules directories.</summary>
+    /// <param name="model">The loaded project model that names the backend roots.</param>
+    /// <returns>The indexed backend C# paths keyed by simple file name.</returns>
+    private static Dictionary<string, List<string>> BuildBackendSourceFileIndex(ProjectModel model)
+    {
+        var filesByName = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in SourceRoots.BackendRoots(model.Config))
+        {
+            if (root.Length == 0 || !Directory.Exists(root))
+            {
+                continue;
+            }
+
+            Stack<string> pending = new();
+            pending.Push(root);
+
+            while (pending.Count > 0)
+            {
+                var current = pending.Pop();
+
+                try
+                {
+                    foreach (var file in Directory.EnumerateFiles(current, "*.cs", SearchOption.TopDirectoryOnly))
+                    {
+                        var fileName = Path.GetFileName(file);
+
+                        if (!filesByName.TryGetValue(fileName, out var list))
+                        {
+                            list = [];
+                            filesByName[fileName] = list;
+                        }
+
+                        list.Add(file);
+                    }
+
+                    foreach (var child in Directory.EnumerateDirectories(current))
+                    {
+                        var folderName = Path.GetFileName(child);
+
+                        if (folderName.Equals("bin", StringComparison.OrdinalIgnoreCase)
+                            || folderName.Equals("obj", StringComparison.OrdinalIgnoreCase)
+                            || folderName.Equals(".git", StringComparison.OrdinalIgnoreCase)
+                            || folderName.Equals("node_modules", StringComparison.OrdinalIgnoreCase))
+                        {
+                            continue;
+                        }
+
+                        pending.Push(child);
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+                {
+                    // An unreadable folder contributes no helper files; the remaining folders still index cleanly.
+                }
+            }
+        }
+
+        return filesByName;
+    }
+
     /// <summary>Reads one static helper method's declaration facts from the backend roots when the parsed trees hold none, caching the answer including a miss.</summary>
     /// <param name="model">The loaded project model that names the backend roots.</param>
     /// <param name="hintFile">The definition file the invocation sits in, searched first.</param>
@@ -2233,19 +2303,9 @@ internal static class DefinitionChecks
             }
         }
 
-        try
+        if (BackendSourceFilesOf(model).TryGetValue(receiver + ".cs", out var indexed))
         {
-            foreach (var root in SourceRoots.BackendRoots(model.Config))
-            {
-                if (root.Length > 0 && Directory.Exists(root))
-                {
-                    candidates.AddRange(Directory.EnumerateFiles(root, receiver + ".cs", SearchOption.AllDirectories));
-                }
-            }
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            // An unreadable root keeps no helper rule; the direct declaration reading still judges the definition.
+            candidates.AddRange(indexed);
         }
 
         foreach (var candidate in candidates.Distinct(StringComparer.OrdinalIgnoreCase))
