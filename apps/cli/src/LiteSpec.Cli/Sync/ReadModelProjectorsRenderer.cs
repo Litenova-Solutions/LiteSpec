@@ -1105,6 +1105,7 @@ static class ReadModelProjectorsRenderer
                 {
                     ("IEventHandler", 1) => generic.TypeArgumentList.Arguments[0],
                     ("IProjection", 2) => generic.TypeArgumentList.Arguments[1],
+                    ("IProjection", 3) => generic.TypeArgumentList.Arguments[2],
                     ("IStatefulProjection", 3) => generic.TypeArgumentList.Arguments[2],
                     _ => null,
                 };

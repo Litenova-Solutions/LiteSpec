@@ -324,6 +324,7 @@ static class CastRenderer
         var lines = new List<string>
         {
             SyncNaming.HeaderLine,
+            $"/** @implements {cast.Id} */",
             $"export const castToday: string | null = {TsNullableString(today)};",
             $"export const castTimeZone: string | null = {TsNullableString(timeZone)};",
             "",
