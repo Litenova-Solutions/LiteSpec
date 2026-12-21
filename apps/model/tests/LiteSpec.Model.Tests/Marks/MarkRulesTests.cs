@@ -23,7 +23,7 @@ public sealed class MarkRulesTests
     [InlineData(CodeKind.Endpoint, "use-case")]
     [InlineData(CodeKind.FrontendModule, "use-case")]
     [InlineData(CodeKind.Test, "scenario,rule,requirement,decision,external-system,module-event,integration-event,litespec")]
-    [InlineData(CodeKind.Technical, "aggregate,use-case,reaction,job,external-system,domain-event,rule,notification,setting,module-event,integration-event,read-model,process,rulebook,rule-table")]
+    [InlineData(CodeKind.Technical, "aggregate,use-case,reaction,job,external-system,domain-event,rule,notification,setting,module-event,integration-event,read-model,process,rulebook,rule-table,module")]
     public void RecordTypesNamesExpectedTypes(CodeKind kind, string expected)
     {
         var types = MarkRules.RecordTypes(kind);
@@ -281,11 +281,11 @@ public sealed class MarkRulesTests
         Assert.Equal(["inputs"], MarkRules.FacetsOf(CodeKind.InputPart));
         Assert.Equal(["outputs"], MarkRules.FacetsOf(CodeKind.OutputPart));
         Assert.Equal(["request", "response", "route", "query-string"], MarkRules.FacetsOf(CodeKind.TransportPart));
-        Assert.Equal(["key", "reader", "projection", "persistence"], MarkRules.FacetsOf(CodeKind.ReadModelPart));
+        Assert.Equal(["key", "reader", "projection", "persistence", "row"], MarkRules.FacetsOf(CodeKind.ReadModelPart));
         Assert.Equal(["schedule", "selection", "validation"], MarkRules.FacetsOf(CodeKind.JobPart));
         Assert.Equal(["state"], MarkRules.FacetsOf(CodeKind.ProcessPart));
         Assert.Equal(["row", "closed-set"], MarkRules.FacetsOf(CodeKind.RuleTableRow));
-        Assert.Equal(["model", "options", "exception"], MarkRules.FacetsOf(CodeKind.PortPart));
+        Assert.Equal(["model", "options", "exception", "outcome"], MarkRules.FacetsOf(CodeKind.PortPart));
         Assert.Equal([], MarkRules.FacetsOf(CodeKind.Handler));
         Assert.Equal([], MarkRules.FacetsOf(CodeKind.Job));
         Assert.Equal([], MarkRules.FacetsOf(CodeKind.ReadModelDocument));

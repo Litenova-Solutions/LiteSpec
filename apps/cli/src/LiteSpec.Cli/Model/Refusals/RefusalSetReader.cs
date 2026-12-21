@@ -154,6 +154,8 @@ static class RefusalSetReader
             {
                 Parameters = parameters,
                 Status = NumberOf(item, RecordFields.Status),
+                Message = OptionalTextOf(item, RecordFields.Message),
+                MessageWhenAbsent = OptionalTextOf(item, RecordFields.MessageWhenAbsent),
             });
         }
     }
@@ -225,7 +227,9 @@ static class RefusalSetReader
                 return false;
             }
 
-            parameters.Add(new RefusalParameter(name, TextOf(entry, RecordFields.Meaning)));
+            var type = OptionalTextOf(entry, RecordFields.Type) ?? "text";
+            var required = OptionalBoolOf(entry, RecordFields.Required) ?? true;
+            parameters.Add(new RefusalParameter(name, TextOf(entry, RecordFields.Meaning), type, required));
         }
 
         foreach (var named in PlaceholdersOf(meaning))
@@ -702,4 +706,39 @@ static class RefusalSetReader
         && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number)
             ? number
             : null;
+
+    /// <summary>Reads one optional string member of a parsed YAML object, or null when missing or empty.</summary>
+    /// <param name="entry">The parsed object to read.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>The string value, or null.</returns>
+    private static string? OptionalTextOf(JsonText entry, string name) =>
+        entry.Kind == JsonKind.Object
+        && entry.TryGetProperty(name, out var value)
+        && value.GetString() is { Length: > 0 } text
+            ? text
+            : null;
+
+    /// <summary>Reads one optional boolean member of a parsed YAML object, or null when missing or not boolean.</summary>
+    /// <param name="entry">The parsed object to read.</param>
+    /// <param name="name">The member name.</param>
+    /// <returns>The boolean value, or null.</returns>
+    private static bool? OptionalBoolOf(JsonText entry, string name)
+    {
+        if (entry.Kind != JsonKind.Object || !entry.TryGetProperty(name, out var value))
+        {
+            return null;
+        }
+
+        if (value.Kind == JsonKind.True)
+        {
+            return true;
+        }
+
+        if (value.Kind == JsonKind.False)
+        {
+            return false;
+        }
+
+        return null;
+    }
 }

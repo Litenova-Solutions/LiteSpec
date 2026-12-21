@@ -1179,6 +1179,9 @@ public static class FindingCodes
         new("folder-unreachable", "G", RecordLayer.Any, trace: false,
             "A folder the workspace walk must read cannot be read, so its children were not checked.",
             "Fix the folder permissions so the walk can read every entry, then run the check again."),
+        new("comment-only-file", "S", RecordLayer.Implementation, trace: false,
+            "A non-generated C# source file in a claimed layer declares zero types and is not an assembly-attribute or global-using file.",
+            "Delete the empty husk file or restore its type declaration."),
     ];
 
 

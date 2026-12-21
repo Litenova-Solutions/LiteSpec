@@ -14,4 +14,10 @@ sealed record RefusalEntry(string Module, string Code, string Meaning, string Fi
 
     /// <summary>Gets the HTTP status the refusal answers with, or null when the refusal states none.</summary>
     public int? Status { get; init; }
+
+    /// <summary>Gets the optional client-safe message template returned to callers, or null when omitted.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>Gets the optional client-safe sentence returned when all optional refusal parameters are absent, or null when omitted.</summary>
+    public string? MessageWhenAbsent { get; init; }
 }

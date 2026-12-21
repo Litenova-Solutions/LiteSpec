@@ -223,11 +223,11 @@ internal static class Descriptors
         "Domain exception '{0}' must be sealed, inherit DomainException, and carry a stable Code property",
         "A DomainException subclass is sealed, inherits DomainException, and exposes its stable refusal Code property. LS1024 owns the DomainException suffix.");
 
-    /// <summary>The LS1007 descriptor: Domain event is not an immutable record.</summary>
+    /// <summary>The LS1007 descriptor: Domain event is not an immutable sealed class.</summary>
     public static readonly DiagnosticDescriptor LS1007 = Create("LS1007", DomainCategory, DomainEvents,
-        "Domain event is not an immutable record",
-        "Domain event '{0}' must be a sealed immutable record implementing IDomainEvent with no settable members",
-        "A domain event is a sealed immutable record with positional or init-only properties, no settable members, implementing IDomainEvent and carrying business data only. LS2031 owns the event name suffix.");
+        "Domain event is not an immutable sealed class",
+        "Domain event '{0}' must be a sealed immutable class implementing IDomainEvent with an explicit constructor and no settable members",
+        "A domain event is a sealed immutable class with an explicit constructor (no primary constructor), init-only or get-only properties, no settable members, implementing IDomainEvent and carrying business data only. LS2031 owns the event name suffix.");
 
     /// <summary>The LS1008 descriptor: Domain uses binary floating point.</summary>
     public static readonly DiagnosticDescriptor LS1008 = Create("LS1008", DomainCategory, ExactQuantities,
@@ -871,17 +871,23 @@ internal static class Descriptors
         "'{0}' declares {1} boolean parameters; use a closed set, enum, or distinct named methods",
         "Avoid passing multiple boolean flags into one method or constructor; name the modes explicitly.");
 
-    /// <summary>The LS3009 descriptor: Message part record declares behavior or injected services.</summary>
+    /// <summary>The LS3009 descriptor: Message part data type declares behavior or injected services.</summary>
     public static readonly DiagnosticDescriptor LS3009 = Create("LS3009", StyleCategory, ImplementationStyle,
-        "Message part record declares behavior or injected services",
+        "Message part data type declares behavior or injected services",
         "'{0}' {1}",
-        "A type under an Application Inputs or Outputs folder stays a pure record: it declares no method with more than one statement, no loop, throw or async method, and injects no service. Behavior belongs on the Domain aggregate or in the handler, and services arrive through the handler constructor.");
+        "A type under an Application Inputs or Outputs folder stays a pure data type: it declares no method with more than one statement, no loop, throw or async method, and injects no service. Behavior belongs on the Domain aggregate or in the handler, and services arrive through the handler constructor.");
 
     /// <summary>The LS3010 descriptor: Production type or folder uses a banned vague name.</summary>
     public static readonly DiagnosticDescriptor LS3010 = Create("LS3010", StyleCategory, BannedProductionNames,
         "Production type or folder uses a banned vague name",
         "'{0}' uses banned vague name '{1}'; name the type or folder for its domain or architectural role",
         "Production classes, interfaces, records, and folders outside the Kernel avoid vague names such as Helper, Manager, Util, Utility, Common, Shared, Misc, Coordinator, Engine, Facade, Wrapper, BaseService, DataService, and Factory suffixes.");
+
+    /// <summary>The LS3011 descriptor: Non-generated C# file declares no types.</summary>
+    public static readonly DiagnosticDescriptor LS3011 = Create("LS3011", StyleCategory, FileTypeNames,
+        "Comment-only code file declares no types",
+        "File '{0}' declares zero types and is not an assembly-attribute or global-using file; delete the husk file or restore its type declaration",
+        "Non-generated C# source files in claimed layers declare at least one type, except AssemblyInfo.cs, GlobalUsings.cs, and files containing only assembly attributes or global using directives.");
 
     /// <summary>The LS4001 descriptor: Test contains no assertion.</summary>
     public static readonly DiagnosticDescriptor LS4001 = Create("LS4001", TestsCategory, ScenarioProof,

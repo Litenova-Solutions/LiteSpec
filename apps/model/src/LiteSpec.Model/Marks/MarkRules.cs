@@ -40,7 +40,7 @@ public static class MarkRules
     [
         "aggregate", "use-case", "reaction", "job", "external-system",
         "domain-event", "rule", "notification", "setting", "module-event", "integration-event", "read-model", "process",
-        "rulebook", "rule-table",
+        "rulebook", "rule-table", "module",
     ];
     /// <summary>The record types a follows mark names.</summary>
     private static readonly string[] FollowsTypes = ["litespec", "decision", "waiver", "migration"];
@@ -77,9 +77,9 @@ public static class MarkRules
     /// <summary>The facets a persistence part mark carries on an aggregate.</summary>
     private static readonly string[] PersistenceFacets = ["persistence", "snapshot"];
     /// <summary>The facets a port part mark carries on an external system.</summary>
-    private static readonly string[] PortPartFacets = ["model", "options", "exception"];
+    private static readonly string[] PortPartFacets = ["model", "options", "exception", "outcome"];
     /// <summary>The facets a read-model part mark carries on a read model.</summary>
-    private static readonly string[] ReadModelPartFacets = ["key", "reader", "projection", "persistence"];
+    private static readonly string[] ReadModelPartFacets = ["key", "reader", "projection", "persistence", "row"];
     /// <summary>The facets a job part mark carries on a job.</summary>
     private static readonly string[] JobPartFacets = ["schedule", "selection", "validation"];
     /// <summary>The facets a rule table row mark carries on a rule table or rulebook.</summary>
@@ -95,7 +95,7 @@ public static class MarkRules
     /// <summary>The facet an event translator mark carries on a domain event.</summary>
     private static readonly string[] TranslationFacets = ["translation"];
     /// <summary>The facet a module part mark carries on a module.</summary>
-    private static readonly string[] ContextFacets = ["context"];
+    private static readonly string[] ContextFacets = ["context", "wiring"];
     /// <summary>The facets a frontend part mark carries on a use case or a screen.</summary>
     private static readonly string[] FrontendPartFacets =
     [
@@ -110,6 +110,8 @@ public static class MarkRules
         "persistence", "model", "key", "reader", "projection", "schedule", "selection",
         "options", "exception", "translation", "context", "query", "mutation", "form",
         "refusal-handler",
+        "payload", "transitions", "data", "parsed", "contract", "permissions",
+        "refusals", "refusal-fields", "row", "outcome", "wiring",
     ];
     /// <summary>The closed facet vocabulary of a use-case record.</summary>
     private static readonly string[] UseCaseRecordFacets =
@@ -117,6 +119,7 @@ public static class MarkRules
         "inputs", "outputs", "request", "response", "route", "query-string", "validation",
         "authorization", "audit", "tenancy", "idempotency", "hold", "parser", "mappings",
         "query", "mutation", "form", "refusal-handler",
+        "parsed", "contract", "permissions", "refusals",
     ];
     /// <summary>The closed facet vocabulary of a screen record.</summary>
     private static readonly string[] ScreenRecordFacets = ["route", "cell", "permission-gate", "prefetch"];
@@ -124,7 +127,7 @@ public static class MarkRules
     private static readonly string[] AggregateRecordFacets =
     [
         "state", "entity", "value", "closed-set", "identifier", "repository", "snapshot",
-        "persistence", "model",
+        "persistence", "model", "transitions", "data",
     ];
 
     /// <summary>The finding codes of the mark findings, in rule id order.</summary>
@@ -499,7 +502,12 @@ public static class MarkRules
             case "external-system":
                 return PortPartFacets;
             case "domain-event":
-                return TranslationFacets;
+                return ["translation", "payload"];
+            case "module-event":
+            case "integration-event":
+                return ["payload"];
+            case "rule":
+                return ["refusal-fields"];
             case "module":
                 return ContextFacets;
             case "screen":

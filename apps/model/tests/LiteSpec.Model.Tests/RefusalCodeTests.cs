@@ -43,6 +43,16 @@ public sealed class RefusalCodeTests
     public void OfRejectsNullRule() =>
         Assert.Throws<ArgumentNullException>(() => RefusalCode.Of(null!));
 
+    /// <summary>RecordFields exposes messageWhenAbsent matching the refusal entry schema extension.</summary>
+    /// <proves>litespec/core/model#mark-every-check-with-its-level</proves>
+    [Fact(DisplayName = "RecordFields exposes messageWhenAbsent")]
+    public void RecordFieldsExposesMessageWhenAbsent()
+    {
+        Assert.Equal("messageWhenAbsent", RecordFields.MessageWhenAbsent);
+        Assert.Equal("type", RecordFields.Type);
+        Assert.Equal("required", RecordFields.Required);
+    }
+
     private static FakeRecord Rule(string refusal) =>
         new FakeRecord(
             "rule",

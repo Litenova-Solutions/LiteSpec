@@ -1135,6 +1135,9 @@ public static class RecordFields
     /// <summary>Gets the name of the `message` field: the person-readable text of a result, refusal or notification.</summary>
     public const string Message = "message";
 
+    /// <summary>Gets the name of the `messageWhenAbsent` field: the client-safe sentence returned when all optional refusal parameters are absent.</summary>
+    public const string MessageWhenAbsent = "messageWhenAbsent";
+
     /// <summary>Gets the name of the `translations` field: the result or refusal message by locale.</summary>
     public const string Translations = "translations";
 

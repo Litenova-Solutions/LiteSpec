@@ -290,6 +290,11 @@ public static class KindReader
             return CodeKind.TransportPart;
         }
 
+        if (IsHoistedOrStructural(type))
+        {
+            return CodeKind.Technical;
+        }
+
         return IsTechnical(type, context, containingProject, containingLayer) ? CodeKind.Technical : (CodeKind?)null;
     }
 
@@ -538,6 +543,11 @@ public static class KindReader
         if (IsTransportPart(type, containingProject, containingLayer))
         {
             return CodeKind.TransportPart;
+        }
+
+        if (IsHoistedOrStructural(type))
+        {
+            return CodeKind.Technical;
         }
 
         return IsTechnical(type, containingProject, containingLayer) ? CodeKind.Technical : (CodeKind?)null;
@@ -1607,12 +1617,12 @@ public static class KindReader
             || (type.Name.EndsWith("ReadModel", StringComparison.Ordinal) && HasBareMark(type, ReadModelPrefix));
     }
 
-    /// <summary>Whether the declaration is a read-model part: a key, reader, projection, or persistence type under <c>ReadModels/</c>.</summary>
+    /// <summary>Whether the declaration is a read-model part: a key, row, reader, projection, or persistence type under <c>ReadModels/</c>.</summary>
     /// <param name="type">The type declaration.</param>
     /// <returns>True when the type is a read-model part.</returns>
     private static bool IsReadModelPart(TypeDeclarationSyntax type)
     {
-        if (IsNested(type) || type is StructDeclarationSyntax)
+        if (IsNested(type))
         {
             return false;
         }
@@ -1623,7 +1633,13 @@ public static class KindReader
         }
 
         var name = type.Identifier.ValueText;
+        if (type is StructDeclarationSyntax)
+        {
+            return name.EndsWith("Key", StringComparison.Ordinal);
+        }
+
         return name.EndsWith("Key", StringComparison.Ordinal)
+            || name.EndsWith("Row", StringComparison.Ordinal)
             || name.EndsWith("Reader", StringComparison.Ordinal)
             || name.EndsWith("Projection", StringComparison.Ordinal)
             || name.EndsWith("Configuration", StringComparison.Ordinal)
@@ -1637,14 +1653,23 @@ public static class KindReader
     /// <returns>True when the type is a read-model part.</returns>
     private static bool IsReadModelPart(INamedTypeSymbol type)
     {
-        if (type.ContainingType is not null
-            || (type.TypeKind != TypeKind.Class && type.TypeKind != TypeKind.Interface)
-            || !HasSegment(SegmentsOf(type), "ReadModels"))
+        if (type.ContainingType is not null || !HasSegment(SegmentsOf(type), "ReadModels"))
+        {
+            return false;
+        }
+
+        if (type.TypeKind == TypeKind.Struct)
+        {
+            return type.Name.EndsWith("Key", StringComparison.Ordinal);
+        }
+
+        if (type.TypeKind != TypeKind.Class && type.TypeKind != TypeKind.Interface)
         {
             return false;
         }
 
         return type.Name.EndsWith("Key", StringComparison.Ordinal)
+            || type.Name.EndsWith("Row", StringComparison.Ordinal)
             || type.Name.EndsWith("Reader", StringComparison.Ordinal)
             || type.Name.EndsWith("Projection", StringComparison.Ordinal)
             || type.Name.EndsWith("Configuration", StringComparison.Ordinal)
@@ -1935,7 +1960,8 @@ public static class KindReader
         return HasSegment(segments, "Ports")
             && (HasSegment(segments, "Models")
                 || name.EndsWith("Options", StringComparison.Ordinal)
-                || name.EndsWith("Exception", StringComparison.Ordinal));
+                || name.EndsWith("Exception", StringComparison.Ordinal)
+                || name.EndsWith("Outcome", StringComparison.Ordinal));
     }
 
     /// <summary>Whether the symbol is a port part, from its name and its <c>Ports/</c> placement.</summary>
@@ -1949,7 +1975,8 @@ public static class KindReader
             && HasSegment(segments, "Ports")
             && (HasSegment(segments, "Models")
                 || type.Name.EndsWith("Options", StringComparison.Ordinal)
-                || type.Name.EndsWith("Exception", StringComparison.Ordinal));
+                || type.Name.EndsWith("Exception", StringComparison.Ordinal)
+                || type.Name.EndsWith("Outcome", StringComparison.Ordinal));
     }
 
     /// <summary>Whether the declaration is a process orchestrator: a process orchestrator type, or a saga orchestrator under <c>Processes/</c>.</summary>
@@ -2198,6 +2225,70 @@ public static class KindReader
             && !HasSegment(segments, "Hosts")
             && !HasSegment(segments, "Platform")
             && Implements(type, "IModule");
+    }
+
+    /// <summary>
+    ///     Whether the declaration is a hoisted payload or structural generated type:
+    ///     non-event payload/row types under <c>Events/</c>, payload helpers under <c>States/</c>,
+    ///     <c>*Transitions</c>, <c>*Data</c>, <c>*Parsed</c>, <c>*EndpointContract</c>,
+    ///     <c>*RefusalFields</c>, <c>*Permissions</c>, or <c>*RefusalCodes</c>.
+    /// </summary>
+    /// <param name="type">The type declaration.</param>
+    /// <returns>True when the declaration matches a hoisted or structural role.</returns>
+    private static bool IsHoistedOrStructural(TypeDeclarationSyntax type)
+    {
+        if (!IsClassLike(type) || IsNested(type))
+        {
+            return false;
+        }
+
+        return IsHoistedOrStructuralName(type.Identifier.ValueText, SegmentsOf(type));
+    }
+
+    /// <summary>Whether the symbol is a hoisted payload or structural generated type.</summary>
+    /// <param name="type">The type symbol.</param>
+    /// <returns>True when the symbol matches a hoisted or structural role.</returns>
+    private static bool IsHoistedOrStructural(INamedTypeSymbol type)
+    {
+        if (type.TypeKind != TypeKind.Class || type.ContainingType is not null)
+        {
+            return false;
+        }
+
+        return IsHoistedOrStructuralName(type.Name, SegmentsOf(type));
+    }
+
+    /// <summary>Shared name-and-folder test for hoisted payload and structural types.</summary>
+    /// <param name="name">The simple type name.</param>
+    /// <param name="segments">The file path or namespace segments.</param>
+    /// <returns>True when the type is a hoisted payload or structural type.</returns>
+    private static bool IsHoistedOrStructuralName(string name, IReadOnlyList<string> segments)
+    {
+        if (name.EndsWith("Parsed", StringComparison.Ordinal)
+            || name.EndsWith("EndpointContract", StringComparison.Ordinal)
+            || name.EndsWith("RefusalFields", StringComparison.Ordinal)
+            || name.EndsWith("Permissions", StringComparison.Ordinal)
+            || name.EndsWith("RefusalCodes", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (HasSegment(segments, "Events")
+            && !name.EndsWith("DomainEvent", StringComparison.Ordinal)
+            && !name.EndsWith("ModuleEvent", StringComparison.Ordinal)
+            && !name.EndsWith("IntegrationEvent", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        if (HasSegment(segments, "States") && !name.EndsWith("State", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return HasSegment(segments, "Domain")
+            && (name.EndsWith("Transitions", StringComparison.Ordinal)
+                || name.EndsWith("Data", StringComparison.Ordinal));
     }
 
     /// <summary>Whether the declaration is a read-model projection, which is a read-model part even when it also handles the fact.</summary>

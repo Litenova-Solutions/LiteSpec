@@ -3047,6 +3047,9 @@ $defs:
       message:
         description: The message a person reads when the refusal reaches them, in the product's language.
         $ref: '#/$defs/nonEmptyString'
+      messageWhenAbsent:
+        description: Client-safe sentence returned when all optional refusal parameters are absent.
+        $ref: '#/$defs/nonEmptyString'
       translations:
         description: The message in each interface language beside the product's, by BCP 47 language tag.
         $ref: '#/$defs/localeMap'
@@ -3077,6 +3080,12 @@ $defs:
               description: The parameter name, a C# identifier named in `meaning` as `{name}`.
               type: string
               pattern: '^[A-Za-z_][A-Za-z0-9_]*$'
+            type:
+              description: The optional contract scalar type of the parameter; defaults to text.
+              $ref: '#/$defs/contractScalarType'
+            required:
+              description: Whether the parameter is required; defaults to true.
+              type: boolean
             meaning:
               $ref: '#/$defs/nonEmptyString'
     allOf:
