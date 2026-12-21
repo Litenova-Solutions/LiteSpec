@@ -936,10 +936,76 @@ static partial class SyncPlan
 
         foreach (var rendered in WithheldTestsRenderer.RenderDotnetFiles(testsNamespace, specs))
         {
-            files.Add(new SyncedFile(
-                Path.Combine(folder, rendered.FileName.Replace('/', Path.DirectorySeparatorChar)),
-                rendered.Content));
+            var fullPath = Path.Combine(folder, rendered.FileName.Replace('/', Path.DirectorySeparatorChar));
+
+            if (ShouldSuppressWithheldRunnerStub(fullPath, rendered.FileName))
+            {
+                continue;
+            }
+
+            files.Add(new SyncedFile(fullPath, rendered.Content));
         }
+    }
+
+    /// <summary>
+    ///     Returns true when a generated per-file <c>*WithheldTests.generated.cs</c> runner stub should be
+    ///     suppressed because its module folder already holds hand-written withheld test files and no partial
+    ///     companion implementing <c>ArrangeWithheldCase</c> for that generated class.
+    /// </summary>
+    /// <param name="fullPath">The target absolute path of the generated file.</param>
+    /// <param name="relativeFileName">The generated relative file name.</param>
+    /// <returns>True when the un-arranged runner stub is superseded by hand-written withheld tests; otherwise false.</returns>
+    private static bool ShouldSuppressWithheldRunnerStub(string fullPath, string relativeFileName)
+    {
+        var fileName = Path.GetFileName(relativeFileName);
+
+        if (!fileName.EndsWith("WithheldTests.generated.cs", StringComparison.Ordinal)
+            || string.Equals(fileName, "ExpectedRulesWithheldTests.generated.cs", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var folder = Path.GetDirectoryName(fullPath);
+
+        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+        {
+            return false;
+        }
+
+        var className = fileName[..^".generated.cs".Length];
+        var hasHandWrittenTests = false;
+
+        try
+        {
+            foreach (var candidate in Directory.EnumerateFiles(folder, "*.cs", SearchOption.AllDirectories))
+            {
+                if (candidate.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase)
+                    || IsDeletedPath(candidate))
+                {
+                    continue;
+                }
+
+                var content = File.ReadAllText(candidate);
+
+                if (content.Contains($"partial class {className}", StringComparison.Ordinal))
+                {
+                    return false;
+                }
+
+                if (candidate.EndsWith("Tests.cs", StringComparison.OrdinalIgnoreCase)
+                    || content.Contains("[Fact", StringComparison.Ordinal)
+                    || content.Contains("[Theory", StringComparison.Ordinal))
+                {
+                    hasHandWrittenTests = true;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return hasHandWrittenTests;
     }
 
     /// <summary>The existing withheld tests project folder: the withheld folder itself or its first folder in name order that holds a project file directly, or null when none stands there.</summary>

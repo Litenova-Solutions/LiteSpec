@@ -280,6 +280,40 @@ public sealed class WithheldAndStoredContractsSyncTests
         Assert.All(files, file => Assert.Contains('/', file.FileName));
     }
 
+    /// <summary>When a withheld module folder already holds standalone hand-written withheld tests and no partial companion, sync suppresses the un-arranged runner stub while keeping row, data, and completeness files.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncPlanSuppressesUnarrangedWithheldRunnerStubWhenHandWrittenTestsExist()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        var config = TestModel.Config(temp.Path);
+        WriteWithheldFile(config, "lending/loan-cases.yaml", "cases:\n- cites: rule/loan.late-fee-totals\n  days: 3\n  fee: 1.5\n");
+
+        var projectDir = Path.Combine(temp.Path, ".litespec", "proof", "withheld", "Library.Withheld.Tests");
+        Directory.CreateDirectory(Path.Combine(projectDir, "Lending"));
+        File.WriteAllText(Path.Combine(projectDir, "Library.Withheld.Tests.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\" />");
+        File.WriteAllText(
+            Path.Combine(projectDir, "Lending", "LoanWithheldProofTests.cs"),
+            "namespace Library.Withheld.Tests;\npublic sealed class LoanWithheldProofTests { [Fact] public void ProvesRule() { } }\n");
+
+        var model = TestModel.Model(config);
+        var plan = SyncPlan.Build(model);
+        var files = plan.Files
+            .Where(file => file.AbsolutePath.Contains("Library.Withheld.Tests", StringComparison.Ordinal))
+            .Select(file => Path.GetFileName(file.AbsolutePath))
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.Equal(
+            [
+                "ExpectedRulesWithheldTests.generated.cs",
+                "LendingLoanCasesWithheldData.generated.cs",
+                "LendingLoanCasesWithheldRow.generated.cs",
+                "WithheldProofData.generated.cs",
+            ],
+            files);
+    }
+
     /// <summary>Sync collects one generated file per primary withheld type from the withheld YAML cases at the convention-derived folder, with no plan error.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact]
