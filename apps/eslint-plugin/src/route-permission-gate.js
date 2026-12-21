@@ -46,12 +46,26 @@ function contractTextAbove(fileName) {
     const candidate = path.join(directory, contractPath);
     const stat = statOrNull(candidate);
     if (stat !== null) {
-      const cached = contractCache.get(candidate);
-      if (cached !== undefined && cached.mtimeMs === stat.mtimeMs) {
+      const splitDir = path.join(path.dirname(candidate), "screen-contracts");
+      const splitFiles = listSplitContracts(splitDir);
+      let maxMtime = stat.mtimeMs;
+      for (const file of splitFiles) {
+        const splitStat = statOrNull(file);
+        if (splitStat !== null && splitStat.mtimeMs > maxMtime) {
+          maxMtime = splitStat.mtimeMs;
+        }
+      }
+      const cacheKey = `${candidate}|${splitFiles.length}`;
+      const cached = contractCache.get(cacheKey);
+      if (cached !== undefined && cached.mtimeMs === maxMtime) {
         return cached.text;
       }
-      const text = fs.readFileSync(candidate, "utf8");
-      contractCache.set(candidate, { mtimeMs: stat.mtimeMs, text });
+      const parts = [fs.readFileSync(candidate, "utf8")];
+      for (const file of splitFiles) {
+        parts.push(fs.readFileSync(file, "utf8"));
+      }
+      const text = parts.join("\n");
+      contractCache.set(cacheKey, { mtimeMs: maxMtime, text });
       return text;
     }
     const parent = path.dirname(directory);
@@ -59,6 +73,23 @@ function contractTextAbove(fileName) {
       return null;
     }
     directory = parent;
+  }
+}
+
+/**
+ * The sorted list of split generated screen contract files, or an empty array when absent.
+ * @param {string} splitDir the sibling screen-contracts folder path.
+ * @returns {string[]} absolute file paths.
+ */
+function listSplitContracts(splitDir) {
+  try {
+    return fs
+      .readdirSync(splitDir)
+      .filter((name) => name.endsWith(".generated.ts"))
+      .sort()
+      .map((name) => path.join(splitDir, name));
+  } catch {
+    return [];
   }
 }
 
@@ -134,11 +165,14 @@ function closingBraceOf(text, open) {
  * @returns {string | null} the entry text inside its braces.
  */
 function entryOf(text, screen) {
-  const key = new RegExp(`"${escapeRegExp(screen)}"\\s*:\\s*\\{`).exec(text);
-  if (key === null) {
+  const escaped = escapeRegExp(screen);
+  const key = new RegExp(`"${escaped}"\\s*:\\s*\\{`).exec(text);
+  const open = key !== null
+    ? key.index + key[0].length - 1
+    : (new RegExp(`\\{[\\s\\r\\n]+id\\s*:\\s*"${escaped}"`).exec(text)?.index ?? -1);
+  if (open === -1) {
     return null;
   }
-  const open = key.index + key[0].length - 1;
   const close = closingBraceOf(text, open);
   return close === -1 ? null : text.slice(open + 1, close);
 }

@@ -96,7 +96,7 @@ public sealed class StatelessHelperInstantiationAnalyzer : LayerAnalyzer
         return !HasInstanceState(created);
     }
 
-    /// <summary>Returns true when the type is a kind the rule never reports: an exception, an attribute, an aggregate root, a child entity, or a read-model projection; otherwise false.</summary>
+    /// <summary>Returns true when the type is a kind the rule never reports: an exception, an attribute, an aggregate root, a child entity, a read-model projection, or a generated data/message/result carrier; otherwise false.</summary>
     /// <param name="created">The constructed type under inspection.</param>
     /// <returns>True when the type is an excluded kind.</returns>
     private static bool IsExcludedKind(INamedTypeSymbol created)
@@ -106,9 +106,33 @@ public sealed class StatelessHelperInstantiationAnalyzer : LayerAnalyzer
             return true;
         }
 
+        if (created.Name.EndsWith("CommandResult", StringComparison.Ordinal)
+            || created.Name.EndsWith("QueryResult", StringComparison.Ordinal)
+            || created.Name.EndsWith("Command", StringComparison.Ordinal)
+            || created.Name.EndsWith("Query", StringComparison.Ordinal)
+            || created.Name.EndsWith("DomainEvent", StringComparison.Ordinal)
+            || created.Name.EndsWith("ModuleEvent", StringComparison.Ordinal)
+            || created.Name.EndsWith("IntegrationEvent", StringComparison.Ordinal)
+            || created.Name.EndsWith("Notification", StringComparison.Ordinal)
+            || created.Name.EndsWith("Request", StringComparison.Ordinal)
+            || created.Name.EndsWith("Response", StringComparison.Ordinal)
+            || created.Name.EndsWith("Parsed", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        foreach (var reference in created.DeclaringSyntaxReferences)
+        {
+            var path = reference.SyntaxTree.FilePath;
+            if (!string.IsNullOrEmpty(path) && path.EndsWith(".generated.cs", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
         foreach (var contract in created.AllInterfaces)
         {
-            if (contract.Name is "IProjection" or "IStatefulProjection")
+            if (contract.Name is "IProjection" or "IStatefulProjection" or "ICommand" or "IQuery" or "IEvent" or "IDomainEvent" or "IIntegrationEvent")
             {
                 return true;
             }
