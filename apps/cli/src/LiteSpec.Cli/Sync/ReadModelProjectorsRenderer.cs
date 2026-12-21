@@ -1068,12 +1068,14 @@ static class ReadModelProjectorsRenderer
             .Any(declaration => declaration.Parent is not TypeDeclarationSyntax
                 && string.Equals(declaration.Identifier.ValueText, handlerName, StringComparison.Ordinal));
 
-    /// <summary>Whether any top-level type of the syntax root implements <c>IEventHandler&lt;TEvent&gt;</c> for the given event type.</summary>
+    /// <summary>Whether any top-level type of the syntax root implements <c>IEventHandler&lt;TEvent&gt;</c>, <c>IProjection&lt;TModel, TEvent&gt;</c>, or <c>IStatefulProjection&lt;TModel, TKey, TEvent&gt;</c> for the given event type (matching either the exact type name or its event stem across Domain/Module/Integration event suffixes).</summary>
     /// <param name="root">The parsed file root.</param>
     /// <param name="eventType">The contract event type name.</param>
     /// <returns>True when a top-level type handles the event; otherwise false.</returns>
     private static bool HandlesEvent(SyntaxNode root, string eventType)
     {
+        var expectedCore = CoreEventStem(eventType);
+
         foreach (var declaration in root.DescendantNodes().OfType<TypeDeclarationSyntax>())
         {
             if (declaration.Parent is TypeDeclarationSyntax || declaration.BaseList is null)
@@ -1083,19 +1085,36 @@ static class ReadModelProjectorsRenderer
 
             foreach (var entry in declaration.BaseList.Types)
             {
-                if (entry.Type is GenericNameSyntax generic
-                    && string.Equals(generic.Identifier.ValueText, "IEventHandler", StringComparison.Ordinal)
-                    && generic.TypeArgumentList.Arguments.Count == 1
-                    && string.Equals(SimpleTypeNameOf(generic.TypeArgumentList.Arguments[0]), eventType, StringComparison.OrdinalIgnoreCase))
+                var generic = entry.Type switch
                 {
-                    return true;
+                    GenericNameSyntax direct => direct,
+                    QualifiedNameSyntax qualified when qualified.Right is GenericNameSyntax right => right,
+                    _ => null,
+                };
+
+                if (generic is null)
+                {
+                    continue;
                 }
 
-                if (entry.Type is QualifiedNameSyntax qualified
-                    && qualified.Right is GenericNameSyntax qualifiedGeneric
-                    && string.Equals(qualifiedGeneric.Identifier.ValueText, "IEventHandler", StringComparison.Ordinal)
-                    && qualifiedGeneric.TypeArgumentList.Arguments.Count == 1
-                    && string.Equals(SimpleTypeNameOf(qualifiedGeneric.TypeArgumentList.Arguments[0]), eventType, StringComparison.OrdinalIgnoreCase))
+                var interfaceName = generic.Identifier.ValueText;
+                TypeSyntax? eventArg = (interfaceName, generic.TypeArgumentList.Arguments.Count) switch
+                {
+                    ("IEventHandler", 1) => generic.TypeArgumentList.Arguments[0],
+                    ("IProjection", 2) => generic.TypeArgumentList.Arguments[1],
+                    ("IStatefulProjection", 3) => generic.TypeArgumentList.Arguments[2],
+                    _ => null,
+                };
+
+                if (eventArg is null)
+                {
+                    continue;
+                }
+
+                var handledType = SimpleTypeNameOf(eventArg);
+
+                if (string.Equals(handledType, eventType, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(CoreEventStem(handledType), expectedCore, StringComparison.OrdinalIgnoreCase))
                 {
                     return true;
                 }
@@ -1103,6 +1122,22 @@ static class ReadModelProjectorsRenderer
         }
 
         return false;
+    }
+
+    /// <summary>Strips the DomainEvent, ModuleEvent, or IntegrationEvent suffix from an event type name for cross-kind handler matching.</summary>
+    /// <param name="eventType">The event type name.</param>
+    /// <returns>The event stem without its kind suffix.</returns>
+    private static string CoreEventStem(string eventType)
+    {
+        foreach (var suffix in new[] { "DomainEvent", "IntegrationEvent", "ModuleEvent" })
+        {
+            if (eventType.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && eventType.Length > suffix.Length)
+            {
+                return eventType[..^suffix.Length];
+            }
+        }
+
+        return eventType;
     }
 
     /// <summary>Extracts the simple identifier from a type syntax node.</summary>
