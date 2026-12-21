@@ -367,13 +367,13 @@ static class WithheldTestsRenderer
         lines.Add($"    [MemberData(nameof({plan.DataClass}.CasesData), MemberType = typeof({plan.DataClass}))]");
         lines.Add($"    public async Task WithheldCaseHoldsAsync({plan.RowName} row)");
         lines.Add("    {");
-        lines.Add("        await ExecuteWithheldCaseAsync(row).ConfigureAwait(false);");
+        lines.Add("        await ExecuteWithheldCaseAsync(row);");
         lines.Add("    }");
         lines.Add("");
         lines.Add("    /// <summary>Runs one withheld case through the generated runner: the companion arranges the case run, and the runner guards that an arrangement exists.</summary>");
         lines.Add("    /// <param name=\"row\">The withheld case under proof.</param>");
         lines.Add("    /// <exception cref=\"InvalidOperationException\">The companion arranged no withheld case run.</exception>");
-        lines.Add($"    public async Task ExecuteWithheldCaseAsync({plan.RowName} row)");
+        lines.Add($"    internal async Task ExecuteWithheldCaseAsync({plan.RowName} row)");
         lines.Add("    {");
         lines.Add("        ArgumentNullException.ThrowIfNull(row);");
         lines.Add("        using var scope = new AssertionScope();");
@@ -386,7 +386,7 @@ static class WithheldTestsRenderer
         lines.Add("            throw new InvalidOperationException(\"The hand-written companion partial class arranges no withheld case run; implement ArrangeWithheldCase to prove the withheld case.\");");
         lines.Add("        }");
         lines.Add("");
-        lines.Add("        await invocation.ConfigureAwait(false);");
+        lines.Add("        await invocation;");
         lines.Add("    }");
         lines.Add("");
         lines.Add($"    /// <summary>Proves one withheld case of <c>{fileName}</c> against the ending the case states; the hand-written companion implements it and supplies the run invocation.</summary>");

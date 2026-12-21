@@ -89,9 +89,9 @@ public sealed class WithheldAndStoredContractsSyncTests
         var lateTests = files.Single(file => Path.GetFileName(file.FileName) == "LateFeeCasesWithheldTests.generated.cs").Content;
         Assert.Contains("[MemberData(nameof(LateFeeCasesWithheldData.CasesData), MemberType = typeof(LateFeeCasesWithheldData))]", lateTests);
         Assert.Contains("public async Task WithheldCaseHoldsAsync(LateFeeCasesWithheldRow row)", lateTests);
-        Assert.Contains("await ExecuteWithheldCaseAsync(row).ConfigureAwait(false);", lateTests);
-        Assert.Contains("public async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)", lateTests);
-        Assert.Contains("public async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)\n    {\n        ArgumentNullException.ThrowIfNull(row);\n        using var scope = new AssertionScope();", lateTests);
+        Assert.Contains("await ExecuteWithheldCaseAsync(row);", lateTests);
+        Assert.Contains("internal async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)", lateTests);
+        Assert.Contains("internal async Task ExecuteWithheldCaseAsync(LateFeeCasesWithheldRow row)\n    {\n        ArgumentNullException.ThrowIfNull(row);\n        using var scope = new AssertionScope();", lateTests);
         Assert.Contains("partial void ArrangeWithheldCase(LateFeeCasesWithheldRow row, ref Task? invocation);", lateTests);
 
         var waiverRow = files.Single(file => Path.GetFileName(file.FileName) == "WaiverCasesWithheldRow.generated.cs").Content;
