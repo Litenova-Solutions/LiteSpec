@@ -220,8 +220,8 @@ internal static class Descriptors
     /// <summary>The LS1006 descriptor: Domain exception is open, lacks Code, is nested, or is outside the flat Exceptions folder.</summary>
     public static readonly DiagnosticDescriptor LS1006 = Create("LS1006", DomainCategory, DomainExceptions,
         "Domain exception is open, lacks Code, is nested, or is outside the flat Exceptions folder",
-        "Domain exception '{0}' must be sealed, inherit DomainException, carry a stable Code property, be top-level (not nested), and sit directly in a flat Domain/{Aggregate}/Exceptions/ folder",
-        "A DomainException subclass is sealed, inherits DomainException, exposes its stable refusal Code property, is declared top-level, and sits directly in a flat Domain/{Aggregate}/Exceptions/ folder with no nested subfolder. LS1024 owns the DomainException suffix.");
+        "Domain exception '{0}' must be sealed, inherit DomainException, carry a stable Code property, be top-level (not nested), and sit directly in a flat Domain/{{Aggregate}}/Exceptions/ folder",
+        "A DomainException subclass is sealed, inherits DomainException, exposes its stable refusal Code property, is declared top-level, and sits directly in a flat Domain/{Aggregate}/Exceptions/ folder with no nested subfolder (or Domain/Exceptions/ in a Kernel project). LS1024 owns the DomainException suffix.");
 
     /// <summary>The LS1007 descriptor: Domain event is not an immutable sealed class.</summary>
     public static readonly DiagnosticDescriptor LS1007 = Create("LS1007", DomainCategory, DomainEvents,

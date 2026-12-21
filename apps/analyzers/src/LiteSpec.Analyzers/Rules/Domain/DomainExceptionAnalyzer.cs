@@ -89,16 +89,26 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!type.IsSealed || !HasCodeProperty(type) || !IsDeclaredInFlatExceptionsFolder(type))
+        var isKernel = IsKernelAssembly(context.Compilation.AssemblyName);
+        if (!type.IsSealed || !HasCodeProperty(type) || !IsDeclaredInFlatExceptionsFolder(type, isKernel))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1006, type.Locations[0], type.Name));
         }
     }
 
-    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ folder; otherwise false.</summary>
+    /// <summary>Returns true when the assembly holds shared Kernel contracts rather than a module.</summary>
+    /// <param name="assemblyName">The compilation assembly name, or null when unnamed.</param>
+    /// <returns>True for a Kernel assembly; otherwise false.</returns>
+    private static bool IsKernelAssembly(string? assemblyName) =>
+        assemblyName is not null
+        && (assemblyName.EndsWith(".Kernel", StringComparison.Ordinal)
+            || string.Equals(assemblyName, "Kernel", StringComparison.Ordinal));
+
+    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ folder (or Domain/Exceptions/ in a Kernel project); otherwise false.</summary>
     /// <param name="type">The type under inspection.</param>
+    /// <param name="isKernel">Whether the compilation belongs to a shared Kernel assembly.</param>
     /// <returns>True when no part is nested or outside the flat Exceptions folder.</returns>
-    private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type)
+    private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type, bool isKernel)
     {
         if (type.ContainingType is not null)
         {
@@ -114,7 +124,7 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             }
 
             sawSourceFile = true;
-            if (!IsFlatExceptionsFile(location.SourceTree.FilePath))
+            if (!IsFlatExceptionsFile(location.SourceTree.FilePath, isKernel))
             {
                 return false;
             }
@@ -123,10 +133,11 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
         return sawSourceFile;
     }
 
-    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.cs with no folder between Exceptions and the file; otherwise false.</summary>
+    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.cs (or Domain/Exceptions/{File}.cs in a Kernel project) with no folder between Exceptions and the file; otherwise false.</summary>
     /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <param name="isKernel">Whether the compilation belongs to a shared Kernel assembly.</param>
     /// <returns>True for a file directly in a flat Exceptions folder.</returns>
-    private static bool IsFlatExceptionsFile(string? filePath)
+    private static bool IsFlatExceptionsFile(string? filePath, bool isKernel)
     {
         if (string.IsNullOrEmpty(filePath))
         {
@@ -140,6 +151,15 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             {
                 segments.Add(segment);
             }
+        }
+
+        if (isKernel
+            && segments.Count >= 3
+            && segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal)
+            && segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
+            && segments[segments.Count - 3].Equals("Domain", StringComparison.Ordinal))
+        {
+            return true;
         }
 
         if (segments.Count < 4)

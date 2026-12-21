@@ -545,4 +545,41 @@ public sealed class DomainExceptionAnalyzerTests
                 }
             }
             """, assemblyName: "Claimwick.Travel", path: "src/Rulebooks/Claimwick.Travel/TravelRegistry.cs");
+
+    /// <summary>LS1006 accepts a top-level sealed exception in a Kernel Domain/Exceptions folder.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact(DisplayName = "LS1006 accepts a top-level sealed exception in a Kernel Domain/Exceptions folder")]
+    public Task AcceptsKernelExceptionInFlatDomainExceptionsFolder() =>
+        Verify.AnalyzerAsync<DomainExceptionAnalyzer>("""
+            using System;
+
+            namespace Shop.Kernel.Domain.Exceptions;
+
+            public abstract class DomainException(string message) : Exception(message)
+            {
+                public abstract string Code { get; }
+            }
+
+            public sealed class UnknownRecordDomainException : DomainException
+            {
+                public UnknownRecordDomainException() : base("Unknown.") { }
+
+                public override string Code => "shop.unknown-record";
+            }
+            """, assemblyName: "Shop.Kernel", path: "Shop.Kernel/Domain/Exceptions/UnknownRecordDomainException.cs");
+
+    /// <summary>LS1006 formats the diagnostic message with the offending type name instead of leaving a literal placeholder.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact(DisplayName = "LS1006 formats the message with the offending type name")]
+    public void FormatsMessageWithTypeName()
+    {
+        var formatted = string.Format(
+            System.Globalization.CultureInfo.InvariantCulture,
+            LiteSpec.Analyzers.Rules.Descriptors.LS1006.MessageFormat.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            "SampleDomainException");
+
+        Assert.Contains("SampleDomainException", formatted, StringComparison.Ordinal);
+        Assert.DoesNotContain("{0}", formatted, StringComparison.Ordinal);
+    }
 }
