@@ -1,0 +1,8 @@
+type: refusal-set
+summary: The refusals the reminder-schedule aggregate raises.
+refusals:
+- id: refusal/reminders.reminder-schedule-not-found
+  title: Reminder Schedule Not Found
+  meaning: Reminder schedule was not found.
+  category: not-found
+  status: 404

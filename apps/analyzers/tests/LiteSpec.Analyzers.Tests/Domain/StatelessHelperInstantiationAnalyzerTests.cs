@@ -531,4 +531,56 @@ public sealed class StatelessHelperInstantiationAnalyzerTests
                     """),
             ],
             assemblyName: "Claimwick.Spending");
+
+    /// <summary>LS1020 exempts an empty CommandResult data carrier and a generated carrier, while a real stateless helper still reports.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#keep-static-helper-classes-out-of-domain</proves>
+    [Fact(DisplayName = "LS1020 exempts an empty CommandResult and a generated carrier while reporting a stateless helper")]
+    public Task ExemptsEmptyCommandResultAndGeneratedCarrierWhileReportingAStatelessHelper() =>
+        Verify.AnalyzerAsync<StatelessHelperInstantiationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Services/ReceiptMatching.cs", ReceiptMatching),
+                ("Claimwick.Spending/Application/SubmitExpense/SubmitExpenseCommandResult.cs", """
+                    namespace Claimwick.Spending.Application.SubmitExpense;
+
+                    public sealed class SubmitExpenseCommandResult
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/ReceiptSummaryData.generated.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class ReceiptSummaryData
+                    {
+                    }
+                    """),
+                ("Claimwick.Spending/Domain/Expenses/Expense.cs", """
+                    using Claimwick.Spending.Application.SubmitExpense;
+                    using Claimwick.Spending.Domain;
+                    using Claimwick.Spending.Domain.Expenses;
+                    using Claimwick.Spending.Domain.Services;
+
+                    namespace Claimwick.Spending.Domain.Expenses;
+
+                    public sealed class Expense : AggregateRoot<ExpenseId>
+                    {
+                        public SubmitExpenseCommandResult SubmitResult()
+                        {
+                            return new SubmitExpenseCommandResult();
+                        }
+
+                        public ReceiptSummaryData Summary()
+                        {
+                            return new ReceiptSummaryData();
+                        }
+
+                        public bool Matches(decimal claimed, decimal receipt)
+                        {
+                            return new {|LS1020:ReceiptMatching|}().Matches(claimed, receipt);
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
 }

@@ -188,17 +188,21 @@ Each solution project, module folder, layer folder, file suffix, port role, and 
 
 Anything outside the whitelist fails `dotnet build` or `litespec check` at once, with zero silent skips and zero fallback to `None`. An unrecognized shape inside a claimed root is a blocking finding, never an unclassified pass. No module root holds a `Generated/` folder, Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` folders are flat and generated-only with zero subfolders and zero handwritten files, a `Hosts/{Host}/` folder holds only its declared capability subfolders with files only inside each subfolder, and `apps/web/src/lib/components/product/` holds one level of kebab-case feature folders with files only inside each folder.
 
+Folder structure is a core, non-negotiable contract of the software factory in LiteSpec v7, not a guideline or suggestion, and drift from declared folders, including placing domain exceptions outside their folder or nesting types, is a hard failure.
+
 ### Sealed Generation and Eight Hand-Written Slots
 
 Generated structural code is sealed, non-partial `*.generated.*` code. Nobody hand-edits it, suppresses it, or extends it through an unauthorized partial class. Every generated file holds standalone top-level types only, with zero nested types.
 
 Hand-written consumer code lives only inside the eight closed slots: four explicit partial hooks (Aggregate Root Behavior, Custom Cross-Field Validation, Custom Non-Declarative Handler, and Custom Module Adapter Wiring) and four pure hand-written slots (Domain Entities, Values, Policies, and Rare Domain Services; Complex Read-Model Projections and SQL Readers; External Adapters, Migrations, and Schema Upcasters; and Custom UI Domain Widgets and Non-Declarative Proofs).
 
+Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`. `Exceptions/` is flat and generated-only with zero subfolders, zero hand-written exception files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions. `LS1006` and `ClosedFolderDomainChecks` enforce this contract.
+
 ### One Canonical Shape per Role
 
 Each architectural role has one canonical shape. Two coexisting ways to express one role are a defect in the factory, not flexibility.
 
-That defect covers XML marks beside attribute marks for one role, multiple persistence modes for one project, competing test frameworks, self-declared UI generation opt-outs, open-ended `Replacement:` hatches on default rules, nested payload types beside standalone payload files, and a module-root `Generated/` folder beside the architectural homes. The factory keeps one shape, removes the other in the same change, and adds a check so the old shape cannot return.
+That defect covers XML marks beside attribute marks for one role, multiple persistence modes for one project, competing test frameworks, self-declared UI generation opt-outs, open-ended `Replacement:` hatches on default rules, nested payload types beside standalone payload files, and a module-root `Generated/` folder beside the architectural homes. The factory keeps one shape, removes the other in the same change, and adds a check so the old shape cannot return. In LiteSpec v7 strict canonical naming applies with no short-name or `clrType` override flexibility, naming and folder rules stay strict and rigid, and flexibility overrides are deferred to later versions once strict baselines prove out.
 
 ## Standards
 
@@ -458,7 +462,9 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Statement:** Every solution project, module folder, layer folder, file suffix, port role, and test plane MUST sit in a closed whitelist, with anything outside the whitelist failing `dotnet build` or `litespec check`.
 
-**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess; the same closure keeps Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` flat and generated-only, `Hosts/{Host}/` interiors declared and files-only, and `apps/web/src/lib/components/product/` to one kebab-case level with files only inside each folder. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+**Rationale:** An open folder or suffix list passes one placement at a time until no reader can state where a file belongs. A closed whitelist decides placement from the path alone. The factory allows zero silent skips and zero fallback to `None`: an unrecognized file inside a claimed root raises a blocking finding on resolved symbols, types, and syntax trees, never a substring guess; the same closure keeps Domain `Events/`, `Exceptions/`, `States/`, and `Identifiers/` flat and generated-only, `Hosts/{Host}/` interiors declared and files-only, and `apps/web/src/lib/components/product/` to one kebab-case level with files only inside each folder.
+
+Folder structure is a core, non-negotiable contract in LiteSpec v7 and drift from declared folders is a hard failure. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs` with `Exceptions/` flat and generated-only, zero subfolders, zero hand-written files, and zero nested or inline `*DomainException` classes, enforced by `LS1006` and `ClosedFolderDomainChecks`. Settled by `decision/0001-v7-closed-world-agentic-factory`.
 
 **Example:** Claimwick adds a folder outside its module whitelist. `dotnet build` and `litespec check` fail on that folder at once, and the fix names the folder in the whitelist with its reason or moves the file into a listed folder.
 
@@ -490,7 +496,7 @@ That defect covers XML marks beside attribute marks for one role, multiple persi
 
 **Statement:** Each architectural role MUST have one canonical shape, with any second coexisting shape for the same role removed in the same change.
 
-**Rationale:** Two shapes for one role force each reader to learn both and each agent to guess which one applies. The second shape also splits every check into two paths, so one path drifts past the other. The defect covers XML marks beside attribute marks for one role, multiple persistence modes in one project, competing test frameworks, self-declared UI generation opt-outs, and open-ended `Replacement:` hatches on default rules. One shape everywhere lets one check cover the role. Settled by `decision/0001-v7-closed-world-agentic-factory`.
+**Rationale:** Two shapes for one role force each reader to learn both and each agent to guess which one applies. The second shape also splits every check into two paths, so one path drifts past the other. The defect covers XML marks beside attribute marks for one role, multiple persistence modes in one project, competing test frameworks, self-declared UI generation opt-outs, and open-ended `Replacement:` hatches on default rules. One shape everywhere lets one check cover the role. In LiteSpec v7 no short-name or `clrType` override flexibility is introduced, naming and folder rules stay strict and rigid, and flexibility overrides are deferred to later versions once strict baselines prove out. Settled by `decision/0001-v7-closed-world-agentic-factory`.
 
 **Example:** The library keeps XML doc marks for its locked persistence marks and no attribute marks for the same role. A change adding a second mark shape waits until the change removes one shape and updates every instance in docs, schemas, templates, CLI, and analyzers.
 

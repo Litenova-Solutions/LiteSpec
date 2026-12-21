@@ -192,6 +192,10 @@ public static class RemindersModuleWiring
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddScoped<IReminderScheduleRepository, InMemoryReminderScheduleRepository>();
+        foreach (var entry in RemindersRefusalWiring.RefusalProblemCatalog)
+        {
+            services.AddSingleton(entry);
+        }
         RemindersMessageContracts.AddRemindersMessageContracts(services);
 
         return services;

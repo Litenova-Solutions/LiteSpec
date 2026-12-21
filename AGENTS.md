@@ -31,6 +31,9 @@ LiteSpec is a closed-world agentic software factory: standards, schemas, a CLI, 
 4. Sealed generated code stays outside the eight hand-written slots. Nobody hand-edits a `*.generated.*` file.
 5. Plain keyboard ASCII and literal prose per `WRITING.md`. Title Case headings, one line per paragraph.
 6. Handover-ready generated source code (`docs/core/principles.md#generate-handover-ready-enterprise-source-code`): manufacture idiomatic, high-cohesion DDD, CQRS, and LiteBus files that a human team can own offline without LiteSpec or AI. Keep one architectural concern per file (`Inputs/`, `Outputs/`, `Definitions/*`, `*Validator`, `*Parser`/`*Parsed`, separated wiring); fix YAML explicitness and renderer precision rather than collapsing or deleting generated boundaries to reduce file count.
+7. Folder structure is a core, non-negotiable contract of the software factory in LiteSpec v7, not a guideline or suggestion. Drift from declared folders, including placing domain exceptions outside their folder or nesting types, is a hard failure.
+8. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`. `Exceptions/` is flat and generated-only with zero subfolders, zero hand-written exception files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions. `LS1006` and `ClosedFolderDomainChecks` enforce this contract.
+9. Strict canonical naming applies in LiteSpec v7 with no short-name or `clrType` override flexibility. Naming and folder rules stay strict and rigid in v7, and flexibility overrides are deferred to later versions once strict baselines prove out.
 
 ## Eight Hand-Written Slots
 

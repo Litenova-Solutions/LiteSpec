@@ -714,6 +714,11 @@ static partial class SyncPlan
                     continue;
                 }
 
+                if (IsNotFoundRefusal(model, ruleCode))
+                {
+                    continue;
+                }
+
                 var governs = rule.Ids(RecordFields.Governs);
 
                 if (governs.Contains(trigger, StringComparer.Ordinal)
@@ -731,6 +736,16 @@ static partial class SyncPlan
 
         return byTrigger;
     }
+
+    /// <summary>Returns true when a refusal code represents an absent aggregate rather than a disallowed state transition.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="code">The refusal code under inspection.</param>
+    /// <returns>True for a not-found refusal code or a 404 catalog entry; otherwise false.</returns>
+    internal static bool IsNotFoundRefusal(ProjectModel model, string code) =>
+        code.EndsWith("-not-found", StringComparison.Ordinal)
+        || code.EndsWith(".not-found", StringComparison.Ordinal)
+        || model.RefusalSets.Any(entry =>
+            string.Equals(entry.Code, code, StringComparison.Ordinal) && entry.Status == 404);
 }
 #pragma warning restore SA1402
 

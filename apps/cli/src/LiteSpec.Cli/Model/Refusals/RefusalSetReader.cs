@@ -145,7 +145,9 @@ static class RefusalSetReader
                 continue;
             }
 
-            if (!TryReadParameters(item, id, file, meaning, problems, out var parameters))
+            var message = OptionalTextOf(item, RecordFields.Message);
+
+            if (!TryReadParameters(item, id, file, meaning, message, problems, out var parameters))
             {
                 continue;
             }
@@ -154,31 +156,45 @@ static class RefusalSetReader
             {
                 Parameters = parameters,
                 Status = NumberOf(item, RecordFields.Status),
-                Message = OptionalTextOf(item, RecordFields.Message),
+                Message = message,
                 MessageWhenAbsent = OptionalTextOf(item, RecordFields.MessageWhenAbsent),
             });
         }
     }
 
-    /// <summary>Reads one refusal's parameter list, reporting a list that is malformed or disagrees with the meaning.</summary>
+    /// <summary>Reads one refusal's parameter list, reporting a list that is malformed or disagrees with the meaning or message.</summary>
     /// <param name="item">The refusal entry holding the parameters.</param>
     /// <param name="id">The refusal identifier, for the finding message.</param>
     /// <param name="file">The refusal set file path.</param>
     /// <param name="meaning">The refusal meaning naming each parameter as <c>{name}</c>.</param>
+    /// <param name="message">The refusal message naming each parameter as <c>{name}</c>, or null when the refusal holds none.</param>
     /// <param name="problems">The findings a malformed list is reported into.</param>
     /// <param name="parameters">The read parameters, in written order.</param>
-    /// <returns>True when the list reads and matches the meaning; otherwise false.</returns>
-    private static bool TryReadParameters(JsonText item, string id, string file, string meaning, List<Finding> problems, out List<RefusalParameter> parameters)
+    /// <returns>True when the list reads and matches the meaning and message; otherwise false.</returns>
+    private static bool TryReadParameters(JsonText item, string id, string file, string meaning, string? message, List<Finding> problems, out List<RefusalParameter> parameters)
     {
         parameters = [];
+        var meaningPlaceholders = PlaceholdersOf(meaning);
+        var messagePlaceholders = PlaceholdersOf(message ?? "");
 
         if (!item.TryGetProperty(RecordFields.Parameters, out var list))
         {
-            foreach (var named in PlaceholdersOf(meaning))
+            foreach (var named in meaningPlaceholders)
             {
                 problems.Add(new Finding(
                     "record-invalid",
                     $"Refusal '{id}' in '{file}' names '{{{named}}}' in its meaning but declares no parameters list.",
+                    file,
+                    item.Line,
+                    null));
+                return false;
+            }
+
+            foreach (var named in messagePlaceholders)
+            {
+                problems.Add(new Finding(
+                    "record-invalid",
+                    $"Refusal '{id}' in '{file}' names '{{{named}}}' in its message but declares no parameters list.",
                     file,
                     item.Line,
                     null));
@@ -232,7 +248,7 @@ static class RefusalSetReader
             parameters.Add(new RefusalParameter(name, TextOf(entry, RecordFields.Meaning), type, required));
         }
 
-        foreach (var named in PlaceholdersOf(meaning))
+        foreach (var named in meaningPlaceholders)
         {
             if (!seen.Contains(named))
             {
@@ -246,13 +262,28 @@ static class RefusalSetReader
             }
         }
 
-        foreach (var declared in parameters)
+        foreach (var named in messagePlaceholders)
         {
-            if (!PlaceholdersOf(meaning).Contains(declared.Name, StringComparer.Ordinal))
+            if (!seen.Contains(named))
             {
                 problems.Add(new Finding(
                     "record-invalid",
-                    $"Refusal '{id}' in '{file}' declares parameter '{declared.Name}' its meaning never names.",
+                    $"Refusal '{id}' in '{file}' names '{{{named}}}' in its message that its parameters list does not declare.",
+                    file,
+                    item.Line,
+                    null));
+                return false;
+            }
+        }
+
+        foreach (var declared in parameters)
+        {
+            if (!meaningPlaceholders.Contains(declared.Name, StringComparer.Ordinal)
+                && !messagePlaceholders.Contains(declared.Name, StringComparer.Ordinal))
+            {
+                problems.Add(new Finding(
+                    "record-invalid",
+                    $"Refusal '{id}' in '{file}' declares parameter '{declared.Name}' its meaning or message never names.",
                     file,
                     item.Line,
                     null));
@@ -263,40 +294,40 @@ static class RefusalSetReader
         return true;
     }
 
-    /// <summary>The placeholder names a meaning states: each <c>{name}</c> outside a <c>{{</c> or <c>}}</c> escape, in order.</summary>
-    /// <param name="meaning">The refusal meaning.</param>
+    /// <summary>The placeholder names a text states: each <c>{name}</c> outside a <c>{{</c> or <c>}}</c> escape, in order.</summary>
+    /// <param name="text">The refusal meaning or message text.</param>
     /// <returns>The placeholder names, in order of appearance.</returns>
-    private static List<string> PlaceholdersOf(string meaning)
+    private static List<string> PlaceholdersOf(string text)
     {
         var names = new List<string>();
 
-        for (var at = 0; at < meaning.Length; at++)
+        for (var at = 0; at < text.Length; at++)
         {
-            if (meaning[at] == '{' && at + 1 < meaning.Length && meaning[at + 1] == '{')
+            if (text[at] == '{' && at + 1 < text.Length && text[at + 1] == '{')
             {
                 at++;
                 continue;
             }
 
-            if (meaning[at] == '}' && at + 1 < meaning.Length && meaning[at + 1] == '}')
+            if (text[at] == '}' && at + 1 < text.Length && text[at + 1] == '}')
             {
                 at++;
                 continue;
             }
 
-            if (meaning[at] != '{')
+            if (text[at] != '{')
             {
                 continue;
             }
 
-            var end = meaning.IndexOf('}', at + 1);
+            var end = text.IndexOf('}', at + 1);
 
             if (end < 0)
             {
                 break;
             }
 
-            var token = meaning.Substring(at + 1, end - at - 1);
+            var token = text.Substring(at + 1, end - at - 1);
 
             if (token.Length > 0)
             {

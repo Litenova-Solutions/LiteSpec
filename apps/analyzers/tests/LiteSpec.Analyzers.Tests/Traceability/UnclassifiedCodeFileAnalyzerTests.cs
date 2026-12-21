@@ -511,6 +511,20 @@ public sealed class UnclassifiedCodeFileAnalyzerTests
             [("Claimwick/.litespec/project.yaml", OwnImplementationProject)],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS3011 accepts a file whose only declarations sit inside #if DEBUG, while a plain comment-only husk beside it still reports.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/core/designing#check-resolved-semantics-and-fail-loudly-on-unknown-shapes</proves>
+    [Fact(DisplayName = "LS3011 accepts a file whose declarations sit inside #if DEBUG")]
+    public Task AcceptsAFileWhoseDeclarationsSitInsideIfDebug() =>
+        Verify.AnalyzerAsync<UnclassifiedCodeFileAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/ExpenseDebugOnly.cs",
+                    "#if DEBUG\nnamespace Claimwick.Spending;\n\ninternal sealed class ExpenseDebugOnly\n{\n}\n#endif\n"),
+                ("Claimwick.Spending/Domain/ExpenseHusk.cs",
+                    "{|LS3011:|}// The expense record lands here.\nnamespace Claimwick.Spending;\n"),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>Builds analyzer options from an optional project file text and build properties.</summary>
     /// <param name="projectYaml">The project file text, or null for none.</param>
     /// <param name="build">The build properties, or null for none.</param>

@@ -666,4 +666,70 @@ public sealed class PublishLocalTests
             root["dependencies"]!["@litespec/ui-audit"]!.GetValue<string>());
         Assert.Equal("5.57.2", root["dependencies"]!["svelte"]!.GetValue<string>());
     }
+
+    /// <summary>ClearEslintCaches deletes the cache in the consumer root and in a matched package folder.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void ClearEslintCachesDeletesCachesInTheConsumerRootAndAMatchedPackageFolder()
+    {
+        using var temp = new TempFolder("publish-local");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        var webDir = Path.Combine(consumer, "apps", "web");
+        var apiDir = Path.Combine(consumer, "apps", "api");
+        Directory.CreateDirectory(webDir);
+        Directory.CreateDirectory(apiDir);
+        var rootCache = Path.Combine(consumer, ".eslintcache");
+        var webCache = Path.Combine(webDir, ".eslintcache");
+        var apiCache = Path.Combine(apiDir, ".eslintcache");
+        File.WriteAllText(rootCache, "stale\n");
+        File.WriteAllText(webCache, "stale\n");
+        File.WriteAllText(apiCache, "stale\n");
+        var npmFiles = new[]
+        {
+            Path.Combine(consumer, "package.json"),
+            Path.Combine(webDir, "package.json"),
+            Path.Combine(consumer, PublishNpmEdits.WorkspaceFile),
+        };
+
+        var removed = PublishNpmEdits.ClearEslintCaches(consumer, npmFiles);
+
+        Assert.Equal([rootCache, webCache], removed);
+        Assert.False(File.Exists(rootCache));
+        Assert.False(File.Exists(webCache));
+        Assert.True(File.Exists(apiCache));
+    }
+
+    /// <summary>ClearEslintCaches leaves a cache inside node_modules alone.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void ClearEslintCachesLeavesCachesInsideNodeModulesAlone()
+    {
+        using var temp = new TempFolder("publish-local");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        var installedDir = Path.Combine(consumer, "node_modules", "some-package");
+        Directory.CreateDirectory(installedDir);
+        var installedCache = Path.Combine(installedDir, ".eslintcache");
+        File.WriteAllText(installedCache, "stale\n");
+
+        var removed = PublishNpmEdits.ClearEslintCaches(consumer, [Path.Combine(installedDir, "package.json")]);
+
+        Assert.Empty(removed);
+        Assert.True(File.Exists(installedCache));
+    }
+
+    /// <summary>ClearEslintCaches returns an empty list when no cache exists.</summary>
+    /// <proves>litespec/core/release#run-one-litespec-build</proves>
+    [Fact]
+    public void ClearEslintCachesReturnsEmptyWhenNoCacheExists()
+    {
+        using var temp = new TempFolder("publish-local");
+        var consumer = Path.Combine(temp.Path, "consumer");
+        var webDir = Path.Combine(consumer, "apps", "web");
+        Directory.CreateDirectory(webDir);
+
+        var removed = PublishNpmEdits.ClearEslintCaches(consumer, [Path.Combine(webDir, "package.json")]);
+
+        Assert.Empty(removed);
+        Assert.Empty(PublishNpmEdits.ClearEslintCaches(consumer, []));
+    }
 }

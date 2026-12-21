@@ -1,0 +1,10 @@
+type: rule
+id: rule/todo-list.already-exists
+title: Todo List Already Exists
+kind: precondition
+statement: A todo list is created only when no todo list carries its identifier.
+governs:
+- use-case/tasks.create-todo-list
+- aggregate/tasks.todo-list
+refusal: refusal/tasks.todo-list-already-exists
+basedOn: []

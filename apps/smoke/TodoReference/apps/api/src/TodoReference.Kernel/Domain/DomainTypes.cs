@@ -78,15 +78,14 @@ namespace TodoReference.Kernel.Domain
     /// </summary>
     public abstract class DomainException : Exception
     {
-        /// <summary>Creates a refusal with its code and a message for logs, never for clients.</summary>
-        protected DomainException(string code, string message)
+        /// <summary>Creates a refusal with a message for logs, never for clients.</summary>
+        protected DomainException(string message)
             : base(message)
         {
-            Code = code;
         }
 
         /// <summary>The refusal code, such as tasks.todo-list-already-exists.</summary>
-        public string Code { get; }
+        public abstract string Code { get; }
     }
 }
 

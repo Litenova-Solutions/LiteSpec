@@ -210,7 +210,7 @@ static class QueryHandlersRenderer
     /// <param name="PagingStyle">The paging style: offset or opaque-cursor.</param>
     /// <param name="ModulePascal">The PascalCase module name.</param>
     /// <param name="ExtraUsings">Additional namespaces the mapped member types need.</param>
-    /// <param name="RecordStyle">The declared <c>use-case-messages</c> record style (<c>positional</c> or <c>init-properties</c>), or null for the automatic threshold.</param>
+    /// <param name="RecordStyle">The declared <c>use-case-messages</c> record style (<c>positional</c> or <c>init-properties</c>), or null when the record states none, which constructs positionally.</param>
     /// <param name="ListFieldProperty">The PascalCase result property name holding the row list for list queries, or null for ReadById.</param>
     /// <param name="UseReadQuery">Whether <c>IReadDbContext</c> declares <c>Query&lt;T&gt;()</c> instead of <c>Set&lt;T&gt;()</c>.</param>
     /// <param name="UseLoadFirstOrDefault">Whether <c>LoadFirstOrDefaultAsync</c> is used instead of EF Core's <c>FirstOrDefaultAsync</c>.</param>
@@ -3742,14 +3742,14 @@ static class QueryHandlersRenderer
         _ => "text",
     };
 
-    /// <summary>Adds the return lines projecting the loaded row or page into the result: positional up to six fields, init properties past the threshold, as the message renderer styles its results. A flattened list projects with <c>SelectMany</c> over its child collection after the parent page loads.</summary>
+    /// <summary>Adds the return lines projecting the loaded row or page into the result: positional unless the declared record style is <c>init-properties</c>, matching the message renderer constructor rule. A flattened list projects with <c>SelectMany</c> over its child collection after the parent page loads.</summary>
     /// <param name="lines">The output lines to append the return to.</param>
     /// <param name="spec">The resolved handler specification.</param>
     /// <param name="rowVariable">The loaded row variable, or the page variable for ListPaged.</param>
     /// <param name="isRow">Whether the projection builds one row record per page entry.</param>
     private static void AddReturnLines(List<string> lines, QueryHandlerSpec spec, string rowVariable, bool isRow)
     {
-        var useInit = UseInitStyle(spec.RecordStyle, spec.Outputs.Count);
+        var useInit = UseInitStyle(spec.RecordStyle);
 
         if (!isRow && !useInit)
         {
@@ -3843,13 +3843,11 @@ static class QueryHandlersRenderer
         lines.Add("            }).ToList());");
     }
 
-    /// <summary>Whether a message, result, or part record with <paramref name="fieldCount" /> fields uses init properties instead of positional parameters, matching <see cref="UseCaseMessagesRenderer" />.</summary>
-    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
-    /// <param name="fieldCount">The number of fields on the record being constructed.</param>
-    /// <returns>True when the record renders init properties; otherwise false for positional parameters.</returns>
-    private static bool UseInitStyle(string? recordStyle, int fieldCount) =>
-        string.Equals(recordStyle, "init-properties", StringComparison.Ordinal)
-        || (!string.Equals(recordStyle, "positional", StringComparison.Ordinal) && fieldCount > 6);
+    /// <summary>Whether a message, result, or part record uses init properties instead of positional parameters, matching <see cref="UseCaseMessagesRenderer" />: only an explicit <c>init-properties</c> record style selects init construction.</summary>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null when the record states none, which constructs positionally.</param>
+    /// <returns>True when the record style is <c>init-properties</c>; otherwise false for positional parameters.</returns>
+    private static bool UseInitStyle(string? recordStyle) =>
+        string.Equals(recordStyle, "init-properties", StringComparison.Ordinal);
 
     /// <summary>The lambda root one output field reads from: the child in a flattened row, else the candidate root the caller names.</summary>
     /// <param name="output">The mapped output field.</param>
@@ -3862,14 +3860,14 @@ static class QueryHandlersRenderer
     /// <param name="output">The mapped output field.</param>
     /// <param name="root">The access root the field reads from.</param>
     /// <param name="depth">The child-collection nesting depth, naming each <c>Select</c> lambda variable.</param>
-    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null when the record states none, which constructs positionally.</param>
     /// <returns>The projection expression text.</returns>
     private static string ExprOf(OutputFieldMap output, string root, int depth, string? recordStyle)
     {
         if (output.Kind == "nested")
         {
             var access = $"{root}.{output.MemberProperty}";
-            var construction = UseInitStyle(recordStyle, output.Children!.Count)
+            var construction = UseInitStyle(recordStyle)
                 ? InitConstructionOf(output.NestedTypeName!, output.Children!, _ => access, depth, recordStyle)
                 : PositionalConstructionOf(output.NestedTypeName!, output.Children!, _ => access, depth, recordStyle);
             return output.Required ? construction : $"{access} is null ? null : {construction}";
@@ -3878,7 +3876,7 @@ static class QueryHandlersRenderer
         if (output.Kind == "child-list")
         {
             var variable = depth == 0 ? "child" : $"child{depth}";
-            var construction = UseInitStyle(recordStyle, output.Children!.Count)
+            var construction = UseInitStyle(recordStyle)
                 ? InitConstructionOf(output.NestedTypeName!, output.Children!, _ => variable, depth + 1, recordStyle)
                 : PositionalConstructionOf(output.NestedTypeName!, output.Children!, _ => variable, depth + 1, recordStyle);
             return $"({root}.{output.MemberProperty} ?? []).Select({variable} => {construction}).ToList()";
@@ -3892,7 +3890,7 @@ static class QueryHandlersRenderer
     /// <param name="outputs">The mapped fields of the part, in record order.</param>
     /// <param name="rootOf">The access root of each field.</param>
     /// <param name="depth">The child-collection nesting depth, naming each <c>Select</c> lambda variable.</param>
-    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null when the record states none, which constructs positionally.</param>
     /// <returns>The construction expression text.</returns>
     private static string PositionalConstructionOf(
         string typeName,
@@ -3910,7 +3908,7 @@ static class QueryHandlersRenderer
     /// <param name="outputs">The mapped fields of the part, in record order.</param>
     /// <param name="rootOf">The access root of each field.</param>
     /// <param name="depth">The child-collection nesting depth, naming each <c>Select</c> lambda variable.</param>
-    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null for the automatic threshold.</param>
+    /// <param name="recordStyle">The declared <c>use-case-messages</c> record style, or null when the record states none, which constructs positionally.</param>
     /// <returns>The construction expression text.</returns>
     private static string InitConstructionOf(
         string typeName,

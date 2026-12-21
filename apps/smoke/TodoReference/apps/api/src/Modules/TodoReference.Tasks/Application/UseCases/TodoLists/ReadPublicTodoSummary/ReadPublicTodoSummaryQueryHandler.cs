@@ -34,7 +34,7 @@ internal sealed class ReadPublicTodoSummaryQueryHandler : IQueryHandler<ReadPubl
         var summary = await _summaryReader.FindByIdAsync(query.TodoListId, cancellationToken).ConfigureAwait(false);
         if (summary is null)
         {
-            throw TodoList.NotFound(query.TodoListId);
+            throw TodoList.NotFound();
         }
 
         return new ReadPublicTodoSummaryQueryResult(summary.TodoListId, summary.Title, summary.TotalItems);

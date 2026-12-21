@@ -96,7 +96,7 @@ namespace TodoReference.Tasks.Infrastructure.Persistence
             ArgumentNullException.ThrowIfNull(todoList);
             if (!_store.TodoLists.TryAdd(todoList.Id, todoList))
             {
-                throw TodoList.AlreadyExists(todoList.Id);
+                throw TodoList.AlreadyExists();
             }
 
             _store.RecordTodoListStored(todoList);
@@ -135,7 +135,7 @@ namespace TodoReference.Tasks.Infrastructure.Persistence
             cancellationToken.ThrowIfCancellationRequested();
             return _store.TodoItems.TryGetValue(id, out var todoItem)
                 ? Task.FromResult(todoItem)
-                : throw TodoItem.NotFound(id);
+                : throw TodoItem.NotFound();
         }
 
         /// <inheritdoc />

@@ -282,9 +282,10 @@ internal static class SyncFileChecks
     private static Finding SuppressedFinding(ProjectModel model, string target, string? suppressor)
     {
         var relativeTarget = PathText.Relative(model.Config.Root, target);
+        var remedy = $"Remove the hand-written file so `litespec sync` writes '{relativeTarget}', or move its code into one of the four sanctioned partial hook slots as a partial companion beside its generated file, and run `litespec sync`.";
         var message = suppressor is null
-            ? $"A hand-written file suppresses generated file '{relativeTarget}' that `litespec sync` renders cleanly from the records. Remove the hand-written file, or keep it only as a partial companion in one of the four sanctioned partial hook slots, and run `litespec sync`."
-            : $"File '{PathText.Relative(model.Config.Root, suppressor)}' suppresses generated file '{relativeTarget}' that `litespec sync` renders cleanly from the records. Remove the hand-written file, or keep it only as a partial companion in one of the four sanctioned partial hook slots, and run `litespec sync`.";
+            ? $"A hand-written file suppresses generated file '{relativeTarget}' that `litespec sync` renders cleanly from the records. {remedy}"
+            : $"File '{PathText.Relative(model.Config.Root, suppressor)}' suppresses generated file '{relativeTarget}' that `litespec sync` renders cleanly from the records. {remedy}";
 
         return new Finding("sync-suppressed", message, suppressor ?? target, 1, null);
     }

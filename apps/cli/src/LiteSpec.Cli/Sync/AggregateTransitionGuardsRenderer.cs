@@ -1192,6 +1192,12 @@ static partial class SyncPlan
 
             foreach (var rule in model.RecordsOfType(RecordTypes.Rule))
             {
+                if (RefusalCode.Of(rule) is { Length: > 0 } ruleCode
+                    && IsNotFoundRefusal(model, ruleCode))
+                {
+                    continue;
+                }
+
                 var governs = rule.Ids(RecordFields.Governs);
 
                 if (governs.Contains(trigger, StringComparer.Ordinal)

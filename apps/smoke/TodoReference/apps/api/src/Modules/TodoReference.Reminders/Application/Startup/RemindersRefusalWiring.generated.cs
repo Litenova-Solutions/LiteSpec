@@ -27,11 +27,13 @@ public static class RemindersRefusalWiring
     /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
     public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["reminders.reminder-schedule-not-found"] = RemindersRefusalCodes.ReminderScheduleNotFound,
     };
 
     /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>
     public static readonly IReadOnlyList<RemindersRefusalProblemEntry> RefusalProblemCatalog = new List<RemindersRefusalProblemEntry>
     {
+        new RemindersRefusalProblemEntry("reminders.reminder-schedule-not-found", 404, "Reminder schedule was not found.", "reminders"),
     };
 
     /// <summary>Copies the module refusal map into the registry, so the module root registers refusals
@@ -51,6 +53,12 @@ public static class RemindersRefusalWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
+        refusals.Map(
+            RemindersRefusalCodes.ReminderScheduleNotFound,
+            RefusalKind.NotFound,
+            "Reminder schedule was not found.",
+            retryable: false,
+            owner: "reminders");
     }
 
     /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
@@ -58,5 +66,6 @@ public static class RemindersRefusalWiring
     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
+        catalog.Replace(RemindersRefusalCodes.ReminderScheduleNotFound, 404, "Reminder schedule was not found.", "reminders");
     }
 }

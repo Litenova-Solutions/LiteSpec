@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using TodoReference.Kernel.Domain;
+using TodoReference.Reminders.Domain.ReminderSchedules.Exceptions;
 using TodoReference.Reminders.Domain.ReminderSchedules.Identifiers;
 
 namespace TodoReference.Reminders.Domain.ReminderSchedules;
@@ -49,11 +49,9 @@ internal sealed partial class ReminderSchedule
         SentAt = asOf;
     }
 
-    /// <summary>Creates the reminder-schedule-not-found refusal for one reminder schedule identifier.</summary>
-    /// <param name="reminderScheduleId">The identifier no reminder schedule carries.</param>
+    /// <summary>Creates the reminder-schedule-not-found refusal.</summary>
     /// <returns>The refusal.</returns>
-    internal static ReminderScheduleNotFoundDomainException NotFound(ReminderScheduleId reminderScheduleId) =>
-        new ReminderScheduleNotFoundDomainException(reminderScheduleId);
+    internal static ReminderScheduleNotFoundDomainException NotFound() => new();
 }
 
 /// <summary>Loads and stages reminder schedules.</summary>
@@ -78,15 +76,4 @@ internal interface IReminderScheduleRepository
     /// <param name="cancellationToken">The cancellation token.</param>
     /// <returns>Every stored reminder schedule.</returns>
     Task<IReadOnlyList<ReminderSchedule>> ListAllAsync(CancellationToken cancellationToken = default);
-}
-
-/// <summary>The reminder-schedule-not-found refusal: no reminder schedule carries the identifier.</summary>
-internal sealed class ReminderScheduleNotFoundDomainException : DomainException
-{
-    /// <summary>Creates the refusal for one reminder schedule identifier.</summary>
-    /// <param name="reminderScheduleId">The identifier no reminder schedule carries.</param>
-    public ReminderScheduleNotFoundDomainException(ReminderScheduleId reminderScheduleId)
-        : base("reminders.reminder-schedule-not-found", $"Reminder schedule '{reminderScheduleId}' was not found.")
-    {
-    }
 }

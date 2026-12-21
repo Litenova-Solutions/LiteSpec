@@ -32,7 +32,7 @@ internal sealed class InMemoryReminderScheduleRepository : IReminderScheduleRepo
         cancellationToken.ThrowIfCancellationRequested();
         return _store.Items.TryGetValue(id, out var reminderSchedule)
             ? Task.FromResult(reminderSchedule)
-            : throw ReminderSchedule.NotFound(id);
+            : throw ReminderSchedule.NotFound();
     }
 
     /// <inheritdoc />

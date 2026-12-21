@@ -11,7 +11,7 @@ Rules `LS1001` to `LS1028` check Domain modeling. `LS1014` runs in every product
 - [LS1003: Aggregate Has No State Record](ls1003.md): reports an aggregate carrying no `State` record.
 - [LS1004: State Case Is Not Sealed](ls1004.md): reports a state case left open for extension.
 - [LS1005: Domain Throws a Non-Domain Exception](ls1005.md): reports a throw of any other exception type.
-- [LS1006: Domain Exception Is Misnamed or Open](ls1006.md): reports a `DomainException` subclass that is misnamed or open.
+- [LS1006: Domain Exception Is Open, Lacks Code, Is Nested, or Is Outside the Flat Exceptions Folder](ls1006.md): reports a `DomainException` subclass that is open, carries no `Code`, is nested, or sits outside a flat `Domain/{Aggregate}/Exceptions/` folder. LS1024 owns the suffix, while LS1006 owns sealing, the `Code` property, top-level declaration, and flat `Domain/{Aggregate}/Exceptions/` placement.
 - [LS1007: Domain Event Is Not an Immutable Sealed Class](ls1007.md): reports a domain event that is not a sealed immutable class with an explicit constructor implementing `IDomainEvent`.
 - [LS1008: Domain Uses Binary Floating Point](ls1008.md): reports a `double` or `float` type in Domain.
 - [LS1009: Domain Reads a Nondeterministic Value](ls1009.md): reports Domain reading the clock, randomness, or a new identifier.

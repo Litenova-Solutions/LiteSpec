@@ -45,7 +45,7 @@ internal sealed class CreateTodoListCommandHandler : ICommandHandler<CreateTodoL
 
         if (await _todoListRepository.FindByIdAsync(command.TodoListId, cancellationToken).ConfigureAwait(false) is not null)
         {
-            throw TodoList.AlreadyExists(command.TodoListId);
+            throw TodoList.AlreadyExists();
         }
 
         var todoList = TodoList.CreateTodoList(command.TodoListId, _session.ActingAccountId, command.Title);

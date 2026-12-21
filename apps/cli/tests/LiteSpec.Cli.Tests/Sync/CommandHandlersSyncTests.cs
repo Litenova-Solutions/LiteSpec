@@ -356,10 +356,10 @@ public sealed class CommandHandlersSyncTests
         AssertCompilesClean(stubsWithEmptyResult, text);
     }
 
-    /// <summary>More than six result fields take the init-properties construction, mirroring the messages renderer.</summary>
+    /// <summary>Many result fields use the positional construction when no record style is stated, matching the explicit-constructor sealed class the messages renderer generates.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
-    [Fact(DisplayName = "More than six result fields take the init-properties construction")]
-    public void ManyResultFieldsTakeInitProperties()
+    [Fact(DisplayName = "Many result fields use the positional construction when no record style is stated")]
+    public void ManyResultFieldsUsePositionalStyleWhenUnset()
     {
         using var temp = Prepare();
         var notes = "";
@@ -376,8 +376,8 @@ public sealed class CommandHandlersSyncTests
 
         var text = GeneratedText(BuildPlan(temp.Path), "ExtendLoanCommandHandler.generated.cs");
 
-        Assert.Contains("new ExtendLoanCommandResult { LoanId = loan.Id, Days = command.Days, Note1 = command.Note1", text);
-        Assert.Contains("Note6 = command.Note6 }", text);
+        Assert.Contains("return new ExtendLoanCommandResult(loan.Id, command.Days, command.Note1, command.Note2, command.Note3, command.Note4, command.Note5, command.Note6);", text);
+        Assert.DoesNotContain("new ExtendLoanCommandResult {", text);
     }
 
     /// <summary>A two-field result uses the automatic positional style: v7 derives no record-style target option.</summary>

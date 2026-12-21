@@ -9,7 +9,9 @@ This page states how the Domain layer of a .NET backend looks in C#. It is for d
 
 ### What Lives in Domain
 
-Domain folders hold the business model: aggregates with their state records, child entities, value objects, closed sets, money, identifiers, repository interfaces, domain events, refusal exceptions, and pure single-aggregate policies. Identifiers, state records, closed sets, domain events, and refusal exceptions are sealed generated `*.generated.cs` files; the hand-written root file implements each generated `partial void {Act}Body(...)` hook. `Events/`, `Exceptions/`, `States/`, and `Identifiers/` are flat and generated-only with zero subfolders and zero hand-written files, and every complex event, state, or message payload part is a standalone top-level `sealed class` file beside its owner with zero nested types. Handlers, queries, ports, adapters, and endpoints live in the layers that serve them, and Domain points at the base class library plus product-owned Domain types.
+Domain folders hold the business model: aggregates with their state records, child entities, value objects, closed sets, money, identifiers, repository interfaces, domain events, refusal exceptions, and pure single-aggregate policies. Identifiers, state records, closed sets, domain events, and refusal exceptions are sealed generated `*.generated.cs` files; the hand-written root file implements each generated `partial void {Act}Body(...)` hook. `Events/`, `Exceptions/`, `States/`, and `Identifiers/` are flat and generated-only with zero subfolders and zero hand-written files, and every complex event, state, or message payload part is a standalone top-level `sealed class` file beside its owner with zero nested types.
+
+Handlers, queries, ports, adapters, and endpoints live in the layers that serve them, and Domain points at the base class library plus product-owned Domain types. Folder structure is a core, non-negotiable contract of the software factory in LiteSpec v7, not a guideline or suggestion, and drift from declared folders, including placing domain exceptions outside their folder or nesting types, is a hard failure.
 
 ```csharp
 // Modules/Claimwick.Spending/Domain/Expenses/
@@ -150,7 +152,7 @@ internal sealed class OrderPricingDomainService
 
 ### Shared Contracts and File Shape
 
-Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `ITypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract. Each refusal exception is a sealed generated non-partial class that carries its refusal `Code` directly, with no hand-written partial companion and no constructor-shape setting.
+Every module raises events, throws domain exceptions, and identifies aggregates, so the shared kernel Domain folder declares those contracts a single time: `IDomainEvent`, `DomainException`, `ITypedId`, `Entity<TId>`, `IAggregateRoot`, and `AggregateRoot<TId>`. `DomainException` takes the message in its constructor and declares `Code` abstract. Each refusal exception is a sealed generated non-partial class that carries its refusal `Code` directly, with no hand-written partial companion and no constructor-shape setting. Every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`, and `Exceptions/` is flat and generated-only with zero subfolders, zero hand-written exception files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions. `LS1006` and `ClosedFolderDomainChecks` enforce this contract.
 
 Generic handling constrains its parameters with `IAggregateRoot`. `DrainDomainEvents` is event-delivery mechanics: the outbox harvester drains the staged events into the same commit as the aggregate change, and the persistence serializer excludes `StagedDomainEvents` by name so pending events never enter the stored document. A C# file with zero type declarations is forbidden in a claimed layer: `dotnet build` reports `LS3011` at Error severity and `litespec check` reports `comment-only-file`, except for `AssemblyInfo.cs`, `GlobalUsings.cs`, and assembly-attribute-only files, so a comment-only file never stands in for a type.
 
@@ -695,7 +697,7 @@ internal sealed class ExpenseApprovedDomainEvent : IDomainEvent
 
 **Applies to:** artifact: aggregate, value-object
 
-**Statement:** A rejected business rule MUST throw a sealed non-partial generated `DomainException` subclass named `{Root}{Refusal}DomainException` in `Exceptions/{Root}{Refusal}DomainException.generated.cs`, carrying the refusal `code` directly and one mark naming its rule, with no hand-written partial companion, in the flat generated-only `Exceptions/` folder with zero subfolders and zero hand-written files.
+**Statement:** A rejected business rule MUST throw a `DomainException` subclass that exists only as a top-level, non-partial, `sealed class` generated file named `{Root}{Refusal}DomainException` in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`, carrying the refusal `code` directly and one mark naming its rule, with no hand-written partial companion, in the flat generated-only `Exceptions/` folder with zero subfolders, zero hand-written files, and zero nested or inline `*DomainException` classes inside aggregates, builders, services, value objects, or transitions.
 
 **Rationale:** One exception type per rule puts the stable code and the message in the type. The call site passes domain values, and two rules share a type by accident no more. A shared rule exception with caller-supplied codes lets any caller invent a code and lets unrelated rules merge silently. Each exception's code equals the refusal `code` on the result record it answers.
 
@@ -730,7 +732,7 @@ internal sealed class RefundAllocationRequiredDomainException : DomainException
 
 From the refusal result the rule names, the generator writes `public override string Code => "refunds.allocation-required";`. Malformed caller input stays with Application validators, and command handlers catch no expected Domain exceptions: the host maps them through the documented error boundary.
 
-**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a sealed leaf exception that is open or carries no `Code` property, and `LS1024` for a domain exception anywhere in Domain whose name does not end in `DomainException`, and `litespec check` reports `code-placement-drift` for a subfolder or a hand-written file under `Exceptions/`.
+**Checked by:** `dotnet build` reports `LS1005` for a throw outside a `DomainException` subclass, `LS1006` for a sealed leaf exception that is open or carries no `Code` property, and `LS1024` for a domain exception anywhere in Domain whose name does not end in `DomainException`, and `litespec check` reports `code-placement-drift` for a subfolder or a hand-written file under `Exceptions/`. `LS1006` and `ClosedFolderDomainChecks` enforce the rule that every `DomainException` subclass exists only as a top-level, non-partial, `sealed class` generated file in `Domain/{Aggregate}/Exceptions/{Root}{Refusal}DomainException.generated.cs`, and a nested or inline `*DomainException` class or a hand-written exception file is a hard failure.
 
 ### Throw Only Refusal Codes the Module Owns
 
@@ -835,7 +837,7 @@ In the example, `DrainDomainEvents` is event-delivery mechanics: the outbox harv
 
 **Statement:** Every type declared under `Domain/{Plural}/` MUST start its name with the aggregate root name, or with `I{Root}` for the aggregate repository interface, so each part names its owner.
 
-**Rationale:** A Domain type name travels without its folder: a handler, a test, and an error message each name `LineAmount` with nothing that says which aggregate owns it. Prefixing every aggregate-owned entity, value, state, event, and exception with its root keeps every Domain name unambiguous across modules and parallel editing sessions, and lets a reader find the owner from the name alone.
+**Rationale:** A Domain type name travels without its folder: a handler, a test, and an error message each name `LineAmount` with nothing that says which aggregate owns it. Prefixing every aggregate-owned entity, value, state, event, and exception with its root keeps every Domain name unambiguous across modules and parallel editing sessions, and lets a reader find the owner from the name alone. Strict canonical naming applies in LiteSpec v7 with no short-name or `clrType` override flexibility, naming and folder rules stay strict and rigid in v7, and flexibility overrides are deferred to later versions once strict baselines prove out.
 
 **Example:** In Claimwick, `ExpenseLineAmount` under `Domain/Expenses/` passes because it carries the `Expense` prefix, while `LineAmount` in the same folder reports `LS1022`. The library keeps the same shape: `LoanFine` under `Domain/Loans/` names its root, and a bare `Fine` there would report.
 

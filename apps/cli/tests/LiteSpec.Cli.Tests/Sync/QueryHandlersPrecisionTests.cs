@@ -162,6 +162,103 @@ public sealed class QueryHandlersPrecisionTests
         }
     }
 
+    /// <summary>An eight-field list result row with no declared record style constructs rows positionally, matching the explicit-constructor row class the message renderer emits for the same fields.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Eight-field result row with unset record style constructs positionally")]
+    public void EightFieldRowWithUnsetRecordStyleUsesPositionalConstruction()
+    {
+        var text = QueryHandlersRenderer.RenderDotnet(EightFieldListSpec(recordStyle: null));
+
+        Assert.Contains("new ListEightFieldsQueryResultRow(candidate.FieldOne,", text);
+        Assert.Contains("candidate.FieldEight)", text);
+        Assert.DoesNotContain("FieldOne =", text);
+
+        var rowClass = UseCaseMessagesRenderer.RenderResultPartDotnet(
+            "use-case/catalog.list-eight-fields",
+            "ListEightFieldsQueryResultRow",
+            "One row per field.",
+            EightFieldMessageFields(),
+            "Acme.Catalog.Application.UseCases.Items.ListEightFields.Outputs",
+            "Acme.{Module}");
+        Assert.Contains("public sealed class ListEightFieldsQueryResultRow\n{", rowClass);
+        Assert.Contains("public ListEightFieldsQueryResultRow(\n", rowClass);
+    }
+
+    /// <summary>An eight-field list result row declared with the init-properties record style constructs rows with an object initializer.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Eight-field result row with init-properties record style constructs with an object initializer")]
+    public void EightFieldRowWithInitPropertiesRecordStyleUsesObjectInitializer()
+    {
+        var text = QueryHandlersRenderer.RenderDotnet(EightFieldListSpec(recordStyle: "init-properties"));
+
+        Assert.Contains("new ListEightFieldsQueryResultRow\n", text);
+        Assert.Contains("FieldOne = candidate.FieldOne,", text);
+        Assert.Contains("FieldEight = candidate.FieldEight,", text);
+        Assert.DoesNotContain("candidate.FieldOne, candidate.FieldTwo", text);
+    }
+
+    /// <summary>The unpaged list query-handler specification whose result rows carry eight scalar fields, under one declared record style.</summary>
+    /// <param name="recordStyle">The declared record style, or null when the record states none.</param>
+    /// <returns>The query handler specification.</returns>
+    private static QueryHandlersRenderer.QueryHandlerSpec EightFieldListSpec(string? recordStyle)
+    {
+        var outputs = new[]
+        {
+            ("fieldOne", "FieldOne"), ("fieldTwo", "FieldTwo"), ("fieldThree", "FieldThree"), ("fieldFour", "FieldFour"),
+            ("fieldFive", "FieldFive"), ("fieldSix", "FieldSix"), ("fieldSeven", "FieldSeven"), ("fieldEight", "FieldEight"),
+        }.Select(pair => new QueryHandlersRenderer.OutputFieldMap(pair.Item1, pair.Item2, "")).ToList();
+
+        return new QueryHandlersRenderer.QueryHandlerSpec(
+            RecordId: "use-case/catalog.list-eight-fields",
+            Summary: "Lists eight fields.",
+            Module: "catalog",
+            MessageName: "ListEightFieldsQuery",
+            ResultName: "ListEightFieldsQueryResult",
+            HandlerName: "ListEightFieldsQueryHandler",
+            AppNamespace: "Acme.Catalog.Application.UseCases.Items.ListEightFields",
+            InputsNamespace: "Acme.Catalog.Application.UseCases.Items.ListEightFields.Inputs",
+            OutputsNamespace: "Acme.Catalog.Application.UseCases.Items.ListEightFields.Outputs",
+            Shape: "list-unpaged",
+            Dialect: "efcore",
+            SourceType: "Item",
+            SourceNamespace: "Acme.Catalog.Domain.Items",
+            NotFoundException: null,
+            NotFoundNamespace: null,
+            IdentityMember: new QueryHandlersRenderer.SourceMember("id", "Id", "Guid", IsIdentity: true),
+            IdentifyingInputProperty: null,
+            Outputs: outputs,
+            RowTypeName: "ListEightFieldsQueryResultRow",
+            Filters: [],
+            IndexedProperties: new HashSet<string>(StringComparer.Ordinal),
+            OrderMember: null,
+            OrderDescending: false,
+            DefaultLimit: 25,
+            MaxLimit: 100,
+            LimitInputProperty: null,
+            LimitInputRequired: false,
+            CursorInputProperty: null,
+            OffsetInputProperty: null,
+            OffsetInputRequired: false,
+            PagingStyle: "offset",
+            ModulePascal: "Catalog",
+            ExtraUsings: [],
+            RecordStyle: recordStyle);
+    }
+
+    /// <summary>The eight string fields of the eight-field result row.</summary>
+    /// <returns>The message fields in record order.</returns>
+    private static UseCaseMessagesRenderer.MessageField[] EightFieldMessageFields() =>
+    [
+        new("fieldOne", "The field one.", "string"),
+        new("fieldTwo", "The field two.", "string"),
+        new("fieldThree", "The field three.", "string"),
+        new("fieldFour", "The field four.", "string"),
+        new("fieldFive", "The field five.", "string"),
+        new("fieldSix", "The field six.", "string"),
+        new("fieldSeven", "The field seven.", "string"),
+        new("fieldEight", "The field eight.", "string"),
+    ];
+
     /// <summary>The Application use-case folder of one stem under the loans aggregate.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <param name="stem">The PascalCase stem folder name.</param>

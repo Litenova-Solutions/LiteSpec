@@ -194,6 +194,10 @@ public static class TasksModuleWiring
         ArgumentNullException.ThrowIfNull(services);
         services.AddScoped<ITodoItemRepository, InMemoryTodoItemRepository>();
         services.AddScoped<ITodoListRepository, InMemoryTodoListRepository>();
+        foreach (var entry in TasksRefusalWiring.RefusalProblemCatalog)
+        {
+            services.AddSingleton(entry);
+        }
         TasksMessageContracts.AddTasksMessageContracts(services);
 
         return services;

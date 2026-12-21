@@ -28,11 +28,17 @@ public static class TasksRefusalWiring
     /// <summary>Every refusal the module declares, by refusal code, pointing at the generated refusal constants.</summary>
     public static readonly IReadOnlyDictionary<string, string> RefusalMap = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["tasks.todo-item-not-found"] = TasksRefusalCodes.TodoItemNotFound,
+        ["tasks.todo-list-already-exists"] = TasksRefusalCodes.TodoListAlreadyExists,
+        ["tasks.todo-list-not-found"] = TasksRefusalCodes.TodoListNotFound,
     };
 
     /// <summary>Every refusal problem catalog entry of the module, in refusal code order.</summary>
     public static readonly IReadOnlyList<TasksRefusalProblemEntry> RefusalProblemCatalog = new List<TasksRefusalProblemEntry>
     {
+        new TasksRefusalProblemEntry("tasks.todo-item-not-found", 404, "Todo item was not found.", "tasks"),
+        new TasksRefusalProblemEntry("tasks.todo-list-already-exists", 409, "Todo list already exists.", "tasks"),
+        new TasksRefusalProblemEntry("tasks.todo-list-not-found", 404, "Todo list was not found.", "tasks"),
     };
 
     /// <summary>Copies the module refusal map into the registry, so the module root registers refusals
@@ -52,6 +58,24 @@ public static class TasksRefusalWiring
     public static void ContributeGeneratedRefusals(IRefusalWriter refusals)
     {
         ArgumentNullException.ThrowIfNull(refusals);
+        refusals.Map(
+            TasksRefusalCodes.TodoItemNotFound,
+            RefusalKind.NotFound,
+            "Todo item was not found.",
+            retryable: false,
+            owner: "tasks");
+        refusals.Map(
+            TasksRefusalCodes.TodoListAlreadyExists,
+            RefusalKind.Conflict,
+            "Todo list already exists.",
+            retryable: false,
+            owner: "tasks");
+        refusals.Map(
+            TasksRefusalCodes.TodoListNotFound,
+            RefusalKind.NotFound,
+            "Todo list was not found.",
+            retryable: false,
+            owner: "tasks");
     }
 
     /// <summary>Maps every declared refusal with an HTTP status into the ASP.NET Core refusal problem catalog.</summary>
@@ -59,5 +83,8 @@ public static class TasksRefusalWiring
     public static void ContributeGeneratedRefusalProblems(IRefusalProblemCatalog catalog)
     {
         ArgumentNullException.ThrowIfNull(catalog);
+        catalog.Replace(TasksRefusalCodes.TodoItemNotFound, 404, "Todo item was not found.", "tasks");
+        catalog.Replace(TasksRefusalCodes.TodoListAlreadyExists, 409, "Todo list already exists.", "tasks");
+        catalog.Replace(TasksRefusalCodes.TodoListNotFound, 404, "Todo list was not found.", "tasks");
     }
 }

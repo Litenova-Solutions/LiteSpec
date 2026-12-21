@@ -1,0 +1,9 @@
+type: rule
+id: rule/todo-item.not-found
+title: Todo Item Not Found
+kind: precondition
+statement: A todo item is completed only when a todo item carries its identifier.
+governs:
+- aggregate/tasks.todo-item
+refusal: refusal/tasks.todo-item-not-found
+basedOn: []

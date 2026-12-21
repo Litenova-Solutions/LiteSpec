@@ -245,6 +245,7 @@ static class SyncCommand
 
         var total = reported.Count;
         CliHost.Out.WriteLine(check ? $"{total} files would change." : $"{total} files rewritten.");
+        PrintSyncSummary(plan);
 
         var exit = plan.Errors.Count > 0 || (check && total > 0) ? 1 : 0;
 
@@ -296,6 +297,64 @@ static class SyncCommand
         return exit;
     }
 
+    /// <summary>
+    ///     Prints the bottom sync summary on the error stream when the plan has target
+    ///     errors, non-blocking warnings, or orphan generated files the recursive sweep
+    ///     stood down from deleting: the counts first, then each error, each warning, and
+    ///     up to twenty skipped orphan paths. A clean plan prints nothing, so normal
+    ///     clean output stays uncluttered.
+    /// </summary>
+    /// <param name="plan">The sync plan whose errors, warnings, and skipped orphans the summary reports.</param>
+    private static void PrintSyncSummary(SyncPlan.Plan plan)
+    {
+        const int listedOrphans = 20;
+        IReadOnlyList<string> skippedOrphans = plan.SkippedOrphans ?? [];
+
+        if (plan.Errors.Count == 0 && plan.Warnings.Count == 0 && skippedOrphans.Count == 0)
+        {
+            return;
+        }
+
+        var parts = new List<string>();
+
+        if (plan.Errors.Count > 0)
+        {
+            parts.Add($"{plan.Errors.Count} {(plan.Errors.Count == 1 ? "error" : "errors")}");
+        }
+
+        if (plan.Warnings.Count > 0)
+        {
+            parts.Add($"{plan.Warnings.Count} {(plan.Warnings.Count == 1 ? "warning" : "warnings")}");
+        }
+
+        if (skippedOrphans.Count > 0)
+        {
+            var noun = skippedOrphans.Count == 1 ? "file" : "files";
+            parts.Add($"{skippedOrphans.Count} orphan generated {noun} not deleted (target errors stood down recursive sweep)");
+        }
+
+        CliHost.Error.WriteLine($"Summary: {string.Join(", ", parts)}.");
+
+        foreach (var targetError in plan.Errors)
+        {
+            CliHost.Error.WriteLine(targetError);
+        }
+
+        foreach (var warning in plan.Warnings)
+        {
+            CliHost.Error.WriteLine($"warning: {warning}");
+        }
+
+        foreach (var orphan in skippedOrphans.Take(listedOrphans))
+        {
+            CliHost.Error.WriteLine(orphan);
+        }
+
+        if (skippedOrphans.Count > listedOrphans)
+        {
+            CliHost.Error.WriteLine($"... and {skippedOrphans.Count - listedOrphans} more");
+        }
+    }
 
     /// <summary>
     ///     Prunes the empty parent folders that deleting orphan generated files leaves

@@ -41,11 +41,13 @@ static partial class SyncPlan
     /// <param name="Deletions">The replaced files that exist on disk, in the order of the files that replace them.</param>
     /// <param name="Errors">The target errors, one per invalid target, in target order.</param>
     /// <param name="Warnings">Non-blocking shape-gate warnings from opt-in ceiling generators that leave exit codes clean.</param>
+    /// <param name="SkippedOrphans">Orphan generated files a target error stood the recursive sweep down from deleting, relative to the consumer root with forward slashes and sorted, or null when no sweep was stood down.</param>
     public sealed record Plan(
         IReadOnlyList<SyncedFile> Files,
         IReadOnlyList<DeletedFile> Deletions,
         IReadOnlyList<string> Errors,
-        IReadOnlyList<string> Warnings)
+        IReadOnlyList<string> Warnings,
+        IReadOnlyList<string>? SkippedOrphans = null)
     {
         /// <summary>Initializes a new instance of the <see cref="Plan"/> class with no non-blocking warnings.</summary>
         /// <param name="files">The rendered files in target then module order.</param>
@@ -403,14 +405,25 @@ static partial class SyncPlan
                 files.AddRange(RenderBrowserFrontends(model, errors));
             }
 
-            var deletions = options.SkipDeletions ? [] : DeletionsOf(model, files, errors);
+            List<DeletedFile> deletions;
+            IReadOnlyList<string> skippedOrphans;
+
+            if (options.SkipDeletions)
+            {
+                deletions = [];
+                skippedOrphans = [];
+            }
+            else
+            {
+                deletions = DeletionsOf(model, files, errors, out skippedOrphans);
+            }
 
             // Blocking self-check: every rendered generated C# file must carry the unified
             // header, a nullable directive, zero nested types, no placeholder summary, and a
             // trace mark. It runs after deletions are collected so a self-check failure does
             // not stand the recursive orphan sweep down.
             errors.AddRange(SyncVerifyRunner.SelfCheckFiles(files, model.Config.Root));
-            return new Plan(files, deletions, errors, warnings);
+            return new Plan(files, deletions, errors, warnings, skippedOrphans);
         }
         finally
         {
@@ -2478,9 +2491,14 @@ static partial class SyncPlan
     /// </summary>
     /// <param name="model">The built project model used to scan frontend generated slice and shell directories.</param>
     /// <param name="files">The rendered files.</param>
-    /// <param name="errors">The target errors of the plan; a non-empty list stands the recursive orphan sweep down.</param>
+    /// <param name="errors">The target errors of the plan; a non-empty list stands the recursive orphan sweep down from deleting.</param>
+    /// <param name="skippedOrphans">Receives the orphan generated files the stood-down recursive sweep records instead of deleting, relative to the consumer root with forward slashes and sorted; empty when the sweep ran or a filter stood it down.</param>
     /// <returns>The old files that exist and the command deletes, in render order, then orphans in path order.</returns>
-    private static List<DeletedFile> DeletionsOf(ProjectModel model, IReadOnlyList<SyncedFile> files, List<string> errors)
+    private static List<DeletedFile> DeletionsOf(
+        ProjectModel model,
+        IReadOnlyList<SyncedFile> files,
+        List<string> errors,
+        out IReadOnlyList<string> skippedOrphans)
     {
         var deletions = new List<DeletedFile>();
         var deleted = new HashSet<string>(StringComparer.Ordinal);
@@ -2544,14 +2562,29 @@ static partial class SyncPlan
             CollectFrontendOrphanDeletions(model, produced, deleted, deletions);
         }
 
+        skippedOrphans = [];
+
         // With target errors the sweep cannot tell the files of a failed target
-        // from orphans, so it stands down; the folder-level deletions above still run.
-        if (errors.Count == 0
-            && string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
+        // from orphans, so it stands down from deleting; the folder-level
+        // deletions above still run, and the sweep records the orphans it
+        // stood down from deleting so the caller can report them.
+        if (string.IsNullOrWhiteSpace(CurrentOptions.FilterKind)
             && string.IsNullOrWhiteSpace(CurrentOptions.FilterModule)
             && string.IsNullOrWhiteSpace(CurrentOptions.FilterRecord))
         {
-            CollectRecursiveOrphanDeletions(model, produced, deleted, deletions);
+            if (errors.Count == 0)
+            {
+                CollectRecursiveOrphanDeletions(model, produced, deleted, deletions);
+            }
+            else
+            {
+                var skipped = new List<string>();
+                CollectRecursiveOrphanDeletions(model, produced, deleted, deletions, skipped);
+                skippedOrphans = skipped
+                    .Distinct(StringComparer.Ordinal)
+                    .OrderBy(path => path, StringComparer.Ordinal)
+                    .ToList();
+            }
         }
 
         return deletions;
@@ -2566,17 +2599,22 @@ static partial class SyncPlan
     ///     <c>*.generated.ts</c> or <c>*.generated.svelte.ts</c> file) that stands on disk
     ///     under one of those roots and that the current plan does not produce, including
     ///     files in renamed or retired subfolders no rendered file lands in any more. Build
-    ///     output and dependency folders are never descended into.
+    ///     output and dependency folders are never descended into. When
+    ///     <paramref name="skippedOrphans"/> is given, the sweep records the orphan paths
+    ///     there instead of scheduling deletions, so a stood-down sweep reports them
+    ///     without deleting files of a failed target.
     /// </summary>
     /// <param name="model">The built project model holding the configured roots and targets.</param>
     /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
     /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
     /// <param name="deletions">The deletion list to append the orphan files to.</param>
+    /// <param name="skippedOrphans">When non-null, collects the relative paths of sweep orphans here instead of appending them to <paramref name="deletions"/>.</param>
     private static void CollectRecursiveOrphanDeletions(
         ProjectModel model,
         HashSet<string> produced,
         HashSet<string> deleted,
-        List<DeletedFile> deletions)
+        List<DeletedFile> deletions,
+        List<string>? skippedOrphans = null)
     {
         var backendRoots = new SortedSet<string>(StringComparer.Ordinal);
         var frontendRoots = new SortedSet<string>(StringComparer.Ordinal);
@@ -2675,12 +2713,12 @@ static partial class SyncPlan
 
         foreach (var root in backendRoots)
         {
-            CollectSweepOrphans(root, backend: true, produced, deleted, deletions);
+            CollectSweepOrphans(root, backend: true, produced, deleted, deletions, skippedOrphans, model.Config.Root);
         }
 
         foreach (var root in frontendRoots)
         {
-            CollectSweepOrphans(root, backend: false, produced, deleted, deletions);
+            CollectSweepOrphans(root, backend: false, produced, deleted, deletions, skippedOrphans, model.Config.Root);
         }
     }
 
@@ -2707,12 +2745,16 @@ static partial class SyncPlan
     /// <param name="produced">The full paths of every file produced by the current sync plan.</param>
     /// <param name="deleted">The set of already scheduled deletion paths to avoid duplicates.</param>
     /// <param name="deletions">The deletion list to append the orphan files to.</param>
+    /// <param name="skippedOrphans">When non-null, collects orphan paths relative to <paramref name="consumerRoot"/> here instead of appending them to <paramref name="deletions"/>.</param>
+    /// <param name="consumerRoot">The consumer root a skipped orphan path is made relative to; the swept root stands in when it is null.</param>
     private static void CollectSweepOrphans(
         string root,
         bool backend,
         HashSet<string> produced,
         HashSet<string> deleted,
-        List<DeletedFile> deletions)
+        List<DeletedFile> deletions,
+        List<string>? skippedOrphans = null,
+        string? consumerRoot = null)
     {
         var skipped = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
@@ -2757,7 +2799,14 @@ static partial class SyncPlan
         {
             if (!produced.Contains(orphan) && deleted.Add(orphan))
             {
-                deletions.Add(new DeletedFile(orphan, orphan));
+                if (skippedOrphans is not null)
+                {
+                    skippedOrphans.Add(PathText.Relative(consumerRoot ?? root, orphan));
+                }
+                else
+                {
+                    deletions.Add(new DeletedFile(orphan, orphan));
+                }
             }
         }
     }

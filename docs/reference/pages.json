@@ -125,7 +125,7 @@
       "path": "analyzers/rules/ls1006",
       "style": "reference",
       "area": "analyzers",
-      "title": "LS1006: Domain Exception Is Open or Carries No Code",
+      "title": "LS1006: Domain Exception Is Open, Lacks Code, Is Nested, or Is Outside the Flat Exceptions Folder",
       "intent": "",
       "sections": [
         "Reference",

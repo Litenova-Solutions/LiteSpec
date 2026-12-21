@@ -2,6 +2,7 @@ using LiteSpec.Cli.Model;
 using LiteSpec.Cli.Model.Checks.Implementation.Handlers;
 using LiteSpec.Cli.Model.Code;
 using LiteSpec.Cli.Model.Configuration;
+using LiteSpec.Cli.Model.Refusals;
 using LiteSpec.Cli.Tests.Support;
 using LiteSpec.Model;
 
@@ -167,6 +168,92 @@ public sealed class DerivedRefusalCodeTests
         Assert.Empty(RefusalUndeclared(model));
     }
 
+    /// <summary>A declared parameter named only in the message reads with no finding.</summary>
+    /// <proves>litespec/core/use-cases#declare-each-modules-refusals-once</proves>
+    [Fact]
+    public void ParameterNamedOnlyInMessageReads()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteSpendingRefusalSet(temp.Path, """{"refusals": [{"id": "refusal/spending.copy-closed", "title": "Copy Closed", "meaning": "The copy cannot be borrowed.", "message": "Copy {copyId} cannot be borrowed.", "parameters": [{"name": "copyId", "meaning": "The copy identifier."}]}]}""");
+
+        var problems = new List<Finding>();
+        var entries = RefusalSetReader.Read(TestModel.Config(temp.Path), problems);
+
+        var entry = Assert.Single(entries);
+        Assert.Equal("copyId", Assert.Single(entry.Parameters).Name);
+        Assert.Empty(problems);
+    }
+
+    /// <summary>A declared parameter named only in the meaning reads with no finding.</summary>
+    /// <proves>litespec/core/use-cases#declare-each-modules-refusals-once</proves>
+    [Fact]
+    public void ParameterNamedOnlyInMeaningReads()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteSpendingRefusalSet(temp.Path, """{"refusals": [{"id": "refusal/spending.copy-closed", "title": "Copy Closed", "meaning": "Copy {copyId} cannot be borrowed.", "message": "Copy cannot be borrowed.", "parameters": [{"name": "copyId", "meaning": "The copy identifier."}]}]}""");
+
+        var problems = new List<Finding>();
+        var entries = RefusalSetReader.Read(TestModel.Config(temp.Path), problems);
+
+        var entry = Assert.Single(entries);
+        Assert.Equal("copyId", Assert.Single(entry.Parameters).Name);
+        Assert.Empty(problems);
+    }
+
+    /// <summary>A declared parameter named in neither the meaning nor the message reports record-invalid.</summary>
+    /// <proves>litespec/core/use-cases#declare-each-modules-refusals-once</proves>
+    [Fact]
+    public void ParameterNamedInNeitherReportsInvalid()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteSpendingRefusalSet(temp.Path, """{"refusals": [{"id": "refusal/spending.copy-closed", "title": "Copy Closed", "meaning": "The copy cannot be borrowed.", "message": "Copy cannot be borrowed.", "parameters": [{"name": "copyId", "meaning": "The copy identifier."}]}]}""");
+
+        var problems = new List<Finding>();
+        var entries = RefusalSetReader.Read(TestModel.Config(temp.Path), problems);
+
+        Assert.Empty(entries);
+        var problem = Assert.Single(problems);
+        Assert.Equal("record-invalid", problem.Code);
+        Assert.Contains("copyId", problem.Message);
+        Assert.Contains("meaning or message never names", problem.Message);
+    }
+
+    /// <summary>An undeclared placeholder in the message reports record-invalid.</summary>
+    /// <proves>litespec/core/use-cases#declare-each-modules-refusals-once</proves>
+    [Fact]
+    public void UndeclaredPlaceholderInMessageReportsInvalid()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteSpendingRefusalSet(temp.Path, """{"refusals": [{"id": "refusal/spending.copy-closed", "title": "Copy Closed", "meaning": "Copy {copyId} cannot be borrowed.", "message": "Branch {branchId} cannot lend it.", "parameters": [{"name": "copyId", "meaning": "The copy identifier."}]}]}""");
+
+        var problems = new List<Finding>();
+        var entries = RefusalSetReader.Read(TestModel.Config(temp.Path), problems);
+
+        Assert.Empty(entries);
+        var problem = Assert.Single(problems);
+        Assert.Equal("record-invalid", problem.Code);
+        Assert.Contains("branchId", problem.Message);
+        Assert.Contains("in its message", problem.Message);
+    }
+
+    /// <summary>A placeholder in the message with no parameters list reports record-invalid.</summary>
+    /// <proves>litespec/core/use-cases#declare-each-modules-refusals-once</proves>
+    [Fact]
+    public void PlaceholderInMessageWithoutParametersReportsInvalid()
+    {
+        using var temp = TestCli.Temp("checks");
+        WriteSpendingRefusalSet(temp.Path, """{"refusals": [{"id": "refusal/spending.copy-closed", "title": "Copy Closed", "meaning": "The copy cannot be borrowed.", "message": "Copy {copyId} cannot be borrowed."}]}""");
+
+        var problems = new List<Finding>();
+        var entries = RefusalSetReader.Read(TestModel.Config(temp.Path), problems);
+
+        Assert.Empty(entries);
+        var problem = Assert.Single(problems);
+        Assert.Equal("record-invalid", problem.Code);
+        Assert.Contains("copyId", problem.Message);
+        Assert.Contains("in its message but declares no parameters list", problem.Message);
+    }
+
     /// <summary>Runs the refusal declaration check and keeps its findings.</summary>
     /// <param name="model">The project model to check.</param>
     /// <returns>The refusal-undeclared findings.</returns>
@@ -248,6 +335,12 @@ public sealed class DerivedRefusalCodeTests
 
     static void WriteProject(string root) =>
         Write(root, ".litespec/project.yaml", """{"shape": "client-only", "stacks": []}""");
+
+    /// <summary>Writes the spending module refusal set under the behavior root the config reads.</summary>
+    /// <param name="root">The consumer root folder.</param>
+    /// <param name="json">The refusal set file content.</param>
+    static void WriteSpendingRefusalSet(string root, string json) =>
+        Write(root, ".litespec/behavior/modules/spending/refusals.yaml", json + "\n");
 
     static void Write(string root, string relative, string text)
     {

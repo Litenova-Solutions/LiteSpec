@@ -228,6 +228,94 @@ static class PublishNpm
         return SourceTree.Files(consumer, static name => name.Equals("package.json", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>The ESLint cache file name a consumer install may leave behind.</summary>
+    internal const string EslintCacheFile = ".eslintcache";
+
+    /// <summary>The folder names a cache clear never looks inside, because they hold installed or built files.</summary>
+    static readonly string[] CacheExcludedFolders = ["node_modules", ".git", "bin", "obj", "dist"];
+
+    /// <summary>Deletes the ESLint cache in the consumer root and in each matched package folder.</summary>
+    /// <param name="consumer">The absolute consumer folder.</param>
+    /// <param name="npmFiles">The matched npm files, such as the package.json files and the workspace file a plan rewrote or found current.</param>
+    /// <returns>The sorted absolute paths of the cache files removed; a cache that cannot be removed is skipped.</returns>
+    internal static IReadOnlyList<string> ClearEslintCaches(string consumer, IEnumerable<string> npmFiles)
+    {
+        ArgumentNullException.ThrowIfNull(consumer);
+        ArgumentNullException.ThrowIfNull(npmFiles);
+
+        if (string.IsNullOrWhiteSpace(consumer))
+        {
+            return [];
+        }
+
+        var consumerFull = Path.GetFullPath(consumer);
+        var folders = new HashSet<string>(StringComparer.Ordinal) { consumerFull };
+
+        foreach (var file in npmFiles)
+        {
+            if (string.IsNullOrWhiteSpace(file)
+                || !Path.GetFileName(file).Equals("package.json", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var folder = Path.GetDirectoryName(file);
+
+            if (string.IsNullOrWhiteSpace(folder))
+            {
+                continue;
+            }
+
+            var folderFull = Path.GetFullPath(folder);
+            var relative = Path.GetRelativePath(consumerFull, folderFull);
+
+            if (Path.IsPathRooted(relative)
+                || relative.Equals("..", StringComparison.Ordinal)
+                || relative.StartsWith($"..{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+                || relative.StartsWith($"..{Path.AltDirectorySeparatorChar}", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            var segments = relative.Split(
+                [Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar],
+                StringSplitOptions.RemoveEmptyEntries);
+
+            if (segments.Any(segment => CacheExcludedFolders.Contains(segment, StringComparer.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            folders.Add(folderFull);
+        }
+
+        var removed = new List<string>();
+
+        foreach (var folder in folders)
+        {
+            var cache = Path.Combine(folder, EslintCacheFile);
+
+            if (!File.Exists(cache))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(cache);
+                removed.Add(cache);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // A cache that cannot be removed must not fail the publish; the next lint run rebuilds it.
+            }
+        }
+
+        removed.Sort(StringComparer.Ordinal);
+
+        return removed;
+    }
+
     /// <summary>Whether a pnpm workspace file pins a LiteSpec npm package to a file: tarball in its overrides.</summary>
     /// <param name="text">The pnpm-workspace.yaml text.</param>
     /// <returns>True when an overrides entry names a LiteSpec npm package with a file: value.</returns>

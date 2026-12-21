@@ -30,9 +30,6 @@ namespace LiteSpec.Cli.Sync;
 /// <follows>litespec/core/model#sync-record-determined-code-from-the-records</follows>
 static class ReactionDispatchRenderer
 {
-    /// <summary>The threshold above which a command message without an explicit record style uses init properties.</summary>
-    private const int InitPropertiesThreshold = 6;
-
     /// <summary>The domain visibility: the event stays inside its publishing module.</summary>
     internal const string DomainVisibility = "domain";
 
@@ -77,7 +74,7 @@ static class ReactionDispatchRenderer
     /// <param name="Module">The owning module name.</param>
     /// <param name="MessageName">The command type name.</param>
     /// <param name="InputsNamespace">The C# namespace declaring <paramref name="MessageName"/>.</param>
-    /// <param name="RecordStyle">The effective record style (<c>positional</c> or <c>init-properties</c>).</param>
+    /// <param name="RecordStyle">The effective record style (<c>positional</c> or <c>init-properties</c>), or null when none is stated, which constructs positionally.</param>
     /// <param name="Inputs">The non-derived inputs of the command in record order.</param>
     /// <param name="KeyedIdempotency">Whether the command declares <c>idempotency.mode: key</c>.</param>
     /// <param name="IdempotencyKeyTemplate">The command's declared idempotency key template, or null.</param>
@@ -1779,7 +1776,8 @@ static class ReactionDispatchRenderer
             contractsFolder,
             messageTypeName,
             inputsNamespace,
-            inputs);
+            inputs,
+            recordStyle: null);
 
         resolved = new ResolvedCommand(
             bare,
@@ -1806,8 +1804,7 @@ static class ReactionDispatchRenderer
             return $"new {command.MessageName}()";
         }
 
-        var useInit = command.RecordStyle == "init-properties"
-            || (command.RecordStyle is null && command.Inputs.Count > InitPropertiesThreshold);
+        var useInit = string.Equals(command.RecordStyle, "init-properties", StringComparison.Ordinal);
 
         if (useInit)
         {
@@ -1832,6 +1829,7 @@ static class ReactionDispatchRenderer
     /// <param name="messageTypeName">The declared command type name.</param>
     /// <param name="inputsNamespace">The resolved namespace of the command type.</param>
     /// <param name="inputs">The non-derived inputs of the command in record order.</param>
+    /// <param name="recordStyle">The declared record style of the command, or null when none is stated, which constructs positionally.</param>
     /// <returns>True when no declaration exists in source or the declared type accepts the default construction; otherwise false.</returns>
     private static bool CanConstructCommandWithDefaults(
         ProjectModel model,
@@ -1839,7 +1837,8 @@ static class ReactionDispatchRenderer
         string? contractsFolder,
         string messageTypeName,
         string inputsNamespace,
-        List<ScaffoldPlan.ScaffoldInput> inputs)
+        List<ScaffoldPlan.ScaffoldInput> inputs,
+        string? recordStyle)
     {
         var declarations = FindDeclaredCommandTypes(model, moduleFolder, contractsFolder, messageTypeName, inputsNamespace);
 
@@ -1848,7 +1847,7 @@ static class ReactionDispatchRenderer
             return true;
         }
 
-        return inputs.Count > InitPropertiesThreshold
+        return string.Equals(recordStyle, "init-properties", StringComparison.Ordinal)
             ? SupportsInitConstruction(declarations, inputs)
             : SupportsPositionalConstruction(declarations, inputs.Count);
     }

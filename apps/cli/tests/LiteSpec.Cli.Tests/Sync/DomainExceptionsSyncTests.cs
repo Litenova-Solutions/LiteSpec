@@ -914,4 +914,65 @@ public sealed class DomainExceptionsSyncTests
         Assert.Contains("public string Detail()", text);
         Assert.DoesNotContain(": base(\"The loan {returnedOn}", text);
     }
+
+    /// <summary>A refusal whose absent-values sentence carries a required placeholder formats the detail with the invariant culture, carries no absent guard for the required value, and compiles cleanly.</summary>
+    /// <proves>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</proves>
+    [Fact]
+    public void MessageWhenAbsentWithRequiredParameterFormatsDetailAndCompiles()
+    {
+        var shell = new DomainExceptionsRenderer.DomainExceptionShell(
+            "rule/loan.returned-while-active",
+            "lending.loan-not-active",
+            "The loan {loanId} is already returned.",
+            "LoanNotActiveDomainException",
+            Parameters:
+            [
+                new DomainExceptionsRenderer.ExceptionParameter("loanId", "Guid", "The loan identifier."),
+            ],
+            Message: "The loan {loanId} is already returned.",
+            MessageWhenAbsent: "The loan {loanId} is already returned for this borrower.");
+
+        var generated = DomainExceptionsRenderer.RenderDotnet(shell, "Library.Lending.Domain.Loans.Exceptions");
+
+        Assert.Contains("public const string Sentence = \"The loan {loanId} is already returned for this borrower.\";", generated);
+        Assert.Contains("public string Detail()", generated);
+        Assert.Contains("Convert.ToString(LoanId, CultureInfo.InvariantCulture)", generated);
+        Assert.DoesNotContain("if (LoanId is null)", generated);
+        Assert.Contains(": base(\"The loan \" + loanId + \" is already returned.\")", generated);
+        Assert.DoesNotContain(": base(\"The loan {loanId}", generated);
+        Assert.Contains("using System;", generated);
+        Assert.Contains("using System.Globalization;", generated);
+
+        var baseSource = """
+            namespace Library.Kernel.Domain
+            {
+                /// <summary>Base domain refusal exception.</summary>
+                /// <param name="message">Diagnostic message.</param>
+                public abstract class DomainException(string message) : System.Exception(message)
+                {
+                    /// <summary>Stable refusal code.</summary>
+                    public abstract string Code { get; }
+                }
+            }
+            """;
+        var callSites = """
+            using System;
+
+            namespace Library.Lending.Domain.Loans.Exceptions
+            {
+                /// <summary>Verifies the formatted detail.</summary>
+                internal static class ProbeCallers
+                {
+                    /// <summary>Constructs the exception and reads its detail and code.</summary>
+                    /// <returns>The formatted detail and refusal code of the constructed exception.</returns>
+                    public static string Create()
+                    {
+                        var exception = new LoanNotActiveDomainException(Guid.NewGuid());
+                        return exception.Detail() + exception.Code;
+                    }
+                }
+            }
+            """;
+        AssertCompiles("DomainExceptionsProbe", [baseSource, callSites, generated]);
+    }
 }

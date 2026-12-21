@@ -145,8 +145,11 @@ internal static class RefusalDeclarationChecks
 
     /// <summary>
     ///     Reports each refusal code a module's code throws that the module's refusal catalog does not
-    ///     declare, and each catalog entry the module's code never throws. Only literals in a declaring
-    ///     position state a code of their own; a composed code reads as thrown through its key.
+    ///     declare, each catalog entry the module's code never throws, and each thrown aggregate catalog
+    ///     entry that no rule declares: <c>litespec sync</c> renders a Domain exception shell only for a
+    ///     refusal a non-derived rule names, so such an entry keeps a hand-written exception with no
+    ///     generated counterpart. Only literals in a declaring position state a code of their own; a
+    ///     composed code reads as thrown through its key.
     /// </summary>
     /// <param name="model">The loaded project model that holds every refusal set and the scanned code.</param>
     /// <param name="findings">The list that receives each finding this check raises.</param>
@@ -206,6 +209,43 @@ internal static class RefusalDeclarationChecks
                     entry.Line,
                     null));
             }
+        }
+
+        // Sync renders one Domain exception shell per refusal a non-derived rule names, in the
+        // declaring aggregate's Exceptions folder; a module-level or shared refusal writes no shell
+        // by design. A thrown aggregate entry no rule names therefore has no generated type beside
+        // the hand-written exception its code throws, which this finding names at the catalog entry.
+        var ruleLinked = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var rule in model.Records)
+        {
+            if (rule.Type == RecordTypes.Rule && !rule.Derived && RefusalCode.Of(rule) is { } ruleCode)
+            {
+                ruleLinked.Add(ruleCode);
+            }
+        }
+
+        var ruleChecked = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var entry in model.RefusalSets
+            .OrderBy(set => set.Module, StringComparer.Ordinal)
+            .ThenBy(set => set.Code, StringComparer.Ordinal))
+        {
+            if (entry.Aggregate is not { Length: > 0 }
+                || !thrownCodes.Contains(entry.Code)
+                || ruleLinked.Contains(entry.Code)
+                || IsComposedThrown(model, entry.Code)
+                || !ruleChecked.Add(entry.Code))
+            {
+                continue;
+            }
+
+            findings.Add(new Finding(
+                "refusal-catalog-drift",
+                $"Module '{entry.Module}' declares refusal '{entry.Code}', which no rule declares with 'refusal: refusal/{entry.Code}', so `litespec sync` cannot generate its generated Domain exception type in the '{entry.Aggregate}' aggregate's Exceptions folder.",
+                entry.File,
+                entry.Line,
+                null));
         }
     }
 

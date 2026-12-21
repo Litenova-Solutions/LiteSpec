@@ -1570,6 +1570,13 @@ static class PublishLocalCommand
             }
 
             Console.WriteLine($"Installed LiteSpec npm packages {version} in the consumer.");
+
+            var clearedCaches = PublishNpm.ClearEslintCaches(plan.Consumer, plan.NpmNew.Keys.Concat(plan.NpmCurrent));
+
+            if (clearedCaches.Count > 0)
+            {
+                Console.WriteLine($"Cleared {clearedCaches.Count} stale .eslintcache file(s) in the consumer.");
+            }
         }
 
         return errors;

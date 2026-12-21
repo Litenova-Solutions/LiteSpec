@@ -1,6 +1,6 @@
 using System.Threading;
 using System.Threading.Tasks;
-using TodoReference.Kernel.Domain;
+using TodoReference.Tasks.Domain.TodoLists.Exceptions;
 using TodoReference.Tasks.Domain.TodoLists.Identifiers;
 
 namespace TodoReference.Tasks.Domain.TodoLists;
@@ -17,15 +17,13 @@ internal sealed partial class TodoList
     /// <summary>The display title of the todo list.</summary>
     public string Title { get; private set; } = string.Empty;
 
-    /// <summary>Creates the refusal for a todo list identifier that already exists.</summary>
-    /// <param name="id">The identifier a todo list already carries.</param>
+    /// <summary>Creates the todo-list-already-exists refusal.</summary>
     /// <returns>The refusal.</returns>
-    internal static TodoListAlreadyExistsDomainException AlreadyExists(TodoListId id) => new(id);
+    internal static TodoListAlreadyExistsDomainException AlreadyExists() => new();
 
-    /// <summary>Creates the refusal for a todo list identifier no todo list carries.</summary>
-    /// <param name="id">The identifier no todo list carries.</param>
+    /// <summary>Creates the todo-list-not-found refusal.</summary>
     /// <returns>The refusal.</returns>
-    internal static TodoListNotFoundDomainException NotFound(TodoListId id) => new(id);
+    internal static TodoListNotFoundDomainException NotFound() => new();
 
     /// <summary>Creates the todo-list: holds the acting account and the display title.</summary>
     /// <param name="todoListId">The client-supplied or generated todo list identifier.</param>
@@ -55,26 +53,4 @@ internal interface ITodoListRepository
     /// <summary>Stages a todo list into the current commit.</summary>
     /// <param name="todoList">The todo list.</param>
     void Store(TodoList todoList);
-}
-
-/// <summary>The todo-list-already-exists refusal: a todo list already carries the identifier.</summary>
-internal sealed class TodoListAlreadyExistsDomainException : DomainException
-{
-    /// <summary>Creates the refusal for one todo list identifier.</summary>
-    /// <param name="todoListId">The identifier a todo list already carries.</param>
-    public TodoListAlreadyExistsDomainException(TodoListId todoListId)
-        : base("tasks.todo-list-already-exists", $"Todo list '{todoListId}' already exists.")
-    {
-    }
-}
-
-/// <summary>The todo-list-not-found refusal: no todo list carries the identifier.</summary>
-internal sealed class TodoListNotFoundDomainException : DomainException
-{
-    /// <summary>Creates the refusal for one todo list identifier.</summary>
-    /// <param name="todoListId">The identifier no todo list carries.</param>
-    public TodoListNotFoundDomainException(TodoListId todoListId)
-        : base("tasks.todo-list-not-found", $"Todo list '{todoListId}' was not found.")
-    {
-    }
 }

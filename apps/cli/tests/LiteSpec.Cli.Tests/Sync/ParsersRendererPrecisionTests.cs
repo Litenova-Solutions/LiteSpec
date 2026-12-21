@@ -920,6 +920,433 @@ public sealed class ParsersRendererPrecisionTests
         Assert.Contains(invalidOutcome.Failures, failure => failure.Contains("invalid-choice", StringComparison.Ordinal));
     }
 
+    /// <summary>A required date read from a raw string fails blank input as required with the plain article message (no property prefix), fails an unparsable value as invalid-date, and accepts a valid date.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredDateFromStringSourceRejectsBlankAndInvalidDate()
+    {
+        var spec = DateSpec("date", "string?", "DateOnly", required: true);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("\"A from is required.\"", parser);
+        Assert.DoesNotContain("From: A from is required.", parser);
+
+        const string messageSource = """
+            #nullable enable
+            using System;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+
+            internal sealed record SubmitExpenseCommand(string? From) : ICommand;
+            """;
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            messageSource,
+            ParsersRenderer.RenderParsedDotnet(spec),
+            parser);
+
+        var commandType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs.SubmitExpenseCommand")!;
+        var parserType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.SubmitExpenseParser")!;
+        var parseParser = Activator.CreateInstance(parserType)!;
+
+        var blankOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, "")!);
+        Assert.False(blankOutcome.IsValid);
+        Assert.Contains(blankOutcome.Failures, failure => failure.Contains("From|required|A from is required.", StringComparison.Ordinal));
+
+        var invalidOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, "not-a-date")!);
+        Assert.False(invalidOutcome.IsValid);
+        Assert.Contains(invalidOutcome.Failures, failure => failure.Contains("From|invalid-date|", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, "2026-03-01")!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal(new DateOnly(2026, 3, 1), validOutcome.ParsedValue!.GetType().GetProperty("From")!.GetValue(validOutcome.ParsedValue));
+    }
+
+    /// <summary>A required date already typed as <c>DateOnly</c> passes a real date and rejects <c>default(DateOnly)</c> as required: the default is the absent sentinel on a non-nullable source.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredDateFromTypedDateOnlySourceRejectsDefault()
+    {
+        var spec = DateSpec("date", "DateOnly", "DateOnly", required: true);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("if (message.From == default)", parser);
+        Assert.Contains("\"A from is required.\"", parser);
+
+        const string messageSource = """
+            #nullable enable
+            using System;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+
+            internal sealed record SubmitExpenseCommand(DateOnly From) : ICommand;
+            """;
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            messageSource,
+            ParsersRenderer.RenderParsedDotnet(spec),
+            parser);
+
+        var commandType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs.SubmitExpenseCommand")!;
+        var parserType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.SubmitExpenseParser")!;
+        var parseParser = Activator.CreateInstance(parserType)!;
+
+        var defaultOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, default(DateOnly))!);
+        Assert.False(defaultOutcome.IsValid);
+        Assert.Contains(defaultOutcome.Failures, failure => failure.Contains("From|required|A from is required.", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, new DateOnly(2026, 3, 1))!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal(new DateOnly(2026, 3, 1), validOutcome.ParsedValue!.GetType().GetProperty("From")!.GetValue(validOutcome.ParsedValue));
+    }
+
+    /// <summary>A required timestamp already typed as <c>DateTimeOffset</c> passes a real instant and rejects <c>default(DateTimeOffset)</c> as required.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredDateTimeFromTypedSourceRejectsDefault()
+    {
+        var spec = DateSpec("date-time", "DateTimeOffset", "DateTimeOffset", required: true);
+
+        const string messageSource = """
+            #nullable enable
+            using System;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+
+            internal sealed record SubmitExpenseCommand(DateTimeOffset At) : ICommand;
+            """;
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            messageSource,
+            ParsersRenderer.RenderParsedDotnet(spec),
+            ParsersRenderer.RenderParserDotnet(spec));
+
+        var commandType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs.SubmitExpenseCommand")!;
+        var parserType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.SubmitExpenseParser")!;
+        var parseParser = Activator.CreateInstance(parserType)!;
+        var validInstant = new DateTimeOffset(2026, 3, 1, 10, 30, 0, TimeSpan.Zero);
+
+        var defaultOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, default(DateTimeOffset))!);
+        Assert.False(defaultOutcome.IsValid);
+        Assert.Contains(defaultOutcome.Failures, failure => failure.Contains("At|required|", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, validInstant)!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal(validInstant, validOutcome.ParsedValue!.GetType().GetProperty("At")!.GetValue(validOutcome.ParsedValue));
+    }
+
+    /// <summary>An optional date on a non-nullable typed source treats <c>default(DateOnly)</c> as absent (null) instead of a year-one date, and passes a real date through.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task OptionalDateFromTypedNonNullableSourceTreatsDefaultAsAbsent()
+    {
+        var spec = DateSpec("date", "DateOnly", "DateOnly?", required: false);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("message.From == default ? null : message.From", parser);
+
+        const string messageSource = """
+            #nullable enable
+            using System;
+            using LiteBus.Commands.Abstractions;
+
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+
+            internal sealed record SubmitExpenseCommand(DateOnly From) : ICommand;
+            """;
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            messageSource,
+            ParsersRenderer.RenderParsedDotnet(spec),
+            parser);
+
+        var commandType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs.SubmitExpenseCommand")!;
+        var parserType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.SubmitExpenseParser")!;
+        var parseParser = Activator.CreateInstance(parserType)!;
+
+        var absentOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, default(DateOnly))!);
+        Assert.True(absentOutcome.IsValid, string.Join("; ", absentOutcome.Failures));
+        Assert.Null(absentOutcome.ParsedValue!.GetType().GetProperty("From")!.GetValue(absentOutcome.ParsedValue));
+
+        var validOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, new DateOnly(2026, 3, 1))!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal(new DateOnly(2026, 3, 1), validOutcome.ParsedValue!.GetType().GetProperty("From")!.GetValue(validOutcome.ParsedValue));
+    }
+
+    /// <summary>A required inline choice read from a string rejects an unknown value as invalid-choice and a blank value as required.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredChoiceFromStringRejectsUnknownValue()
+    {
+        var spec = ChoiceSpec(required: true);
+
+        const string messageSource = """
+            #nullable enable
+            using LiteBus.Commands.Abstractions;
+
+            namespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;
+
+            internal sealed record SubmitExpenseCommand(string? Category) : ICommand;
+            """;
+
+        var assembly = CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            messageSource,
+            ParsersRenderer.RenderParsedDotnet(spec),
+            ParsersRenderer.RenderParserDotnet(spec));
+
+        var commandType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs.SubmitExpenseCommand")!;
+        var parserType = assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.SubmitExpenseParser")!;
+        var parseParser = Activator.CreateInstance(parserType)!;
+
+        var blankOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, "")!);
+        Assert.False(blankOutcome.IsValid);
+        Assert.Contains(blankOutcome.Failures, failure => failure.Contains("Category|required|A category is required.", StringComparison.Ordinal));
+
+        var unknownOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, "crypto")!);
+        Assert.False(unknownOutcome.IsValid);
+        Assert.Contains(unknownOutcome.Failures, failure => failure.Contains("Category|invalid-choice|", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(parseParser, Activator.CreateInstance(commandType, "travel")!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+    }
+
+    /// <summary>A required closed-set input read from a string rejects an unknown code as invalid-choice, a blank code as required, and converts a known code through TryFromCode.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredClosedSetFromStringRejectsUnknownValue()
+    {
+        var spec = ClosedSetSpec("string?", "ExpenseCategory", required: true);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(string? Category) : ICommand;");
+
+        var travelOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), "travel")!);
+        Assert.True(travelOutcome.IsValid, string.Join("; ", travelOutcome.Failures));
+        Assert.Equal("travel", CategoryCode(travelOutcome.ParsedValue));
+
+        var unknownOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), "crypto")!);
+        Assert.False(unknownOutcome.IsValid);
+        Assert.Contains(unknownOutcome.Failures, failure => failure.Contains("Category|invalid-choice|", StringComparison.Ordinal));
+
+        var blankOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), "")!);
+        Assert.False(blankOutcome.IsValid);
+        Assert.Contains(blankOutcome.Failures, failure => failure.Contains("Category|required|A category is required.", StringComparison.Ordinal));
+    }
+
+    /// <summary>An optional closed-set input read from a string accepts a blank code as null and rejects an unknown code as invalid-choice.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task OptionalClosedSetFromStringRejectsUnknownValue()
+    {
+        var spec = ClosedSetSpec("string?", "ExpenseCategory?", required: false);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(string? Category) : ICommand;");
+
+        var blankOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), "")!);
+        Assert.True(blankOutcome.IsValid, string.Join("; ", blankOutcome.Failures));
+        Assert.Null(blankOutcome.ParsedValue!.GetType().GetProperty("Category")!.GetValue(blankOutcome.ParsedValue));
+
+        var unknownOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), "crypto")!);
+        Assert.False(unknownOutcome.IsValid);
+        Assert.Contains(unknownOutcome.Failures, failure => failure.Contains("Category|invalid-choice|", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), "meals")!);
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal("meals", CategoryCode(validOutcome.ParsedValue));
+    }
+
+    /// <summary>A required closed-set input that already carries the closed-set type re-validates its code: a forged instance outside the set fails as invalid-choice and a known case passes.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredClosedSetFromTypedSourceRejectsForgedInstance()
+    {
+        var spec = ClosedSetSpec("ExpenseCategory", "ExpenseCategory", required: true);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("ExpenseCategory.TryFromCode(message.Category.Code, out _)", parser);
+        Assert.Contains("\"invalid-choice\"", parser);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(ExpenseCategory Category) : ICommand;");
+
+        var forgedOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, ForgedCategory(assembly)));
+        Assert.False(forgedOutcome.IsValid);
+        Assert.Contains(forgedOutcome.Failures, failure => failure.Contains("Category|invalid-choice|", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, TravelCategory(assembly)));
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal("travel", CategoryCode(validOutcome.ParsedValue));
+    }
+
+    /// <summary>A required closed-set input on a nullable typed source rejects null as required and re-validates a present forged instance as invalid-choice.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task RequiredClosedSetFromNullableTypedSourceRejectsNullAndForged()
+    {
+        var spec = ClosedSetSpec("ExpenseCategory?", "ExpenseCategory", required: true);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(ExpenseCategory? Category) : ICommand;");
+
+        var nullOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), [null])!);
+        Assert.False(nullOutcome.IsValid);
+        Assert.Contains(nullOutcome.Failures, failure => failure.Contains("Category|required|A category is required.", StringComparison.Ordinal));
+
+        var forgedOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, ForgedCategory(assembly)));
+        Assert.False(forgedOutcome.IsValid);
+        Assert.Contains(forgedOutcome.Failures, failure => failure.Contains("Category|invalid-choice|", StringComparison.Ordinal));
+    }
+
+    /// <summary>An optional closed-set input that already carries the closed-set type accepts null as absent, passes a known case, and rejects a forged instance as invalid-choice.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task OptionalClosedSetFromTypedSourceRejectsForgedInstance()
+    {
+        var spec = ClosedSetSpec("ExpenseCategory?", "ExpenseCategory?", required: false);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("ExpenseCategory.TryFromCode", parser);
+        Assert.Contains("\"invalid-choice\"", parser);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(ExpenseCategory? Category) : ICommand;");
+
+        var nullOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), [null])!);
+        Assert.True(nullOutcome.IsValid, string.Join("; ", nullOutcome.Failures));
+        Assert.Null(nullOutcome.ParsedValue!.GetType().GetProperty("Category")!.GetValue(nullOutcome.ParsedValue));
+
+        var forgedOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, ForgedCategory(assembly)));
+        Assert.False(forgedOutcome.IsValid);
+        Assert.Contains(forgedOutcome.Failures, failure => failure.Contains("Category|invalid-choice|", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, TravelCategory(assembly)));
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal("travel", CategoryCode(validOutcome.ParsedValue));
+    }
+
+    /// <summary>An inline choice whose source already carries a typed closed-set value emits no string choice APIs (which would not compile), passes a known case through, and fails a missing required value on a nullable source.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task InlineChoiceFromTypedSourcePassesThroughWithoutStringApis()
+    {
+        var spec = TypedInlineChoiceSpec("ExpenseCategory", "ExpenseCategory", required: true);
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.DoesNotContain("string.IsNullOrWhiteSpace(message.Category)", parser);
+        Assert.DoesNotContain("AllowedCategoryChoices.Contains(message.Category)", parser);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(ExpenseCategory Category) : ICommand;");
+
+        var validOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, TravelCategory(assembly)));
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+        Assert.Equal("travel", CategoryCode(validOutcome.ParsedValue));
+
+        var nullableSpec = TypedInlineChoiceSpec("ExpenseCategory?", "ExpenseCategory?", required: true);
+        var nullableParser = ParsersRenderer.RenderParserDotnet(nullableSpec);
+
+        Assert.Contains("if (message.Category is null)", nullableParser);
+        Assert.Contains("\"required\"", nullableParser);
+    }
+
+    /// <summary>A bare choice input on a nullable typed source fails null as required instead of emitting a string blank check that would not compile.</summary>
+    /// <returns>A task that completes when the assertions finish.</returns>
+    [Fact]
+    public async Task BareChoiceFromNullableTypedSourceRejectsNullAsRequired()
+    {
+        var spec = new ParsersRenderer.ParserSpec(
+            "use-case/spending.submit-expense",
+            "Submit Expense",
+            "command",
+            "SubmitExpenseCommand",
+            "SubmitExpenseParsed",
+            "SubmitExpenseParser",
+            "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense",
+            "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs",
+            [
+                new("category", "Category", "choice", "ExpenseCategory?", "ExpenseCategory?", true, null, [], null, null, true),
+            ],
+            ["Claimwick.Spending.Domain.Expenses.Values"]);
+
+        var parser = ParsersRenderer.RenderParserDotnet(spec);
+
+        Assert.Contains("if (message.Category is null)", parser);
+        Assert.DoesNotContain("string.IsNullOrWhiteSpace(message.Category)", parser);
+
+        var assembly = CompileClosedSetProbe(spec, "internal sealed record SubmitExpenseCommand(ExpenseCategory? Category) : ICommand;");
+
+        var nullOutcome = await InvokeParseAsync(
+            ClosedSetParser(assembly), Activator.CreateInstance(ClosedSetCommandType(assembly), [null])!);
+        Assert.False(nullOutcome.IsValid);
+        Assert.Contains(nullOutcome.Failures, failure => failure.Contains("Category|required|A category is required.", StringComparison.Ordinal));
+
+        var validOutcome = await InvokeParseAsync(ClosedSetParser(assembly), ClosedSetCommand(assembly, TravelCategory(assembly)));
+        Assert.True(validOutcome.IsValid, string.Join("; ", validOutcome.Failures));
+    }
+
+    private const string ExpenseCategorySource = """
+        #nullable enable
+
+        namespace Claimwick.Spending.Domain.Expenses.Values;
+
+        /// <summary>Expense category closed set.</summary>
+        /// <param name="Code">The category code.</param>
+        public abstract record ExpenseCategory(string Code)
+        {
+            /// <summary>The travel category.</summary>
+            public static ExpenseCategory Travel => new TravelCategory();
+
+            /// <summary>The meals category.</summary>
+            public static ExpenseCategory Meals => new MealsCategory();
+
+            /// <summary>Resolves a code to its category case.</summary>
+            /// <param name="code">The category code to resolve.</param>
+            /// <param name="value">The resolved category when the code is in the closed set.</param>
+            /// <returns>True when the code resolves to a category case; otherwise false.</returns>
+            public static bool TryFromCode(string? code, out ExpenseCategory? value)
+            {
+                switch (code)
+                {
+                    case "travel":
+                        value = Travel;
+                        return true;
+                    case "meals":
+                        value = Meals;
+                        return true;
+                    default:
+                        value = null;
+                        return false;
+                }
+            }
+
+            /// <summary>The travel category case.</summary>
+            private sealed record TravelCategory() : ExpenseCategory("travel");
+
+            /// <summary>The meals category case.</summary>
+            private sealed record MealsCategory() : ExpenseCategory("meals");
+        }
+
+        /// <summary>A forged category outside the closed set.</summary>
+        /// <param name="Code">The forged code.</param>
+        public sealed record ForgedExpenseCategory(string Code) : ExpenseCategory(Code);
+        """;
+
     private static ParsersRenderer.ParserSpec ChoiceSpec(bool required) => new(
         "use-case/spending.submit-expense",
         "Submit Expense",
@@ -985,6 +1412,120 @@ public sealed class ParsersRendererPrecisionTests
             new("actingAccountId", "ActingAccountId", "id", "UserAccountId", "UserAccountId", true, null, [], null, null, true, Source: source),
         ],
         []);
+
+    private static ParsersRenderer.ParserSpec DateSpec(string yamlType, string sourceType, string targetType, bool required) => new(
+        "use-case/spending.submit-expense",
+        "Submit Expense",
+        "command",
+        "SubmitExpenseCommand",
+        "SubmitExpenseParsed",
+        "SubmitExpenseParser",
+        "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense",
+        "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs",
+        [
+            new(
+                yamlType == "date-time" ? "at" : "from",
+                yamlType == "date-time" ? "At" : "From",
+                yamlType,
+                sourceType,
+                targetType,
+                required,
+                null,
+                [],
+                null,
+                null,
+                true,
+                Optional: !required),
+        ],
+        []);
+
+    private static ParsersRenderer.ParserSpec ClosedSetSpec(string sourceType, string targetType, bool required) => new(
+        "use-case/spending.submit-expense",
+        "Submit Expense",
+        "command",
+        "SubmitExpenseCommand",
+        "SubmitExpenseParsed",
+        "SubmitExpenseParser",
+        "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense",
+        "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs",
+        [
+            new(
+                "category",
+                "Category",
+                "choice",
+                sourceType,
+                targetType,
+                required,
+                null,
+                ["travel", "meals"],
+                null,
+                null,
+                true,
+                ClosedSetType: "ExpenseCategory",
+                ClosedSetNamespace: "Claimwick.Spending.Domain.Expenses.Values",
+                Optional: !required),
+        ],
+        []);
+
+    private static ParsersRenderer.ParserSpec TypedInlineChoiceSpec(string sourceType, string targetType, bool required) => new(
+        "use-case/spending.submit-expense",
+        "Submit Expense",
+        "command",
+        "SubmitExpenseCommand",
+        "SubmitExpenseParsed",
+        "SubmitExpenseParser",
+        "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense",
+        "Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs",
+        [
+            new(
+                "category",
+                "Category",
+                "choice",
+                sourceType,
+                targetType,
+                required,
+                null,
+                ["travel", "meals"],
+                null,
+                null,
+                true,
+                Optional: !required),
+        ],
+        ["Claimwick.Spending.Domain.Expenses.Values"]);
+
+    private static Assembly CompileClosedSetProbe(ParsersRenderer.ParserSpec spec, string commandRecord) =>
+        CompileProbe(
+            "ParsersPrecisionProbe",
+            ParserTestContracts,
+            ExpenseCategorySource,
+            "#nullable enable\nusing Claimwick.Spending.Domain.Expenses.Values;\nusing LiteBus.Commands.Abstractions;\n\nnamespace Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs;\n\n" + commandRecord + "\n",
+            ParsersRenderer.RenderParsedDotnet(spec),
+            ParsersRenderer.RenderParserDotnet(spec));
+
+    private static object ClosedSetParser(Assembly assembly) =>
+        Activator.CreateInstance(assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.SubmitExpenseParser")!)!;
+
+    private static Type ClosedSetCommandType(Assembly assembly) =>
+        assembly.GetType("Claimwick.Spending.Application.UseCases.Expenses.SubmitExpense.Inputs.SubmitExpenseCommand")!;
+
+    private static object ClosedSetCommand(Assembly assembly, object category) =>
+        Activator.CreateInstance(ClosedSetCommandType(assembly), category)!;
+
+    private static object ForgedCategory(Assembly assembly) =>
+        Activator.CreateInstance(
+            assembly.GetType("Claimwick.Spending.Domain.Expenses.Values.ForgedExpenseCategory")!,
+            "crypto")!;
+
+    private static object TravelCategory(Assembly assembly) =>
+        assembly.GetType("Claimwick.Spending.Domain.Expenses.Values.ExpenseCategory")!
+            .GetProperty("Travel")!
+            .GetValue(null)!;
+
+    private static string? CategoryCode(object? parsedValue)
+    {
+        var category = parsedValue!.GetType().GetProperty("Category")!.GetValue(parsedValue);
+        return category?.GetType().GetProperty("Code")!.GetValue(category) as string;
+    }
 
     private static TempFolder PrepareClaimwickFixture(string syncYaml)
     {

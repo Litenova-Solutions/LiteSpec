@@ -1,0 +1,9 @@
+type: rule
+id: rule/todo-list.not-found
+title: Todo List Not Found
+kind: precondition
+statement: A todo list summary is read only when a todo list carries its identifier.
+governs:
+- aggregate/tasks.todo-list
+refusal: refusal/tasks.todo-list-not-found
+basedOn: []

@@ -1,0 +1,13 @@
+type: refusal-set
+summary: The refusals the todo-list aggregate raises.
+refusals:
+- id: refusal/tasks.todo-list-already-exists
+  title: Todo List Already Exists
+  meaning: Todo list already exists.
+  category: conflict
+  status: 409
+- id: refusal/tasks.todo-list-not-found
+  title: Todo List Not Found
+  meaning: Todo list was not found.
+  category: not-found
+  status: 404

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.Immutable;
 using LiteSpec.Analyzers.LayerMap;
 using LiteSpec.Model;
@@ -8,7 +9,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace LiteSpec.Analyzers.Rules.Domain;
 
-/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed DomainException subclasses carrying a Code property. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
+/// <summary>LS1005 and LS1006: Domain rejects business violations with sealed top-level DomainException subclasses carrying a Code property in a flat Domain/{Aggregate}/Exceptions/ folder. LS1005 does not apply inside a rulebook model, and LS1024 owns the DomainException suffix.</summary>
 /// <follows>litespec/packs/dotnet/domain#reject-business-violations-with-domain-exceptions</follows>
 /// <follows>litespec/core/rulebooks#check-shape-at-compile-time-and-dates-at-startup</follows>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -17,6 +18,28 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; } =
         ImmutableArray.Create(Descriptors.LS1005, Descriptors.LS1006);
+
+    /// <summary>Folder names that never name an aggregate.</summary>
+    private static readonly HashSet<string> NotAggregateFolders = new(StringComparer.Ordinal)
+    {
+        "Domain",
+        "Application",
+        "Infrastructure",
+        "WebApi",
+        "Contracts",
+        "Composition",
+        "Notifications",
+        "ExternalSystems",
+        "ReadModels",
+        "Events",
+        "Exceptions",
+        "Persistence",
+        "Modules",
+        "Rulebooks",
+        "Services",
+        "Entities",
+        "Values",
+    };
 
     /// <summary>Returns true when this analyzer applies to the layer; otherwise false.</summary>
     /// <param name="layer">The architecture layer the file belongs to.</param>
@@ -66,10 +89,73 @@ public sealed class DomainExceptionAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!type.IsSealed || !HasCodeProperty(type))
+        if (!type.IsSealed || !HasCodeProperty(type) || !IsDeclaredInFlatExceptionsFolder(type))
         {
             context.ReportDiagnostic(Diagnostic.Create(Descriptors.LS1006, type.Locations[0], type.Name));
         }
+    }
+
+    /// <summary>Returns true when the type is top-level and every source part sits directly in a flat Domain/{Aggregate}/Exceptions/ folder; otherwise false.</summary>
+    /// <param name="type">The type under inspection.</param>
+    /// <returns>True when no part is nested or outside the flat Exceptions folder.</returns>
+    private static bool IsDeclaredInFlatExceptionsFolder(INamedTypeSymbol type)
+    {
+        if (type.ContainingType is not null)
+        {
+            return false;
+        }
+
+        var sawSourceFile = false;
+        foreach (var location in type.Locations)
+        {
+            if (!location.IsInSource || location.SourceTree is null)
+            {
+                continue;
+            }
+
+            sawSourceFile = true;
+            if (!IsFlatExceptionsFile(location.SourceTree.FilePath))
+            {
+                return false;
+            }
+        }
+
+        return sawSourceFile;
+    }
+
+    /// <summary>Returns true when the path ends Domain/{Aggregate}/Exceptions/{File}.cs with no folder between Exceptions and the file; otherwise false.</summary>
+    /// <param name="filePath">The file path as the host reports it, or null when the document has none.</param>
+    /// <returns>True for a file directly in a flat Exceptions folder.</returns>
+    private static bool IsFlatExceptionsFile(string? filePath)
+    {
+        if (string.IsNullOrEmpty(filePath))
+        {
+            return false;
+        }
+
+        var segments = new List<string>();
+        foreach (var segment in filePath!.Replace('\\', '/').Split('/'))
+        {
+            if (segment.Length > 0)
+            {
+                segments.Add(segment);
+            }
+        }
+
+        if (segments.Count < 4)
+        {
+            return false;
+        }
+
+        if (!segments[segments.Count - 1].EndsWith(".cs", StringComparison.Ordinal)
+            || !segments[segments.Count - 2].Equals("Exceptions", StringComparison.Ordinal)
+            || !segments[segments.Count - 4].Equals("Domain", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var aggregate = segments[segments.Count - 3];
+        return aggregate.Length > 0 && !NotAggregateFolders.Contains(aggregate);
     }
 
     /// <summary>Analyzes the throw.</summary>

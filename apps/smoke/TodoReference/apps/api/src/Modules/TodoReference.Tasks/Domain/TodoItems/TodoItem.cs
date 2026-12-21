@@ -1,7 +1,7 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using TodoReference.Kernel.Domain;
+using TodoReference.Tasks.Domain.TodoItems.Exceptions;
 using TodoReference.Tasks.Domain.TodoItems.Events;
 using TodoReference.Tasks.Domain.TodoItems.Identifiers;
 using TodoReference.Tasks.Domain.TodoLists.Identifiers;
@@ -33,10 +33,9 @@ internal sealed partial class TodoItem
     /// <summary>The UTC timestamp persisted when the item enters the Completed state.</summary>
     public DateTimeOffset? CompletedAt { get; private set; }
 
-    /// <summary>Creates the refusal for a todo item identifier no todo item carries.</summary>
-    /// <param name="id">The identifier no todo item carries.</param>
+    /// <summary>Creates the todo-item-not-found refusal.</summary>
     /// <returns>The refusal.</returns>
-    internal static TodoItemNotFoundDomainException NotFound(TodoItemId id) => new(id);
+    internal static TodoItemNotFoundDomainException NotFound() => new();
 
     /// <summary>Adds the todo item: holds its fields and raises the added domain event.</summary>
     /// <param name="todoListId">The target todo list identifier.</param>
@@ -116,15 +115,4 @@ internal interface ITodoItemRepository
         int minPriority,
         IReadOnlyList<string>? tags,
         CancellationToken cancellationToken = default);
-}
-
-/// <summary>The todo-item-not-found refusal: no todo item carries the identifier.</summary>
-internal sealed class TodoItemNotFoundDomainException : DomainException
-{
-    /// <summary>Creates the refusal for one todo item identifier.</summary>
-    /// <param name="todoItemId">The identifier no todo item carries.</param>
-    public TodoItemNotFoundDomainException(TodoItemId todoItemId)
-        : base("tasks.todo-item-not-found", $"Todo item '{todoItemId}' was not found.")
-    {
-    }
 }

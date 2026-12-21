@@ -537,6 +537,7 @@ static class ParsersRenderer
         var nameofExpr = $"nameof(message.{field.PropertyName})";
         var label = LabelOf(field.Name);
         var sourceBase = StripNullable(field.SourceType);
+        var sourceSimpleName = SimpleTypeName(field.SourceType);
         var targetBase = StripNullable(field.TargetType);
 
         // 0. Server-bound fields (session, clock, system) arrive already typed from
@@ -553,18 +554,59 @@ static class ParsersRenderer
         // 1. Closed-set type with TryFromCode
         if (field.ClosedSetType is { Length: > 0 } closedSetType)
         {
-            if (string.Equals(sourceBase, closedSetType, StringComparison.Ordinal))
+            if (string.Equals(sourceSimpleName, closedSetType, StringComparison.Ordinal))
             {
+                // The source already carries the closed-set type: re-validate its
+                // code through TryFromCode so a forged instance outside the closed
+                // set fails as invalid-choice instead of passing silently.
+                AppendLineGap(bodyLines);
+
                 if (field.Required)
+                {
+                    bodyLines.Add($"        if ({expr} is null)");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"{RequiredMessageOf(label)}\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    bodyLines.Add($"        else if (!{closedSetType}.TryFromCode({expr}.Code, out _))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                    bodyLines.Add("        }");
+                }
+                else if (IsNullableSource(field.SourceType))
+                {
+                    var rawVar = state.NextLocal("raw" + field.PropertyName);
+                    bodyLines.Add($"        if ({expr} is {{ }} {rawVar} && !{closedSetType}.TryFromCode({rawVar}.Code, out _))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                    bodyLines.Add("        }");
+                }
+                else
+                {
+                    bodyLines.Add($"        if (!{closedSetType}.TryFromCode({expr}.Code, out _))");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"The {SyncNaming.EscapeLiteral(label)} value is not an allowed choice.\", {nameofExpr}, \"invalid-choice\"));");
+                    bodyLines.Add("        }");
+                }
+
+                return field.Required ? $"{expr}!" : expr;
+            }
+
+            if (!string.Equals(sourceSimpleName, "string", StringComparison.OrdinalIgnoreCase))
+            {
+                // The source already carries a typed value that is not spelled as
+                // the closed-set type (an alias, for example): string APIs cannot
+                // apply to it, so only a missing required value fails here.
+                if (field.Required && IsNullableSource(field.SourceType))
                 {
                     AppendLineGap(bodyLines);
                     bodyLines.Add($"        if ({expr} is null)");
                     bodyLines.Add("        {");
                     bodyLines.Add($"            failures.Add(new ValidationFailure(\"{RequiredMessageOf(label)}\", {nameofExpr}, \"required\"));");
                     bodyLines.Add("        }");
+                    return $"{expr}!";
                 }
 
-                return field.Required ? $"{expr}!" : expr;
+                return expr;
             }
 
             var parsedVar = state.NextLocal(field.PropertyName);
@@ -607,7 +649,7 @@ static class ParsersRenderer
         // 2. Typed identifier parsing (from string, Guid, or already-typed struct)
         if (field.YamlType == "id" && !string.Equals(targetBase, "Guid", StringComparison.Ordinal))
         {
-            if (string.Equals(sourceBase, "string", StringComparison.Ordinal))
+            if (string.Equals(sourceSimpleName, "string", StringComparison.OrdinalIgnoreCase))
             {
                 var parsedVar = state.NextLocal(field.PropertyName);
                 var tempVar = state.NextLocal("parsed" + field.PropertyName);
@@ -646,7 +688,7 @@ static class ParsersRenderer
                 return parsedVar;
             }
 
-            if (string.Equals(sourceBase, "Guid", StringComparison.Ordinal))
+            if (string.Equals(sourceSimpleName, "Guid", StringComparison.Ordinal))
             {
                 var parsedVar = state.NextLocal(field.PropertyName);
                 var rawVar = state.NextLocal("raw" + field.PropertyName);
@@ -744,6 +786,25 @@ static class ParsersRenderer
         // 3. Inline closed-set choices
         if (field.YamlType == "choice" || field.Choices.Count > 0)
         {
+            if (!string.Equals(sourceSimpleName, "string", StringComparison.OrdinalIgnoreCase))
+            {
+                // The source already carries a typed choice value: its membership
+                // was established when the typed value was constructed, and the
+                // string choice APIs below cannot apply to it. Only a missing
+                // required value fails here.
+                if (field.Required && IsNullableSource(field.SourceType))
+                {
+                    AppendLineGap(bodyLines);
+                    bodyLines.Add($"        if ({expr} is null)");
+                    bodyLines.Add("        {");
+                    bodyLines.Add($"            failures.Add(new ValidationFailure(\"{RequiredMessageOf(label)}\", {nameofExpr}, \"required\"));");
+                    bodyLines.Add("        }");
+                    return $"{expr}!";
+                }
+
+                return expr;
+            }
+
             if (field.Choices.Count > 0)
             {
                 var setName = state.NextStatic("Allowed" + field.PropertyName + "Choices");
@@ -788,6 +849,12 @@ static class ParsersRenderer
         // 4. Month strings (yyyy-MM) -> DateOnly
         if (field.IsMonth)
         {
+            if (!string.Equals(sourceSimpleName, "string", StringComparison.OrdinalIgnoreCase))
+            {
+                // Already a DateOnly: the typed temporal source rules apply.
+                return EmitTemporalOrDecimalParse(field, expr, nameofExpr, label, sourceBase, targetBase, bodyLines, state, usings);
+            }
+
             usings.Add("System.Globalization");
             var parsedVar = state.NextLocal(field.PropertyName);
             var tempVar = state.NextLocal("parsed" + field.PropertyName);
@@ -836,7 +903,7 @@ static class ParsersRenderer
         // string -> string fields without a shape belong to the validator stage so the parser
         // never short-circuits validator-owned error codes. List and object fields reach here
         // unchanged: their items carry no raw-to-typed conversion.
-        if (field.Required && string.Equals(sourceBase, "string", StringComparison.Ordinal)
+        if (field.Required && string.Equals(sourceSimpleName, "string", StringComparison.OrdinalIgnoreCase)
             && (IsNullableSource(field.SourceType) || field.Shape is { Length: > 0 }))
         {
             AppendLineGap(bodyLines);
@@ -872,7 +939,7 @@ static class ParsersRenderer
         EmitState state,
         SortedSet<string> usings)
     {
-        if (string.Equals(sourceBase, "string", StringComparison.Ordinal))
+        if (string.Equals(SimpleTypeName(sourceBase), "string", StringComparison.OrdinalIgnoreCase))
         {
             usings.Add("System.Globalization");
             var parsedVar = state.NextLocal(field.PropertyName);
@@ -930,8 +997,11 @@ static class ParsersRenderer
             return parsedVar;
         }
 
-        // Source is already DateOnly / DateTimeOffset / decimal
-        if (field.YamlType is "date" or "date-time" && field.Required)
+        // Source is already DateOnly / DateTimeOffset / decimal. A required
+        // typed temporal value left at its default (DateOnly.MinValue or the
+        // default DateTimeOffset) is the absent sentinel on a non-nullable
+        // source and fails as required, like a blank raw string.
+        if ((field.YamlType is "date" or "date-time" || field.IsMonth) && field.Required)
         {
             AppendLineGap(bodyLines);
             if (IsNullableSource(field.SourceType))
@@ -955,6 +1025,18 @@ static class ParsersRenderer
             bodyLines.Add($"            failures.Add(new ValidationFailure(\"{RequiredMessageOf(label)}\", {nameofExpr}, \"required\"));");
             bodyLines.Add("        }");
             return expr;
+        }
+
+        // An optional typed temporal value on a non-nullable source carries
+        // absence as its default, so the absent default passes into
+        // {UseCase}Parsed as null instead of a year-one date. This mirrors
+        // the optional decimal and typed identifier defaults above.
+        if ((field.YamlType is "date" or "date-time" || field.IsMonth)
+            && !field.Required
+            && !IsNullableSource(field.SourceType)
+            && IsNullableSource(field.TargetType))
+        {
+            return $"{expr} == default ? null : {expr}";
         }
 
         if (field.YamlType == "decimal")
@@ -2411,6 +2493,16 @@ static class ParsersRenderer
     /// <returns>True when <paramref name="typeName"/> ends with <c>?</c>; otherwise false.</returns>
     private static bool IsNullableSource(string typeName) =>
         typeName.EndsWith('?');
+
+    /// <summary>The simple name of a possibly qualified C# type string.</summary>
+    /// <param name="typeName">The C# type string, possibly qualified and nullable.</param>
+    /// <returns>The last dotted segment without a trailing nullable marker.</returns>
+    private static string SimpleTypeName(string typeName)
+    {
+        var stripped = StripNullable(typeName);
+        var lastDot = stripped.LastIndexOf('.');
+        return lastDot >= 0 ? stripped[(lastDot + 1)..] : stripped;
+    }
 
     /// <summary>The plural aggregate folder segment of a use case, or null for a module-level use case.</summary>
     /// <param name="model">The built project model.</param>

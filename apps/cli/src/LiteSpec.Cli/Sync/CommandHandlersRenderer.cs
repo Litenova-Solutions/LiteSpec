@@ -199,9 +199,6 @@ static class CommandHandlersRenderer
     /// <summary>The base type names of a hand-written message parser the generated handler binds through its parsed message.</summary>
     private static readonly HashSet<string> ParserTypeNames = new(StringComparer.Ordinal) { "IParsedMessage", "ICommandParser", "IQueryParser", "IMessageParser" };
 
-    /// <summary>The most positional result fields the style budget allows before the result takes init properties.</summary>
-    private const int MaxPositionalFields = 6;
-
     /// <summary>The top-level record field declaring what a command does when its target aggregate is missing: <c>not-found</c> (default) or <c>noop</c>.</summary>
     private const string OnMissingField = "onMissing";
 
@@ -2823,7 +2820,7 @@ static class CommandHandlersRenderer
     /// <param name="variable">The aggregate local variable name.</param>
     /// <param name="messageName">The command type name.</param>
     /// <param name="resultName">The result type name.</param>
-    /// <param name="recordStyle">The declared result record style, or null for the automatic threshold.</param>
+    /// <param name="recordStyle">The declared result record style, or null when none is stated, which constructs positionally.</param>
     /// <param name="useCaseFolder">The use-case Application folder.</param>
     /// <param name="moduleFolder">The owning module folder.</param>
     /// <param name="segment">The plural aggregate segment.</param>
@@ -3681,11 +3678,11 @@ static class CommandHandlersRenderer
         return ScaffoldNaming.FieldType(type, true);
     }
 
-    /// <summary>The result construction matching the declared record style: positional arguments within the budget, init assignments beyond it.</summary>
+    /// <summary>The result construction matching the declared record style: init assignments only for an explicit <c>init-properties</c> style, otherwise positional arguments matching the explicit-constructor sealed class the messages renderer generates.</summary>
     /// <param name="resultName">The result type name.</param>
     /// <param name="outputs">The declared result fields in record order.</param>
     /// <param name="expressions">The mapped value expression of each output, in record order.</param>
-    /// <param name="recordStyle">The declared result record style, or null for the automatic threshold.</param>
+    /// <param name="recordStyle">The declared result record style, or null when none is stated, which constructs positionally.</param>
     /// <returns>The result construction expression.</returns>
     private static string ResultExpression(
         string resultName,
@@ -3693,8 +3690,7 @@ static class CommandHandlersRenderer
         List<string> expressions,
         string? recordStyle)
     {
-        var initProperties = string.Equals(recordStyle, "init-properties", StringComparison.Ordinal)
-            || (recordStyle is null && outputs.Count > MaxPositionalFields);
+        var initProperties = string.Equals(recordStyle, "init-properties", StringComparison.Ordinal);
 
         if (initProperties)
         {

@@ -351,10 +351,6 @@ public static class PlatformComposition
             catalog.MapInvalid(StatusCodes.Status422UnprocessableEntity, "The input is invalid.");
             catalog.MapDenied(StatusCodes.Status403Forbidden, "The request is refused.");
             catalog.Replace(AccessPolicies.SignInRequiredCode, StatusCodes.Status401Unauthorized, "Sign-in is required.", "todo-reference");
-            catalog.Replace("tasks.todo-list-already-exists", StatusCodes.Status409Conflict, "Todo list already exists.", "tasks");
-            catalog.Replace("tasks.todo-list-not-found", StatusCodes.Status404NotFound, "Todo list was not found.", "tasks");
-            catalog.Replace("tasks.todo-item-not-found", StatusCodes.Status404NotFound, "Todo item was not found.", "tasks");
-            catalog.Replace("reminders.reminder-schedule-not-found", StatusCodes.Status404NotFound, "Reminder schedule was not found.", "reminders");
             foreach (var module in modules)
             {
                 module.ContributeRefusalProblems(catalog);
@@ -395,14 +391,6 @@ public static class PlatformComposition
                 messaging.RequireDeclaration<TenancyDeclaration, IQuery>(DeclarationEnforcement.Fail);
                 messaging.Refusals
                     .Map(AccessPolicies.SignInRequiredCode, RefusalKind.Denied, "Sign-in is required.", retryable: false, owner: "todo-reference");
-                messaging.Refusals
-                    .Map("tasks.todo-list-already-exists", RefusalKind.Conflict, "Todo list already exists.", retryable: false, owner: "tasks");
-                messaging.Refusals
-                    .Map("tasks.todo-list-not-found", RefusalKind.NotFound, "Todo list was not found.", retryable: false, owner: "tasks");
-                messaging.Refusals
-                    .Map("tasks.todo-item-not-found", RefusalKind.NotFound, "Todo item was not found.", retryable: false, owner: "tasks");
-                messaging.Refusals
-                    .Map("reminders.reminder-schedule-not-found", RefusalKind.NotFound, "Reminder schedule was not found.", retryable: false, owner: "reminders");
                 foreach (var module in modules)
                 {
                     module.ContributeRefusals(messaging.Refusals);
