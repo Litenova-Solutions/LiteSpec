@@ -434,7 +434,7 @@ static class NotificationsRenderer
         body.Add("");
         body.Add("    /// <summary>Creates the dispatcher over the configured messenger.</summary>");
         body.Add($"    /// <param name=\"messenger\">The {SyncNaming.EscapeXml(messengerInterface)} that sends the envelope.</param>");
-        body.Add($"    internal {typeName}Dispatcher({messengerInterface} messenger)");
+        body.Add($"    public {typeName}Dispatcher({messengerInterface} messenger)");
         body.Add("    {");
         body.Add("        _messenger = messenger;");
         body.Add("    }");

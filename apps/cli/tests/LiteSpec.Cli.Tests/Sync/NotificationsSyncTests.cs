@@ -124,7 +124,7 @@ public sealed class NotificationsSyncTests
         Assert.Contains("internal sealed class LoanDueReminderNotificationDispatcher", text);
         Assert.Contains("/// <implements>notification/lending.loan-due-reminder</implements>", text);
         Assert.Contains("private readonly IMessenger _messenger;", text);
-        Assert.Contains("internal LoanDueReminderNotificationDispatcher(IMessenger messenger)", text);
+        Assert.Contains("public LoanDueReminderNotificationDispatcher(IMessenger messenger)", text);
         Assert.DoesNotContain("IsSuppressed", text);
         Assert.DoesNotContain("partial void", text);
         Assert.DoesNotContain("partial class", text);
@@ -654,7 +654,7 @@ public sealed class NotificationsSyncTests
         var dispatcher = FileOf(plan, "LoanDueReminderNotificationDispatcher.generated.cs");
         Assert.Contains("using Library.Platform.Messaging;", dispatcher.Content);
         Assert.Contains("private readonly IMessenger _messenger;", dispatcher.Content);
-        Assert.Contains("internal LoanDueReminderNotificationDispatcher(IMessenger messenger)", dispatcher.Content);
+        Assert.Contains("public LoanDueReminderNotificationDispatcher(IMessenger messenger)", dispatcher.Content);
         Assert.DoesNotContain("IProductMessenger", dispatcher.Content);
     }
 
