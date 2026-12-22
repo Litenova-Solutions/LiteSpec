@@ -4053,9 +4053,10 @@ static partial class SyncPlan
             if (!HasCompleteHandWrittenModuleEntry(moduleFolder, name) || CurrentOptions.BypassSuppression)
             {
                 var storeConfigs = MartenStoreConfigurationsForModule(model, target, module, resolvedNamespace);
+                var contractsAnchor = ContractsAssemblyAnchorTypeOf(model, contractTarget, moduleFolder, module);
                 files.Add(new SyncedFile(
                     moduleEntryPath,
-                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs)));
+                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs, contractsAnchor)));
             }
             else
             {
@@ -4072,6 +4073,90 @@ static partial class SyncPlan
         }
 
         return files;
+    }
+
+    /// <summary>Finds one deterministic public top-level type in the module's separate contracts project so the generated entry type registers its contracts assembly.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="contractTarget">The contract sync target.</param>
+    /// <param name="moduleFolder">The resolved module project folder.</param>
+    /// <param name="module">The module slug.</param>
+    /// <returns>The fully qualified type name in the contracts assembly, or null when no separate contracts project exists.</returns>
+    private static string? ContractsAssemblyAnchorTypeOf(
+        ProjectModel model,
+        SyncTarget contractTarget,
+        string moduleFolder,
+        string module)
+    {
+        var contractsFolder = DotnetFolder(model.Config.Root, contractTarget, module);
+
+        if (string.Equals(
+                Path.GetFullPath(contractsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                Path.GetFullPath(moduleFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase)
+            || !Directory.Exists(contractsFolder))
+        {
+            return null;
+        }
+
+        var prefix = Path.GetFullPath(contractsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
+        var candidates = new SortedSet<string>(StringComparer.Ordinal);
+
+        foreach (var file in Directory.EnumerateFiles(contractsFolder, "*.cs", SearchOption.AllDirectories))
+        {
+            var full = Path.GetFullPath(file);
+            if (!full.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var relative = full[prefix.Length..];
+            if (relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            Microsoft.CodeAnalysis.SyntaxTree tree;
+            if (!model.SourceTrees.TryGetValue(file, out tree!)
+                && !model.SourceTrees.TryGetValue(full, out tree!))
+            {
+                try
+                {
+                    tree = Microsoft.CodeAnalysis.CSharp.CSharpSyntaxTree.ParseText(File.ReadAllText(full));
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+            }
+
+            var root = tree.GetRoot();
+            foreach (var typeDecl in root.DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax>())
+            {
+                if (typeDecl.Parent is Microsoft.CodeAnalysis.CSharp.Syntax.TypeDeclarationSyntax
+                    || typeDecl.TypeParameterList is { Parameters.Count: > 0 })
+                {
+                    continue;
+                }
+
+                var isPublic = typeDecl.Modifiers.Any(token => token.RawKind == (int)Microsoft.CodeAnalysis.CSharp.SyntaxKind.PublicKeyword);
+                if (!isPublic)
+                {
+                    continue;
+                }
+
+                var ns = typeDecl.Ancestors()
+                    .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.BaseNamespaceDeclarationSyntax>()
+                    .FirstOrDefault()?.Name.ToString();
+                if (!string.IsNullOrWhiteSpace(ns))
+                {
+                    candidates.Add($"{ns}.{typeDecl.Identifier.ValueText}");
+                }
+            }
+        }
+
+        return candidates.Count > 0 ? candidates.Min : null;
     }
 
     /// <summary>Collects the fully qualified Marten store configuration types declared for one module so the generated module entry registers every aggregate and summary projection.</summary>

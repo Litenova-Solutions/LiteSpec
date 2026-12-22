@@ -277,12 +277,14 @@ static class ModuleWiringRenderer
     /// <param name="namespace">The C# namespace of the synced class.</param>
     /// <param name="persistenceDialect">The closed persistence dialect: <c>marten</c> or <c>efcore</c>.</param>
     /// <param name="storeConfigurationTypes">The fully qualified generated store configuration type names <c>ConfigureStore</c> calls under the <c>marten</c> binding.</param>
+    /// <param name="contractsAssemblyAnchorType">Optional fully qualified public type declared in the module's separate contracts assembly, registered on <c>commands.Contracts</c> when present.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderModuleEntryDotnet(
         string module,
         string @namespace,
         string persistenceDialect,
-        IReadOnlyList<string> storeConfigurationTypes)
+        IReadOnlyList<string> storeConfigurationTypes,
+        string? contractsAssemblyAnchorType = null)
     {
         var name = SyncNaming.ModulePascal(module);
         var root = @namespace.Split('.')[0];
@@ -373,6 +375,15 @@ static class ModuleWiringRenderer
             "    {",
             "        ArgumentNullException.ThrowIfNull(commands);",
             $"        commands.Contracts.AddFromAssembly(typeof({name}Module).Assembly);",
+        ]);
+
+        if (!string.IsNullOrWhiteSpace(contractsAssemblyAnchorType))
+        {
+            lines.Add($"        commands.Contracts.AddFromAssembly(typeof(global::{contractsAssemblyAnchorType}).Assembly);");
+        }
+
+        lines.AddRange(
+        [
             $"        {name}RecurringJobWiring.AddRecurringJobs(commands);",
             "    }",
             "",
