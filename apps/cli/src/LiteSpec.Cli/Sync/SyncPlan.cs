@@ -4136,7 +4136,8 @@ static partial class SyncPlan
             contractsFolder = fullContractsFolder;
         }
 
-        if (!Directory.Exists(contractsFolder))
+        if (!Directory.Exists(contractsFolder)
+            || !Directory.EnumerateFiles(contractsFolder, "*.csproj", SearchOption.TopDirectoryOnly).Any())
         {
             return null;
         }
@@ -4154,7 +4155,8 @@ static partial class SyncPlan
 
             var relative = full[prefix.Length..];
             if (relative.StartsWith("obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                || relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                || relative.StartsWith("bin" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || relative.StartsWith("Generated" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }

@@ -51,6 +51,7 @@ public sealed partial class LendingModule : IModule
     public void ContributeCommands(CommandModuleBuilder commands)
     {
         ArgumentNullException.ThrowIfNull(commands);
+        commands.Contracts.AddFromAssembly(typeof(LendingModule).Assembly);
         LendingRecurringJobWiring.AddRecurringJobs(commands);
     }
 
