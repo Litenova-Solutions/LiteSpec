@@ -357,9 +357,7 @@ internal static class ModelBridgeRenderer
             translatedName = eventName;
         }
 
-        return aggregate is null
-            ? ContractEventsRenderer.TypeNameOf(name, null, isIntegration)
-            : ContractEventsRenderer.TypeNameOf(aggregate, translatedName, isIntegration);
+        return ContractEventsRenderer.ResolveTypeName(model, record, aggregate, aggregate is null ? null : translatedName, name, isIntegration);
     }
 
     /// <summary>The module slug a record belongs to: its declared module, else the home segment of its identifier.</summary>

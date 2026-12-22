@@ -139,6 +139,55 @@ static class ContractEventsRenderer
         bool IsIntegrationEvent = false,
         IReadOnlyList<DomainEventsRenderer.DomainEventField>? TranslatedDomainFields = null);
 
+    /// <summary>The CLR type name of one module event or integration event record: derived from the translated domain event when it is the sole contract event of its kind translating that fact, or from the contract event's own record name when multiple contract events of the same kind translate the same domain event or when no domain event is translated.</summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="record">The module-event or integration-event record.</param>
+    /// <param name="aggregate">The translated domain event's aggregate segment, or null.</param>
+    /// <param name="domainEventName">The translated domain event's name segment, or null.</param>
+    /// <param name="recordName">The contract event's own record name segment.</param>
+    /// <param name="isIntegrationEvent">Whether the contract event is an integration event.</param>
+    /// <returns>The non-colliding CLR type name.</returns>
+    public static string ResolveTypeName(
+        ProjectModel model,
+        Record record,
+        string? aggregate,
+        string? domainEventName,
+        string recordName,
+        bool isIntegrationEvent)
+    {
+        if (aggregate is null || domainEventName is null)
+        {
+            return TypeNameOf(recordName, null, isIntegrationEvent);
+        }
+
+        var translates = record.Field(RecordFields.Translates);
+        if (translates is { Length: > 0 })
+        {
+            var bare = Naming.StripFragment(translates);
+            var peers = 0;
+            foreach (var candidate in model.Records)
+            {
+                if (candidate.Derived || candidate.Type != record.Type)
+                {
+                    continue;
+                }
+
+                var otherTranslates = candidate.Field(RecordFields.Translates);
+                if (otherTranslates is { Length: > 0 }
+                    && string.Equals(Naming.StripFragment(otherTranslates), bare, StringComparison.Ordinal))
+                {
+                    peers++;
+                    if (peers > 1)
+                    {
+                        return TypeNameOf(recordName, null, isIntegrationEvent);
+                    }
+                }
+            }
+        }
+
+        return TypeNameOf(aggregate, domainEventName, isIntegrationEvent);
+    }
+
     /// <summary>The contract event type name of one or two name segments: the segments joined with <see cref="SyncNaming.JoinPascalNames" /> so a shared seam word is stated once, with the module or integration event suffix appended once.</summary>
     /// <param name="firstSegment">The first name segment in kebab-case: the aggregate name when the event translates a domain event, else the record name segment.</param>
     /// <param name="secondSegment">The second name segment in kebab-case, the translated domain event name, or null when the type name reads its record name segment alone.</param>
@@ -1721,9 +1770,7 @@ static partial class SyncPlan
                     eventName);
             }
 
-            var typeName = aggregate is not null && translatedEventName is not null
-                ? ContractEventsRenderer.TypeNameOf(aggregate, translatedEventName, isIntegrationEvent: false)
-                : ContractEventsRenderer.TypeNameOf(name, null, isIntegrationEvent: false);
+            var typeName = ContractEventsRenderer.ResolveTypeName(model, record, aggregate, translatedEventName, name, isIntegrationEvent: false);
             var (listed, fields) = ModuleFieldsOf(record, domainFields, typeName);
             var translated = domainEvent is not null && listed.Count > 0
                 && listed.All(fieldName => domainFields.Any(field => SameField(field.Name, fieldName)))
@@ -1861,9 +1908,7 @@ static partial class SyncPlan
                     eventName);
             }
 
-            var typeName = aggregate is not null && eventName is not null
-                ? ContractEventsRenderer.TypeNameOf(aggregate, eventName, isIntegrationEvent: true)
-                : ContractEventsRenderer.TypeNameOf(name, null, isIntegrationEvent: true);
+            var typeName = ContractEventsRenderer.ResolveTypeName(model, record, aggregate, eventName, name, isIntegrationEvent: true);
             var fields = NullableFieldsOf(record.Objects(RecordFields.Fields), DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), typeName));
             var translated = domainEvent is not null && fields.Count > 0
                 && fields.All(field => domainFields.Any(domain => SameField(domain.Name, field.Name)))

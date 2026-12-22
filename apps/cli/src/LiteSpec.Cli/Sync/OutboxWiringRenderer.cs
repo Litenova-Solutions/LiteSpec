@@ -398,14 +398,16 @@ static class OutboxWiringRenderer
 
             if (isIntegration)
             {
-                defaultTypeName = ContractEventsRenderer.TypeNameOf(eventHome, eventName, isIntegrationEvent: true);
+                Identifiers.TrySplit(record.Id, out _, out _, out var integrationName);
+                defaultTypeName = ContractEventsRenderer.ResolveTypeName(model, record, eventHome, eventName, integrationName, isIntegrationEvent: true);
                 var fields = DomainEventsRenderer.FieldsOf(record.Objects(RecordFields.Fields), defaultTypeName);
                 fieldCount = fields.Count;
                 matchedAll = fields.Count > 0 && fields.All(field => domainFields.Any(domain => SameField(domain.Name, field.Name)));
             }
             else
             {
-                defaultTypeName = ContractEventsRenderer.TypeNameOf(eventHome, eventName, isIntegrationEvent: false);
+                Identifiers.TrySplit(record.Id, out _, out _, out var moduleEventName);
+                defaultTypeName = ContractEventsRenderer.ResolveTypeName(model, record, eventHome, eventName, moduleEventName, isIntegrationEvent: false);
                 var listed = ContractModuleFieldNamesOf(record);
                 fieldCount = listed.Count;
                 matchedAll = listed.Count > 0 && listed.All(fieldName => domainFields.Any(domain => SameField(domain.Name, fieldName)));
@@ -915,9 +917,7 @@ static class OutboxWiringRenderer
 
             var moduleNs = SyncNaming.ResolveModule(contractTarget.Namespace, ownerModule);
             var plural = Naming.PluralPascal(aggregate ?? name);
-            var defaultTypeName = aggregate is not null && domainEventName is not null
-                ? ContractEventsRenderer.TypeNameOf(aggregate, domainEventName, isIntegrationEvent: isIntegration)
-                : ContractEventsRenderer.TypeNameOf(name, null, isIntegrationEvent: isIntegration);
+            var defaultTypeName = ContractEventsRenderer.ResolveTypeName(model, record, aggregate, domainEventName, name, isIntegrationEvent: isIntegration);
             var defaultNamespace = $"{moduleNs}.Contracts.{plural}.Events";
             var contractName = ContractEventsRenderer.ContractNameOf(record.Id, defaultTypeName, isIntegration, defaultNamespace);
             var declaredContract = SyncPlan.FindDeclaredMessageContract(model, moduleFolder, contractsFolder, contractName);

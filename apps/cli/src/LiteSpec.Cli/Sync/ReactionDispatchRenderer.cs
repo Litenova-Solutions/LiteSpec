@@ -1441,7 +1441,7 @@ static class ReactionDispatchRenderer
             var module = trigger.Module ?? home!;
             var plural = Naming.PluralPascal(aggregate);
             var defaultNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module) + $".Contracts.{plural}.Events";
-            var defaultTypeName = ContractEventsRenderer.TypeNameOf(aggregate, domainEventName, isIntegrationEvent: false);
+            var defaultTypeName = ContractEventsRenderer.ResolveTypeName(model, trigger, aggregate, domainEventName, eventName, isIntegrationEvent: false);
             var (eventType, eventNamespace) = ResolveDeclaredContractEventType(
                 model,
                 contractTarget,
@@ -1515,9 +1515,7 @@ static class ReactionDispatchRenderer
         var intModule = trigger.Module ?? home ?? translatedModule ?? "";
         var intPlural = Naming.PluralPascal(integrationAggregate ?? eventName);
         var defaultIntNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, intModule) + $".Contracts.{intPlural}.Events";
-        var defaultIntType = integrationAggregate is not null && integrationDomainEventName is not null
-            ? ContractEventsRenderer.TypeNameOf(integrationAggregate, integrationDomainEventName, isIntegrationEvent: true)
-            : ContractEventsRenderer.TypeNameOf(eventName, null, isIntegrationEvent: true);
+        var defaultIntType = ContractEventsRenderer.ResolveTypeName(model, trigger, integrationAggregate, integrationDomainEventName, eventName, isIntegrationEvent: true);
         var (intType, intNamespace) = ResolveDeclaredContractEventType(
             model,
             contractTarget,
