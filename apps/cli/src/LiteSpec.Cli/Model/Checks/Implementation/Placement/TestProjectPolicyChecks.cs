@@ -150,12 +150,21 @@ internal static class TestProjectPolicyChecks
             return;
         }
 
-        var refs = doc.Descendants()
+        var rawRefs = doc.Descendants()
             .Where(e => e.Name.LocalName == "ProjectReference")
             .Select(e => e.Attribute("Include")?.Value)
             .Where(v => !string.IsNullOrWhiteSpace(v))
-            .Select(v => Path.GetFileNameWithoutExtension(v!.Replace('\\', '/')))
+            .Select(v => v!.Replace('\\', '/'))
             .ToList();
+
+        var refs = rawRefs
+            .Select(v => Path.GetFileNameWithoutExtension(v))
+            .ToList();
+
+        var isRulebookUnit = string.Equals(scope, "Rulebooks", StringComparison.OrdinalIgnoreCase)
+            || rawRefs.Any(v =>
+                v.Contains("/Rulebooks/", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(Path.GetFileNameWithoutExtension(v), $"{prefix}.{scope}", StringComparison.OrdinalIgnoreCase));
 
         foreach (var target in refs)
         {
@@ -169,10 +178,10 @@ internal static class TestProjectPolicyChecks
                     allowed = string.Equals(target, $"{prefix}.Kernel", StringComparison.OrdinalIgnoreCase);
                     reason = $"Kernel UnitTests may reference only '{prefix}.Kernel'.";
                 }
-                else if (string.Equals(scope, "Rulebooks", StringComparison.OrdinalIgnoreCase))
+                else if (isRulebookUnit)
                 {
                     allowed = target.StartsWith($"{prefix}.Rulebooks", StringComparison.OrdinalIgnoreCase)
-                        || target.StartsWith($"{prefix}.Regulations", StringComparison.OrdinalIgnoreCase)
+                        || target.StartsWith($"{prefix}.{scope}", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(target, $"{prefix}.Kernel", StringComparison.OrdinalIgnoreCase);
                     reason = "Rulebook UnitTests may reference only rulebook assemblies and Kernel.";
                 }
