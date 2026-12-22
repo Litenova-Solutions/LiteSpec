@@ -782,6 +782,7 @@ static class ExternalSystemsRenderer
         lines.Add("        ArgumentNullException.ThrowIfNull(configuration);");
         lines.Add($"        var options = new {pascal}AdapterOptions {{ BaseAddress = \"\" }};");
         lines.Add($"        configuration.GetSection({pascal}AdapterOptions.SectionName).Bind(options);");
+        lines.Add("        services.AddSingleton(options);");
         lines.Add($"        var client = services.AddHttpClient(\"{SyncNaming.EscapeLiteral(system.ClientName)}\", httpClient =>");
         lines.Add("        {");
         lines.Add("            if (!string.IsNullOrWhiteSpace(options.BaseAddress))");

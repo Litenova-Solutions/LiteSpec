@@ -4054,9 +4054,10 @@ static partial class SyncPlan
             {
                 var storeConfigs = MartenStoreConfigurationsForModule(model, target, module, resolvedNamespace);
                 var contractsAnchor = ContractsAssemblyAnchorTypeOf(model, contractTarget, moduleFolder, module);
+                var httpClientRegistrations = ExternalHttpClientRegistrationsForModule(moduleFolder, resolvedNamespace);
                 files.Add(new SyncedFile(
                     moduleEntryPath,
-                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs, contractsAnchor)));
+                    ModuleWiringRenderer.RenderModuleEntryDotnet(module, resolvedNamespace, target.PersistenceDialect, storeConfigs, contractsAnchor, httpClientRegistrations)));
             }
             else
             {
@@ -4073,6 +4074,44 @@ static partial class SyncPlan
         }
 
         return files;
+    }
+
+    /// <summary>Collects the generated external-system HttpClient registration calls declared under one module's Infrastructure folder so the generated module entry binds and registers every adapter's options and resilient HttpClient.</summary>
+    /// <param name="moduleFolder">The resolved module project folder.</param>
+    /// <param name="resolvedNamespace">The resolved module root namespace.</param>
+    /// <returns>Sorted namespace and extension method name pairs.</returns>
+    private static IReadOnlyList<(string Namespace, string MethodName)> ExternalHttpClientRegistrationsForModule(
+        string moduleFolder,
+        string resolvedNamespace)
+    {
+        var infraFolder = Path.Combine(moduleFolder, "Infrastructure");
+        if (!Directory.Exists(infraFolder))
+        {
+            return [];
+        }
+
+        const string suffix = "HttpClientRegistration.generated.cs";
+        var registrations = new SortedSet<(string Namespace, string MethodName)>();
+
+        foreach (var file in Directory.EnumerateFiles(infraFolder, "*" + suffix, SearchOption.AllDirectories))
+        {
+            var fileName = Path.GetFileName(file);
+            if (!fileName.EndsWith(suffix, StringComparison.Ordinal) || fileName.Length <= suffix.Length)
+            {
+                continue;
+            }
+
+            var pascal = fileName[..^suffix.Length];
+            var folderName = Path.GetFileName(Path.GetDirectoryName(file) ?? "");
+            if (string.IsNullOrWhiteSpace(folderName))
+            {
+                continue;
+            }
+
+            registrations.Add(($"{resolvedNamespace}.Infrastructure.{folderName}", $"Add{pascal}HttpClient"));
+        }
+
+        return [.. registrations];
     }
 
     /// <summary>Finds one deterministic public top-level type in the module's separate contracts project so the generated entry type registers its contracts assembly.</summary>

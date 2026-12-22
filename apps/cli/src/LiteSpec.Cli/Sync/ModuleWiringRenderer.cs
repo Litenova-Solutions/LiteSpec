@@ -278,13 +278,15 @@ static class ModuleWiringRenderer
     /// <param name="persistenceDialect">The closed persistence dialect: <c>marten</c> or <c>efcore</c>.</param>
     /// <param name="storeConfigurationTypes">The fully qualified generated store configuration type names <c>ConfigureStore</c> calls under the <c>marten</c> binding.</param>
     /// <param name="contractsAssemblyAnchorType">Optional fully qualified public type declared in the module's separate contracts assembly, registered on <c>commands.Contracts</c> when present.</param>
+    /// <param name="httpClientRegistrations">Optional generated external-system HttpClient registration methods called from <c>AddServices</c>.</param>
     /// <returns>The file text with LF line endings.</returns>
     public static string RenderModuleEntryDotnet(
         string module,
         string @namespace,
         string persistenceDialect,
         IReadOnlyList<string> storeConfigurationTypes,
-        string? contractsAssemblyAnchorType = null)
+        string? contractsAssemblyAnchorType = null,
+        IReadOnlyList<(string Namespace, string MethodName)>? httpClientRegistrations = null)
     {
         var name = SyncNaming.ModulePascal(module);
         var root = @namespace.Split('.')[0];
@@ -315,6 +317,17 @@ static class ModuleWiringRenderer
             }
         }
 
+        if (httpClientRegistrations is { Count: > 0 })
+        {
+            foreach (var (regNs, _) in httpClientRegistrations)
+            {
+                if (!string.IsNullOrWhiteSpace(regNs))
+                {
+                    usings.Add(regNs);
+                }
+            }
+        }
+
         var lines = new List<string>(SyncNaming.FileHeaderLines());
 
         foreach (var usingName in usings)
@@ -339,6 +352,18 @@ static class ModuleWiringRenderer
             "        ArgumentNullException.ThrowIfNull(services);",
             "        ArgumentNullException.ThrowIfNull(configuration);",
             $"        services.Add{name}GeneratedServices();",
+        ]);
+
+        if (httpClientRegistrations is { Count: > 0 })
+        {
+            foreach (var (_, methodName) in httpClientRegistrations)
+            {
+                lines.Add($"        services.{methodName}(configuration);");
+            }
+        }
+
+        lines.AddRange(
+        [
             "        ConfigureCustomAdapters(services, configuration);",
             "    }",
             "",
