@@ -281,6 +281,34 @@ public sealed class AggregateMutationAnalyzerTests
             ],
             assemblyName: "Claimwick.Spending");
 
+    /// <summary>LS1015 accepts a public constructor on a domain service inside the aggregate's Services folder for dependency injection.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>
+    [Fact(DisplayName = "LS1015 accepts a public constructor on a domain service under Services")]
+    public Task AcceptsAPublicConstructorOnADomainServiceUnderServices() =>
+        Verify.AnalyzerAsync<AggregateMutationAnalyzer>(
+            [
+                ("Claimwick.Spending/Domain/Stubs.cs", Stubs),
+                ("Claimwick.Spending/Domain/Expenses/Services/ExpenseApprovalService.cs", """
+                    namespace Claimwick.Spending.Domain.Expenses.Services;
+
+                    internal sealed class ExpensePolicy
+                    {
+                    }
+
+                    internal sealed class ExpenseApprovalService
+                    {
+                        private readonly ExpensePolicy _policy;
+
+                        public ExpenseApprovalService(ExpensePolicy policy)
+                        {
+                            _policy = policy;
+                        }
+                    }
+                    """),
+            ],
+            assemblyName: "Claimwick.Spending");
+
     /// <summary>LS1015 accepts a public constructor on the root's input type.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/domain#model-child-entities-as-sealed-classes</proves>

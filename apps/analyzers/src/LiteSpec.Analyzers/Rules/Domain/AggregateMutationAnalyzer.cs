@@ -73,9 +73,10 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
         }
 
         var isRoot = Aggregates.IsRoot(type);
+        var isService = IsInServicesFolder(file);
         foreach (var member in type.GetMembers())
         {
-            AnalyzeMember(context, type, member, aggregate, isRoot);
+            AnalyzeMember(context, type, member, aggregate, isRoot, isService);
         }
     }
 
@@ -85,7 +86,8 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
     /// <param name="member">The member under inspection.</param>
     /// <param name="aggregate">The aggregate folder holding the type.</param>
     /// <param name="isRoot">Whether the type is the aggregate root.</param>
-    private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol type, ISymbol member, string aggregate, bool isRoot)
+    /// <param name="isService">Whether the type is a domain service declared under a Services folder.</param>
+    private static void AnalyzeMember(SymbolAnalysisContext context, INamedTypeSymbol type, ISymbol member, string aggregate, bool isRoot, bool isService)
     {
         if (member.IsStatic || member.IsImplicitlyDeclared)
         {
@@ -117,6 +119,7 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
             && IsPublic(method.DeclaredAccessibility)
             && !type.IsAbstract
             && !type.IsRecord
+            && !isService
             && !IsInputType(type, aggregate))
         {
             Report(context, type, method, aggregateName, "it must not declare the public constructor '" + type.Name + "'");
@@ -265,6 +268,15 @@ public sealed class AggregateMutationAnalyzer : LayerAnalyzer
         Accessibility.ProtectedOrInternal => "protected internal",
         _ => "public",
     };
+
+    /// <summary>Returns true when the source file sits inside a Services folder under the aggregate; otherwise false.</summary>
+    /// <param name="filePath">The source file path.</param>
+    /// <returns>True when the path contains a Services directory segment.</returns>
+    private static bool IsInServicesFolder(string filePath)
+    {
+        var normalized = filePath.Replace('\\', '/');
+        return normalized.IndexOf("/Services/", StringComparison.Ordinal) >= 0;
+    }
 
     /// <summary>Returns the first source file declaring the type, or null for metadata.</summary>
     /// <param name="type">The type under inspection.</param>
