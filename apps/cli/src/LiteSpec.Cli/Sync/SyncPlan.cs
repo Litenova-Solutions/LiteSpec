@@ -276,10 +276,16 @@ static partial class SyncPlan
             }
             else
             {
+                var sharedHooks = config.DeclaredApiClientRoot is not null;
+                var hooksEmitted = false;
                 foreach (var frontend in svelteFrontends)
                 {
                     var rel = PathText.Relative(config.Root, frontend.Path).Replace('\\', '/').TrimEnd('/');
-                    targets.Add(new SyncTarget("svelte-use-case-hooks", "svelte", $"{rel}/src/lib/hooks", "", ""));
+                    if (!sharedHooks || !hooksEmitted)
+                    {
+                        targets.Add(new SyncTarget("svelte-use-case-hooks", "svelte", $"{rel}/src/lib/hooks", "", ""));
+                        hooksEmitted = true;
+                    }
                     targets.Add(new SyncTarget("screen-data-slices", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
                     targets.Add(new SyncTarget("screen-forms", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));
                     targets.Add(new SyncTarget("screen-shells", "svelte", $"{rel}/src/lib/screens/{{screen}}", "", ""));

@@ -233,15 +233,10 @@ static class SyncCommand
 
         // A target error stops only that target: every file that rendered
         // cleanly is still written or reported, and the command exits 1.
+        // Warnings are emitted once by WriteSummary at the end of the run.
         foreach (var targetError in plan.Errors)
         {
             CliHost.Error.WriteLine(targetError);
-        }
-
-        // Non-blocking shape-gate warnings inform the caller without failing sync.
-        foreach (var warning in plan.Warnings)
-        {
-            CliHost.Error.WriteLine($"warning: {warning}");
         }
 
         // The read-and-compare runs in parallel into a pre-sized status array;
