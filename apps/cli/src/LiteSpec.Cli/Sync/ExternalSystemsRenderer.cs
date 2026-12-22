@@ -1327,27 +1327,27 @@ static class ExternalSystemsRenderer
             if (target is not null
                 && !string.Equals(field.CSharpType, target.CSharpType, StringComparison.Ordinal)
                 && field.NestedFields is { Count: > 0 } sourceNested
-                && target.NestedFields is { Count: > 0 } targetNested
-                && target.NestedTypeName is { Length: > 0 } targetNestedType)
+                && target.NestedFields is { Count: > 0 } targetNested)
             {
                 var isNullable = target.CSharpType.EndsWith('?');
                 var rawTargetType = isNullable ? target.CSharpType[..^1] : target.CSharpType;
                 var itemVar = depth == 0 ? "item" : $"item{depth}";
 
-                if (rawTargetType.StartsWith("IReadOnlyList<", StringComparison.Ordinal))
+                if (rawTargetType.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && rawTargetType.EndsWith('>'))
                 {
                     usings?.Add("System.Linq");
+                    var itemType = rawTargetType["IReadOnlyList<".Length..^1];
                     var inner = MappingOf(sourceNested, itemVar, targetNested, usings, depth + 1);
                     expr = isNullable
-                        ? $"{expr}?.Select({itemVar} => new {targetNestedType}({inner})).ToList()"
-                        : $"{expr}.Select({itemVar} => new {targetNestedType}({inner})).ToList()";
+                        ? $"{expr}?.Select({itemVar} => new {itemType}({inner})).ToList()"
+                        : $"{expr}.Select({itemVar} => new {itemType}({inner})).ToList()";
                 }
                 else
                 {
                     var inner = MappingOf(sourceNested, isNullable ? itemVar : expr, targetNested, usings, depth + 1);
                     expr = isNullable
-                        ? $"{expr} is {{ }} {itemVar} ? new {targetNestedType}({inner}) : null"
-                        : $"new {targetNestedType}({inner})";
+                        ? $"{expr} is {{ }} {itemVar} ? new {rawTargetType}({inner}) : null"
+                        : $"new {rawTargetType}({inner})";
                 }
             }
 
