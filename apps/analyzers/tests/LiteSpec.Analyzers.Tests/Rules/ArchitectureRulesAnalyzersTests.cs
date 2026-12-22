@@ -314,6 +314,9 @@ public sealed class ArchitectureRulesAnalyzersTests
                         [System.AttributeUsage(System.AttributeTargets.Property)]
                         public sealed class NonPersonalAttribute : System.Attribute;
 
+                        [System.AttributeUsage(System.AttributeTargets.Class)]
+                        public sealed class InternalIntegrationEventAttribute : System.Attribute;
+
                         public sealed record ExpenseSubmittedIntegrationEvent(
                             System.Guid Id,
                             string {|LS2089:BuyerEmail|},
@@ -322,6 +325,9 @@ public sealed class ArchitectureRulesAnalyzersTests
                             [NonPersonal]
                             public string VenueAddress { get; init; } = string.Empty;
                         }
+
+                        [InternalIntegrationEvent]
+                        public sealed record ExpenseRenamedIntegrationEvent(string AttendeeName);
                     }
                     """),
             ],

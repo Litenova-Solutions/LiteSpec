@@ -46,9 +46,10 @@ public sealed class IntegrationEventContractAnalyzer : LayerAnalyzer
             return;
         }
 
+        var skipPersonalCheck = HasInternalEventAttribute(type);
         foreach (var prop in type.GetMembers().OfType<IPropertySymbol>())
         {
-            if (!HasNonPersonalAttribute(prop))
+            if (!skipPersonalCheck && !HasNonPersonalAttribute(prop))
             {
                 foreach (var marker in ForbiddenPersonalMarkers)
                 {
@@ -83,5 +84,8 @@ public sealed class IntegrationEventContractAnalyzer : LayerAnalyzer
 
     private static bool HasNonPersonalAttribute(ISymbol symbol) =>
         symbol.GetAttributes().Any(a => a.AttributeClass?.Name is "NonPersonalAttribute" or "NonPersonal");
+
+    private static bool HasInternalEventAttribute(ISymbol symbol) =>
+        symbol.GetAttributes().Any(a => a.AttributeClass?.Name is "InternalIntegrationEventAttribute" or "InternalIntegrationEvent");
 }
 #pragma warning restore SA1600, SA1611, SA1615
