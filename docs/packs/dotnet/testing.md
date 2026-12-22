@@ -32,7 +32,9 @@ The closed test projects are explicit planes, the same at every project size. Ea
 | `{Product}.ArchitectureTests` | Architecture rules over compiled code, with NetArchTest |
 | `.litespec/proof/withheld/{Product}.WithheldTests` | Withheld proof records and their runners |
 
-The optional split of the integration project into `{Product}.IntegrationTests.TestKit`, per-module `{Product}.{Module}.IntegrationTests` projects, and `{Product}.CrossModule.IntegrationTests` is a scale step past this base granularity. The pinned stack section states its activation thresholds.
+The optional split of the integration project into `{Product}.IntegrationTests.TestKit`, per-module `{Product}.{Module}.IntegrationTests` projects, and `{Product}.CrossModule.IntegrationTests` is a scale step past this base granularity. At the same threshold (400 files or 20 s compile), the acceptance project splits symmetrically into `{Product}.AcceptanceTests.TestKit` (`Drivers/`, `Host/`, `Ports/`, `World/`, `Support/`), per-module `{Product}.{Module}.AcceptanceTests` projects (referencing only `AcceptanceTests.TestKit` and `.Contracts`), and `{Product}.Flows.AcceptanceTests` (`Flows/`, `Security/`, `Surface/`, `Support/`). The pinned stack section states its activation thresholds.
+
+`dotnet litespec check` enforces test project dependency boundaries (`test-project-dependency-drift`), prohibited test packages (`test-package-unauthorized`: `LightBDD.*`, `NSubstitute`, `Moq`, `FakeItEasy`, `FluentAssertions`, `Shouldly`, `AutoFixture`, `Bogus`, `Respawn`, `Verify.*`), and monolithic scale-split recommendations (`test-project-oversized`). Universal architecture rules previously kept in `{Product}.ArchitectureTests` are enforced at compile time by `LS2080`-`LS2089` and `LS4011`.
 
 Every test project holds files only in the closed folder set for its kind. A folder outside the set, or a file of a named kind outside its folder, hides proof where no listing expects it. The tables below state the top-level set for each project kind.
 

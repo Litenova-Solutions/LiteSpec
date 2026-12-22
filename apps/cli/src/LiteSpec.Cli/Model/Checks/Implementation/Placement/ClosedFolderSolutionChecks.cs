@@ -506,6 +506,11 @@ internal static partial class ClosedFolderChecks
             return true;
         }
 
+        if (Segment(1, "AcceptanceTests") && Segment(2, "TestKit"))
+        {
+            return true;
+        }
+
         if (Segment(2, "UnitTests"))
         {
             return modules.Count == 0
@@ -516,6 +521,13 @@ internal static partial class ClosedFolderChecks
         if (Segment(2, "IntegrationTests"))
         {
             return Segment(1, "CrossModule")
+                || modules.Count == 0
+                || modules.Any(declared => SameName(parts[1], declared));
+        }
+
+        if (Segment(2, "AcceptanceTests"))
+        {
+            return Segment(1, "Flows")
                 || modules.Count == 0
                 || modules.Any(declared => SameName(parts[1], declared));
         }

@@ -856,7 +856,8 @@ internal static class TestPlacementChecks
         if (parts.Length < 3
             || parts.Any(part => part.Length == 0)
             || (!string.Equals(parts[^1], "UnitTests", StringComparison.OrdinalIgnoreCase)
-                && !string.Equals(parts[^1], "IntegrationTests", StringComparison.OrdinalIgnoreCase)))
+                && !string.Equals(parts[^1], "IntegrationTests", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(parts[^1], "AcceptanceTests", StringComparison.OrdinalIgnoreCase)))
         {
             return null;
         }
@@ -864,7 +865,8 @@ internal static class TestPlacementChecks
         var candidate = parts[^2];
 
         if (string.Equals(candidate, "Kernel", StringComparison.OrdinalIgnoreCase)
-            || string.Equals(candidate, "CrossModule", StringComparison.OrdinalIgnoreCase))
+            || string.Equals(candidate, "CrossModule", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(candidate, "Flows", StringComparison.OrdinalIgnoreCase))
         {
             return null;
         }
@@ -1089,7 +1091,8 @@ internal static class TestPlacementChecks
     /// <param name="project">The test project folder name.</param>
     /// <returns>True for an IntegrationTests test kit project; otherwise false.</returns>
     private static bool IsTestKitProject(string project) =>
-        project.EndsWith(".IntegrationTests.TestKit", StringComparison.OrdinalIgnoreCase);
+        project.EndsWith(".IntegrationTests.TestKit", StringComparison.OrdinalIgnoreCase)
+        || project.EndsWith(".AcceptanceTests.TestKit", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The banned fragment a file stem carries: a batch fragment such as a numbered part or wave, or a vague PascalCase word stated as a whole word, or null when the stem carries none.</summary>
     /// <param name="stem">The file name without its extension.</param>

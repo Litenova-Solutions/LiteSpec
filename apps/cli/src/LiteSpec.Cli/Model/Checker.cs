@@ -137,6 +137,7 @@ static partial class Checker
         Implementation(BackendPlacementChecks.Run),
         Implementation(TestPlacementChecks.Run),
         Implementation(ClosedTestFolderChecks.Run),
+        Implementation(TestProjectPolicyChecks.Run),
         Implementation(FrontendPlacementChecks.Run),
         Implementation(ClosedFolderChecks.Run),
         Any(ClosedWorkspaceChecks.Run),

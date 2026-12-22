@@ -200,6 +200,15 @@ internal static class ClosedTestFolderChecks
             case "Acceptance":
                 CheckAcceptance(context, project);
                 break;
+            case "AcceptanceTestKit":
+                CheckAcceptanceTestKit(context, project);
+                break;
+            case "PerModuleAcceptance":
+                CheckModuleContents(context, project, classified.Module!, TestLayer.Acceptance);
+                break;
+            case "FlowsAcceptance":
+                CheckFlowsAcceptance(context, project);
+                break;
             case "Architecture":
                 CheckArchitecture(context, project);
                 break;
@@ -237,7 +246,7 @@ internal static class ClosedTestFolderChecks
     {
         var product = context.Product.Length > 0 ? context.Product : Path.GetFileName(project).Split('.')[0];
 
-        return $"Folder '{Relative(context, project)}' is a test project outside the closed test project list; test projects are '{product}.{{Module}}.UnitTests' one per declared module, '{product}.Kernel.UnitTests', '{product}.{{Rulebook}}.UnitTests', '{product}.IntegrationTests', '{product}.AcceptanceTests' and '{product}.ArchitectureTests', with withheld tests in '{product}.WithheldTests' under '.litespec/proof/withheld/' and the integration split into '{product}.IntegrationTests.TestKit', '{product}.{{Module}}.IntegrationTests' and '{product}.CrossModule.IntegrationTests'.";
+        return $"Folder '{Relative(context, project)}' is a test project outside the closed test project list; test projects are '{product}.{{Module}}.UnitTests' one per declared module, '{product}.Kernel.UnitTests', '{product}.{{Rulebook}}.UnitTests', '{product}.IntegrationTests', '{product}.AcceptanceTests' and '{product}.ArchitectureTests', with withheld tests in '{product}.WithheldTests' under '.litespec/proof/withheld/', the integration split into '{product}.IntegrationTests.TestKit', '{product}.{{Module}}.IntegrationTests' and '{product}.CrossModule.IntegrationTests', and the acceptance split into '{product}.AcceptanceTests.TestKit', '{product}.{{Module}}.AcceptanceTests' and '{product}.Flows.AcceptanceTests'.";
     }
 
     /// <summary>The closed explicit-plane test project kind a project folder name states, with the declared module or rulebook segment it carries, or null when the name opens with another product or states no plane in the closed list: a per-module, kernel or rulebook UnitTests project, an IntegrationTests project or its TestKit, per-module or cross-module split, an AcceptanceTests project, an ArchitectureTests project, or the withheld tests project.</summary>
@@ -300,6 +309,11 @@ internal static class ClosedTestFolderChecks
             return ("TestKit", null, null);
         }
 
+        if (Segment(1, "AcceptanceTests") && Segment(2, "TestKit"))
+        {
+            return ("AcceptanceTestKit", null, null);
+        }
+
         if (Segment(2, "UnitTests"))
         {
             if (DeclaredModuleOf(context, parts[1]) is { } module)
@@ -335,6 +349,26 @@ internal static class ClosedTestFolderChecks
             if (context.Modules.Count == 0)
             {
                 return ("PerModuleIntegration", parts[1], null);
+            }
+
+            return null;
+        }
+
+        if (Segment(2, "AcceptanceTests"))
+        {
+            if (Segment(1, "Flows"))
+            {
+                return ("FlowsAcceptance", null, null);
+            }
+
+            if (DeclaredModuleOf(context, parts[1]) is { } module)
+            {
+                return ("PerModuleAcceptance", module, null);
+            }
+
+            if (context.Modules.Count == 0)
+            {
+                return ("PerModuleAcceptance", parts[1], null);
             }
 
             return null;
@@ -974,6 +1008,70 @@ internal static class ClosedTestFolderChecks
             {
                 Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Acceptance test project, which holds one folder per declared module, Flows/, Security/, Surface/ and Support/.");
             }
+        }
+    }
+
+    /// <summary>Reports every top-level folder of the shared Acceptance test kit project outside its closed set: Drivers, Host, Ports, World and Support.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute shared Acceptance test kit project folder.</param>
+    private static void CheckAcceptanceTestKit(Context context, string project)
+    {
+        foreach (var child in ChildFolders(project))
+        {
+            var name = Path.GetFileName(child);
+
+            if (string.Equals(name, "Drivers", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Host", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "Ports", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(name, "World", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (string.Equals(name, "Support", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckSupport(context, child);
+                continue;
+            }
+
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the shared Acceptance test kit project, which holds Drivers/, Host/, Ports/, World/ and Support/.");
+        }
+    }
+
+    /// <summary>Reports every top-level folder of the Flows Acceptance test project outside its closed set: Flows, Security, Surface and Support.</summary>
+    /// <param name="context">The declared records and findings of the run.</param>
+    /// <param name="project">The absolute Flows Acceptance test project folder.</param>
+    private static void CheckFlowsAcceptance(Context context, string project)
+    {
+        foreach (var child in ChildFolders(project))
+        {
+            var name = Path.GetFileName(child);
+
+            if (string.Equals(name, "Flows", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckFlows(context, child);
+                continue;
+            }
+
+            if (string.Equals(name, "Security", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckFilesOnly(context, child, "Security folder");
+                continue;
+            }
+
+            if (string.Equals(name, "Surface", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckFilesOnly(context, child, "Surface folder");
+                continue;
+            }
+
+            if (string.Equals(name, "Support", StringComparison.OrdinalIgnoreCase))
+            {
+                CheckSupport(context, child);
+                continue;
+            }
+
+            Drift(context, child, $"Folder '{Relative(context, child)}' sits at the top of the Flows Acceptance test project, which holds Flows/, Security/, Surface/ and Support/.");
         }
     }
 
