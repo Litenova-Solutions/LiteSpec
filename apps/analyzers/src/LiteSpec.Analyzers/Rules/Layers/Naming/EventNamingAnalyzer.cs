@@ -117,14 +117,20 @@ public sealed class EventNamingAnalyzer : LayerAnalyzer
             return false;
         }
 
-        var seenDomain = false;
-        foreach (var segment in file!.Split('/', '\\'))
+        var segments = file!.Split('/', '\\');
+        var domainIndex = -1;
+        for (var i = 0; i < segments.Length - 1; i++)
         {
-            if (segment.Equals("Domain", StringComparison.Ordinal))
+            if (domainIndex < 0)
             {
-                seenDomain = true;
+                if (segments[i].Equals("Domain", StringComparison.Ordinal))
+                {
+                    domainIndex = i;
+                }
             }
-            else if (seenDomain && segment.Equals("Events", StringComparison.Ordinal))
+            else if (i >= domainIndex + 2
+                && i == segments.Length - 2
+                && segments[i].Equals("Events", StringComparison.Ordinal))
             {
                 return true;
             }

@@ -128,6 +128,17 @@ public sealed class EventNamingAnalyzerTests
             }
             """, path: "Shop.Spending/Domain/Expenses/Events/ExpenseSubmittedDomainEvent.cs");
 
+    /// <summary>LS2031 ignores a value object under an aggregate named Events (Domain/Events/Values) while still checking Domain/Events/Events.</summary>
+    /// <returns>A task that completes when the assertion finishes.</returns>
+    /// <proves>litespec/packs/dotnet/naming#name-every-event-type-by-its-kind</proves>
+    [Fact(DisplayName = "LS2031 ignores values under an Events aggregate folder")]
+    public Task IgnoresValuesUnderAnEventsAggregateFolder() =>
+        Verify.AnalyzerAsync<EventNamingAnalyzer>("""
+            namespace Shop.Calendar.Domain.Events.Values;
+
+            public sealed record EventSchedule(int DurationMinutes);
+            """, path: "Shop.Calendar/Domain/Events/Values/EventSchedule.cs");
+
     /// <summary>LS2031 ignores a Contracts type with no event mark.</summary>
     /// <returns>A task that completes when the assertion finishes.</returns>
     /// <proves>litespec/packs/dotnet/naming#name-every-event-type-by-its-kind</proves>
