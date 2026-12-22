@@ -679,6 +679,40 @@ public sealed class MartenRepositoriesSyncTests
             $"namespace Library.{modulePascal}.Domain.{pluralPascal};\n\ninternal interface I{aggregatePascal}Repository;\n");
     }
 
+    /// <summary>When the consumer's shared Platform project already declares <c>MartenDocumentRepository</c> and <c>IChangedAggregateCollector</c>, generated Marten repositories import those Platform namespaces and skip emitting duplicate module-local base files.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void SyncReusesPlatformMartenBaseAndCollectorWhenDeclaredInPlatform()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendMartenTarget(temp.Path);
+
+        var platformPersistenceDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Persistence", "Marten");
+        var platformOutboxDir = Path.Combine(temp.Path, "apps", "api", "src", "Library.Platform", "Messaging", "Outbox");
+        Directory.CreateDirectory(platformPersistenceDir);
+        Directory.CreateDirectory(platformOutboxDir);
+        File.WriteAllText(
+            Path.Combine(platformPersistenceDir, "MartenDocumentRepository.cs"),
+            "namespace Library.Platform.Persistence.Marten;\n\npublic abstract class MartenDocumentRepository<TAggregate, TId>;\n");
+        File.WriteAllText(
+            Path.Combine(platformOutboxDir, "IChangedAggregateCollector.cs"),
+            "namespace Library.Platform.Messaging.Outbox;\n\npublic interface IChangedAggregateCollector;\n");
+
+        var result = TestCli.Run("sync", "--root", temp.Path);
+
+        Assert.Equal(0, result.Status);
+        var folder = Path.Combine(temp.Path, "apps", "api", "src", "Modules", "Library.Lending", "Infrastructure", "Persistence");
+        var loan = Path.Combine(folder, "Loans", "MartenLoanRepository.generated.cs");
+        Assert.True(File.Exists(loan), "loan repository file");
+
+        var loanText = File.ReadAllText(loan);
+        Assert.Contains("using Library.Platform.Persistence.Marten;", loanText);
+        Assert.Contains("using Library.Platform.Messaging.Outbox;", loanText);
+        Assert.False(File.Exists(Path.Combine(folder, "MartenDocumentRepository.generated.cs")), "should not duplicate Platform MartenDocumentRepository");
+        Assert.False(File.Exists(Path.Combine(folder, "IChangedAggregateCollector.generated.cs")), "should not duplicate Platform IChangedAggregateCollector");
+        Assert.False(File.Exists(Path.Combine(folder, "ChangedAggregateCollector.generated.cs")), "should not duplicate Platform ChangedAggregateCollector");
+    }
+
     /// <summary>Declares SQLite with EF Core as the fixture .NET persistence choice.</summary>
     /// <param name="root">The prepared fixture folder.</param>
     private static void DeclareEfCore(string root)

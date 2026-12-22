@@ -40,6 +40,8 @@ static class MartenRepositoriesRenderer
     /// <param name="RepositoryInterfaceNamespace">Optional resolved C# namespace declaring the repository interface.</param>
     /// <param name="IdType">Optional resolved typed identifier type name; defaults to <c>{Aggregate}Id</c>.</param>
     /// <param name="ExceptionsNamespace">Optional resolved C# namespace declaring the not-found domain exception.</param>
+    /// <param name="BaseRepositoryNamespace">Optional resolved Platform namespace declaring <c>MartenDocumentRepository</c>; when null, uses the module's <c>Infrastructure.Persistence</c> base.</param>
+    /// <param name="CollectorNamespace">Optional resolved Platform namespace declaring <c>IChangedAggregateCollector</c>; when null, uses the module's <c>Infrastructure.Persistence</c> collector.</param>
     public sealed record MartenRepository(
         string AggregateId,
         string Aggregate,
@@ -51,7 +53,9 @@ static class MartenRepositoriesRenderer
         string? DomainNamespace = null,
         string? RepositoryInterfaceNamespace = null,
         string? IdType = null,
-        string? ExceptionsNamespace = null);
+        string? ExceptionsNamespace = null,
+        string? BaseRepositoryNamespace = null,
+        string? CollectorNamespace = null);
 
     /// <summary>Per-model cache of parsed folder syntax trees and hand-written repository candidate trees, so each module folder is walked and parsed once per model.</summary>
     private static readonly ConditionalWeakTable<ProjectModel, ModelCache> CacheByModel = new();
@@ -138,6 +142,16 @@ static class MartenRepositoriesRenderer
         if (repository.RepositoryInterfaceNamespace is { Length: > 0 } interfaceNamespace)
         {
             usings.Add(interfaceNamespace);
+        }
+
+        if (repository.BaseRepositoryNamespace is { Length: > 0 } baseRepositoryNamespace)
+        {
+            usings.Add(baseRepositoryNamespace);
+        }
+
+        if (repository.CollectorNamespace is { Length: > 0 } collectorNamespace)
+        {
+            usings.Add(collectorNamespace);
         }
 
         var currentNamespace = repositoryNamespace;
@@ -334,8 +348,9 @@ static class MartenRepositoriesRenderer
     ///     one instance per identity.
     /// </summary>
     /// <param name="namespace">The C# namespace of the module the base belongs to.</param>
+    /// <param name="collectorNamespace">Optional Platform namespace declaring <c>IChangedAggregateCollector</c>; when null, uses the module's own persistence namespace.</param>
     /// <returns>The file text with LF line endings.</returns>
-    public static string RenderDocumentRepositoryDotnet(string @namespace)
+    public static string RenderDocumentRepositoryDotnet(string @namespace, string? collectorNamespace = null)
     {
         var root = @namespace.Split('.')[0];
         var usings = new SortedSet<string>(StringComparer.Ordinal)
@@ -348,6 +363,10 @@ static class MartenRepositoriesRenderer
             "System.Threading",
             "System.Threading.Tasks",
         };
+        if (collectorNamespace is { Length: > 0 })
+        {
+            usings.Add(collectorNamespace);
+        }
         var currentNamespace = $"{@namespace}.Infrastructure.Persistence";
         var lines = new List<string>
         {
@@ -494,6 +513,8 @@ static class MartenRepositoriesRenderer
         const string classPrefix = "Marten";
         const bool emitBases = true;
         var emittedBases = new HashSet<string>(StringComparer.Ordinal);
+        var platformBaseNamespace = PlatformTypeLocator.ResolvePlatformTypeNamespace(model, "MartenDocumentRepository");
+        var platformCollectorNamespace = PlatformTypeLocator.ResolvePlatformTypeNamespace(model, "IChangedAggregateCollector");
 
         foreach (var record in model.Records
             .Where(record => record.Type == RecordTypes.Aggregate && !record.Derived && record.Module is not null)
@@ -569,19 +590,27 @@ static class MartenRepositoriesRenderer
                         aggregateNs,
                         repoInterfaceNs,
                         idType,
-                        exceptionsNamespace),
+                        exceptionsNamespace,
+                        platformBaseNamespace,
+                        platformCollectorNamespace),
                     moduleNamespace)));
 
             if (emitBases && emittedBases.Add(module))
             {
                 var persistenceFolder = SyncPlan.ResolveCaseInsensitivePath(moduleFolder, "Infrastructure", "Persistence");
                 var baseNamespace = moduleNamespace + ".Infrastructure.Persistence";
-                var baseFiles = new[]
+                var baseFiles = new List<(string FileName, string TypeName, string Content)>();
+
+                if (platformCollectorNamespace is null)
                 {
-                    ("IChangedAggregateCollector.generated.cs", "IChangedAggregateCollector", RenderCollectorInterfaceDotnet(moduleNamespace)),
-                    ("ChangedAggregateCollector.generated.cs", "ChangedAggregateCollector", RenderCollectorDotnet(moduleNamespace)),
-                    ("MartenDocumentRepository.generated.cs", "MartenDocumentRepository", RenderDocumentRepositoryDotnet(moduleNamespace)),
-                };
+                    baseFiles.Add(("IChangedAggregateCollector.generated.cs", "IChangedAggregateCollector", RenderCollectorInterfaceDotnet(moduleNamespace)));
+                    baseFiles.Add(("ChangedAggregateCollector.generated.cs", "ChangedAggregateCollector", RenderCollectorDotnet(moduleNamespace)));
+                }
+
+                if (platformBaseNamespace is null)
+                {
+                    baseFiles.Add(("MartenDocumentRepository.generated.cs", "MartenDocumentRepository", RenderDocumentRepositoryDotnet(moduleNamespace, platformCollectorNamespace)));
+                }
 
                 foreach (var (fileName, typeName, content) in baseFiles)
                 {

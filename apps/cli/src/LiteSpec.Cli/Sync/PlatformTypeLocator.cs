@@ -58,6 +58,9 @@ internal static class PlatformTypeLocator
         /// <summary>Gets the cached shared/fallback namespace lookups keyed by simple type name.</summary>
         public ConcurrentDictionary<string, string?> SharedNamespaces { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>Gets the cached Platform/Kernel-only namespace lookups keyed by simple type name.</summary>
+        public ConcurrentDictionary<string, string?> PlatformOnlyNamespaces { get; } = new(StringComparer.Ordinal);
+
         /// <summary>Gets the cached Kernel namespace lookups keyed by simple type name.</summary>
         public ConcurrentDictionary<string, string?> KernelNamespaces { get; } = new(StringComparer.Ordinal);
 
@@ -137,6 +140,7 @@ internal static class PlatformTypeLocator
                     || !cache.DeletedPathsSnapshot.SetEquals(deletedPaths))
                 {
                     cache.SharedNamespaces.Clear();
+                    cache.PlatformOnlyNamespaces.Clear();
                     cache.KernelNamespaces.Clear();
                     cache.AnyNamespaces.Clear();
                     cache.TypeMembers.Clear();
@@ -301,6 +305,72 @@ internal static class PlatformTypeLocator
         }
 
         return cache.AllTrees.Namespaces.TryGetValue(typeName, out var any) ? any : null;
+    }
+
+    /// <summary>
+    ///     Resolves the declared namespace of a type strictly within shared Platform or Kernel
+    ///     projects (never falling back to module-internal trees), or null when no shared
+    ///     Platform or Kernel project declares it.
+    /// </summary>
+    /// <param name="model">The built project model.</param>
+    /// <param name="typeName">The simple C# type name (<c>class</c>, <c>interface</c>, <c>record</c>, or <c>struct</c>).</param>
+    /// <returns>The declared Platform/Kernel namespace, or null when not declared there.</returns>
+    internal static string? ResolvePlatformTypeNamespace(ProjectModel model, string typeName)
+    {
+        ArgumentNullException.ThrowIfNull(model);
+
+        if (string.IsNullOrWhiteSpace(typeName))
+        {
+            return null;
+        }
+
+        if (GetCache(model) is { } cache)
+        {
+            return cache.PlatformOnlyNamespaces.GetOrAdd(typeName, name =>
+            {
+                if (cache.SharedTrees.Namespaces.TryGetValue(name, out var shared))
+                {
+                    return shared;
+                }
+
+                foreach (var sharedRoot in cache.SharedRoots)
+                {
+                    if (DiskIndexOf(cache, model, sharedRoot).Namespaces.TryGetValue(name, out var onDisk))
+                    {
+                        return onDisk;
+                    }
+                }
+
+                return null;
+            });
+        }
+
+        var sharedTreeFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var (file, tree) in model.SourceTrees.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            if (!IsSharedFile(model.Config, file))
+            {
+                continue;
+            }
+
+            sharedTreeFiles.Add(NormalizeKey(file));
+
+            if (FindTypeNamespace(tree, typeName) is { } found)
+            {
+                return found;
+            }
+        }
+
+        foreach (var sharedRoot in SharedRootsOf(model.Config))
+        {
+            if (FindTypeNamespaceOnDisk(sharedRoot, typeName, model.SourceTrees, sharedTreeFiles) is { } found)
+            {
+                return found;
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

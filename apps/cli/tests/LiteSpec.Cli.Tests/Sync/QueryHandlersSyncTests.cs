@@ -533,6 +533,49 @@ public sealed class QueryHandlersSyncTests
         Assert.DoesNotContain("_readContext.Set<Loan>()", file.Content);
     }
 
+    /// <summary>With <c>customHandler: true</c> and a full hand-written query handler owning its own constructor and <c>HandleAsync</c>, generation skips cleanly with no suppressed audit entry.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact(DisplayName = "Custom full query handler with customHandler true skips generation without suppression")]
+    public void CustomFullQueryHandlerWithOptInSkipsWithoutSuppression()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        AppendSyncTarget(temp.Path, "relational");
+        var folder = UseCaseFolder(temp.Path, "ReadLoan");
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(
+            Path.Combine(folder, "ReadLoanQueryHandler.cs"),
+            """
+            using System.Threading;
+            using System.Threading.Tasks;
+            using LiteBus.Queries.Abstractions;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Inputs;
+            using Library.Lending.Application.UseCases.Loans.ReadLoan.Outputs;
+
+            namespace Library.Lending.Application.UseCases.Loans.ReadLoan;
+
+            internal sealed class ReadLoanQueryHandler : IQueryHandler<ReadLoanQuery, ReadLoanQueryResult>
+            {
+                public Task<ReadLoanQueryResult> HandleAsync(ReadLoanQuery query, CancellationToken cancellationToken = default) =>
+                    throw new System.InvalidOperationException();
+            }
+            """);
+
+        var customJson = ReadLoanJson().Replace(
+            "\"kind\": \"query\"",
+            "\"kind\": \"query\", \"customHandler\": true",
+            StringComparison.Ordinal);
+        var model = TestModel.Model(
+            TestModel.Config(temp.Path),
+            LoanAggregate(temp.Path),
+            ReadLoanRecord(temp.Path, "use-case/lending.read-loan", "read-loan", customJson));
+        var audit = new List<SyncPlan.SyncAuditEntry>();
+        var plan = SyncPlan.Build(model, new SyncPlan.SyncBuildOptions { AuditSink = audit });
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(plan.Files, f => f.AbsolutePath.EndsWith("ReadLoanQueryHandler.generated.cs", StringComparison.Ordinal));
+        Assert.DoesNotContain(audit, entry => entry.Kind == "query-handlers" && entry.Status == "suppressed");
+    }
+
     /// <summary>Without <c>customHandler: true</c> a companion defining <c>ExecuteAsync</c> suppresses generation.</summary>
     /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
     [Fact(DisplayName = "Hand-written ExecuteAsync companion without customHandler suppresses generation")]

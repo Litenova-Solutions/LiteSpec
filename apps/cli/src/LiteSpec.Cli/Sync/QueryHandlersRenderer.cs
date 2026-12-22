@@ -363,6 +363,17 @@ static class QueryHandlersRenderer
 
             var customHandler = record.Flag(CustomHandlerField);
 
+            // When a query opts into customHandler: true with a full hand-written handler
+            // (owning its own constructor for Port/Reader dependencies and HandleAsync, rather
+            // than the partial ExecuteAsync companion), skip generation without recording a
+            // suppressed audit entry, even under suppression bypass — matching CommandHandlersRenderer.
+            if (customHandler
+                && inspection.Suppressed
+                && !(inspection.HasCustomExecute && !inspection.HasHardSuppressor))
+            {
+                continue;
+            }
+
             if (inspection.Suppressed
                 && !(customHandler && inspection.HasCustomExecute && !inspection.HasHardSuppressor)
                 && !SyncPlan.CurrentOptions.BypassSuppression)
