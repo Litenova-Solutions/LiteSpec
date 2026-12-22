@@ -298,7 +298,10 @@ public sealed class PureApplicationMapperAnalyzer : LayerAnalyzer
     /// <returns>True for a repository, session, mediator, read context, database context, service, rulebook, or port.</returns>
     private static bool IsDirectServiceDependency(ITypeSymbol type)
     {
-        var isServiceShape = !type.IsRecord && !IsDataCarrier(type) && !type.IsValueType && type.TypeKind != TypeKind.Enum;
+        var isDomainAggregateOrEntity = type.TypeKind == TypeKind.Class
+            && type.ContainingNamespace is { } ns
+            && ns.ToDisplayString().Split('.').Contains("Domain");
+        var isServiceShape = !type.IsRecord && !IsDataCarrier(type) && !type.IsValueType && type.TypeKind != TypeKind.Enum && !isDomainAggregateOrEntity;
 
         if (type.Name.EndsWith("Repository", StringComparison.Ordinal)
             || (isServiceShape && type.Name.EndsWith("Session", StringComparison.Ordinal))
