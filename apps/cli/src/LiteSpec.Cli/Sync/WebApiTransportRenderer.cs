@@ -1765,7 +1765,7 @@ static class WebApiTransportRenderer
             return $"new {messageName}()";
         }
 
-        if (useInitProperties || values.Count > MaxEndpointFields)
+        if (useInitProperties)
         {
             var assignments = string.Join(", ", inputs.Zip(values, (input, value) => $"{ScaffoldNaming.PropertyName(TextOf(input, RecordFields.Name) ?? "value")} = {value}"));
 
@@ -5021,7 +5021,7 @@ static class WebApiTransportRenderer
             return $"new {messageName}()";
         }
 
-        if (useInitProperties || values.Count > MaxEndpointFields)
+        if (useInitProperties)
         {
             var assignments = new List<string>();
 

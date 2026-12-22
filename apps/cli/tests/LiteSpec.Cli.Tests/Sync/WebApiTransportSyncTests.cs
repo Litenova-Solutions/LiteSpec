@@ -1683,10 +1683,8 @@ public sealed class WebApiTransportSyncTests
             Assert.DoesNotContain("Delivery.postalCode", text, StringComparison.Ordinal);
         }
 
-        Assert.Contains("new SubmitCheckoutCommand {", endpointText);
-        Assert.Contains("LoanId = loanId", endpointText);
-        Assert.Contains("Lines = request.Lines.Select(", endpointText);
-        Assert.Contains("Delivery = new SubmitCheckoutCommandDelivery(request.Delivery.PostalCode)", endpointText);
+        Assert.Contains("new SubmitCheckoutCommand(loanId, request.Lines.Select(", endpointText);
+        Assert.Contains("new SubmitCheckoutCommandDelivery(request.Delivery.PostalCode)", endpointText);
 
         var inputFields = UseCaseMessagesRenderer.InputFieldsOf(useCase, "SubmitCheckoutCommand");
         Assert.Equal(8, inputFields.Count);
