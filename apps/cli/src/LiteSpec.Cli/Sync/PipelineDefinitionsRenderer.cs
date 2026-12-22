@@ -547,7 +547,7 @@ static class PipelineDefinitionsRenderer
                     TextOf(entry, RecordFields.Type),
                     TextOf(entry, RecordFields.Identifies),
                     TextOf(entry, RecordFields.Role),
-                    BoolOf(entry, RecordFields.Optional)));
+                    BoolOf(entry, RecordFields.Optional) || BoolMemberOf(entry, RecordFields.Required) == false));
             }
         }
 

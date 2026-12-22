@@ -111,6 +111,27 @@ public sealed class RequiredAuthorizationDefinitionTests
         Assert.DoesNotContain("AlsoInScope", unresolvedFile.Content);
     }
 
+    /// <summary>An input marked required: false is treated as optional and excluded from target and secondary authorization selectors.</summary>
+    /// <proves>litespec/core/model#sync-record-determined-code-from-the-records</proves>
+    [Fact]
+    public void RequiredFalseInputIsTreatedAsOptional()
+    {
+        using var temp = ModelFixture.Prepare("small");
+        WritePlatformAuthorizationTypes(temp.Path, includeScopeCheck: true);
+        var optionalPrimary = TestModel.Record(
+            "use-case",
+            "use-case/lending.extend-loan",
+            Path.Combine(temp.Path, ".litespec", "behavior", "modules", "lending", "aggregates", "loans", "use-cases", "extend-loan", "extend-loan.yaml"),
+            """{"title": "Extend Loan", "kind": "command", "access": {"grant": "permission/extend-loan", "tenant": "own"}, "inputs": [{"name": "loanId", "meaning": "Optional loan.", "type": "id", "identifies": "aggregate/lending.loan", "required": false}]}""");
+
+        var plan = Build(temp.Path, optionalPrimary);
+
+        Assert.Empty(plan.Errors);
+        Assert.DoesNotContain(
+            plan.Files,
+            candidate => candidate.AbsolutePath.EndsWith("ExtendLoanCommandRequiredAuthorizationDefinition.generated.cs", StringComparison.Ordinal));
+    }
+
     /// <summary>Builds the pipeline-definitions plan of the loan aggregate and one use case record.</summary>
     /// <param name="root">The prepared fixture root.</param>
     /// <param name="record">The use case record.</param>
