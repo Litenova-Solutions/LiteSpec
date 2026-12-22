@@ -432,8 +432,16 @@ static class SyncNaming
             && rightWords.Count >= 2
             && string.Equals(leftWords[0], rightWords[0], StringComparison.OrdinalIgnoreCase))
         {
+            var sharedPrefix = 1;
+            while (sharedPrefix < maxOverlap
+                && sharedPrefix < rightWords.Count - 1
+                && string.Equals(leftWords[sharedPrefix], rightWords[sharedPrefix], StringComparison.OrdinalIgnoreCase))
+            {
+                sharedPrefix++;
+            }
+
             var builder = new StringBuilder(left);
-            for (var index = 1; index < rightWords.Count; index++)
+            for (var index = sharedPrefix; index < rightWords.Count; index++)
             {
                 builder.Append(rightWords[index]);
             }

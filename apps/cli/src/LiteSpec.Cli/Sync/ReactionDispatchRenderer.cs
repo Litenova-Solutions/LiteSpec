@@ -1436,7 +1436,7 @@ static class ReactionDispatchRenderer
             var module = trigger.Module ?? home!;
             var plural = Naming.PluralPascal(aggregate);
             var eventNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, module) + $".Contracts.{plural}.Events";
-            var eventType = SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(domainEventName) + "ModuleEvent";
+            var eventType = ContractEventsRenderer.TypeNameOf(aggregate, domainEventName, isIntegrationEvent: false);
             var domainFields = ReadTriggerObjectFields(domainEvent.Objects(RecordFields.Fields))
                 .ToDictionary(field => field.Name, StringComparer.OrdinalIgnoreCase);
             var fields = new List<TriggerField>();
@@ -1472,14 +1472,17 @@ static class ReactionDispatchRenderer
         // Integration event
         var integrationTranslates = trigger.Field(RecordFields.Translates);
         string? integrationAggregate = null;
+        string? integrationDomainEventName = null;
         string? translatedModule = null;
 
         if (integrationTranslates is { Length: > 0 }
-            && Identifiers.TrySplit(Naming.StripFragment(integrationTranslates), out var intKind, out var intAgg, out _)
+            && Identifiers.TrySplit(Naming.StripFragment(integrationTranslates), out var intKind, out var intAgg, out var intDomName)
             && intKind == RecordTypes.DomainEvent
-            && intAgg is { Length: > 0 })
+            && intAgg is { Length: > 0 }
+            && intDomName.Length > 0)
         {
             integrationAggregate = intAgg;
+            integrationDomainEventName = intDomName;
             if (model.ById.TryGetValue(Naming.StripFragment(integrationTranslates), out var translatedDomain))
             {
                 translatedModule = ResolveDomainEventModule(model, translatedDomain, intAgg);
@@ -1489,7 +1492,9 @@ static class ReactionDispatchRenderer
         var intModule = trigger.Module ?? home ?? translatedModule ?? "";
         var intPlural = Naming.PluralPascal(integrationAggregate ?? eventName);
         var intNamespace = SyncNaming.ResolveModule(contractTarget.Namespace, intModule) + $".Contracts.{intPlural}.Events";
-        var intType = SyncNaming.ModulePascal(eventName) + "IntegrationEvent";
+        var intType = integrationAggregate is not null && integrationDomainEventName is not null
+            ? ContractEventsRenderer.TypeNameOf(integrationAggregate, integrationDomainEventName, isIntegrationEvent: true)
+            : ContractEventsRenderer.TypeNameOf(eventName, null, isIntegrationEvent: true);
         var intObjectFields = ReadTriggerObjectFields(trigger.Objects(RecordFields.Fields));
         var intFields = intObjectFields.Count > 0
             ? intObjectFields

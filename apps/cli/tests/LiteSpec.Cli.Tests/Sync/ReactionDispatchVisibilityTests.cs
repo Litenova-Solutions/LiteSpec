@@ -69,7 +69,7 @@ public sealed class ReactionDispatchVisibilityTests
 
         Assert.Empty(plan.Errors);
         var generated = Assert.Single(plan.Files);
-        Assert.Contains("IEventHandler<LoanLoanBorrowedModuleEvent>", generated.Content);
+        Assert.Contains("IEventHandler<LoanBorrowedModuleEvent>", generated.Content);
         Assert.DoesNotContain("IntegrationEvent", generated.Content);
     }
 
