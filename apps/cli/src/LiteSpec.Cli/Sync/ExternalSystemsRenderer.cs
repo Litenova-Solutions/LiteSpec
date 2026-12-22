@@ -1336,7 +1336,7 @@ static class ExternalSystemsRenderer
                 if (rawTargetType.StartsWith("IReadOnlyList<", StringComparison.Ordinal) && rawTargetType.EndsWith('>'))
                 {
                     usings?.Add("System.Linq");
-                    var itemType = rawTargetType["IReadOnlyList<".Length..^1];
+                    var itemType = rawTargetType["IReadOnlyList<".Length..^1].Replace(".", "", StringComparison.Ordinal);
                     var inner = MappingOf(sourceNested, itemVar, targetNested, usings, depth + 1);
                     expr = isNullable
                         ? $"{expr}?.Select({itemVar} => new {itemType}({inner})).ToList()"
@@ -1344,10 +1344,11 @@ static class ExternalSystemsRenderer
                 }
                 else
                 {
+                    var flatTargetType = rawTargetType.Replace(".", "", StringComparison.Ordinal);
                     var inner = MappingOf(sourceNested, isNullable ? itemVar : expr, targetNested, usings, depth + 1);
                     expr = isNullable
-                        ? $"{expr} is {{ }} {itemVar} ? new {rawTargetType}({inner}) : null"
-                        : $"new {rawTargetType}({inner})";
+                        ? $"{expr} is {{ }} {itemVar} ? new {flatTargetType}({inner}) : null"
+                        : $"new {flatTargetType}({inner})";
                 }
             }
 
