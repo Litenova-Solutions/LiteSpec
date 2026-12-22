@@ -71,12 +71,14 @@ public sealed class PlatformOwnershipAnalyzer : LayerAnalyzer
             return;
         }
 
-        if (!References.TryResolve(context, node, IsStoreSetup, out var name, out _))
+        if (!References.TryResolve(context, node, IsStoreSetup, out var name, out var resolvedType))
         {
             return;
         }
 
-        if (name.Equals("StoreOptions", StringComparison.Ordinal) && IsInsideModuleEntry(context))
+        if ((name.Equals("StoreOptions", StringComparison.Ordinal)
+                || resolvedType?.Name.Equals("StoreOptions", StringComparison.Ordinal) == true)
+            && IsInsideModuleEntry(context))
         {
             return;
         }

@@ -433,7 +433,11 @@ public sealed class ModuleWiringSyncTests
 
             namespace Marten { public sealed class StoreOptions { } }
 
-            namespace LiteBus.Commands { public sealed class CommandModuleBuilder { } }
+            namespace LiteBus.Commands
+            {
+                public sealed class CommandContractsBuilder { public void AddFromAssembly(System.Reflection.Assembly assembly) { } }
+                public sealed class CommandModuleBuilder { public CommandContractsBuilder Contracts { get; } = new(); }
+            }
 
             namespace LiteBus.Messaging.Abstractions { public interface IRefusalWriter { } }
 

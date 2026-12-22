@@ -372,6 +372,7 @@ static class ModuleWiringRenderer
             "    public void ContributeCommands(CommandModuleBuilder commands)",
             "    {",
             "        ArgumentNullException.ThrowIfNull(commands);",
+            $"        commands.Contracts.AddFromAssembly(typeof({name}Module).Assembly);",
             $"        {name}RecurringJobWiring.AddRecurringJobs(commands);",
             "    }",
             "",
