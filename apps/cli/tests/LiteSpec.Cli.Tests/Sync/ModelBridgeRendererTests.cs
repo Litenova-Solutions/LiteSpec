@@ -37,7 +37,7 @@ public sealed class ModelBridgeRendererTests
             .ToList();
         Assert.Contains(("domain-event/loans.loan-returned", "LoansLoanReturnedDomainEvent"), events);
         Assert.Contains(("module-event/lending.loan-returned", "LoansLoanReturnedModuleEvent"), events);
-        Assert.Contains(("integration-event/lending.loan-returned", "LoanReturnedIntegrationEvent"), events);
+        Assert.Contains(("integration-event/lending.loan-returned", "LoansLoanReturnedIntegrationEvent"), events);
     }
 
     /// <summary>A hand-written contract event type claiming the record by message contract wire name sets the bridge type name.</summary>

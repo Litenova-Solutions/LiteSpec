@@ -339,10 +339,11 @@ internal static class ModelBridgeRenderer
     {
         Identifiers.TrySplit(record.Id, out _, out _, out var name);
         aggregate = null;
+        var isIntegration = record.Type == RecordTypes.IntegrationEvent;
 
-        if (record.Type == RecordTypes.IntegrationEvent || record.Field(RecordFields.Translates) is not { Length: > 0 } translates)
+        if (record.Field(RecordFields.Translates) is not { Length: > 0 } translates)
         {
-            return SyncNaming.ModulePascal(name) + (record.Type == RecordTypes.IntegrationEvent ? "IntegrationEvent" : "ModuleEvent");
+            return ContractEventsRenderer.TypeNameOf(name, null, isIntegration);
         }
 
         var translatedName = name;
@@ -357,8 +358,8 @@ internal static class ModelBridgeRenderer
         }
 
         return aggregate is null
-            ? SyncNaming.ModulePascal(name) + "ModuleEvent"
-            : SyncNaming.ModulePascal(aggregate) + SyncNaming.ModulePascal(translatedName) + "ModuleEvent";
+            ? ContractEventsRenderer.TypeNameOf(name, null, isIntegration)
+            : ContractEventsRenderer.TypeNameOf(aggregate, translatedName, isIntegration);
     }
 
     /// <summary>The module slug a record belongs to: its declared module, else the home segment of its identifier.</summary>
